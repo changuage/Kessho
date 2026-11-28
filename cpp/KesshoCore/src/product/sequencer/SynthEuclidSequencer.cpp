@@ -1540,10 +1540,16 @@ bool generateAnchorWalkerLaneEvents(
       if (!engine.trigConditionPass(lane.trig_condition, event_sample)) {
         continue;
       }
-      if (!engine.stepTrigConditionPass(lane, step_id, relative_step)) {
+      const uint64_t tick_index = lane.emitted_hit_count;
+      const uint32_t trig_condition_step_id = engine.subLaneStepForField(
+          lane,
+          KESSHO_PRODUCT_STEP_FIELD_TRIG_CONDITION,
+          step_id,
+          relative_step,
+          tick_index);
+      if (!engine.stepTrigConditionPass(lane, trig_condition_step_id, relative_step)) {
         continue;
       }
-      const uint64_t tick_index = lane.emitted_hit_count;
       const uint32_t probability_step_id = engine.subLaneStepForField(
           lane,
           KESSHO_PRODUCT_STEP_FIELD_PROBABILITY,
@@ -2150,10 +2156,16 @@ void KesshoProductEngine::generateLaneEvents(
       if (!trigConditionPass(lane.trig_condition, event_sample)) {
         continue;
       }
-      if (!stepTrigConditionPass(lane, step_id, relative_step)) {
+      const uint64_t hit_count_phase = lane.emitted_hit_count;
+      const uint32_t trig_condition_step_id = subLaneStepForField(
+          lane,
+          KESSHO_PRODUCT_STEP_FIELD_TRIG_CONDITION,
+          step_id,
+          relative_step,
+          hit_count_phase);
+      if (!stepTrigConditionPass(lane, trig_condition_step_id, relative_step)) {
         continue;
       }
-      const uint64_t hit_count_phase = lane.emitted_hit_count;
       const uint32_t probability_seed = lane.seed ^ static_cast<uint32_t>(relative_step * 2654435761ull) ^ (lane_index * 16777619u);
       const float drum_midi_note = drum_lane
           ? selectedDrumVoiceMidi(lane, hit_count_phase, probability_seed)

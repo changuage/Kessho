@@ -3,10 +3,6 @@ import {
   type CoreProductEvent,
 } from '../../coreProductEvents';
 import type { SequencerKind } from '../../CoreProductHostSequencerAdapter';
-import {
-  normalizeSequencerPitchBindingMode,
-  sequencerPitchBindingModeFromEventId,
-} from '../../sequencerPitchBinding';
 
 export function patchCoreProductSequencerLaneAdapterParam(
   adapterState: Record<string, unknown>,
@@ -41,24 +37,4 @@ export function applyCoreProductSequencerLaneParamSet(options: {
     }
   }
   return { ...options.adapterState, ...patch };
-}
-
-export function patchCoreProductSynthPitchBindingModeFromEvent(
-  adapterState: Record<string, unknown>,
-  laneIndex: number,
-  event: CoreProductEvent,
-): Record<string, unknown> {
-  if (laneIndex < 0 || laneIndex >= 16) return adapterState;
-  const existing = Array.isArray(adapterState.synthPitchBindingModes)
-    ? adapterState.synthPitchBindingModes
-    : [];
-  const laneCount = Math.max(4, Math.min(16, Math.max(existing.length, laneIndex + 1)));
-  const modes = Array.from({ length: laneCount }, (_, index) =>
-    normalizeSequencerPitchBindingMode(existing[index])
-  );
-  modes[laneIndex] = sequencerPitchBindingModeFromEventId(
-    event.value2,
-    event.value === 1 ? 'sequence' : 'polyrhythmic',
-  );
-  return { ...adapterState, synthPitchBindingModes: modes };
 }

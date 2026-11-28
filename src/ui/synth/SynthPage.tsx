@@ -83,7 +83,6 @@ import {
   applySequencePresetEvolveConfigs,
   applySequencePresetLinked,
   applySequencePresetOverrides,
-  applySequencePresetPitchBindingModes,
   applySequencePresetPitchSettings,
   applySequencePresetSubLaneStates,
   applySequencePresetSwings,
@@ -120,11 +119,7 @@ import {
   scaleDegreeToSemitone,
   semitoneToScaleDegree,
 } from '../../audio/drumSeqTypes';
-import type { ClockDivision, PitchBindingMode } from '../../audio/drumSeqTypes';
-import {
-  normalizeSequencerPitchBindingMode,
-  normalizeSequencerPitchBindingModes,
-} from '../../audio/sequencerPitchBinding';
+import type { ClockDivision } from '../../audio/drumSeqTypes';
 import { normalizeSequencerPitchSettings } from '../../audio/sequencerPitchSettings';
 import { SequencerResumeQuantizeButton } from '../sequencer/SequencerResumeQuantizeButton';
 import {
@@ -660,11 +655,9 @@ const SYNTH_DEFAULT_PITCH_SETTINGS: PitchSettings = {
   root: 60,
   scale: HARMONY_PITCH_SCALE,
 };
-const PITCH_BINDING_MODE_OPTIONS: Array<{ value: PitchBindingMode; label: string }> = [
-  { value: 'polyrhythmic', label: 'Polyrhythmic' },
-  { value: 'linked', label: 'Linked' },
-  { value: 'sequence', label: 'Sequence' },
-];
+function emptySynthVisualStates<T>(): Array<T | null> {
+  return SYNTH_EUCLIDEAN_LANE_NUMBERS.map(() => null);
+}
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
   const normalized = hex.trim().replace('#', '');
@@ -735,10 +728,7 @@ function nextSynthTrigCondition(current: readonly [number, number] | null | unde
 }
 
 function variationLaneUsesTriggerHits(variation: SynthSequenceVariation, lane: VariationValueLane): boolean {
-  if (lane === 'pitch') return variation.lane.state.pitchBindingMode !== 'sequence';
-  return lane === 'expression' || lane === 'nudge'
-    ? variation.lane.state.subLaneStates?.[lane]?.followTriggerHits === true
-    : false;
+  return variation.lane.state.subLaneStates?.[lane]?.followTriggerHits === true;
 }
 
 function variationLaneIndex(variation: SynthSequenceVariation, lane: VariationValueLane, step: number): number {
@@ -1719,10 +1709,6 @@ export interface SynthPageProps {
   initialPitchSettings?: PitchSettings[];
   /** Called when pitch settings change, so parent can persist across tab switches */
   onPitchSettingsChange?: (settings: PitchSettings[]) => void;
-  /** Initial pitch binding modes to restore across tab switches */
-  initialPitchBindingModes?: PitchBindingMode[];
-  /** Called when pitch binding modes change, so parent can persist them */
-  onPitchBindingModesChange?: (modes: PitchBindingMode[]) => void;
   /** Initial synth keyboard popup state to restore across tab switches */
   initialKeyboardUiState?: SynthKeyboardUiState;
   /** Called when synth keyboard popup state changes */
@@ -1805,8 +1791,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     initialLinked,
     initialPitchSettings,
     onPitchSettingsChange,
-    initialPitchBindingModes,
-    onPitchBindingModesChange,
     initialKeyboardUiState,
     onKeyboardUiStateChange,
     onLiveNoteStart,
@@ -1872,9 +1856,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   }, []);
   const [keyboardSource, setKeyboardSource] = useState<ManualSynthSource>(initialKeyboardUiState?.source ?? 'lead1');
   const [keyboardOctave, setKeyboardOctave] = useState(initialKeyboardUiState?.octave ?? 4);
-  const [pitchBindingModes, setPitchBindingModes] = useState<PitchBindingMode[]>(() =>
-    normalizeSequencerPitchBindingModes(initialPitchBindingModes, SYNTH_EUCLIDEAN_LANE_COUNT)
-  );
   const [triggerKeyboardSteps, setTriggerKeyboardSteps] = useState<number[]>(() =>
     normalizeKeyboardStepArray(initialKeyboardUiState?.triggerSteps ?? initialKeyboardUiState?.sequenceSteps)
   );
@@ -1940,8 +1921,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   });
   const [playheads, setPlayheads] = useState<number[]>([0, 0, 0, 0]);
   const [hitCounts, setHitCounts] = useState<number[]>([0, 0, 0, 0]);
-  const [orbitVisualStates, setOrbitVisualStates] = useState<Array<ProductSynthOrbitVisualLaneState | null>>([null, null, null, null]);
-  const [walkerVisualStates, setWalkerVisualStates] = useState<Array<ProductSynthAnchorWalkerVisualLaneState | null>>([null, null, null, null]);
+  const [orbitVisualStates, setOrbitVisualStates] = useState<Array<ProductSynthOrbitVisualLaneState | null>>(emptySynthVisualStates);
+  const [walkerVisualStates, setWalkerVisualStates] = useState<Array<ProductSynthAnchorWalkerVisualLaneState | null>>(emptySynthVisualStates);
   const [evolveFlashing, setEvolveFlashing] = useState<boolean[]>([false, false, false, false]);
   const {
     presets: pad1EnginePresets,
@@ -3535,6 +3516,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     initialEvolveConfigs,
     resetKey: presetVersion,
   });
+  /** Pitch Advance: true indexes the lane by emitted hits, false by trigger steps. */
+  const pitchFollowsHits = (laneIdx: number) => seq.subLaneStates[laneIdx]?.pitch.followTriggerHits !== false;
 
   const sequencerFaceState = useMemo(
     () => normalizeSynthSequencerFaceState(state.synthSequencerFaces),
@@ -3556,16 +3539,16 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   useEffect(() => {
     if (!orbitRuntimeVisualsVisible) {
       setOrbitVisualStateCallback?.(null);
-      setOrbitVisualStates(prev => (prev.some(Boolean) ? [null, null, null, null] : prev));
+      setOrbitVisualStates(prev => (prev.some(Boolean) ? emptySynthVisualStates() : prev));
       return () => {
         setOrbitVisualStateCallback?.(null);
       };
     }
     let rafId: number | null = null;
-    let pendingStates: Array<ProductSynthOrbitVisualLaneState | null> = [null, null, null, null];
+    let pendingStates: Array<ProductSynthOrbitVisualLaneState | null> = emptySynthVisualStates();
     setOrbitVisualStateCallback?.((nextStates: Array<ProductSynthOrbitVisualLaneState | null>) => {
       if (document.visibilityState !== 'visible') return;
-      pendingStates = [0, 1, 2, 3].map((index) => nextStates[index] ?? null);
+      pendingStates = SYNTH_EUCLIDEAN_LANE_NUMBERS.map((_, index) => nextStates[index] ?? null);
       if (rafId !== null) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = null;
@@ -3583,16 +3566,16 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   useEffect(() => {
     if (!anchorWalkerRuntimeVisualsVisible) {
       setAnchorWalkerVisualStateCallback?.(null);
-      setWalkerVisualStates(prev => (prev.some(Boolean) ? [null, null, null, null] : prev));
+      setWalkerVisualStates(prev => (prev.some(Boolean) ? emptySynthVisualStates() : prev));
       return () => {
         setAnchorWalkerVisualStateCallback?.(null);
       };
     }
     let rafId: number | null = null;
-    let pendingStates: Array<ProductSynthAnchorWalkerVisualLaneState | null> = [null, null, null, null];
+    let pendingStates: Array<ProductSynthAnchorWalkerVisualLaneState | null> = emptySynthVisualStates();
     setAnchorWalkerVisualStateCallback?.((nextStates: Array<ProductSynthAnchorWalkerVisualLaneState | null>) => {
       if (document.visibilityState !== 'visible') return;
-      pendingStates = [0, 1, 2, 3].map((index) => nextStates[index] ?? null);
+      pendingStates = SYNTH_EUCLIDEAN_LANE_NUMBERS.map((_, index) => nextStates[index] ?? null);
       if (rafId !== null) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = null;
@@ -3692,7 +3675,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
           linked: seq.linked,
           evolveConfigs: seq.evolveConfigs,
           pitchSettings: seq.pitchSettings,
-          pitchBindingModes,
         }),
       },
       notesLane: createDefaultNotesLane(steps),
@@ -3710,7 +3692,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       chainOrder: ['A'],
       variations: { A: variation },
     };
-  }, [pitchBindingModes, seq]);
+  }, [seq]);
 
   const createEmptyVariationForLane = useCallback((laneIdx: number, id: SequencerVariationId): SynthSequenceVariation => {
     const bank = createVariationBankFromCurrentLane(laneIdx);
@@ -3813,9 +3795,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       const overrides = { ...variation.lane.overrides, triggerClips: [serializeTriggerClip(nextClip)], triggerToggles: [[]] };
       for (const field of ['pitch', 'expression', 'nudge'] as const) {
         const previousValues = variation.lane.overrides[field]?.[0] ?? [];
-        const compactToHits = field === 'pitch'
-          ? variation.lane.state.pitchBindingMode !== 'sequence'
-          : variation.lane.state.subLaneStates?.[field]?.followTriggerHits === true;
+        const compactToHits = variation.lane.state.subLaneStates?.[field]?.followTriggerHits === true;
         overrides[field] = [variationLaneValuesAfterTriggerToggle(
           previousValues,
           pattern,
@@ -3856,7 +3836,27 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
         ...nextBank,
         variations: {
           ...nextBank.variations,
-          [variation.id]: { ...variation, lane: { ...variation.lane, overrides } },
+          [variation.id]: {
+            ...variation,
+            lane: {
+              ...variation.lane,
+              overrides,
+              // Writing a value turns its lane on.
+              state: {
+                ...variation.lane.state,
+                subLaneStates: {
+                  ...variation.lane.state.subLaneStates,
+                  [field]: {
+                    steps: variation.steps,
+                    direction: 'forward' as const,
+                    followTriggerHits: false,
+                    ...variation.lane.state.subLaneStates?.[field],
+                    enabled: true,
+                  },
+                },
+              },
+            },
+          },
         },
       };
     });
@@ -3922,26 +3922,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                 pitchSettings: { ...(variation.lane.state.pitchSettings ?? { mode: 'notes', root: 60, scale: 'Chromatic' }), ...patch },
               },
             },
-          },
-        },
-      };
-    });
-  }, [createEmptyVariationForLane, createVariationBankFromCurrentLane, selectedVariations, seq.activeTab, updateSynthVariationBank]);
-
-  const updateSelectedVariationPitchBinding = useCallback((mode: PitchBindingMode) => {
-    updateSynthVariationBank(seq.activeTab, (bank) => {
-      const nextBank = bank ?? createVariationBankFromCurrentLane(seq.activeTab);
-      const variationId = selectedVariations[seq.activeTab] ?? 'A';
-      const variation = nextBank.variations[variationId]
-        ?? (variationId === 'A' ? nextBank.variations.A : variationForBankClock(createEmptyVariationForLane(seq.activeTab, variationId), nextBank.clockDiv));
-      if (!variation) return nextBank;
-      return {
-        ...nextBank,
-        variations: {
-          ...nextBank.variations,
-          [variation.id]: {
-            ...variation,
-            lane: { ...variation.lane, state: { ...variation.lane.state, pitchBindingMode: mode } },
           },
         },
       };
@@ -4158,7 +4138,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
         linked: seq.linked,
         evolveConfigs: seq.evolveConfigs,
         pitchSettings: seq.pitchSettings,
-        pitchBindingModes,
       });
       return {
         ...extractEuclideanPatternLaneDataFromSynthState(currentState, laneIdx),
@@ -4168,7 +4147,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     },
     customApply: (currentState, data) => applyEuclideanPatternToSynthLaneState(currentState, data, laneIdx),
   })), [
-    pitchBindingModes,
     seq.clockDivs,
     seq.evolveConfigs,
     seq.linked,
@@ -4183,7 +4161,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   const sequenceLoadCallbackGuardUntilRef = useRef(0);
   const sequenceSubLaneHomeRef = useRef<(Record<SubLaneKind, SubLaneState> | null)[]>([null, null, null, null]);
   const sequencePitchHomeRef = useRef<(SubLaneState | null)[]>([null, null, null, null]);
-  const sequencePitchBindingHomeRef = useRef<(PitchBindingMode | null)[]>([null, null, null, null]);
   const [sequenceHomeCaptureVersion, setSequenceHomeCaptureVersion] = useState(0);
   const handleEuclidSequenceLoad = useCallback((laneIdx: number, entry: PresetEntry, data: Record<string, unknown>) => {
     pendingSequenceResetHomeRef.current = null;
@@ -4203,11 +4180,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     seq.setLinked((current) => applySequencePresetLinked(current, sequenceState, laneIdx));
     seq.setEvolveConfigs((current) => applySequencePresetEvolveConfigs(current, sequenceState, laneIdx, 'synth'));
     seq.setPitchSettings((current) => applySequencePresetPitchSettings(current, sequenceState, laneIdx));
-    setPitchBindingModes((current) => {
-      const next = applySequencePresetPitchBindingModes(current, sequenceState, laneIdx);
-      sequencePitchBindingHomeRef.current[laneIdx] = next[laneIdx] ?? null;
-      return next;
-    });
     pendingSequenceHomeCaptureRef.current = laneIdx;
     setSequenceHomeCaptureVersion((version) => version + 1);
   }, [seq, setEuclidPresetNameForLane]);
@@ -4257,7 +4229,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     setVariationCommitPending(false);
     setVariationCommitError(null);
     setVariationPrintSuccess(null);
-    setPitchBindingModes(normalizeSequencerPitchBindingModes(initialPitchBindingModes, SYNTH_EUCLIDEAN_LANE_COUNT));
     setTriggerKeyboardSteps(normalizeKeyboardStepArray());
     setPitchKeyboardSteps(normalizeKeyboardStepArray());
     setExpressionKeyboardSteps(normalizeKeyboardStepArray());
@@ -4265,7 +4236,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     setDistanceKeyboardSteps(normalizeKeyboardStepArray());
     setNudgeKeyboardSteps(normalizeKeyboardStepArray());
     setKeyboardSequenceCursorTarget('pitch');
-  }, [initialPitchBindingModes, presetVersion]);
+  }, [presetVersion]);
 
   const setSynthPitchMode = useCallback((laneIdx: number, mode: PitchSettings['mode']) => {
     const currentSettings = seq.pitchSettings[laneIdx] ?? SYNTH_DEFAULT_PITCH_SETTINGS;
@@ -4283,36 +4254,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       index === laneIdx ? { ...settings, mode } : settings
     )));
   }, [harmonyState, seq]);
-
-  const setPitchBindingMode = useCallback((laneIdx: number, mode: PitchBindingMode) => {
-    setPitchBindingModes((prev) => prev.map((current, index) =>
-      index === laneIdx ? normalizeSequencerPitchBindingMode(mode, current) : current
-    ));
-    if (mode === 'sequence' && seq.pitchSettings[laneIdx]?.mode === 'noteRange') {
-      setSynthPitchMode(laneIdx, 'semitones');
-    }
-  }, [seq.pitchSettings, setSynthPitchMode]);
-
-  const updateActiveVariationPitchBinding = useCallback((mode: PitchBindingMode) => {
-    if (!activeVariationBank) {
-      setPitchBindingMode(seq.activeTab, mode);
-      return;
-    }
-    updateSynthVariationBank(seq.activeTab, (bank) => {
-      const selected = bank?.variations[selectedVariationId];
-      if (!bank || !selected) return bank;
-      return {
-        ...bank,
-        variations: {
-          ...bank.variations,
-          [selectedVariationId]: {
-            ...selected,
-            lane: { ...selected.lane, state: { ...selected.lane.state, pitchBindingMode: mode } },
-          },
-        },
-      };
-    });
-  }, [activeVariationBank, selectedVariationId, seq.activeTab, setPitchBindingMode, updateSynthVariationBank]);
 
   const setSharedSequencerBpm = useCallback((bpm: number) => {
     onParamChange('sequencerMasterBPM' as keyof SliderState, bpm);
@@ -4332,15 +4273,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       onEvolveConfigsChange?.(seq.evolveConfigs);
     }
   }, [evolveConfigsSignature, seq.evolveConfigs, onEvolveConfigsChange]);
-
-  const pitchBindingModesSignature = JSON.stringify(pitchBindingModes);
-  const pitchBindingModesSignatureRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (pitchBindingModesSignatureRef.current !== pitchBindingModesSignature) {
-      pitchBindingModesSignatureRef.current = pitchBindingModesSignature;
-      onPitchBindingModesChange?.(pitchBindingModes);
-    }
-  }, [onPitchBindingModesChange, pitchBindingModesSignature, pitchBindingModes]);
 
   useEffect(() => {
     onKeyboardUiStateChange?.({
@@ -4363,23 +4295,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     showKeyboard,
     triggerKeyboardSteps,
   ]);
-
-  useEffect(() => {
-    pitchBindingModes.forEach((mode, laneIdx) => {
-      const pitchState = seq.subLaneStates[laneIdx]?.pitch;
-      const seqModel = seq.sequencerModels[laneIdx];
-      if (!pitchState || !seqModel) return;
-      const activeHits = seqModel.trigger.pattern.filter(Boolean).length;
-      const targetSteps = mode === 'sequence'
-        ? seqModel.trigger.steps
-        : mode === 'linked'
-          ? Math.max(1, activeHits)
-          : null;
-      if (targetSteps != null && pitchState.steps !== targetSteps) {
-        seq.setSubLaneSteps(laneIdx, 'pitch', targetSteps);
-      }
-    });
-  }, [pitchBindingModes, seq.sequencerModels, seq.setSubLaneSteps, seq.subLaneStates]);
 
   const morphSubLaneRuntimeOwnersRef = useRef<Array<{ enabled: boolean; key: RuntimeMorphValueKey | null }> | null>(null);
   useEffect(() => {
@@ -4439,8 +4354,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     if (restoredPitchSettings) {
       seq.setPitchSettings(prev => prev.map((settings, index) => (index === laneIndex ? restoredPitchSettings : settings)));
     }
-    const restoredBindingMode = (restoreSequenceHome || restoredPitchSettings) ? sequencePitchBindingHomeRef.current[laneIndex] : null;
-    if (restoredBindingMode) setPitchBindingModes(prev => prev.map((mode, index) => (index === laneIndex ? restoredBindingMode : mode)));
     if (typeof swing === 'number' && Number.isFinite(swing)) {
       seq.setSwings(prev => prev.map((value, index) => (index === laneIndex ? swing : value)));
     }
@@ -4500,7 +4413,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   const pitchSettingsSignatureRef = useRef<string | null>(null);
   const pitchSubLaneStatesSignature = JSON.stringify(seq.subLaneStates);
   const pitchSubLaneStatesSignatureRef = useRef<string | null>(null);
-  const enginePitchBindingModesSignatureRef = useRef<string | null>(null);
   // Sequencer models are recreated for unrelated SliderState edits. Key the audio
   // payload only to the trigger data it actually consumes so transport timing
   // changes cannot clear and rebuild every step lane.
@@ -4513,9 +4425,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     const overridesChanged = stepOverridesSignatureRef.current !== stepOverridesSignature;
     const settingsChanged = pitchSettingsSignatureRef.current !== pitchSettingsSignature;
     const subLaneStatesChanged = pitchSubLaneStatesSignatureRef.current !== pitchSubLaneStatesSignature;
-    const pitchBindingModesChanged = enginePitchBindingModesSignatureRef.current !== pitchBindingModesSignature;
     const triggerPatternsChanged = engineTriggerPatternSignatureRef.current !== sequencerTriggerPatternSignature;
-    if (overridesChanged || settingsChanged || subLaneStatesChanged || pitchBindingModesChanged || triggerPatternsChanged) {
+    if (overridesChanged || settingsChanged || subLaneStatesChanged || triggerPatternsChanged) {
       const now = Date.now();
       let resolvedPendingDiceSync = false;
       const blockedByPendingDice = pendingDiceSyncUntilRef.current.some((until, laneIndex) => {
@@ -4538,7 +4449,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
         stepOverridesSignatureRef.current = stepOverridesSignature;
         pitchSettingsSignatureRef.current = pitchSettingsSignature;
         pitchSubLaneStatesSignatureRef.current = pitchSubLaneStatesSignature;
-        enginePitchBindingModesSignatureRef.current = pitchBindingModesSignature;
         engineTriggerPatternSignatureRef.current = sequencerTriggerPatternSignature;
         return;
       }
@@ -4546,7 +4456,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       stepOverridesSignatureRef.current = stepOverridesSignature;
       pitchSettingsSignatureRef.current = pitchSettingsSignature;
       pitchSubLaneStatesSignatureRef.current = pitchSubLaneStatesSignature;
-      enginePitchBindingModesSignatureRef.current = pitchBindingModesSignature;
       engineTriggerPatternSignatureRef.current = sequencerTriggerPatternSignature;
       // Convert pitch offsets to absolute MIDI notes before sending to engine
       // (engine doesn't know pitch mode/root/scale — we convert here)
@@ -4604,7 +4513,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     }
   // The live-tone tick only refreshes the visual preview; reposting here would
   // cancel native notes already scheduled inside the current hold window.
-  }, [stepOverridesSignature, pitchSettingsSignature, pitchSubLaneStatesSignature, sequencerTriggerPatternSignature, harmonyState, pitchBindingModesSignature, seq.clockDivs, state.sequencerMasterBPM, state.synthEuclidBaseBPM, onStepOverridesChange, onRawStepOverridesChange]);
+  }, [stepOverridesSignature, pitchSettingsSignature, pitchSubLaneStatesSignature, sequencerTriggerPatternSignature, harmonyState, seq.clockDivs, state.sequencerMasterBPM, state.synthEuclidBaseBPM, onStepOverridesChange, onRawStepOverridesChange]);
 
   // Persist sub-lane states (enabled/steps/direction) across tab switches
   const subLaneStatesSignatureRef = useRef<string | null>(null);
@@ -5199,10 +5108,9 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   ), [seq.subLaneStates]);
 
   const getPitchCursorStepCountForLane = useCallback((laneIdx: number) => {
-    const bindingMode = pitchBindingModes[laneIdx] ?? 'polyrhythmic';
-    if (bindingMode === 'polyrhythmic') return MAX_SUBLANE_STEPS;
+    if (seq.subLaneStates[laneIdx]?.pitch.followTriggerHits !== false) return MAX_SUBLANE_STEPS;
     return getVisiblePitchStepCountForLane(laneIdx);
-  }, [getVisiblePitchStepCountForLane, pitchBindingModes]);
+  }, [getVisiblePitchStepCountForLane, seq.subLaneStates]);
 
   const getSynthKeyboardLaneStepCount = useCallback((laneIdx: number, lane: SynthKeyboardEditLane) => {
     if (lane === 'trigger') return getTriggerStepCountForLane(laneIdx);
@@ -5350,14 +5258,13 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   const activeLaneUsesPadVoiceMask = activeLaneSource === 'pad1' || activeLaneSource === 'pad2';
   const sequenceKeyboardSource = manualSynthSourceForLaneSource(activeLaneSource);
   const effectiveKeyboardSource = keyboardInputMode === 'sequence' ? sequenceKeyboardSource : keyboardSource;
-  const activePitchBindingMode = pitchBindingModes[seq.activeTab] ?? 'polyrhythmic';
   const activeTriggerCursorStep = triggerKeyboardSteps[seq.activeTab] ?? getFirstTriggerKeyboardStep(seq.activeTab);
   const activePitchCursorStep = pitchKeyboardSteps[seq.activeTab] ?? getFirstPitchKeyboardStep(seq.activeTab);
   const activeExpressionCursorStep = expressionKeyboardSteps[seq.activeTab] ?? getFirstSynthKeyboardLaneStep(seq.activeTab, 'expression');
   const activeMorphCursorStep = morphKeyboardSteps[seq.activeTab] ?? getFirstSynthKeyboardLaneStep(seq.activeTab, 'morph');
   const activeDistanceCursorStep = distanceKeyboardSteps[seq.activeTab] ?? getFirstSynthKeyboardLaneStep(seq.activeTab, 'distance');
   const activeNudgeCursorStep = nudgeKeyboardSteps[seq.activeTab] ?? getFirstSynthKeyboardLaneStep(seq.activeTab, 'nudge');
-  const sequenceWritesToTriggerGrid = activePitchBindingMode === 'sequence';
+  const sequenceWritesToTriggerGrid = !pitchFollowsHits(seq.activeTab);
   const activeKeyboardEditLane = getSynthKeyboardEditLane(seq.openLane);
   const activeSynthKeyboardStep = activeKeyboardEditLane === 'trigger'
     ? activeTriggerCursorStep
@@ -5515,7 +5422,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                 : activeKeyboardEditLane === 'distance'
                   ? 'Distance lane is active. Left/Right moves steps and Up/Down changes the value.'
                   : 'Nudge lane is active. Left/Right moves hits and Up/Down changes timing.';
-  const keyboardSequenceStatus = `Seq ${seq.activeTab + 1} | ${SYNTH_SOURCES.find((source) => source.value === activeLaneSourceDisplay)?.label ?? 'Lead 1'} | Lane ${activeKeyboardEditLane === 'trigger' ? 'Sequence' : activeKeyboardEditLane.charAt(0).toUpperCase() + activeKeyboardEditLane.slice(1)} | Step ${String(activeSynthKeyboardStep + 1).padStart(2, '0')}${activeKeyboardEditLane === 'trigger' ? ` | ${activeSequenceTriggerEnabled ? 'On' : 'Off'}` : ''}${activeKeyboardEditLane === 'pitch' && activePitchCursorLabel ? ` | ${activePitchCursorLabel}` : ''}${activeKeyboardEditLane === 'pitch' && activePitchBindingMode === 'polyrhythmic' && activePitchCursorIsBeyondVisibleRange ? ' | Hidden' : ''}`;
+  const keyboardSequenceStatus = `Seq ${seq.activeTab + 1} | ${SYNTH_SOURCES.find((source) => source.value === activeLaneSourceDisplay)?.label ?? 'Lead 1'} | Lane ${activeKeyboardEditLane === 'trigger' ? 'Sequence' : activeKeyboardEditLane.charAt(0).toUpperCase() + activeKeyboardEditLane.slice(1)} | Step ${String(activeSynthKeyboardStep + 1).padStart(2, '0')}${activeKeyboardEditLane === 'trigger' ? ` | ${activeSequenceTriggerEnabled ? 'On' : 'Off'}` : ''}${activeKeyboardEditLane === 'pitch' && activePitchCursorLabel ? ` | ${activePitchCursorLabel}` : ''}${activeKeyboardEditLane === 'pitch' && pitchFollowsHits(seq.activeTab) && activePitchCursorIsBeyondVisibleRange ? ' | Hidden' : ''}`;
 
   const compactPitchTargetForTriggerStep = useCallback((laneIdx: number, triggerStep: number) => {
     const triggerStepCount = getTriggerStepCountForLane(laneIdx);
@@ -5537,8 +5444,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   }, [getTriggerPatternForLane, getTriggerStepCountForLane]);
 
   const writeKeyboardSequenceNote = useCallback((laneIdx: number, midi: number) => {
-    const bindingMode = pitchBindingModes[laneIdx] ?? 'polyrhythmic';
-    const pitchStepCount = bindingMode === 'sequence'
+    const pitchByTriggerStep = !pitchFollowsHits(laneIdx);
+    const pitchStepCount = pitchByTriggerStep
       ? getTriggerStepCountForLane(laneIdx)
       : getPitchCursorStepCountForLane(laneIdx);
     if (pitchStepCount <= 0) return;
@@ -5547,7 +5454,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     if (!(seq.subLaneStates[laneIdx]?.pitch.enabled ?? false)) return;
     const storedValue = midiToPitchOffsetForSettings(midi, currentSettings, harmonyState);
 
-    if (bindingMode === 'sequence') {
+    if (pitchByTriggerStep) {
       const triggerStepCount = getTriggerStepCountForLane(laneIdx);
       if (triggerStepCount <= 0) return;
       const currentStep = triggerKeyboardSteps[laneIdx] ?? getFirstTriggerKeyboardStep(laneIdx);
@@ -5592,7 +5499,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     getFirstTriggerKeyboardStep,
     getPitchCursorStepCountForLane,
     getTriggerStepCountForLane,
-    pitchBindingModes,
     pitchKeyboardSteps,
     seq,
     harmonyState,
@@ -5825,7 +5731,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
             linked: seq.linked,
             evolveConfigs: seq.evolveConfigs,
             pitchSettings: seq.pitchSettings,
-            pitchBindingModes,
           }),
         },
       };
@@ -5840,7 +5745,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       });
     };
     start();
-  }, [activeVariationBank, isRunning, onRequestPlaybackStart, pitchBindingModes, recordedCaptureSource, recordedCaptureGridSteps, recordedCaptureIsCapturing, recordedCaptureLengthBeats, selectedVariations, seq, startRecordedCapture, state.synthSequenceVariationBanks, variationCommitPending]);
+  }, [activeVariationBank, isRunning, onRequestPlaybackStart, recordedCaptureSource, recordedCaptureGridSteps, recordedCaptureIsCapturing, recordedCaptureLengthBeats, selectedVariations, seq, startRecordedCapture, state.synthSequenceVariationBanks, variationCommitPending]);
   useEffect(() => {
     const laneIndex = recordedCaptureStartPendingLane;
     if (laneIndex === null || !isRunning) return;
@@ -5900,7 +5805,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
 
   const enterKeyboardSequenceMode = useCallback(() => {
     setKeyboardInputMode('sequence');
-    setKeyboardSequenceCursorTarget(activePitchBindingMode === 'sequence' ? 'trigger' : 'pitch');
+    setKeyboardSequenceCursorTarget(!pitchFollowsHits(seq.activeTab) ? 'trigger' : 'pitch');
     seq.setViewMode('detail');
     seq.setOpenLane(getSynthKeyboardEditLane(seq.openLane));
     if (!(seq.subLaneStates[seq.activeTab]?.pitch.enabled ?? false)) {
@@ -5909,7 +5814,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     selectTriggerSequenceStep(seq.activeTab, activeTriggerCursorStep);
     selectPitchSequenceStep(seq.activeTab, activePitchCursorStep);
   }, [
-    activePitchBindingMode,
     activePitchCursorStep,
     activeTriggerCursorStep,
     getSynthKeyboardEditLane,
@@ -8571,18 +8475,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                     </>)}
                     {activeSequencerMode === 'euclid' && (
                       <>
-                        <label className="seq-pitch-bind-label" title="How pitch aligns to trigger hits or steps">
-                          Pitch
-                          <select
-                            className="seq-pitch-bind-select"
-                            value={selectedVariation?.lane.state.pitchBindingMode ?? activePitchBindingMode}
-                            onChange={(e) => updateActiveVariationPitchBinding(e.target.value as PitchBindingMode)}
-                          >
-                            {PITCH_BINDING_MODE_OPTIONS.map((option) => (
-                              <option key={option.value} value={option.value}>{option.label}</option>
-                            ))}
-                          </select>
-                        </label>
                         <button
                           className={`seq-evolve-btn${(activeVariationBank ? selectedVariation?.lane.state.evolveConfig?.enabled : seq.evolveConfigs[seq.activeTab]?.enabled) ? ' on' : ''}`}
                           onClick={() => {
@@ -8983,7 +8875,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                     const sparkHitCount = seq.hitCounts[seq.activeTab] ?? 0;
                     const lanePlayheadMode = selectedVariation
                       ? (variationLaneUsesTriggerHits(selectedVariation, laneKind) ? 'hit' : 'step')
-                      : laneKind === 'pitch' && activePitchBindingMode === 'sequence' ? 'step' : 'hit';
+                      : seq.subLaneStates[seq.activeTab]?.[laneKind]?.followTriggerHits === false ? 'step' : 'hit';
                     const printedValues = selectedVariation
                       ? variationHitLaneValues(selectedVariation, laneKind, effectiveSubState?.steps)
                       : null;
@@ -9146,7 +9038,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                                   ? updateSelectedVariationLaneState(laneKind, { rangeMin: min, rangeMax: max })
                                   : seq.setSubLaneRange(seq.activeTab, laneKind, min, max)
                                 : undefined}
-                              linked={laneKind === 'pitch' && (selectedVariation?.lane.state.pitchBindingMode ?? activePitchBindingMode) !== 'polyrhythmic'}
+                              linked={laneKind === 'pitch' && effectiveSubState?.followTriggerHits === false}
                               {...(laneKind === 'expression' ? {
                                 onCycleRatchet: (step: number) => variationEditableLane
                                   ? updateSelectedVariationTriggerField('ratchet', selectedVariation ? variationHitStep(selectedVariation, step) : step, cycleSequencerRatchet(selectedVariation?.lane.overrides.ratchet?.[0]?.[selectedVariation ? variationHitStep(selectedVariation, step) : step]))
@@ -9156,11 +9048,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                                 onChangePitchMode: (mode) => {
                                   if (variationEditableLane) updateSelectedVariationPitchSettings({ mode });
                                   else setSynthPitchMode(seq.activeTab, mode);
-                                },
-                                pitchBindingMode: selectedVariation?.lane.state.pitchBindingMode ?? activePitchBindingMode,
-                                onChangePitchBindingMode: (mode: PitchBindingMode) => {
-                                  if (variationEditableLane) updateSelectedVariationPitchBinding(mode);
-                                  else setPitchBindingMode(seq.activeTab, mode);
                                 },
                                 onChangePitchRoot: (root) => {
                                   if (variationEditableLane) updateSelectedVariationPitchSettings({ root });
@@ -9175,7 +9062,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                                 pitchDisplayScaleIntervals: selectedPitchDisplayScale,
                                 pitchModeOverride: selectedPitchSettings?.mode,
                                 pitchValuesAreScaleDegrees: variationEditableLane,
-                                hidePitchNoteRange: (selectedVariation?.lane.state.pitchBindingMode ?? activePitchBindingMode) === 'sequence',
+                                hidePitchNoteRange: effectiveSubState?.followTriggerHits === false,
                                 pitchNoteMin: liveSynthNoteMins[seq.activeTab] ?? (state[noteMinKey] as number),
                                 pitchNoteMax: liveSynthNoteMaxs[seq.activeTab] ?? (state[noteMaxKey] as number),
                                 onChangePitchNoteMin: (v: number) => onParamChange(noteMinKey, v),
@@ -9422,7 +9309,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                                 const isPlayhead = inRange && ((variationOverviewPlayheads[row] ?? 0) % Math.max(1, overviewSteps) === step);
                                 const prob = inRange && !printedVariation ? (seqModel.trigger.probability[step] ?? 1.0) : 1.0;
                                 const probPct = Math.round(prob * 100);
-                                const sequenceModeForRow = (pitchBindingModes[row] ?? 'polyrhythmic') === 'sequence';
+                                const sequenceModeForRow = !pitchFollowsHits(row);
                                 const triggerCursorVisibleForRow = showKeyboard
                                   && keyboardInputMode === 'sequence'
                                   && row === seq.activeTab

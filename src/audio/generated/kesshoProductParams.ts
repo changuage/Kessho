@@ -62,7 +62,6 @@ export const KESSHO_PRODUCT_PARAM_IDS = Object.freeze({
   SequencerLaneVelocity: 211,
   SequencerLaneHoldSeconds: 212,
   SequencerLaneSeed: 213,
-  SequencerLanePitchBindingMode: 214,
   SequencerLaneInitialStartDelaySeconds: 215,
   SequencerLaneTempoMultiplier: 216,
   SequencerLaneMorph: 217,
@@ -1100,14 +1099,6 @@ export const KESSHO_PRODUCT_PARAMS = Object.freeze([
     "path": "sequencers.*.lanes.*.seed",
     "type": "uint",
     "id": 213
-  },
-  {
-    "name": "SequencerLanePitchBindingMode",
-    "path": "sequencers.*.lanes.*.pitchBindingMode",
-    "type": "uint",
-    "id": 214,
-    "min": 0,
-    "max": 1
   },
   {
     "name": "SequencerLaneInitialStartDelaySeconds",

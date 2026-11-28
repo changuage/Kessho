@@ -5,12 +5,11 @@ import type { KesshoMidiMessage } from '../native/capacitorMidiRouting';
 import type { ProductLiveNoteEvent } from './product/liveNoteEvents';
 import type { DecodedCoreProductAsset } from './coreProductAssets';
 import type { CoreProductSnapshot } from './coreProductSnapshot';
-import { CORE_PRODUCT_SEQUENCER_IDS, type CoreProductEvent, type CoreProductStepValueField, createCoreProductJourneyEvent, createCoreProductJourneyStateEvent, createCoreProductSequencerDiceEvent, createCoreProductSequencerLaneParamEvent, createCoreProductSequencerPitchSettingEvents, createCoreProductSequencerResetHomeEvent } from './coreProductEvents';
+import { CORE_PRODUCT_SEQUENCER_IDS, type CoreProductEvent, type CoreProductStepValueField, createCoreProductJourneyEvent, createCoreProductJourneyStateEvent, createCoreProductSequencerDiceEvent, createCoreProductSequencerPitchSettingEvents, createCoreProductSequencerResetHomeEvent } from './coreProductEvents';
 import { type CoreProductAnchorWalkerVisualLaneState, type CoreProductOrbitVisualLaneState, type CoreProductTelemetrySnapshot, type CoreProductVisualTelemetrySnapshot } from './coreProductTelemetry';
 import type { RuntimeFallbackClassification } from './CoreProductFallbackDiagnostics';
 import { shouldForwardCoreProductRngDiffs, type SnapshotReloadReason } from './CoreProductRuntimeAdapter';
 import { normalizeClockDivisionValue, type SequencerKind } from './CoreProductHostSequencerAdapter';
-import { normalizeSequencerPitchBindingMode, sequencerPitchBindingModeToProductId } from './sequencerPitchBinding';
 import type { SequencerPitchSettings } from './sequencerPitchSettings';
 import { normalizeSequencerSwing } from './sequencerSwing';
 import { drumVoiceBaseMidiFromIndex } from './drumVoiceMidi';
@@ -50,7 +49,7 @@ import { captureCoreProductSequencerHomeLane } from './product/host/CoreProductS
 import { applyCoreProductSequencerHomeCaptureEvent } from './product/host/CoreProductSequencerHomeCaptureEventBridge';
 import { applyCoreProductSequencerEvolveConfigEvent } from './product/host/CoreProductSequencerEvolveConfigEventBridge';
 import { restoreCoreProductSequencerLaneHome } from './product/host/CoreProductSequencerHomeRestoreBridge';
-import { applyCoreProductSequencerLaneParamSet, patchCoreProductSequencerLaneAdapterParam, patchCoreProductSynthPitchBindingModeFromEvent } from './product/host/CoreProductSequencerLaneParamBridge';
+import { applyCoreProductSequencerLaneParamSet, patchCoreProductSequencerLaneAdapterParam } from './product/host/CoreProductSequencerLaneParamBridge';
 import { CoreProductSequencerVisualBridge } from './product/host/CoreProductSequencerVisualBridge';
 import { auditionCoreProductSynthNote, auditionCoreProductSynthNotes, triggerCoreProductDrumVoice, triggerCoreProductSynthVoice, type CoreProductManualAuditionContext } from './product/host/CoreProductManualAuditionBridge';
 import { applyCoreProductSequencerPitchSettingEvent } from './product/host/CoreProductSequencerPitchSettingEventBridge';
@@ -362,15 +361,6 @@ class CoreProductEngineHost {
   setDrumEuclidClockDivs(divs: unknown[]): void { this.setSequencerEuclidClockDivs('drum', divs); }
   setSynthEuclidSwings(swings: unknown[]): void { this.setSequencerEuclidSwings('synth', swings); }
   setDrumEuclidSwings(swings: unknown[]): void { this.setSequencerEuclidSwings('drum', swings); }
-  setSynthPitchBindingModes(modes: unknown[]): void {
-    const source = Array.isArray(modes) ? modes : [];
-    this.adapterState = {
-      ...this.adapterState,
-      synthPitchBindingModes: Array.from({ length: Math.max(4, Math.min(16, source.length || 4)) }, (_, index) => normalizeSequencerPitchBindingMode(source[index])),
-    };
-    this.syncSynthPitchBindingModes();
-  }
-
   setSynthStepOverrides(overrides: unknown): void {
     const cache = selectCoreProductSequencerCache(this.sequencerCache, 'synth');
     const next = applyCoreProductSynthStepOverrides({
@@ -707,7 +697,6 @@ class CoreProductEngineHost {
     await this.stateApplyCoordinator.replayVariations();
     const events: CoreProductEvent[] = [];
     this.collectSequencerStepToggles(events);
-    this.collectSynthPitchBindingModeEvents(events);
     this.collectSequencerPitchSettingEvents(events);
     this.queuePostSnapshotEvents(events);
   }
@@ -816,12 +805,6 @@ class CoreProductEngineHost {
       }
       if (event.paramId === KESSHO_PRODUCT_PARAM_IDS.SequencerLaneSwing) {
         this.adapterState = patchCoreProductSequencerLaneAdapterParam(this.adapterState, sequencer, laneIndex, 'Swing', normalizeSequencerSwing(event.value, 0));
-        if (this.runtimeReady) this.postRuntimeProductEvent(event);
-        return true;
-      }
-      if (event.paramId === KESSHO_PRODUCT_PARAM_IDS.SequencerLanePitchBindingMode) {
-        if (sequencer !== 'synth') return false;
-        this.adapterState = patchCoreProductSynthPitchBindingModeFromEvent(this.adapterState, laneIndex, event);
         if (this.runtimeReady) this.postRuntimeProductEvent(event);
         return true;
       }
@@ -936,12 +919,6 @@ class CoreProductEngineHost {
     this.collectSequencerStepToggleEvents(events, 'synth', false);
     this.collectSequencerStepToggleEvents(events, 'drum', false);
   }
-  private collectSynthPitchBindingModeEvents(events: CoreProductEvent[]): void {
-    const modes = Array.isArray(this.adapterState.synthPitchBindingModes) ? this.adapterState.synthPitchBindingModes : [];
-    for (let laneIndex = 0; laneIndex < Math.min(16, modes.length); laneIndex += 1) {
-      events.push(createCoreProductSequencerLaneParamEvent('synth', laneIndex, KESSHO_PRODUCT_PARAM_IDS.SequencerLanePitchBindingMode, sequencerPitchBindingModeToProductId(modes[laneIndex])));
-    }
-  }
   private collectSequencerPitchSettingEvents(events: CoreProductEvent[], sequencer?: SequencerKind): void {
     const targets: SequencerKind[] = sequencer ? [sequencer] : ['synth', 'drum'];
     for (const target of targets) {
@@ -950,7 +927,6 @@ class CoreProductEngineHost {
       events.push(...createCoreProductSequencerPitchSettingEvents(target, settings));
     }
   }
-  private syncSynthPitchBindingModes(): void { if (!this.runtimeReady) return; const modes = Array.isArray(this.adapterState.synthPitchBindingModes) ? this.adapterState.synthPitchBindingModes : []; this.postRuntimeProductEvents(Array.from({ length: Math.min(16, modes.length) }, (_, laneIndex) => createCoreProductSequencerLaneParamEvent('synth', laneIndex, KESSHO_PRODUCT_PARAM_IDS.SequencerLanePitchBindingMode, sequencerPitchBindingModeToProductId(modes[laneIndex])))); }
   private postSequencerControlEvent(event: CoreProductEvent): void {
     const post = () => this.postRuntimeProductEvent(event);
     if (this.runtimeReady) {

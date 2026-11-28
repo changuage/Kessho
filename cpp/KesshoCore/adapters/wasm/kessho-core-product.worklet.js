@@ -46,8 +46,8 @@ const EXPECTED_PRODUCT_SCHEMA_HASH = 0xae226b36;
 const PRODUCT_ERROR_ASSET_IN_USE = -16;
 const SEQUENCER_UI_STATE_LANES = 16;
 const SEQUENCER_UI_STATE_STEPS = 64;
-const SEQUENCER_UI_LANE_BYTES = 3296;
-const SEQUENCER_UI_STATE_BYTES = 105508;
+const SEQUENCER_UI_LANE_BYTES = 3300;
+const SEQUENCER_UI_STATE_BYTES = 105636;
 const SEQUENCER_UI_SYNTH_LANES_OFFSET = 36;
 const SEQUENCER_UI_DRUM_LANES_OFFSET =
   SEQUENCER_UI_SYNTH_LANES_OFFSET + SEQUENCER_UI_STATE_LANES * SEQUENCER_UI_LANE_BYTES;
@@ -2143,6 +2143,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       stepValueConfigEnabledMask: this.view.getUint32(ptr + 108, true),
       stepValueConfigSteps: this.readUint32Array(ptr, 112, 9),
       stepValueConfigDirections: this.readUint32Array(ptr, 148, 9),
+      stepValueConfigFollowTriggerHitsMask: this.view.getUint32(ptr + 3296, true),
       expressionRangeSetLow: this.view.getUint32(ptr + 2488, true),
       expressionRangeSetHigh: this.view.getUint32(ptr + 2492, true),
       morphRangeSetLow: this.view.getUint32(ptr + 2496, true),

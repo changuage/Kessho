@@ -473,10 +473,10 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
     result: any;
   }> = [];
   const configs: SequencerStepValueConfig[] = [
-    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward },
-    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.expression, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward },
-    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.morph, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward },
-    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.distance, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward },
+    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: true },
+    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.expression, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: true },
+    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.morph, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: true },
+    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.distance, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: true },
   ];
   const valueOverrides = [0, 1, 2, 3].map((step) => ({
     step,
@@ -803,7 +803,7 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
   };
   const synthCache = selectCoreProductSequencerCache(cache, 'synth');
   synthCache.values[0] = [{ field: CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, step: 0, value: 74 }];
-  synthCache.configs[0] = [{ field: CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, steps: 1, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward }];
+  synthCache.configs[0] = [{ field: CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, steps: 1, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: true }];
 
   const result = evolveCoreProductSequencerLaneWithSharedModel({
     state,
@@ -949,6 +949,7 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
       field: CORE_PRODUCT_STEP_VALUE_FIELDS.expression,
       steps: 3,
       direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.reverse,
+      followTriggerHits: true,
     }],
     swing: 0.2,
   };
@@ -980,7 +981,7 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
 	  );
 	  assert.deepEqual(
 	    (synthPayload.subLaneStates as any).expression,
-	    { enabled: true, steps: 3, direction: 'reverse', valueMode: 'range', rangeMin: 0.25, rangeMax: 0.85 },
+	    { enabled: true, steps: 3, direction: 'reverse', followTriggerHits: true, valueMode: 'range', rangeMin: 0.25, rangeMax: 0.85 },
     'synth reset-home payload should restore expression as range mode, not sequence mode',
   );
 
@@ -1012,7 +1013,7 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
 	  );
 	  assert.deepEqual(
 	    (drumPayload.subLaneStates as any).expression,
-	    { enabled: true, steps: 3, direction: 'reverse', valueMode: 'range', rangeMin: 0.25, rangeMax: 0.85 },
+	    { enabled: true, steps: 3, direction: 'reverse', followTriggerHits: true, valueMode: 'range', rangeMin: 0.25, rangeMax: 0.85 },
     'drum reset-home payload should restore expression as range mode, not sequence mode',
   );
 }

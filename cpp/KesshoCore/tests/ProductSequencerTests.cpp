@@ -6514,23 +6514,23 @@ int main() {
   require(events[0].morph >= 0.59f && events[0].morph <= 0.61f, "step morph override did not affect event morph");
   require(events[0].distance >= 0.69f && events[0].distance <= 0.71f, "step distance override did not affect event distance");
 
-  auto setup_pitch_binding_fixture = [&]() {
+  auto setup_pitch_advance_fixture = [&]() {
     kessho_product_reset(engine);
     snapshot = makeSnapshot();
     snapshot.drum_euclid.lane_count = 0;
     snapshot.synth_euclid.lanes[0].step_count = 4;
     snapshot.synth_euclid.lanes[0].fill_count = 2;
     snapshot.synth_euclid.lanes[0].manual_step_mask_low = (1u << 0u) | (1u << 2u);
-    require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK, "pitch binding snapshot load failed");
+    require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK, "pitch advance snapshot load failed");
     enqueueSequencerStep(engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE >> KESSHO_PRODUCT_STEP_FIELD_SHIFT, KESSHO_PRODUCT_STEP_FIELD_SUBLANE_CONFIG, 1.0f, 4.0f, static_cast<float>(KESSHO_PRODUCT_SUBLANE_DIRECTION_FORWARD));
     enqueueSequencerStep(engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, 0u, KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE, 60.0f);
     enqueueSequencerStep(engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, 1u, KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE, 61.0f);
     enqueueSequencerStep(engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, 2u, KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE, 72.0f);
     enqueueSequencerStep(engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, 3u, KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE, 73.0f);
   };
-  setup_pitch_binding_fixture();
+  setup_pitch_advance_fixture();
   event_count = kessho_product_debug_render_events(engine, events, 16, 24000);
-  require(event_count >= 2, "pitch binding fixture should emit two events");
+  require(event_count >= 2, "pitch advance fixture should emit two events");
   require(std::fabs(events[0].midi_note - 60.0f) < 0.001f, "hit-bound pitch should start at first sub-lane note");
   require(std::fabs(events[1].midi_note - 61.0f) < 0.001f, "hit-bound pitch should advance by emitted hit count");
 
@@ -6573,14 +6573,19 @@ int main() {
   event_count = kessho_product_debug_render_events(engine, events, 16, 512);
   require(event_count == 0, "removed Harmony morph voices must not enqueue a clamped MIDI 0 note");
 
-  setup_pitch_binding_fixture();
-  KesshoProductEvent pitch_binding_mode{};
-  pitch_binding_mode.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_SEQUENCER_LANE;
-  pitch_binding_mode.target_id = KESSHO_PRODUCT_SEQUENCER_SYNTH;
-  pitch_binding_mode.index = 0;
-  pitch_binding_mode.param_id = KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_PITCH_BINDING_MODE_ID;
-  pitch_binding_mode.value = 1.0f;
-  require(kessho_product_enqueue_event(engine, &pitch_binding_mode) == KESSHO_PRODUCT_OK, "pitch binding mode enqueue failed");
+  setup_pitch_advance_fixture();
+  // Advance Steps is a property of the sub-lane config itself (value4 = 1).
+  enqueueSequencerStep(
+      engine,
+      KESSHO_PRODUCT_SEQUENCER_SYNTH,
+      0u,
+      KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE >> KESSHO_PRODUCT_STEP_FIELD_SHIFT,
+      KESSHO_PRODUCT_STEP_FIELD_SUBLANE_CONFIG,
+      1.0f,
+      4.0f,
+      static_cast<float>(KESSHO_PRODUCT_SUBLANE_DIRECTION_FORWARD),
+      0u,
+      1.0f);
   event_count = kessho_product_debug_render_events(engine, events, 16, 24000);
   require(event_count >= 2, "sequence-bound pitch fixture should emit two events");
   require(std::fabs(events[0].midi_note - 60.0f) < 0.001f, "sequence-bound pitch should read trigger step zero");
@@ -6592,13 +6597,6 @@ int main() {
   snapshot.synth_euclid.lanes[0].step_count = 4;
   snapshot.synth_euclid.lanes[0].fill_count = 4;
   require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK, "synth emitted-hit sub-lane snapshot load failed");
-  KesshoProductEvent emitted_hit_pitch_binding_mode{};
-  emitted_hit_pitch_binding_mode.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_SEQUENCER_LANE;
-  emitted_hit_pitch_binding_mode.target_id = KESSHO_PRODUCT_SEQUENCER_SYNTH;
-  emitted_hit_pitch_binding_mode.index = 0;
-  emitted_hit_pitch_binding_mode.param_id = KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_PITCH_BINDING_MODE_ID;
-  emitted_hit_pitch_binding_mode.value = 0.0f;
-  require(kessho_product_enqueue_event(engine, &emitted_hit_pitch_binding_mode) == KESSHO_PRODUCT_OK, "emitted-hit pitch binding mode enqueue failed");
   enqueueSequencerStep(
       engine,
       KESSHO_PRODUCT_SEQUENCER_SYNTH,
@@ -6665,6 +6663,83 @@ int main() {
     }
   }
   require(synth_step_two_events == 3u, "synth ratchet sub-lane should skip suppressed trigger phases");
+
+  // Probability owns its own length, direction and advance (lane-level path).
+  // Eight hit steps, probability length 2 with slot 1 silenced.
+  auto lane_probability_step_ids = [&](float advance_steps) {
+    kessho_product_reset(engine);
+    snapshot = makeSnapshot();
+    snapshot.drum_euclid.lane_count = 0;
+    snapshot.synth_euclid.lanes[0].step_count = 4;
+    snapshot.synth_euclid.lanes[0].fill_count = 4;
+    require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK, "lane probability sub-lane snapshot load failed");
+    enqueueSequencerStep(
+        engine,
+        KESSHO_PRODUCT_SEQUENCER_SYNTH,
+        0u,
+        KESSHO_PRODUCT_STEP_FIELD_PROBABILITY >> KESSHO_PRODUCT_STEP_FIELD_SHIFT,
+        KESSHO_PRODUCT_STEP_FIELD_SUBLANE_CONFIG,
+        1.0f,
+        2.0f,
+        static_cast<float>(KESSHO_PRODUCT_SUBLANE_DIRECTION_FORWARD),
+        0u,
+        advance_steps);
+    enqueue_step_value(1, KESSHO_PRODUCT_STEP_FIELD_PROBABILITY, 0.0f);
+    const int32_t count = kessho_product_debug_render_events(engine, events, 32, 24000);
+    std::vector<uint32_t> ids;
+    for (int32_t i = 0; i < count; ++i) ids.push_back(events[i].step_id);
+    return ids;
+  };
+  const std::vector<uint32_t> probability_follow_hits = lane_probability_step_ids(0.0f);
+  const std::vector<uint32_t> probability_follow_steps = lane_probability_step_ids(1.0f);
+  require(probability_follow_hits == std::vector<uint32_t>({0u}),
+      "lane-level probability following hits should stay on its silenced slot once reached");
+  require(probability_follow_steps == std::vector<uint32_t>({0u, 2u}),
+      "lane-level probability advancing by steps should index trigger step modulo its own length");
+
+  // Variation path: probability owns its own length (3 against 8 trigger steps).
+  auto variation_probability_step_ids = [&](uint32_t probability_length, bool follow_hits) {
+    KesshoProductEngine* variation_engine = kessho_product_create(48000.0, 4096u, 0u);
+    KesshoProductSnapshotV2 variation_snapshot = makeSnapshot();
+    variation_snapshot.drum_euclid.lane_count = 0u;
+    require(kessho_product_load_snapshot_v2(variation_engine, &variation_snapshot, sizeof(variation_snapshot)) == KESSHO_PRODUCT_OK,
+        "variation probability snapshot load failed");
+    KesshoProductSequencerVariationBank bank{};
+    bank.enabled = 1u;
+    bank.chain_length = 1u;
+    auto& phrase = bank.variations[0];
+    phrase.step_count = 8u;
+    phrase.sublane_steps[kNotesSublane] = phrase.step_count;
+    phrase.clock_division = 16u;
+    phrase.trigger_mask = 0xffu;
+    phrase.probability_mask = 7u;
+    phrase.probability[0] = 1.0f;
+    phrase.probability[1] = 0.0f;
+    phrase.probability[2] = 1.0f;
+    phrase.sublane_enabled_mask = 1u << 1u;
+    phrase.sublane_steps[1] = probability_length;
+    phrase.sublane_follow_trigger_hits_mask = follow_hits ? (1u << 1u) : 0u;
+    for (uint32_t step = 0u; step < phrase.step_count; ++step) {
+      phrase.cells[step].kind = KESSHO_PRODUCT_SEQUENCER_NOTES_CELL_HARMONY;
+      phrase.cells[step].note_count = 1u;
+      phrase.cells[step].notes[0].midi = 0.0f;
+      phrase.cells[step].notes[0].velocity = 0.8f;
+    }
+    require(kessho_product_set_sequencer_variation_bank(
+        variation_engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, &bank) == KESSHO_PRODUCT_OK,
+        "variation probability bank failed");
+    std::vector<uint32_t> ids;
+    for (const auto& event : renderEventsInBlocks(variation_engine, 64u, 6000u * 8u)) {
+      ids.push_back(event.event.step_id);
+    }
+    kessho_product_destroy(variation_engine);
+    return ids;
+  };
+  require(variation_probability_step_ids(3u, false) == std::vector<uint32_t>({0u, 2u, 3u, 5u, 6u}),
+      "variation probability should index trigger step modulo its own length (3 against 8)");
+  // Default-migrated lane: length = trigger steps, forward, advance Steps reproduces trigger-step indexing.
+  require(variation_probability_step_ids(8u, false) == std::vector<uint32_t>({0u, 2u, 3u, 4u, 5u, 6u, 7u}),
+      "default-migrated probability lane should index exactly like the trigger step");
 
   kessho_product_reset(engine);
   snapshot = makeSnapshot();

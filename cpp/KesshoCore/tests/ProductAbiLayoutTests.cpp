@@ -28,8 +28,8 @@ int main() {
   static_assert(sizeof(KesshoProductGranularVisualEvent) == 32, "granular visual event ABI size changed");
   static_assert(sizeof(KesshoProductCaptureClock) == 32, "capture clock ABI size changed");
   static_assert(sizeof(KesshoProductTelemetry) == 14912, "product telemetry ABI size changed");
-  static_assert(sizeof(KesshoProductSequencerLaneUiState) == 3296, "sequencer UI lane state ABI size changed");
-  static_assert(sizeof(KesshoProductSequencerUiState) == 105508, "sequencer UI state ABI size changed");
+  static_assert(sizeof(KesshoProductSequencerLaneUiState) == 3300, "sequencer UI lane state ABI size changed");
+  static_assert(sizeof(KesshoProductSequencerUiState) == 105636, "sequencer UI state ABI size changed");
 
   require(offsetof(KesshoProductSnapshotV2, schema_hash) == 4, "snapshot schema hash offset changed");
   require(offsetof(KesshoProductSnapshotV2, sources) == 14548, "snapshot sources offset changed");
@@ -224,6 +224,9 @@ int main() {
   require(
       offsetof(KesshoProductSequencerLaneUiState, note_range_max) == 3292,
       "sequencer UI lane note-range max offset changed");
+  require(
+      offsetof(KesshoProductSequencerLaneUiState, step_value_config_follow_trigger_hits_mask) == 3296,
+      "sequencer UI lane sub-lane follow mask offset changed");
   require(
       offsetof(KesshoProductSequencerUiState, synth_lanes) == 36,
       "sequencer UI synth lanes offset changed");

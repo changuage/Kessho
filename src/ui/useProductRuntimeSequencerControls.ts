@@ -2,7 +2,6 @@ import { useCallback, type MutableRefObject } from 'react';
 import {
   createCoreProductSequencerClockDivisionEvents,
   createCoreProductSequencerDiceEvent,
-  createCoreProductSequencerPitchBindingModeEvents,
   createCoreProductSequencerPitchSettingEvents,
   createCoreProductSequencerResetHomeEvent,
   createCoreProductSequencerSwingEvents,
@@ -49,7 +48,6 @@ type ProductRuntimeSequencerControls = {
   setProductSynthSubLaneEnabled: (states: Record<string, boolean>[]) => void;
   setProductDrumPitchSettings: (settings: readonly unknown[]) => void;
   setProductSynthPitchSettings: (settings: readonly unknown[]) => void;
-  setProductSynthPitchBindingModes: (modes: readonly unknown[]) => void;
   setProductDrumStepOverrides: (
     overrides: unknown,
     subLaneStates?: readonly (SequencerSubLaneConfigState | null | undefined)[],
@@ -260,18 +258,6 @@ export function useProductRuntimeSequencerControls({
     );
   }, [productRuntimeActive, stateRef]);
 
-  const setProductSynthPitchBindingModes = useCallback((modes: readonly unknown[]): void => {
-    if (!productRuntimeActive) {
-      runReferenceSequencerAction((adapter) => adapter.setSynthPitchBindingModes(modes));
-      return;
-    }
-    commitCoreProductSequencerEvents(
-      stateRef,
-      sequencerPatch('synthPitchBindingModes', modes),
-      createCoreProductSequencerPitchBindingModeEvents(modes),
-    );
-  }, [productRuntimeActive, stateRef]);
-
   const setProductDrumStepOverrides = useCallback((
     overrides: unknown,
     subLaneStates?: readonly (SequencerSubLaneConfigState | null | undefined)[],
@@ -292,7 +278,7 @@ export function useProductRuntimeSequencerControls({
     subLaneStates?: readonly (SequencerSubLaneConfigState | null | undefined)[],
   ): void => {
     if (!productRuntimeActive) {
-      runReferenceSequencerAction((adapter) => adapter.setSynthStepOverrides(overrides));
+      runReferenceSequencerAction((adapter) => adapter.setSynthStepOverrides(overrides, subLaneStates));
       return;
     }
     commitCoreProductSequencerEvents(
@@ -433,7 +419,6 @@ export function useProductRuntimeSequencerControls({
     setProductSynthSubLaneEnabled,
     setProductDrumPitchSettings,
     setProductSynthPitchSettings,
-    setProductSynthPitchBindingModes,
     setProductDrumStepOverrides,
     setProductSynthStepOverrides,
     setProductSequencerPresetHomeSnapshots,

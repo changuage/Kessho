@@ -12,6 +12,9 @@ import {
 } from '../CoreProductHostSequencerAdapter';
 
 const SUB_LANE_FIELDS: ReadonlyArray<readonly [string, CoreProductStepValueField]> = Object.freeze([
+  ['probability', CORE_PRODUCT_STEP_VALUE_FIELDS.probability],
+  ['ratchet', CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet],
+  ['trigCondition', CORE_PRODUCT_STEP_VALUE_FIELDS.trigCondition],
   ['pitch', CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote],
   ['expression', CORE_PRODUCT_STEP_VALUE_FIELDS.expression],
   ['morph', CORE_PRODUCT_STEP_VALUE_FIELDS.morph],
@@ -34,6 +37,7 @@ export function createCoreProductSequencerSubLaneEnabledEvents(
         field,
         1,
         CORE_PRODUCT_SUBLANE_DIRECTIONS.forward,
+        true,
         state[key] === true,
         CORE_PRODUCT_STEP_TOGGLE_FLAGS.subLaneEnabledState,
       ));

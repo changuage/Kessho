@@ -63,7 +63,6 @@ export function useCloudSharedPresetRuntimeSurface({
       synthSubLaneStates: wrappedData?.synthSubLaneStates,
       drumPitchSettings: wrappedData?.drumPitchSettings,
       synthPitchSettings: wrappedData?.synthPitchSettings,
-      synthPitchBindingModes: wrappedData?.synthPitchBindingModes,
       drumScatterState: wrappedData?.drumScatterState,
     };
   }, []);

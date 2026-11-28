@@ -85,5 +85,6 @@ function inferCoreProductHomeConfigs(values: { step: number; field: CoreProductS
     field,
     steps: Math.max(1, Math.min(64, maxStep + 1)),
     direction,
+    followTriggerHits: true,
   }));
 }

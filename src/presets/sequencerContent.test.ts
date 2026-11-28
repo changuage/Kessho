@@ -25,7 +25,7 @@ function metadataFixture(): PresetVersionMetadata {
       expressionDirection: ['forward', null, null, null],
     },
     synthSubLaneStates: [{
-      pitch: { enabled: true, steps: 4, direction: 'reverse', valueMode: 'sequence' },
+      pitch: { enabled: true, steps: 4, direction: 'reverse', valueMode: 'sequence', followTriggerHits: false },
       expression: { enabled: true, steps: 2, direction: 'forward', valueMode: 'sequence' },
       morph: { enabled: false, steps: 4, direction: 'forward', valueMode: 'sequence' },
     }],
@@ -38,7 +38,6 @@ function metadataFixture(): PresetVersionMetadata {
       { mode: 'semitones', root: 60, scale: 'Major' },
       { mode: 'semitones', root: 60, scale: 'Major' },
     ],
-    synthPitchBindingModes: ['sequence', 'polyrhythmic', 'polyrhythmic', 'polyrhythmic'],
   };
 }
 
@@ -203,3 +202,43 @@ assert.deepStrictEqual(
 );
 
 console.log('preset sequencer component regression passed');
+
+// A Probability lane keeps its own steps, direction, Hits and values through save and load.
+(() => {
+  const probability = [1, 0.5, 0.25, 0.75, 1, 0.1, 0.2, 0.3];
+  const metadata: PresetVersionMetadata = {
+    synthStepOverrides: { triggerToggles: [[]], probability: [probability, null, null, null] } as never,
+    synthSubLaneStates: [{
+      probability: { enabled: true, steps: 5, direction: 'reverse', followTriggerHits: true },
+    }],
+  };
+  const state = { synthEuclid1Steps: 8, synthEuclid1Hits: 3, synthEuclid1Preset: 'custom' };
+  const group = buildSequencerContentGroup({ state, metadata, kind: 'synth', laneIndex: 0 });
+  const trigger = group.components.find((component) => component.componentSlot === 'trigger')!;
+  assert.equal('probability' in trigger.content, false, 'the trigger component no longer carries lane values');
+  const component = group.components.find((candidate) => candidate.componentSlot === 'probability');
+  assert.ok(component);
+  assert.deepEqual(component.content.values, probability.slice(0, 5), 'values are trimmed to the lane length, not the trigger length');
+  const applied = applySequencerContentComponents({ state: {}, metadata: {}, kind: 'synth', laneIndex: 0, components: group.components });
+  const lane = applied.metadata.synthSubLaneStates![0]!.probability!;
+  assert.deepEqual(
+    { enabled: lane.enabled, steps: lane.steps, direction: lane.direction, followTriggerHits: lane.followTriggerHits },
+    { enabled: true, steps: 5, direction: 'reverse', followTriggerHits: true },
+  );
+  assert.deepEqual(applied.metadata.synthStepOverrides!.probability![0], probability.slice(0, 5));
+})();
+
+// A legacy preset with Probability, Ratchet and trig conditions on the trigger component still loads.
+(() => {
+  const legacyTrigger = {
+    componentSlot: 'trigger' as const,
+    contentType: 'sequencerTrigger' as const,
+    content: { generatorPreset: 'custom', steps: 8, hits: 3, rotation: 0, baseProbability: 1, probability: [1, 0.5], ratchet: [2, 1], trigCondition: [[1, 2], [1, 1]] },
+  };
+  const applied = applySequencerContentComponents({ state: {}, metadata: {}, kind: 'synth', laneIndex: 0, components: [legacyTrigger] });
+  const lane = applied.metadata.synthSubLaneStates![0]!;
+  assert.deepEqual(applied.metadata.synthStepOverrides!.probability![0], [1, 0.5]);
+  assert.deepEqual(lane.probability, { enabled: true, steps: 8, direction: 'forward', followTriggerHits: false });
+  assert.deepEqual(lane.trigCondition, { enabled: true, steps: 8, direction: 'forward', followTriggerHits: false });
+  assert.equal(lane.ratchet!.enabled, false, 'Ratchet was gated by the Expression lane, which this preset does not enable');
+})();

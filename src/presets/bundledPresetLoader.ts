@@ -1,7 +1,8 @@
 import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
-import type { ClockDivision, PitchBindingMode } from '../audio/drumSeqTypes';
+import type { ClockDivision } from '../audio/drumSeqTypes';
 import {
   type SerializedStepOverrides,
+  type SerializedSubLaneState,
   type SliderMode,
   type SliderState,
 } from '../ui/state';
@@ -13,8 +14,6 @@ import type { RoutingMuteGroupsState } from '../ui/routing/routingMuteGroups';
 import type {
   EvolveConfig,
   PitchSettings,
-  SubLaneKind,
-  SubLaneState,
 } from '../ui/sequencer/useEuclideanSequencer';
 import type { SavedPresetSource } from './savedPresetSource';
 import type { PresetPoolMetadata, PresetVersionMetadata } from './types';
@@ -67,11 +66,10 @@ export interface BundledSavedPreset {
   synthSwings?: number[];
   drumLinked?: boolean[];
   synthLinked?: boolean[];
-  drumSubLaneStates?: Record<SubLaneKind, SubLaneState>[];
-  synthSubLaneStates?: Record<SubLaneKind, SubLaneState>[];
+  drumSubLaneStates?: Record<string, SerializedSubLaneState>[];
+  synthSubLaneStates?: Record<string, SerializedSubLaneState>[];
   drumPitchSettings?: PitchSettings[];
   synthPitchSettings?: PitchSettings[];
-  synthPitchBindingModes?: PitchBindingMode[];
   synthSequenceVariationBanks?: SynthSequenceVariationBanks;
   drumScatterState?: SerializedSeqScatterState;
   presetPool?: PresetPoolMetadata;

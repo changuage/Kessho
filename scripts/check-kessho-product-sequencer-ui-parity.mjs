@@ -903,25 +903,6 @@ async function visiblePitchModeSelects(page) {
   return editor.locator('.seq-lane-pitch select.seq-pitch-mode:visible');
 }
 
-async function waitForVisiblePitchModeSelects(page, minimumCount, context) {
-  const selects = await visiblePitchModeSelects(page);
-  let count = await selects.count();
-  for (let attempt = 0; attempt < 20 && count < minimumCount; attempt += 1) {
-    await page.waitForTimeout(100);
-    count = await selects.count();
-  }
-  assert(count >= minimumCount, `${context}: expected at least ${minimumCount} visible pitch mode selectors, got ${count}`);
-  return selects;
-}
-
-async function setPitchBindingMode(page, mode) {
-  const selects = await waitForVisiblePitchModeSelects(page, 2, 'Pitch binding mode');
-  const select = selects.nth(1);
-  await select.selectOption(mode, { timeout: 5000 });
-  await page.waitForTimeout(450);
-  assert(await select.inputValue({ timeout: 5000 }) === mode, `Pitch binding mode did not reach ${mode}`);
-}
-
 async function setPitchScale(page, scale) {
   const select = page.locator('.seq-lane-editor-wrap:visible select.seq-pitch-scale').first();
   await select.waitFor({ timeout: 5000 });
@@ -1002,7 +983,6 @@ async function readPitchSubLaneEditorState(page) {
   await ensurePitchSparklineEnabled(page);
   const modeSelects = await visiblePitchModeSelects(page);
   const mode = await modeSelects.first().inputValue();
-  const bindingMode = (await modeSelects.count()) >= 2 ? await modeSelects.nth(1).inputValue() : undefined;
   const scaleSelect = page.locator('.seq-lane-editor-wrap:visible .seq-lane-pitch select.seq-pitch-scale').first();
   const scale = (await scaleSelect.count()) > 0 ? await scaleSelect.inputValue() : undefined;
   const steps = await editorSteps(page);
@@ -1024,7 +1004,6 @@ async function readPitchSubLaneEditorState(page) {
     steps,
     direction,
     mode,
-    bindingMode,
     root,
     scale,
     noteMinLabel: noteRangeLabels[0],
@@ -1060,9 +1039,6 @@ function assertPitchSubLaneState(actual, expected, context) {
   assert(actual.badgeSteps === String(expected.steps), `${context}: pitch badge did not show ${expected.steps}, got ${actual.badgeSteps}`);
   assert(actual.direction === expected.direction, `${context}: expected pitch direction ${expected.direction}, got ${actual.direction}`);
   assert(actual.mode === expected.mode, `${context}: expected pitch mode ${expected.mode}, got ${actual.mode}`);
-  if (expected.bindingMode) {
-    assert(actual.bindingMode === expected.bindingMode, `${context}: expected pitch binding ${expected.bindingMode}, got ${actual.bindingMode}`);
-  }
   if (expected.root !== undefined) {
     assert(actual.root === expected.root, `${context}: expected pitch root ${expected.root}, got ${actual.root}`);
   }
@@ -1096,7 +1072,6 @@ async function setRangeSubLaneState(page, lane, options) {
 
 async function setPitchSubLaneState(page, engineMode, tab, options) {
   await ensurePitchSparklineEnabled(page);
-  if (tab === 'synth') await setPitchBindingMode(page, 'polyrhythmic');
   await setPitchSubLaneMode(page, options.mode);
   await setEditorSteps(page, options.steps);
   await setEditorDirection(page, options.direction);
@@ -1105,7 +1080,6 @@ async function setPitchSubLaneState(page, engineMode, tab, options) {
   if (options.mode === 'noteRange' && options.noteMin !== undefined && options.noteMax !== undefined) {
     await setPitchNoteRange(page, options.noteMin, options.noteMax, engineMode, tab);
   }
-  if (tab === 'synth' && options.bindingMode) await setPitchBindingMode(page, options.bindingMode);
   await page.waitForTimeout(350);
 }
 
@@ -1251,7 +1225,6 @@ async function prepareSubLaneCursorAnimationProof(page, engineMode, tab) {
     root: 60,
     scale: 'Major',
     scaleQuantize: false,
-    ...(tab === 'synth' ? { bindingMode: 'polyrhythmic' } : {}),
   });
   for (const lane of RANGE_SUB_LANES) {
     await setRangeSubLaneState(page, lane, {
@@ -1708,13 +1681,11 @@ async function proofSequencePresetRoundTrip(page, engineMode, tab) {
     mode: 'semitones',
     root: 57,
     scale: 'Minor',
-    ...(tab === 'synth' ? { bindingMode: 'polyrhythmic' } : {}),
   };
   const changedPitchState = {
     steps: changedPitchSteps,
     direction: '\u2192',
     mode: 'notes',
-    ...(tab === 'synth' ? { bindingMode: 'linked' } : {}),
   };
   const savedEvolveState = {
     everyBars: 4,
@@ -2037,43 +2008,13 @@ async function ensureDrumLinkedBadges(page, engineMode = 'sequencer') {
   return { expectedHits, badgeSteps };
 }
 
-async function ensureSynthLinkedPitchBadge(page, engineMode = 'sequencer') {
-  const expectedHits = await expectedVisibleHits(page);
-  const pitchStrip = sparkStrip(page, pitchSubLaneSparkIndex());
-  await pitchStrip.waitFor({ timeout: 10000 });
-  if (String(await pitchStrip.getAttribute('class')).includes('disabled')) {
-    await pitchStrip.locator('.seq-spark-badge').click({ timeout: 5000 });
-    await page.waitForTimeout(250);
-  }
-  if (!String(await pitchStrip.getAttribute('class')).includes('expanded')) {
-    await pitchStrip.click({ timeout: 5000 });
-    await page.waitForTimeout(250);
-  }
-  const selects = await waitForVisiblePitchModeSelects(page, 2, 'Synth linked pitch badge');
-  const changed = await selects.evaluateAll((nodes) => {
-    const binding = nodes.find((select) =>
-      Array.from(select.options).some((option) => option.value === 'linked')
-    );
-    if (!binding) return false;
-    binding.value = 'linked';
-    binding.dispatchEvent(new Event('change', { bubbles: true }));
-    return true;
-  });
-  assert(changed, 'Synth pitch binding mode selector with Linked option was not found');
-  await page.waitForTimeout(450);
-  const badgeSteps = await assertLinkedBadgeSteps(page, 1, expectedHits, engineMode, 'synth', 'synth pitch');
-  return { expectedHits, badgeSteps };
-}
-
 async function proofLinkedHitCountBadgeTracksHits(page, engineMode, tab) {
   await setTriggerStepsViaKeyboard(page, 12, engineMode, tab);
-  const initial = tab === 'drums'
-    ? await ensureDrumLinkedBadges(page, engineMode)
-    : await ensureSynthLinkedPitchBadge(page, engineMode);
+  const initial = await ensureDrumLinkedBadges(page, engineMode);
   const initialHits = await readTriggerControlNumber(page, 1);
   const firstHits = initialHits === 4 ? 6 : 4;
   const secondHits = firstHits === 6 ? 3 : 6;
-  const badgeCount = tab === 'drums' ? 4 : 1;
+  const badgeCount = 4;
 
   await setTriggerControlViaDrag(page, 1, firstHits, engineMode, tab, 'linked trigger hits');
   await page.waitForTimeout(450);
@@ -2099,9 +2040,8 @@ async function proofLinkedHitCountBadgeTracksHits(page, engineMode, tab) {
 
 async function proofLinkedHitCountBadgeTracksTriggerToggle(page, engineMode, tab) {
   await setTriggerStepsViaKeyboard(page, 12, engineMode, tab);
-  if (tab === 'drums') await ensureDrumLinkedBadges(page, engineMode);
-  else await ensureSynthLinkedPitchBadge(page, engineMode);
-  const badgeCount = tab === 'drums' ? 4 : 1;
+  await ensureDrumLinkedBadges(page, engineMode);
+  const badgeCount = 4;
   const beforeHits = await expectedVisibleHits(page);
   const beforeBadges = await assertLinkedBadgeSteps(page, badgeCount, beforeHits, engineMode, tab, 'before keyboard toggle');
   const pattern = await triggerPatternState(page);
@@ -2138,42 +2078,19 @@ async function proofLinkedHitCountBadgeTracksTriggerToggle(page, engineMode, tab
 async function proofLinkedSequencePresetRoundTrip(page, engineMode, tab) {
   const presetName = `__sequencer_audit_${engineMode}_${tab}_linked`;
   await setTriggerStepsViaKeyboard(page, 12, engineMode, tab);
-  if (tab === 'drums') {
-    const before = await ensureDrumLinkedBadges(page, engineMode);
-    await saveActiveSequencePreset(page, presetName);
-    await setDrumLinkedState(page, false, engineMode);
-    await loadActiveSequencePreset(page, presetName);
-    const restoredLinked = await readDrumLinkedState(page);
-    assert(restoredLinked === true, `${engineMode}/drums: linked sequence preset did not restore drum link state`);
-    const restoredHits = await expectedVisibleHits(page);
-    const restoredBadges = await assertLinkedBadgeSteps(page, 4, restoredHits, engineMode, tab, 'loaded linked sequence preset');
-    return {
-      presetName,
-      beforeHits: before.expectedHits,
-      beforeBadges: before.badgeSteps,
-      restoredLinked,
-      restoredHits,
-      restoredBadges,
-    };
-  }
-
-  const before = await ensureSynthLinkedPitchBadge(page, engineMode);
+  const before = await ensureDrumLinkedBadges(page, engineMode);
   await saveActiveSequencePreset(page, presetName);
-  await ensurePitchSparklineEnabled(page);
-  await setPitchBindingMode(page, 'polyrhythmic');
-  const changed = await readPitchSubLaneEditorState(page);
-  assert(changed.bindingMode === 'polyrhythmic', `${engineMode}/synth: pitch binding did not change before linked preset load`);
+  await setDrumLinkedState(page, false, engineMode);
   await loadActiveSequencePreset(page, presetName);
-  const restored = await readPitchSubLaneEditorState(page);
-  assert(restored.bindingMode === 'linked', `${engineMode}/synth: linked sequence preset did not restore pitch binding`);
+  const restoredLinked = await readDrumLinkedState(page);
+  assert(restoredLinked === true, `${engineMode}/drums: linked sequence preset did not restore drum link state`);
   const restoredHits = await expectedVisibleHits(page);
-  const restoredBadges = await assertLinkedBadgeSteps(page, 1, restoredHits, engineMode, tab, 'loaded linked pitch preset');
+  const restoredBadges = await assertLinkedBadgeSteps(page, 4, restoredHits, engineMode, tab, 'loaded linked sequence preset');
   return {
     presetName,
     beforeHits: before.expectedHits,
     beforeBadges: before.badgeSteps,
-    changedBinding: changed.bindingMode,
-    restoredBinding: restored.bindingMode,
+    restoredLinked,
     restoredHits,
     restoredBadges,
   };
@@ -2187,7 +2104,6 @@ async function proofSynthNoteRangeSequencePresetRoundTrip(page, engineMode) {
     mode: 'noteRange',
     noteMin: 48,
     noteMax: 67,
-    bindingMode: 'polyrhythmic',
   };
   const changedPitchState = {
     steps: 5,
@@ -2195,7 +2111,6 @@ async function proofSynthNoteRangeSequencePresetRoundTrip(page, engineMode) {
     mode: 'noteRange',
     noteMin: 72,
     noteMax: 84,
-    bindingMode: 'polyrhythmic',
   };
 
   await setPitchSubLaneState(page, engineMode, 'synth', savedPitchState);
@@ -2238,7 +2153,6 @@ async function proofSequencePresetStepValueRoundTrip(page, engineMode, tab) {
     mode: 'semitones',
     root: 60,
     scale: 'Major',
-    ...(tab === 'synth' ? { bindingMode: 'polyrhythmic' } : {}),
   };
   const expressionState = {
     steps: 4,
@@ -2643,11 +2557,12 @@ async function proofRuntime(browser, baseUrl, engineMode, tab) {
     markStep('euclidean controls');
     const euclideanPatternControls = await proofEuclideanTriggerPatternControls(page, engineMode, tab);
     markStep('linked hit badge');
-    const linkedHitCountBadge = await proofLinkedHitCountBadgeTracksHits(page, engineMode, tab);
+    // Link is a Drums-only concept; Synth pitch no longer has a linked binding (it is Advance).
+    const linkedHitCountBadge = tab === 'drums' ? await proofLinkedHitCountBadgeTracksHits(page, engineMode, tab) : null;
     markStep('linked trigger badge');
-    const linkedTriggerToggleBadge = await proofLinkedHitCountBadgeTracksTriggerToggle(page, engineMode, tab);
+    const linkedTriggerToggleBadge = tab === 'drums' ? await proofLinkedHitCountBadgeTracksTriggerToggle(page, engineMode, tab) : null;
     markStep('linked sequence preset round trip');
-    const linkedSequencePresetRoundTrip = await proofLinkedSequencePresetRoundTrip(page, engineMode, tab);
+    const linkedSequencePresetRoundTrip = tab === 'drums' ? await proofLinkedSequencePresetRoundTrip(page, engineMode, tab) : null;
     markStep('synth note range sequence preset round trip');
     const synthNoteRangeSequencePresetRoundTrip = tab === 'synth'
       ? await proofSynthNoteRangeSequencePresetRoundTrip(page, engineMode)

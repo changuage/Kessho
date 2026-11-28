@@ -191,6 +191,9 @@ constexpr uint32_t kAnchorWalkerVisualFlagWalking = 1u << 4u;
     if (lane.step_value_configs[i].enabled) {
       out.step_value_config_enabled_mask |= 1u << i;
     }
+    if (lane.step_value_configs[i].follow_trigger_hits) {
+      out.step_value_config_follow_trigger_hits_mask |= 1u << i;
+    }
     out.step_value_config_steps[i] = lane.step_value_configs[i].steps;
     out.step_value_config_directions[i] = lane.step_value_configs[i].direction;
   }

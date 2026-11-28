@@ -4,8 +4,6 @@
 
 namespace kessho::product::internal {
 
-constexpr uint32_t kSequencerPitchBindingHit = 0u;
-constexpr uint32_t kSequencerPitchBindingStep = 1u;
 constexpr uint32_t kSequencerPitchModeSemitones = 0u;
 constexpr uint32_t kSequencerPitchModeNotes = 1u;
 constexpr uint32_t kSequencerPitchModeNoteRange = 2u;

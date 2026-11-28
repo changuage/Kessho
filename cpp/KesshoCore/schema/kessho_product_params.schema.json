@@ -461,14 +461,6 @@
       "id": 213
     },
     {
-      "name": "SequencerLanePitchBindingMode",
-      "path": "sequencers.*.lanes.*.pitchBindingMode",
-      "type": "uint",
-      "id": 214,
-      "min": 0,
-      "max": 1
-    },
-    {
       "name": "SequencerLaneInitialStartDelaySeconds",
       "path": "sequencers.*.lanes.*.initialStartDelaySeconds",
       "type": "float",

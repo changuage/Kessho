@@ -289,7 +289,6 @@ const classifiedRuntimeAllowlist = new Map([
   ['./sequencerChain', 'shared Product sequencer chain state normalization'],
   ['./sequencerLaneCounts', 'shared synth/drum Euclidean sequencer lane-count constants'],
   ['./sequencerLaneDirection', 'shared sequencer lane direction normalization'],
-  ['./sequencerPitchBinding', 'shared synth pitch-binding normalization'],
   ['./sequencerPitchSettings', 'shared synth pitch settings normalization'],
   ['./sequencerResumeQuantization', 'shared sequencer resume quantization policy'],
   ['./sequencerSwing', 'shared sequencer swing normalization'],

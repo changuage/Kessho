@@ -9,7 +9,7 @@
  */
 
 import { SCALE_FAMILIES } from '../audio/scales';
-import type { ClockDivision, LaneDirection, PitchBindingMode, PitchMode, ScaleName, TrigCondition } from '../audio/drumSeqTypes';
+import type { ClockDivision, LaneDirection, PitchMode, ScaleName, TrigCondition } from '../audio/drumSeqTypes';
 import {
   defaultManualHarmonyControlState,
   sanitizeHarmonyPalette,
@@ -353,7 +353,6 @@ export interface SavedPreset {
   synthSubLaneStates?: Record<string, SerializedSubLaneState>[];
   drumPitchSettings?: SerializedPitchSettings[];
   synthPitchSettings?: SerializedPitchSettings[];
-  synthPitchBindingModes?: PitchBindingMode[];
   /** Persisted four-variation banks; UI playback selection is transient. */
   synthSequenceVariationBanks?: SynthSequenceVariationBanks;
   drumScatterState?: SerializedSeqScatterState;
@@ -6813,7 +6812,6 @@ export function migratePreset(preset: any): SavedPreset {
     synthSubLaneStates: preset.synthSubLaneStates,
     drumPitchSettings: preset.drumPitchSettings,
     synthPitchSettings: preset.synthPitchSettings,
-    synthPitchBindingModes: preset.synthPitchBindingModes,
     synthSequenceVariationBanks: state.synthSequenceVariationBanks,
     drumScatterState: preset.drumScatterState,
     presetPool: normalizePresetPoolMetadata(preset.presetPool),

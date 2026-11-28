@@ -127,8 +127,6 @@ assert.deepEqual(getPresetLegacyContentReadCounters(), {
 });
 
 const appSource = fs.readFileSync('src/App.tsx', 'utf8');
-const synthPageSource = fs.readFileSync('src/ui/synth/SynthPage.tsx', 'utf8');
 assert.doesNotMatch(appSource, /normalizeSequencerPitchSettingsArray\([^\n]+,\s*4\)/);
-assert.doesNotMatch(synthPageSource, /normalizeSequencerPitchBindingModes\([^\n]+,\s*4\)/);
 
 console.log('preset content ownership regression passed');

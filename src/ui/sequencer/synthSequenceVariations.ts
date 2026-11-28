@@ -5,6 +5,7 @@ import { CHORD_MAX_NOTES_PER_CELL, createFixedChord, normalizeChord, normalizeCh
 import { sequencerClockDivisionToNumericValue } from '../../audio/sequencerClockDivisions';
 import type { SerializedStepOverrides } from '../state';
 import type { SerializedSequenceLanePresetState } from './sequencePresetLane';
+import { migrateLegacyLaneStates } from '../../presets/legacyLaneModel';
 import { createBitmapTriggerClip, deserializeTriggerClip, resolveTriggerClip, rotateTriggerClip, serializeTriggerClip } from './triggerClip';
 
 /** Schema 2 stores Notes-lane cells; schema 1 stored per-step metadata and still loads. */
@@ -57,11 +58,7 @@ export function rotateSynthSequenceVariation(
     const sourceLanes = sourceRecord[key];
     const values = Array.isArray(sourceLanes) && Array.isArray(sourceLanes[0]) ? sourceLanes[0] as unknown[] : null;
     if (!values) continue;
-    const hitBound = key === 'expression' || key === 'nudge'
-      ? variation.lane.state.subLaneStates?.[key]?.followTriggerHits === true
-      : key === 'pitch'
-        ? variation.lane.state.pitchBindingMode !== 'sequence'
-        : false;
+    const hitBound = variation.lane.state.subLaneStates?.[key]?.followTriggerHits === true;
     const rotated = hitBound
       ? rotateHitArray(values, pattern, safeDelta)
       : values.length === steps ? rotateArray(values, safeDelta) : null;
@@ -405,6 +402,7 @@ const PRINT_OFF_SUBLANE = {
   steps: 1,
   direction: 'forward' as const,
   valueMode: 'sequence' as const,
+  followTriggerHits: true,
 };
 
 /**
@@ -762,13 +760,31 @@ function normalizeVariation(
   if (steps < MIN_VARIATION_STEPS || steps > MAX_VARIATION_STEPS || spanBeats <= 0 || Math.abs(spanBeats - expectedSpanBeats) > NUDGE_TOLERANCE) {
     invalid(`variation ${id} has inconsistent steps/spanBeats`);
   }
-  if (lane.state.pitchBindingMode !== undefined
-    && lane.state.pitchBindingMode !== 'polyrhythmic'
-    && lane.state.pitchBindingMode !== 'linked'
-    && lane.state.pitchBindingMode !== 'sequence') {
+  const { pitchBindingMode: legacyPitchBinding, ...laneState } = cloneJson(lane.state) as typeof lane.state & { pitchBindingMode?: unknown };
+  if (legacyPitchBinding !== undefined
+    && legacyPitchBinding !== 'polyrhythmic'
+    && legacyPitchBinding !== 'linked'
+    && legacyPitchBinding !== 'sequence') {
     invalid(`variation ${id} has an invalid pitchBindingMode`);
   }
-  const normalizedLane = { overrides: cloneJson(lane.overrides ?? {}), state: cloneJson(lane.state) };
+  const normalizedOverrides = cloneJson(lane.overrides ?? {}) as SerializedStepOverrides;
+  const triggerMask = variationTriggerMask(normalizedOverrides, steps);
+  const hitCount = Array.from({ length: steps }, (_, step) => (triggerMask >>> step) & 1)
+    .reduce((count: number, bit) => count + bit, 0);
+  // One-time load migration: pitch binding becomes Advance, and Probability, Ratchet and
+  // trig conditions gain lane states. A state that predates Advance followed trigger steps.
+  laneState.subLaneStates = migrateLegacyLaneStates(laneState.subLaneStates, {
+    triggerSteps: steps,
+    triggerHits: hitCount,
+    overridesPresent: {
+      probability: Array.isArray(normalizedOverrides.probability?.[0]) && normalizedOverrides.probability[0].length > 0,
+      ratchet: Array.isArray(normalizedOverrides.ratchet?.[0]) && normalizedOverrides.ratchet[0].length > 0,
+      trigCondition: Array.isArray(normalizedOverrides.trigCondition?.[0]) && normalizedOverrides.trigCondition[0].length > 0,
+    },
+    pitchBinding: legacyPitchBinding,
+    absentAdvanceHits: false,
+  });
+  const normalizedLane = { overrides: normalizedOverrides, state: laneState };
   const legacy = schemaVersion === 1;
   return {
     id,

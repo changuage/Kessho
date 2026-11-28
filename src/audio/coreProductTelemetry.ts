@@ -39,6 +39,7 @@ export type CoreProductSequencerLaneUiState = {
   stepValueConfigEnabledMask?: number;
   stepValueConfigSteps?: number[];
   stepValueConfigDirections?: number[];
+  stepValueConfigFollowTriggerHitsMask?: number;
   probability: number[] | null;
   ratchet: number[] | null;
   trigCondition: [number, number][] | null;

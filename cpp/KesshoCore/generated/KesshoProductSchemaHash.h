@@ -4,14 +4,14 @@
 #include <stdint.h>
 
 #define KESSHO_PRODUCT_GENERATED_SCHEMA_VERSION 27u
-#define KESSHO_PRODUCT_GENERATED_SCHEMA_HASH 0xab5161bdu
+#define KESSHO_PRODUCT_GENERATED_SCHEMA_HASH 0xce576051u
 
 #ifdef __cplusplus
 namespace kessho::product::generated {
 
 inline constexpr uint32_t KESSHO_PRODUCT_SCHEMA_VERSION = 27u;
-inline constexpr uint32_t KESSHO_PRODUCT_SCHEMA_HASH = 0xab5161bdu;
-inline constexpr const char* KESSHO_PRODUCT_SCHEMA_HASH_HEX = "ab5161bd8b0f5f091121736fa7fe769c5b51447b8d4c8f374540e8b2c347368c";
+inline constexpr uint32_t KESSHO_PRODUCT_SCHEMA_HASH = 0xce576051u;
+inline constexpr const char* KESSHO_PRODUCT_SCHEMA_HASH_HEX = "ce5760513e3be773eef1a82db8a1f4209342a22ca5bc5624db53b1f0f686453f";
 
 } // namespace kessho::product::generated
 #endif

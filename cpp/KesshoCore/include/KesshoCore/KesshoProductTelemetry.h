@@ -106,6 +106,7 @@ typedef struct KesshoProductSequencerLaneUiState {
   float midi_note;
   float note_range_min;
   float note_range_max;
+  uint32_t step_value_config_follow_trigger_hits_mask;
 } KesshoProductSequencerLaneUiState;
 
 typedef struct KesshoProductSequencerUiState {

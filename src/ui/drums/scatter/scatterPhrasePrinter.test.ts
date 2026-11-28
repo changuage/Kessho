@@ -7,14 +7,14 @@ import { drumVoiceBaseMidi } from '../../../audio/drumVoiceMidi';
 import { drumPitchUiValuesToEngineOffsets } from '../../sequencer/drumPitchSequencer';
 import { createEmptyStepOverrides } from '../../sequencer/stepOverrideSerialization';
 import { createBitmapTriggerClip, resolveTriggerClip, serializeTriggerClip } from '../../sequencer/triggerClip';
-import type { SubLaneKind, SubLaneState } from '../../sequencer/useEuclideanSequencer';
+import type { SubLaneKind, SubLaneState, ValueSubLaneKind } from '../../sequencer/useEuclideanSequencer';
 import { generateScatterPhrase } from './scatterPhraseGenerator';
 import { printGeneratedPhraseToLane } from './scatterPhrasePrinter';
 import { statePatchForScatterStep } from './scatterPreviewState';
 import { scatterPhraseCooldownMs, scatterPhraseStepMs } from './useScatterSequencerRuntime';
 import type { EngineScatterState, GeneratedDrumPhrase } from './scatterTypes';
 
-type ScatterPhraseSubLane = SubLaneKind;
+type ScatterPhraseSubLane = ValueSubLaneKind;
 
 const AUDIBLE_SUB_LANES: ScatterPhraseSubLane[] = ['pitch', 'expression', 'morph', 'distance'];
 const DISABLED_SCATTER_SUB_LANES: ScatterPhraseSubLane[] = ['nudge', 'slice', 'reverse'];
@@ -25,11 +25,15 @@ function laneState(enabled = false): SubLaneState {
     steps: 8,
     direction: 'forward',
     valueMode: 'sequence',
+    followTriggerHits: true,
   };
 }
 
 function makeSubLaneStates(laneCount = 6): Record<SubLaneKind, SubLaneState>[] {
   return Array.from({ length: laneCount }, () => ({
+    probability: laneState(),
+    ratchet: laneState(),
+    trigCondition: laneState(),
     pitch: laneState(),
     expression: laneState(),
     morph: laneState(),

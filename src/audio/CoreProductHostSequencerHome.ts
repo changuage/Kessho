@@ -152,7 +152,7 @@ export function postCoreProductSequencerLaneStepState(args: {
   args.post(createCoreProductSequencerClearStepsEvent(args.sequencer, args.laneIndex));
   for (const config of args.state.configs) {
     if (args.fieldEnabled(config.field)) {
-      args.post(createCoreProductSequencerSubLaneConfigEvent(args.sequencer, args.laneIndex, config.field, config.steps, config.direction));
+      args.post(createCoreProductSequencerSubLaneConfigEvent(args.sequencer, args.laneIndex, config.field, config.steps, config.direction, config.followTriggerHits));
     }
   }
   for (const toggle of args.state.toggles) {
@@ -197,14 +197,14 @@ export function coreProductSequencerHomePayload(
     if (field === CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote) values = sequencer === 'synth' ? coreProductSynthMidiToUiPitch(values as number[], homePitchSettings ?? pitchSettings, laneIndex, baseMidi) : (values as number[]).map((value) => Math.round(value - baseMidi));
     payload[key] = sequencer === 'synth' ? values : homeLaneArray(values, laneIndex);
   }
-  const subLaneStates: Record<string, { enabled?: boolean; steps?: number; direction?: 'forward' | 'reverse' | 'pingpong'; scaleQuantize?: boolean; valueMode?: 'range'; rangeMin?: number; rangeMax?: number }> = {};
+  const subLaneStates: Record<string, { enabled?: boolean; steps?: number; direction?: 'forward' | 'reverse' | 'pingpong'; scaleQuantize?: boolean; valueMode?: 'range'; rangeMin?: number; rangeMax?: number; followTriggerHits?: boolean }> = {};
   for (const config of state.configs) {
     const directionKey = DIRECTION_PAYLOAD_KEYS[config.field];
     if (!directionKey) continue;
     const direction = homeDirectionName(config.direction);
     payload[directionKey] = sequencer === 'synth' ? direction : homeLaneArray(direction, laneIndex);
     const laneKey = directionKey.replace('Direction', '');
-    subLaneStates[laneKey] = { ...(subLaneStates[laneKey] ?? {}), enabled: true, steps: config.steps, direction };
+    subLaneStates[laneKey] = { ...(subLaneStates[laneKey] ?? {}), enabled: true, steps: config.steps, direction, followTriggerHits: config.followTriggerHits };
   }
   for (const key of ['pitch', 'expression', 'morph', 'distance']) subLaneStates[key] ??= { enabled: false, steps: 1, direction: 'forward' };
   if (state.pitchSubLaneState) subLaneStates.pitch = mergePitchSubLaneState(subLaneStates.pitch ?? { enabled: false, steps: 1, direction: 'forward' }, state.pitchSubLaneState);

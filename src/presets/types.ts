@@ -11,7 +11,6 @@ import type {
 import type { DualSliderConfig } from '../ui/sliderSystem/dualConfigReducer';
 import type { RoutingMuteGroupsState } from '../ui/routing/routingMuteGroups';
 import type { ClockDivision } from '../audio/drumSeqTypes';
-import type { PitchBindingMode } from '../audio/drumSeqTypes';
 import type { DiamondPosition } from '../audio/journeyTypes';
 import type { SerializedSeqScatterState } from '../ui/drums/scatter/scatterTypes';
 import type { SynthSequenceVariationBanks } from '../ui/sequencer/synthSequenceVariations';
@@ -116,7 +115,6 @@ export interface PresetVersionMetadata {
   /** Current Seq 1–4 Play configuration metadata. */
   drumPitchSettings?: SerializedPitchSettings[];
   synthPitchSettings?: SerializedPitchSettings[];
-  synthPitchBindingModes?: PitchBindingMode[];
   synthSequenceVariationBanks?: SynthSequenceVariationBanks;
   drumScatterState?: SerializedSeqScatterState;
   journeyPreview?: JourneyPresetPreview;

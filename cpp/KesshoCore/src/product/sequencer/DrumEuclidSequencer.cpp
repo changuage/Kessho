@@ -49,7 +49,6 @@ void armAnchorWalkerGesture(
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_HOLD_SECONDS_ID:
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_SEED_ID:
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_INITIAL_START_DELAY_SECONDS_ID:
-    case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_PITCH_BINDING_MODE_ID:
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_TEMPO_MULTIPLIER_ID:
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_MORPH_ID:
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_DISTANCE_ID:
@@ -244,9 +243,6 @@ void armAnchorWalkerGesture(
       if (lane.enabled) {
         resetSequencerLaneRuntime(lane);
       }
-      break;
-    case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_PITCH_BINDING_MODE_ID:
-      lane.midi_note_binding_mode = event.value >= 0.5f ? kSequencerPitchBindingStep : kSequencerPitchBindingHit;
       break;
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_TEMPO_MULTIPLIER_ID:
       lane.tempo_multiplier = clampFloat(event.value, 0.25f, 12.0f);

@@ -320,11 +320,6 @@ export function buildPresetVersionMetadata(
     hasMetadata = true;
   }
 
-  if (source.synthPitchBindingModes && source.synthPitchBindingModes.length > 0) {
-    metadata.synthPitchBindingModes = cloneJson(source.synthPitchBindingModes);
-    hasMetadata = true;
-  }
-
   if (source.synthSequenceVariationBanks !== undefined) {
     metadata.synthSequenceVariationBanks = serializeSynthSequenceVariationBanks(
       source.synthSequenceVariationBanks as SynthSequenceVariationBanks,

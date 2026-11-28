@@ -147,7 +147,7 @@ function createCoreProductSequencerStepOverrideEvents(
   for (let laneIndex = 0; laneIndex < laneCount; laneIndex += 1) {
     events.push(withExtraFlags(createCoreProductSequencerClearStepsEvent(sequencer, laneIndex), stateFlags));
     for (const config of configs[laneIndex] ?? []) {
-      events.push(createCoreProductSequencerSubLaneConfigEvent(sequencer, laneIndex, config.field, config.steps, config.direction, true, stateFlags));
+      events.push(createCoreProductSequencerSubLaneConfigEvent(sequencer, laneIndex, config.field, config.steps, config.direction, config.followTriggerHits, true, stateFlags));
     }
     for (const toggle of toggles[laneIndex] ?? []) {
       events.push(withExtraFlags(createCoreProductSequencerStepEvent(sequencer, laneIndex, toggle.step, toggle.value), stateFlags));
@@ -174,7 +174,7 @@ function createCoreProductSequencerLaneStepOverrideEvents(
 ): CoreProductEvent[] {
   const events: CoreProductEvent[] = [withExtraFlags(createCoreProductSequencerClearStepsEvent(sequencer, laneIndex), stateFlags)];
   for (const config of configs) {
-    events.push(createCoreProductSequencerSubLaneConfigEvent(sequencer, laneIndex, config.field, config.steps, config.direction, true, stateFlags));
+    events.push(createCoreProductSequencerSubLaneConfigEvent(sequencer, laneIndex, config.field, config.steps, config.direction, config.followTriggerHits, true, stateFlags));
   }
   for (const toggle of toggles) {
     events.push(withExtraFlags(createCoreProductSequencerStepEvent(sequencer, laneIndex, toggle.step, toggle.value), stateFlags));

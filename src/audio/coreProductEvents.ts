@@ -17,7 +17,6 @@ import { computeGranularMacroModel, type GranularMacroModel } from './granularMa
 import { ENGINE_TRIMS } from './outputTrims';
 import { applyPadDistanceToState } from './distanceMacro';
 import { sequencerClockDivisionToNumericValue } from './sequencerClockDivisions';
-import { normalizeSequencerPitchBindingMode, sequencerPitchBindingModeToEventId, sequencerPitchBindingModeToProductId } from './sequencerPitchBinding';
 import { normalizeSequencerPitchSettings } from './sequencerPitchSettings';
 import { normalizeSequencerSwing } from './sequencerSwing';
 import { DEFAULT_STATE, getIndexedDelayDivisionValue, type IndexedDelayDivisionKey, type SliderState } from '../ui/state';
@@ -2818,21 +2817,6 @@ export function createCoreProductSequencerSwingEvents(
     ));
 }
 
-export function createCoreProductSequencerPitchBindingModeEvents(modes: readonly unknown[]): CoreProductEvent[] {
-  return Array.from({ length: Math.min(modes.length, 16) }, (_, laneIndex) => {
-    const mode = normalizeSequencerPitchBindingMode(modes[laneIndex]);
-    return {
-      ...createCoreProductSequencerLaneParamEvent(
-        'synth',
-        laneIndex,
-        KESSHO_PRODUCT_PARAM_IDS.SequencerLanePitchBindingMode,
-        sequencerPitchBindingModeToProductId(mode),
-      ),
-      value2: sequencerPitchBindingModeToEventId(mode),
-    };
-  });
-}
-
 const CORE_PRODUCT_SEQUENCER_PITCH_MODE_IDS = Object.freeze({
   semitones: 0,
   notes: 1,
@@ -2969,6 +2953,7 @@ export function createCoreProductSequencerSubLaneConfigEvent(
   field: CoreProductStepValueField,
   steps: number,
   direction: CoreProductSubLaneDirection,
+  followTriggerHits: boolean,
   enabled = true,
   extraFlags = 0,
 ): CoreProductEvent {
@@ -2981,6 +2966,8 @@ export function createCoreProductSequencerSubLaneConfigEvent(
     value: enabled ? 1 : 0,
     value2: requireIntegerInRange(steps, 'steps', 1, 64),
     value3: requireSubLaneDirection(direction),
+    // value4 = 1 advances by trigger steps; the default (0) advances by emitted hits.
+    value4: followTriggerHits ? 0 : 1,
     flags: CORE_PRODUCT_STEP_TOGGLE_FLAGS.active | CORE_PRODUCT_STEP_VALUE_FIELDS.subLaneConfig | extraFlags,
   };
 }

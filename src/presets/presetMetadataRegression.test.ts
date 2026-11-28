@@ -53,7 +53,6 @@ import {
   applySequencePresetEvolveConfigs,
   applySequencePresetLinked,
   applySequencePresetOverrides,
-  applySequencePresetPitchBindingModes,
   applySequencePresetPitchSettings,
   applySequencePresetSubLaneStates,
   applySequencePresetSwings,
@@ -73,7 +72,6 @@ import {
   drumPitchUiValuesToEngineOffsets,
   evolvedDrumPitchOffsetToUiValue,
 } from '../ui/sequencer/drumPitchSequencer';
-import type { PitchBindingMode } from '../audio/drumSeqTypes';
 import { getPresetMetadataOwner } from './contentOwnership';
 import { drumVoiceBaseMidi } from '../audio/drumVoiceMidi';
 import { createDiamondJourney, createJourneyConnection } from '../audio/journeyTypes';
@@ -91,7 +89,6 @@ import { DEFAULT_GAMELAN, DEFAULT_SOFT_RHODES, morphPresets } from '../audio/lea
 import { getPreset as getDrumPreset } from '../audio/drumPresets';
 import { getAllMorphedDrumParams, interpolatePresets as morphDrumPresets } from '../audio/drumMorph';
 
-const SYNTH_BINDING_MODES = ['sequence', 'linked', 'polyrhythmic', 'polyrhythmic'] as const;
 
 function testStateUrlRoundTripRestoresBooleanSequencerState(): void {
   const source = {
@@ -203,13 +200,16 @@ function testSynthLanePatternRoundTripKeepsNoteRangeBounds(): void {
 
 function makeSubLaneState(): Record<SubLaneKind, SubLaneState> {
   return {
-    pitch: { enabled: false, steps: 5, direction: 'forward', scaleQuantize: false },
-    expression: { enabled: false, steps: 4, direction: 'forward', valueMode: 'sequence', rangeMin: 0.75, rangeMax: 1 },
-    morph: { enabled: false, steps: 4, direction: 'forward', valueMode: 'sequence', rangeMin: 0.25, rangeMax: 0.75 },
-    distance: { enabled: false, steps: 4, direction: 'forward', valueMode: 'sequence', rangeMin: 0, rangeMax: 1 },
-    nudge: { enabled: false, steps: 4, direction: 'forward' },
-    slice: { enabled: false, steps: 4, direction: 'forward' },
-    reverse: { enabled: false, steps: 4, direction: 'forward' },
+    probability: { enabled: false, steps: 4, direction: 'forward', followTriggerHits: false },
+    ratchet: { enabled: false, steps: 4, direction: 'forward', followTriggerHits: false },
+    trigCondition: { enabled: false, steps: 4, direction: 'forward', followTriggerHits: false },
+    pitch: { enabled: false, steps: 5, direction: 'forward', scaleQuantize: false, followTriggerHits: true },
+    expression: { enabled: false, steps: 4, direction: 'forward', valueMode: 'sequence', rangeMin: 0.75, rangeMax: 1, followTriggerHits: true },
+    morph: { enabled: false, steps: 4, direction: 'forward', valueMode: 'sequence', rangeMin: 0.25, rangeMax: 0.75, followTriggerHits: true },
+    distance: { enabled: false, steps: 4, direction: 'forward', valueMode: 'sequence', rangeMin: 0, rangeMax: 1, followTriggerHits: true },
+    nudge: { enabled: false, steps: 4, direction: 'forward', followTriggerHits: true },
+    slice: { enabled: false, steps: 4, direction: 'forward', followTriggerHits: true },
+    reverse: { enabled: false, steps: 4, direction: 'forward', followTriggerHits: true },
   };
 }
 
@@ -228,11 +228,12 @@ function testEngineStepOverridesTrimHiddenSubLaneValues(): void {
   const states = Array.from({ length: 4 }, makeSubLaneState);
   states[0] = {
     ...makeSubLaneState(),
-    pitch: { enabled: true, steps: 2, direction: 'forward', scaleQuantize: false },
-    expression: { enabled: true, steps: 3, direction: 'forward', valueMode: 'range', rangeMin: 0.75, rangeMax: 1 },
-    morph: { enabled: false, steps: 2, direction: 'forward', valueMode: 'sequence', rangeMin: 0.25, rangeMax: 0.75 },
-    slice: { enabled: true, steps: 1, direction: 'forward' },
-    reverse: { enabled: true, steps: 3, direction: 'forward' },
+    pitch: { enabled: true, steps: 2, direction: 'forward', scaleQuantize: false , followTriggerHits: true },
+    expression: { enabled: true, steps: 3, direction: 'forward', valueMode: 'range', rangeMin: 0.75, rangeMax: 1 , followTriggerHits: true },
+    morph: { enabled: false, steps: 2, direction: 'forward', valueMode: 'sequence', rangeMin: 0.25, rangeMax: 0.75 , followTriggerHits: true },
+    slice: { enabled: true, steps: 1, direction: 'forward' , followTriggerHits: true },
+    reverse: { enabled: true, steps: 3, direction: 'forward' , followTriggerHits: true },
+    ratchet: { enabled: true, steps: 3, direction: 'forward', followTriggerHits: false },
   };
 
   const engineOverrides = stepOverridesForEngineSubLaneState(overrides, states);
@@ -240,33 +241,51 @@ function testEngineStepOverridesTrimHiddenSubLaneValues(): void {
   assert.deepStrictEqual(engineOverrides.expression[0], [0.4, 1, 1]);
   assert.deepStrictEqual(engineOverrides.expressionRanges?.[0], { min: 0.2, max: 0.8 });
   assert.deepStrictEqual(engineOverrides.ratchet[0], [2, 3, 4]);
-  assert.equal(engineOverrides.ratchet[1], null, 'ratchet should be inactive while expression sub-lane is disabled');
+  assert.equal(engineOverrides.ratchet[1], null, 'ratchet should be inactive while its own lane is disabled');
   assert.equal(engineOverrides.morph[0], null);
   assert.equal(engineOverrides.morphRanges?.[0], null);
   assert.deepStrictEqual(engineOverrides.slice[0], [8]);
   assert.deepStrictEqual(engineOverrides.reverse[0], [1, 0, 1]);
   assert.deepStrictEqual(overrides.pitch[0], [0, 2, 4, 7], 'raw UI overrides should retain hidden values');
-  assert.deepStrictEqual(overrides.ratchet[1], [4, 4], 'raw UI ratchets should survive expression disable');
+  assert.deepStrictEqual(overrides.ratchet[1], [4, 4], 'raw UI ratchets should survive their lane being turned off');
 }
 
-function testMigratePresetPreservesSynthPitchBindingModes(): void {
+function testDisabledOverrideLanesHaveNoEngineEffect(): void {
+  const overrides = createEmptyStepOverrides();
+  overrides.probability[0] = [0.5, 0.5];
+  overrides.ratchet[0] = [3, 3];
+  overrides.trigCondition[0] = [[1, 2], [2, 2]];
+  const states = Array.from({ length: 4 }, makeSubLaneState);
+  // Expression is on, but a Ratchet lane that is off must not play.
+  states[0] = { ...makeSubLaneState(), expression: { ...makeSubLaneState().expression, enabled: true } };
+  let engine = stepOverridesForEngineSubLaneState(overrides, states);
+  assert.equal(engine.probability[0], null, 'a disabled Probability lane has no effect');
+  assert.equal(engine.ratchet[0], null, 'Ratchet is gated by its own lane, not by Expression');
+  assert.equal(engine.trigCondition[0], null, 'a disabled trig-condition lane has no effect');
+  states[0] = {
+    ...states[0]!,
+    probability: { ...states[0]!.probability, enabled: true },
+    ratchet: { ...states[0]!.ratchet, enabled: true },
+    trigCondition: { ...states[0]!.trigCondition, enabled: true },
+  };
+  engine = stepOverridesForEngineSubLaneState(overrides, states);
+  assert.deepStrictEqual(engine.probability[0], [0.5, 0.5]);
+  assert.deepStrictEqual(engine.ratchet[0], [3, 3, 1, 1]);
+  assert.deepStrictEqual(engine.trigCondition[0], [[1, 2], [2, 2]]);
+}
+
+function testMigratePresetPreservesDrumPitchSettings(): void {
   const migrated = migratePreset({
-    name: 'Binding Check',
+    name: 'Pitch Check',
     timestamp: '2026-04-21T00:00:00.000Z',
     state: { ...DEFAULT_STATE },
     drumPitchSettings: [{ mode: 'notes', root: 48, scale: 'Minor' }],
-    synthPitchBindingModes: [...SYNTH_BINDING_MODES],
   });
 
   assert.deepStrictEqual(
     migrated.drumPitchSettings,
     [{ mode: 'notes', root: 48, scale: 'Minor' }],
     'migratePreset should preserve drumPitchSettings',
-  );
-  assert.deepStrictEqual(
-    migrated.synthPitchBindingModes,
-    [...SYNTH_BINDING_MODES],
-    'migratePreset should preserve synthPitchBindingModes',
   );
 }
 
@@ -389,7 +408,6 @@ function testBuildPresetVersionMetadataIncludesAllSupportedFields(): void {
       { mode: 'noteRange', root: 60, scale: 'Major' },
       { mode: 'notes', root: 57, scale: 'Minor' },
     ],
-    synthPitchBindingModes: [...SYNTH_BINDING_MODES],
     presetPool: {
       version: 1,
       pools: {
@@ -447,7 +465,6 @@ function testBuildPresetVersionMetadataIncludesAllSupportedFields(): void {
       { mode: 'noteRange', root: 60, scale: 'Major' },
       { mode: 'notes', root: 57, scale: 'Minor' },
     ],
-    synthPitchBindingModes: [...SYNTH_BINDING_MODES],
     presetPool: {
       version: 1,
       pools: {
@@ -675,7 +692,6 @@ function testGetPresetVersionSnapshotReturnsSelectedVersionMetadata(): void {
         note: 'base',
         timestamp: 1,
         data: { masterVolume: 0.3 },
-        synthPitchBindingModes: ['polyrhythmic', 'polyrhythmic', 'polyrhythmic', 'polyrhythmic'],
       },
       {
         v: 2,
@@ -684,7 +700,6 @@ function testGetPresetVersionSnapshotReturnsSelectedVersionMetadata(): void {
         data: { masterVolume: 0.5 },
         dualRanges: { masterVolume: { min: 0.4, max: 0.8 } },
         sliderModes: { masterVolume: 'walk' },
-        synthPitchBindingModes: [...SYNTH_BINDING_MODES],
       },
     ],
     currentVersion: 2,
@@ -699,7 +714,6 @@ function testGetPresetVersionSnapshotReturnsSelectedVersionMetadata(): void {
     metadata: {
       dualRanges: { masterVolume: { min: 0.4, max: 0.8 } },
       sliderModes: { masterVolume: 'walk' },
-      synthPitchBindingModes: [...SYNTH_BINDING_MODES],
     },
   });
 }
@@ -751,10 +765,10 @@ function testSequenceLanePresetRoundTripKeepsRuntimeLaneState(): void {
   const sourceSubLaneStates = Array.from({ length: 4 }, makeSubLaneState);
   sourceSubLaneStates[2] = {
     ...makeSubLaneState(),
-    pitch: { enabled: true, steps: 7, direction: 'pingpong', scaleQuantize: true },
-    expression: { enabled: true, steps: 3, direction: 'reverse', valueMode: 'range', rangeMin: 0.3, rangeMax: 0.9 },
-    slice: { enabled: true, steps: 6, direction: 'pingpong' },
-    reverse: { enabled: true, steps: 2, direction: 'reverse' },
+    pitch: { enabled: true, steps: 7, direction: 'pingpong', scaleQuantize: true , followTriggerHits: true },
+    expression: { enabled: true, steps: 3, direction: 'reverse', valueMode: 'range', rangeMin: 0.3, rangeMax: 0.9 , followTriggerHits: true },
+    slice: { enabled: true, steps: 6, direction: 'pingpong' , followTriggerHits: true },
+    reverse: { enabled: true, steps: 2, direction: 'reverse' , followTriggerHits: true },
   };
   const evolveConfigs: EvolveConfig[] = Array.from({ length: 4 }, () => ({
     enabled: false,
@@ -775,7 +789,6 @@ function testSequenceLanePresetRoundTripKeepsRuntimeLaneState(): void {
   };
   const pitchSettings: PitchSettings[] = Array.from({ length: 4 }, () => ({ mode: 'semitones', root: 60, scale: 'Major' }));
   pitchSettings[2] = { mode: 'notes', root: 67, scale: 'Dorian' };
-  const pitchBindingModes: PitchBindingMode[] = ['polyrhythmic', 'polyrhythmic', 'sequence', 'linked'];
 
   const serializedState = copySequenceLaneStateForPreset({
     laneIdx: 2,
@@ -785,7 +798,6 @@ function testSequenceLanePresetRoundTripKeepsRuntimeLaneState(): void {
     linked: [false, false, true, false],
     evolveConfigs,
     pitchSettings,
-    pitchBindingModes,
   });
 
   const targetSubLaneStates = Array.from({ length: 4 }, makeSubLaneState);
@@ -795,6 +807,7 @@ function testSequenceLanePresetRoundTripKeepsRuntimeLaneState(): void {
     steps: 7,
     direction: 'pingpong',
     scaleQuantize: false,
+    followTriggerHits: true,
   });
   assert.deepStrictEqual(appliedSubLaneStates[1]?.expression, sourceSubLaneStates[2]?.expression);
   assert.deepStrictEqual(appliedSubLaneStates[1]?.slice, sourceSubLaneStates[2]?.slice);
@@ -810,6 +823,7 @@ function testSequenceLanePresetRoundTripKeepsRuntimeLaneState(): void {
     steps: 32,
     direction: 'forward',
     scaleQuantize: false,
+    followTriggerHits: true,
   });
   assert.deepStrictEqual(sanitizedSubLaneStates[1]?.expression, {
     enabled: true,
@@ -818,6 +832,7 @@ function testSequenceLanePresetRoundTripKeepsRuntimeLaneState(): void {
     valueMode: 'range',
     rangeMin: 0,
     rangeMax: 1,
+    followTriggerHits: true,
   });
   const inferredLegacySubLaneStates = applySequencePresetSubLaneStates(targetSubLaneStates, undefined, 1, serializedOverrides);
   assert.deepStrictEqual(inferredLegacySubLaneStates[1]?.pitch, {
@@ -825,6 +840,7 @@ function testSequenceLanePresetRoundTripKeepsRuntimeLaneState(): void {
     steps: 3,
     direction: 'forward',
     scaleQuantize: false,
+    followTriggerHits: true,
   });
   assert.deepStrictEqual(inferredLegacySubLaneStates[1]?.expression, {
     enabled: true,
@@ -833,16 +849,19 @@ function testSequenceLanePresetRoundTripKeepsRuntimeLaneState(): void {
     valueMode: 'range',
     rangeMin: 0.2,
     rangeMax: 0.7,
+    followTriggerHits: true,
   });
   assert.deepStrictEqual(inferredLegacySubLaneStates[1]?.slice, {
     enabled: true,
     steps: 3,
     direction: 'pingpong',
+    followTriggerHits: true,
   });
   assert.deepStrictEqual(inferredLegacySubLaneStates[1]?.reverse, {
     enabled: true,
     steps: 3,
     direction: 'reverse',
+    followTriggerHits: true,
   });
   const inferredLegacyStateSubLanes = inferLegacySequencerSubLaneStatesFromOverrides(serializedStateOverrides);
   assert.deepStrictEqual(inferredLegacyStateSubLanes?.[2]?.expression, {
@@ -879,14 +898,15 @@ function testSequenceLanePresetRoundTripKeepsRuntimeLaneState(): void {
     root: 127,
     scale: 'Minor',
   });
-  assert.deepStrictEqual(
-    applySequencePresetPitchBindingModes(['polyrhythmic', 'polyrhythmic', 'polyrhythmic', 'polyrhythmic'], serializedState, 1),
-    ['polyrhythmic', 'sequence', 'polyrhythmic', 'polyrhythmic'],
-  );
-  assert.deepStrictEqual(
-    applySequencePresetPitchBindingModes(['linked', 'linked', 'linked', 'linked'], { ...serializedState, pitchBindingMode: 'bad-mode' as any }, 1),
-    ['linked', 'linked', 'linked', 'linked'],
-  );
+  // A lane preset saved before pitch binding became Advance carries the old field once.
+  const legacyPitchLane = (pitchBindingMode: string) => applySequencePresetSubLaneStates(
+    targetSubLaneStates,
+    { subLaneStates: { pitch: { enabled: true, steps: 3, direction: 'forward' } }, pitchBindingMode } as any,
+    1,
+  )[1]?.pitch.followTriggerHits;
+  assert.equal(legacyPitchLane('sequence'), false);
+  assert.equal(legacyPitchLane('polyrhythmic'), true);
+  assert.equal(legacyPitchLane('linked'), true);
   assert.deepStrictEqual(applySequencePresetEvolveConfigs(evolveConfigs.map((config) => ({ ...config, enabled: false })), serializedState, 1, 'synth')[1], {
     ...evolveConfigs[2],
     methods: {
@@ -955,7 +975,6 @@ function testSequenceLanePresetRoundTripKeepsRuntimeLaneState(): void {
       evolveConfigs[3]!,
     ],
     pitchSettings,
-    pitchBindingModes,
   });
   assert.equal(sanitizedCopiedState.evolveConfig?.everyBars, 1);
   assert.equal(sanitizedCopiedState.evolveConfig?.evolution, 0);
@@ -1259,7 +1278,6 @@ function testMaterializedV2VersionPreservesAncillaryMetadata(): void {
       { mode: 'noteRange', root: 60, scale: 'Major' },
       { mode: 'notes', root: 55, scale: 'Minor' },
     ],
-    synthPitchBindingModes: [...SYNTH_BINDING_MODES],
   });
   assert.ok(metadata, 'test metadata should not be empty');
 
@@ -1295,7 +1313,6 @@ function testMaterializedV2VersionPreservesAncillaryMetadata(): void {
   assert.deepStrictEqual(version.synthSubLaneStates, metadata.synthSubLaneStates);
   assert.deepStrictEqual(version.drumPitchSettings, metadata.drumPitchSettings);
   assert.deepStrictEqual(version.synthPitchSettings, metadata.synthPitchSettings);
-  assert.deepStrictEqual(version.synthPitchBindingModes, metadata.synthPitchBindingModes);
 }
 
 async function testMetadataOnlyChangeKeepsResolvedHashShared(): Promise<void> {
@@ -1686,7 +1703,8 @@ async function run(): Promise<void> {
   testGenericDrumEuclideanPatternKeepsTimingParamTypes();
   testSynthLanePatternRoundTripKeepsNoteRangeBounds();
   testEngineStepOverridesTrimHiddenSubLaneValues();
-  testMigratePresetPreservesSynthPitchBindingModes();
+  testDisabledOverrideLanesHaveNoEngineEffect();
+  testMigratePresetPreservesDrumPitchSettings();
   testRetiredPlayConfigMetadataIsIgnoredAndNeverSaved();
   testRetiredHarmonyChordFieldsAreIgnored();
   testStatePresetPitchMetadataUsesAuthoritativeLaneCounts();

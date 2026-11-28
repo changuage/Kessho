@@ -7,8 +7,12 @@ export function coreProductStepValueFieldSubLaneKey(field: CoreProductStepValueF
   switch (field) {
     case CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote:
       return 'pitch';
+    case CORE_PRODUCT_STEP_VALUE_FIELDS.probability:
+      return 'probability';
     case CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet:
-      return 'expression';
+      return 'ratchet';
+    case CORE_PRODUCT_STEP_VALUE_FIELDS.trigCondition:
+      return 'trigCondition';
     case CORE_PRODUCT_STEP_VALUE_FIELDS.expression:
       return 'expression';
     case CORE_PRODUCT_STEP_VALUE_FIELDS.morph:
@@ -68,7 +72,7 @@ export function syncCoreProductSequencerStepState(options: { sequencer: Sequence
       .filter(isStepValueConfig)
       .filter((config) => coreProductStepValueFieldEnabled(options.synthSubLaneEnabled, options.drumSubLaneEnabled, options.sequencer, laneIndex, config.field));
     if (options.forceClear || laneToggles.length > 0 || activeStepValues.length > 0 || activeStepConfigs.length > 0) options.post(createCoreProductSequencerClearStepsEvent(options.sequencer, laneIndex));
-    for (const config of activeStepConfigs) options.post(createCoreProductSequencerSubLaneConfigEvent(options.sequencer, laneIndex, config.field, config.steps, config.direction));
+    for (const config of activeStepConfigs) options.post(createCoreProductSequencerSubLaneConfigEvent(options.sequencer, laneIndex, config.field, config.steps, config.direction, config.followTriggerHits));
     for (const toggle of laneToggles) options.post(createCoreProductSequencerStepEvent(options.sequencer, laneIndex, toggle.step, toggle.value));
     for (const stepValue of activeStepValues) options.post(createStepValueEvent(options.sequencer, laneIndex, stepValue));
   }
@@ -102,4 +106,4 @@ function createStepValueEvent(sequencer: SequencerKind, laneIndex: number, stepV
 
 function isStepValueOverride(entry: SequencerStepValueOverride | null | undefined): entry is SequencerStepValueOverride { return typeof entry === 'object' && entry !== null && typeof entry.field === 'number'; }
 
-function isStepValueConfig(entry: SequencerStepValueConfig | null | undefined): entry is SequencerStepValueConfig { return typeof entry === 'object' && entry !== null && typeof entry.field === 'number' && coreProductStepValueFieldSubLaneKey(entry.field) !== null; }
+function isStepValueConfig(entry: SequencerStepValueConfig | null | undefined): entry is SequencerStepValueConfig { return typeof entry === 'object' && entry !== null && typeof entry.field === 'number' && entry.field !== CORE_PRODUCT_STEP_VALUE_FIELDS.trigger && entry.field !== CORE_PRODUCT_STEP_VALUE_FIELDS.subLaneConfig; }

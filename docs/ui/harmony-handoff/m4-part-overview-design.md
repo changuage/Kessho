@@ -22,6 +22,7 @@
 ### L1 · One lane model
 - **Lane kinds:** `SubLaneKind` gains `probability`, `ratchet` and `trigCondition`. Each has a `SubLaneState` like every other lane, per slot and per variation.
 - **Uniform settings:** every lane, Notes included, has `steps`, `direction` and `advance: 'steps' | 'hits'` (`followTriggerHits`, now required). No lane forces its advance; nudge's forced `true` becomes its default.
+- **Hits advance on emitted hits only:** a lane with Advance = Hits steps its index when a hit is emitted, so a hit suppressed by Probability or a trig condition does not advance it.
 - **Data unchanged:** per-step values stay where they are (the 32-entry probability, ratchet and trig-condition arrays). A lane's index into them now comes from its own length, direction and advance instead of the trigger step.
 - **Native:** the variation path already reads fields 1–3 and the follow mask, so it only needs the encoder to fill them. The lane-level path (`step_value_configs`) gains `follow_trigger_hits`, carried on the existing step-field config event, and reads it for every field. The probability, ratchet and trig-condition reads go through `subLaneStepForField` like pitch does.
 

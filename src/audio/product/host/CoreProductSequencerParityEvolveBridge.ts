@@ -401,13 +401,13 @@ function applySynthOverridesToCache(cache: ReturnType<typeof selectCoreProductSe
     .sort(([left], [right]) => left - right)
     .map(([step, value]) => ({ step, value }));
   cache.values[laneIndex] = valuesFromSynthOverrides(overrides);
-  cache.configs[laneIndex] = configsFromSynthOverrides(overrides);
+  cache.configs[laneIndex] = keepAdvance(configsFromSynthOverrides(overrides), cache.configs[laneIndex]);
 }
 
 function applyDrumSequencerToCache(cache: ReturnType<typeof selectCoreProductSequencerCache>, laneIndex: number, sequencer: SequencerState, baseMidi: number): void {
   cache.toggles[laneIndex] = sequencer.trigger.pattern.map((value, step) => ({ step, value }));
   cache.values[laneIndex] = valuesFromDrumSequencer(sequencer, baseMidi);
-  cache.configs[laneIndex] = configsFromDrumSequencer(sequencer);
+  cache.configs[laneIndex] = keepAdvance(configsFromDrumSequencer(sequencer), cache.configs[laneIndex]);
 }
 
 function valuesFromSynthOverrides(overrides: SynthLaneOverrides): SequencerStepValueOverride[] {
@@ -436,17 +436,25 @@ function valuesFromDrumSequencer(sequencer: SequencerState, baseMidi: number): S
   ].sort(compareStepValues);
 }
 
-function configsFromSynthOverrides(overrides: SynthLaneOverrides): SequencerStepValueConfig[] {
+/** Evolution rewrites lengths and directions; each lane keeps the Advance it already had. */
+function keepAdvance(configs: Omit<SequencerStepValueConfig, 'followTriggerHits'>[], previous: SequencerStepValueConfig[] | undefined): SequencerStepValueConfig[] {
+  return configs.map((config) => ({
+    ...config,
+    followTriggerHits: previous?.find((entry) => entry.field === config.field)?.followTriggerHits ?? true,
+  }));
+}
+
+function configsFromSynthOverrides(overrides: SynthLaneOverrides): Omit<SequencerStepValueConfig, 'followTriggerHits'>[] {
   return [
     configFromArray(CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, overrides.pitch, overrides.pitchDirection),
     configFromArray(CORE_PRODUCT_STEP_VALUE_FIELDS.expression, overrides.expression, overrides.expressionDirection),
     configFromArray(CORE_PRODUCT_STEP_VALUE_FIELDS.morph, overrides.morph, overrides.morphDirection),
     configFromArray(CORE_PRODUCT_STEP_VALUE_FIELDS.distance, overrides.distance, overrides.distanceDirection),
     configFromArray(CORE_PRODUCT_STEP_VALUE_FIELDS.nudge, overrides.nudge, overrides.nudgeDirection),
-  ].filter((entry): entry is SequencerStepValueConfig => entry !== null);
+  ].filter((entry): entry is Omit<SequencerStepValueConfig, 'followTriggerHits'> => entry !== null);
 }
 
-function configsFromDrumSequencer(sequencer: SequencerState): SequencerStepValueConfig[] {
+function configsFromDrumSequencer(sequencer: SequencerState): Omit<SequencerStepValueConfig, 'followTriggerHits'>[] {
   return [
     { field: CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, steps: sequencer.pitch.steps, direction: productDirection(sequencer.pitch.direction) },
     { field: CORE_PRODUCT_STEP_VALUE_FIELDS.expression, steps: sequencer.expression.steps, direction: productDirection(sequencer.expression.direction) },
@@ -497,7 +505,6 @@ function addSynthSubLanePatch(patch: SubLanePatch, lane: keyof SubLanePatch, val
     enabled: true,
     steps: Math.max(1, Math.min(32, values.length)),
     direction: direction ?? 'forward',
-    ...(lane === 'nudge' ? { followTriggerHits: true } : {}),
   };
 }
 
@@ -507,7 +514,7 @@ function drumSubLanePatch(sequencer: SequencerState): DrumSubLanePatch {
     expression: { enabled: sequencer.expression.enabled, steps: sequencer.expression.steps, direction: sequencer.expression.direction },
     morph: { enabled: sequencer.morph.enabled, steps: sequencer.morph.steps, direction: sequencer.morph.direction },
     distance: { enabled: sequencer.distance.enabled, steps: sequencer.distance.steps, direction: sequencer.distance.direction },
-    nudge: { enabled: sequencer.nudge.enabled, steps: sequencer.nudge.steps, direction: sequencer.nudge.direction, followTriggerHits: true },
+    nudge: { enabled: sequencer.nudge.enabled, steps: sequencer.nudge.steps, direction: sequencer.nudge.direction },
     slice: { enabled: sequencer.slice.enabled, steps: sequencer.slice.steps, direction: sequencer.slice.direction },
     reverse: { enabled: sequencer.reverse.enabled, steps: sequencer.reverse.steps, direction: sequencer.reverse.direction },
   };
@@ -565,7 +572,7 @@ function compareStepValues(left: SequencerStepValueOverride, right: SequencerSte
   return left.step - right.step || left.field - right.field;
 }
 
-function configFromArray(field: CoreProductStepValueField, values: number[] | null, direction: LaneDirection | null): SequencerStepValueConfig | null {
+function configFromArray(field: CoreProductStepValueField, values: number[] | null, direction: LaneDirection | null): Omit<SequencerStepValueConfig, 'followTriggerHits'> | null {
   if (!Array.isArray(values)) return null;
   return { field, steps: Math.max(1, Math.min(64, values.length)), direction: productDirection(direction ?? 'forward') };
 }

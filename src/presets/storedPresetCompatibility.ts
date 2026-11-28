@@ -2,6 +2,7 @@ import type { PresetLevel } from './types';
 import { RETIRED_STATE_KEYS, applyLegacyStateKeyAliases } from '../ui/state';
 import { migrateSynthRandomSlots, stripRetiredStateKeys } from './synthRandomMigration';
 import { convertLegacyPadPitchFields } from '../ui/synth/padPitch';
+import { migrateStoredLaneModel } from './legacyLaneModel';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -189,6 +190,7 @@ function canonicalizeStoredVersion(
       if (map) version[field] = map;
     }
   }
+  if (type !== 'journey') migrateStoredLaneModel(version, data);
   if (type === 'state') {
     canonicalizeLegacyOscillatorBrightness(data);
     canonicalizeLegacyGranularMix(data);

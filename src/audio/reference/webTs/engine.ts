@@ -40,7 +40,7 @@ import {
   rngFloat,
 } from '../../rng';
 import { DrumSynth, DrumVoiceType } from '../../drumSynth';
-import type { DrumStepOverrides, LaneDirection, TrigCondition, ClockDivision, PitchMode, ScaleName, PitchBindingMode } from '../../drumSeqTypes';
+import type { DrumStepOverrides, LaneDirection, TrigCondition, ClockDivision, PitchMode, ScaleName } from '../../drumSeqTypes';
 import { SCALES } from '../../drumSeqTypes';
 import { seqLaneIndex, seqEuclidean } from '../../drumSequencer';
 import { sequencerClockDivisionToSeconds } from '../../sequencerClockDivisions';
@@ -52,7 +52,6 @@ import {
   resetSequencerResumeRuntimeState,
   updateSequencerResumeRuntimeLane,
 } from '../../sequencerResumeRuntime';
-import { normalizeSequencerPitchBindingMode } from '../../sequencerPitchBinding';
 import { normalizeSequencerPitchSettings, type SequencerPitchSettings } from '../../sequencerPitchSettings';
 import { normalizeSequencerSwing } from '../../sequencerSwing';
 import { generateDiceValues, generateDicePitchOffsets, blendDiceValues, clamp as clampVal, clampSequencerRatchet } from '../../seqEvolveCore';
@@ -1139,7 +1138,7 @@ export class AudioEngine {
     { mode: 'semitones', root: 60, scale: 'Major' },
   ];
   /** Per-lane pitch binding/indexing mode for the synth sequencer. */
-  private synthPitchBindingModes: Quad<PitchBindingMode> = ['polyrhythmic', 'polyrhythmic', 'polyrhythmic', 'polyrhythmic'];
+  private synthPitchFollowTriggerHits: Quad<boolean> = [true, true, true, true];
   /** Per-lane noteRange overrides from evolve (null = use sliderState) */
   private synthNoteRangeOverrides: Quad<{ min: number; max: number } | null> = [null, null, null, null];
   /** Callback fired when evolve mutates noteRange bounds → UI updates sliders */
@@ -5072,7 +5071,10 @@ export class AudioEngine {
     probability?: (number[] | null)[];
     ratchet?: (number[] | null)[];
     trigCondition?: (TrigCondition[] | null)[];
-  }) {
+  }, subLaneStates?: Record<string, { followTriggerHits?: boolean }>[]) {
+    if (subLaneStates) {
+      this.synthPitchFollowTriggerHits = SYNTH_LANE_INDICES.map(i => subLaneStates[i]?.pitch?.followTriggerHits !== false) as Quad<boolean>;
+    }
     this.synthStepOverrides = {
       pitch: overrides.pitch,
       pitchDirection: overrides.pitchDirection,
@@ -5203,13 +5205,6 @@ export class AudioEngine {
         ? normalizeSequencerPitchSettings(settings[index]!, this.drumHomePitchSettings[index] ?? undefined)
         : (this.drumHomePitchSettings[index] ?? null),
     );
-  }
-
-  /** Set per-lane pitch binding/indexing mode for the synth Euclidean sequencer. */
-  setSynthPitchBindingModes(modes: PitchBindingMode[]) {
-    this.synthPitchBindingModes = SYNTH_LANE_INDICES.map(i =>
-      normalizeSequencerPitchBindingMode(modes[i], this.synthPitchBindingModes[i])
-    ) as Quad<PitchBindingMode>;
   }
 
   /** Register callback for noteRange evolve push-back to UI. */
@@ -11896,8 +11891,8 @@ export class AudioEngine {
                 const uiEnabled = this.synthSubLaneEnabled[laneIndex] ?? {};
                 const evolveEnabledSubs = (evolveConfig.enabledSubLanes ?? ['pitch', 'expression', 'morph', 'distance', 'probability', 'ratchet'])
                   .filter(sl => (
-                    sl === 'probability' || sl === 'ratchet' || uiEnabled[sl] === true
-                  ) && (sl !== 'ratchet' || (uiEnabled.expression === true && uiEnabled.ratchet !== false)));
+                    sl === 'probability' || uiEnabled[sl] === true
+                  ));
                 if (!this.synthEvolveStates[laneIndex].homePitchSettings && ps) this.synthEvolveStates[laneIndex].homePitchSettings = { ...ps };
                 const result = evolveSynthLane(
                   laneOv,
@@ -11977,15 +11972,14 @@ export class AudioEngine {
                 let midiNote: number | undefined;
                 let pitchIdx: number | null = null;
                 if (pitchOffsets && pitchSteps > 0) {
-                  const pitchBindingMode = this.synthPitchBindingModes[laneIndex] ?? 'polyrhythmic';
-                  pitchIdx = pitchBindingMode === 'sequence'
+                  pitchIdx = this.synthPitchFollowTriggerHits[laneIndex]
                     ? seqLaneIndex(
                         { enabled: true, steps: pitchSteps, direction: pitchDir, _ppForward: true },
-                        stepInPattern
+                        this.synthEuclidHitCounts[laneIndex] - 1
                       )
                     : seqLaneIndex(
                         { enabled: true, steps: pitchSteps, direction: pitchDir, _ppForward: true },
-                        this.synthEuclidHitCounts[laneIndex] - 1
+                        stepInPattern
                   );
                   // pitchOffsets are pre-converted to absolute MIDI notes by SynthPage
                   // Use the MIDI note directly — no noteMin/Max clamp (user chose these notes explicitly)

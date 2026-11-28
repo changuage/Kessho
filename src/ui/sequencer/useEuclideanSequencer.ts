@@ -65,8 +65,11 @@ import {
 /** Pitch sub-lane display settings (mode, root note, scale) */
 export type PitchSettings = { mode: PitchMode; root: number; scale: ScaleName };
 
-export type LaneKind = 'trigger' | 'pitch' | 'expression' | 'morph' | 'distance' | 'nudge' | 'slice' | 'reverse';
+export type LaneKind = 'trigger' | 'probability' | 'ratchet' | 'trigCondition' | 'pitch' | 'expression' | 'morph' | 'distance' | 'nudge' | 'slice' | 'reverse';
 export type SubLaneKind = Exclude<LaneKind, 'trigger'>;
+/** Lanes whose per-step values live on the Trigger lane's override arrays. */
+export type OverrideSubLaneKind = Extract<SubLaneKind, 'probability' | 'ratchet' | 'trigCondition'>;
+export type ValueSubLaneKind = Exclude<SubLaneKind, OverrideSubLaneKind>;
 export type RangeSubLaneKind = Extract<SubLaneKind, 'expression' | 'morph' | 'distance'>;
 export type SubLaneValueMode = 'sequence' | 'range';
 export type SequencerViewMode = 'detail' | 'overview' | 'scatter' | 'chain';
@@ -93,8 +96,8 @@ export interface SubLaneState {
   valueMode?: SubLaneValueMode;
   rangeMin?: number;
   rangeMax?: number;
-  /** Nudge remains indexed by active trigger hits even when global linking is off. */
-  followTriggerHits?: boolean;
+  /** Advance: true indexes the lane by emitted trigger hits, false by trigger steps. */
+  followTriggerHits: boolean;
 }
 
 export interface StepOverrides {
@@ -401,8 +404,8 @@ function getDefaultSubLaneState(lane: SubLaneKind): SubLaneState {
     enabled: false,
     steps: lane === 'pitch' ? 5 : 4,
     direction: 'forward' as LaneDirection,
+    followTriggerHits: true,
     ...(lane === 'pitch' ? { scaleQuantize: false } : {}),
-    ...(lane === 'nudge' ? { followTriggerHits: true } : {}),
   };
   if (isRangeSubLane(lane)) {
     return {
@@ -424,12 +427,10 @@ function normalizeSubLaneState(lane: SubLaneKind, state?: Partial<SubLaneState>)
     enabled: state?.enabled === true,
     steps,
     direction: normalizeSequencerLaneDirection(state?.direction, fallback.direction),
+    followTriggerHits: typeof state?.followTriggerHits === 'boolean' ? state.followTriggerHits : fallback.followTriggerHits,
   };
   if (lane === 'pitch') {
     next.scaleQuantize = false;
-  }
-  if (lane === 'nudge') {
-    next.followTriggerHits = true;
   }
   if (isRangeSubLane(lane)) {
     Object.assign(next, normalizeRangeState(lane, state));
@@ -501,7 +502,8 @@ const STEP_ARRAY_OVERRIDE_KEYS: StepArrayOverrideKey[] = [
   'reverse',
 ];
 
-const SUB_LANE_KINDS: SubLaneKind[] = ['pitch', 'expression', 'morph', 'distance', 'nudge', 'slice', 'reverse'];
+/** Value lanes that Link and stamping rewrite; Probability, Ratchet and trig conditions keep their own length. */
+const SUB_LANE_KINDS: ValueSubLaneKind[] = ['pitch', 'expression', 'morph', 'distance', 'nudge', 'slice', 'reverse'];
 
 function positiveModulo(value: number, divisor: number): number {
   const safeDivisor = Math.max(1, Math.round(divisor));
@@ -519,8 +521,9 @@ function rotateFullStepArray(values: readonly unknown[] | null | undefined, step
   return rotateArray(values, direction);
 }
 
-function defaultSubLaneValue(lane: SubLaneKind): number {
-  if (lane === 'expression') return 1;
+function defaultSubLaneValue(lane: SubLaneKind): number | TrigCondition {
+  if (lane === 'trigCondition') return [1, 1];
+  if (lane === 'expression' || lane === 'probability' || lane === 'ratchet') return 1;
   return 0;
 }
 
@@ -579,7 +582,7 @@ function triggerClipForLane(
     ?? legacyTriggerClipForLane(sliderState, prefix, laneIdx, overrides.triggerToggles?.[laneIdx]);
 }
 
-function triggerPatternForLane(
+export function triggerPatternForLane(
   sliderState: SliderState,
   prefix: string,
   laneIdx: number,
@@ -609,17 +612,17 @@ function activeHitCount(pattern: readonly boolean[]): number {
   return count;
 }
 
-function normalizeLinkedSubLanes(subLanes?: readonly SubLaneKind[]): SubLaneKind[] {
+function normalizeLinkedSubLanes(subLanes?: readonly SubLaneKind[]): ValueSubLaneKind[] {
   if (!subLanes || subLanes.length === 0) return [...SUB_LANE_KINDS];
-  const unique: SubLaneKind[] = [];
+  const unique: ValueSubLaneKind[] = [];
   for (const lane of subLanes) {
-    if (SUB_LANE_KINDS.includes(lane) && !unique.includes(lane)) unique.push(lane);
+    if (SUB_LANE_KINDS.includes(lane as ValueSubLaneKind) && !unique.includes(lane as ValueSubLaneKind)) unique.push(lane as ValueSubLaneKind);
   }
   return unique.length > 0 ? unique : [...SUB_LANE_KINDS];
 }
 
 function sequencerStampSubLane(
-  lane: SubLaneKind,
+  lane: ValueSubLaneKind,
   laneIdx: number,
   overrides: StepOverrides,
   subLaneStates: Record<SubLaneKind, SubLaneState>[],
@@ -633,7 +636,7 @@ function sequencerStampSubLane(
     values: ensureStepArray(
       overrides[lane][laneIdx] as number[] | null | undefined,
       steps,
-      defaultSubLaneValue(lane),
+      defaultSubLaneValue(lane) as number,
     ),
   };
 }
@@ -681,13 +684,16 @@ function normalizeStepOverrides(overrides: StepOverrides | undefined, laneCount:
   };
 }
 
-function normalizeSubLaneStates(
+export function normalizeSubLaneStates(
   states: Record<SubLaneKind, SubLaneState>[] | undefined,
   laneCount: number,
 ): Record<SubLaneKind, SubLaneState>[] {
   return Array.from({ length: laneCount }, (_, index) => {
     const incoming = states?.[index];
     return {
+      probability: normalizeSubLaneState('probability', incoming?.probability),
+      ratchet: normalizeSubLaneState('ratchet', incoming?.ratchet),
+      trigCondition: normalizeSubLaneState('trigCondition', incoming?.trigCondition),
       pitch: normalizeSubLaneState('pitch', incoming?.pitch),
       expression: normalizeSubLaneState('expression', incoming?.expression),
       morph: normalizeSubLaneState('morph', incoming?.morph),
@@ -861,7 +867,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
       if (resized.length < newSteps) {
         resized.push(...new Array(newSteps - resized.length).fill(defaultVal));
       }
-      (next[lane] as (number[] | null)[])[seqIdx] = resized;
+      (next[lane] as (unknown[] | null)[])[seqIdx] = resized;
       if (lane === 'expression' && old.ratchet[seqIdx]) {
         next.ratchet = [...old.ratchet];
         const ratchets = [...(old.ratchet[seqIdx] as number[])];
@@ -1623,8 +1629,20 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
     setParam(laneIdx, 'Rotation', currentRotation + normalizedDirection);
   }, [laneCount, onParamChange, prefix, setParam, stepOverrides]);
 
+  /** Writing a Probability, Ratchet or trig-condition value turns its lane on; a lane that is off has no effect. */
+  const enableOverrideLane = useCallback((laneIdx: number, lane: OverrideSubLaneKind) => {
+    setSubLaneStates((prev) => {
+      const current = prev[laneIdx]?.[lane];
+      if (!current || current.enabled) return prev;
+      return prev.map((laneState, index) => (
+        index === laneIdx ? { ...laneState, [lane]: { ...current, enabled: true } } : laneState
+      ));
+    });
+  }, []);
+
   const setStepProbability = useCallback(
     (laneIdx: number, step: number, value: number) => {
+      enableOverrideLane(laneIdx, 'probability');
       setStepOverrides((prev) => {
         const next = { ...prev, probability: [...prev.probability] };
         const steps = triggerClipForLane(stateRef.current, prefix, laneIdx, prev).steps;
@@ -1636,7 +1654,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
         return next;
       });
     },
-    [prefix]
+    [enableOverrideLane, prefix]
   );
 
   const resetStepProbability = useCallback(
@@ -1655,6 +1673,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
 
   const cycleStepRatchet = useCallback(
     (laneIdx: number, step: number) => {
+      enableOverrideLane(laneIdx, 'ratchet');
       setStepOverrides((prev) => {
         const next = { ...prev, ratchet: [...prev.ratchet] };
         // Use expression sub-lane step count so ratchet can be polyrhythmic
@@ -1671,7 +1690,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
         return next;
       });
     },
-    [subLaneStates]
+    [enableOverrideLane, subLaneStates]
   );
 
   /* Elektron-style trig conditions: cycle through n:N pairs */
@@ -1680,6 +1699,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
   ];
   const cycleTrigCondition = useCallback(
     (laneIdx: number, step: number) => {
+      enableOverrideLane(laneIdx, 'trigCondition');
       setStepOverrides((prev) => {
         const next = { ...prev, trigCondition: [...prev.trigCondition] };
         const steps = triggerClipForLane(stateRef.current, prefix, laneIdx, prev).steps;
@@ -1696,7 +1716,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
         return next;
       });
     },
-    [prefix]
+    [enableOverrideLane, prefix]
   );
 
   // ── Mute/Solo ──

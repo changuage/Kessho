@@ -41,7 +41,6 @@ export const PRESET_VERSION_METADATA_FIELDS = [
   'synthSubLaneStates',
   'drumPitchSettings',
   'synthPitchSettings',
-  'synthPitchBindingModes',
   'synthSequenceVariationBanks',
   'drumScatterState',
   'journeyPreview',

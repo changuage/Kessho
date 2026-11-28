@@ -116,7 +116,7 @@ import {
   enableRandomNotesSourceForEdit,
   randomNotesLanesWithoutSource,
 } from './ui/sequencer/randomSlotSources';
-import { type ClockDivision, type PitchBindingMode } from './audio/drumSeqTypes';
+import { type ClockDivision } from './audio/drumSeqTypes';
 import {
   getRoutingSourceDef,
   getRoutingSourceToggleKeys,
@@ -428,7 +428,6 @@ const App: React.FC = () => {
     setProductSynthSubLaneEnabled,
     setProductDrumPitchSettings,
     setProductSynthPitchSettings,
-    setProductSynthPitchBindingModes,
     setProductDrumStepOverrides,
     setProductSynthStepOverrides,
     setProductSequencerPresetHomeSnapshots,
@@ -789,7 +788,6 @@ const App: React.FC = () => {
   const synthSwingsRef = useRef<number[] | undefined>(undefined);
   const synthLinkedRef = useRef<boolean[] | undefined>(undefined);
   const synthPitchSettingsRef = useRef<PitchSettings[] | undefined>(undefined);
-  const synthPitchBindingModesRef = useRef<PitchBindingMode[] | undefined>(undefined);
   const synthKeyboardUiStateRef = useRef<SynthKeyboardUiState | undefined>(undefined);
   const synthEvolveConfigsRef = useRef<EvolveConfig[] | undefined>(undefined);
 
@@ -824,7 +822,6 @@ const App: React.FC = () => {
     setProductSynthEuclidClockDivs,
     setProductSynthEuclidEvolveConfigs,
     setProductSynthEuclidSwings,
-    setProductSynthPitchBindingModes,
     setProductSynthPitchSettings,
     setProductSynthStepOverrides,
     setProductSynthSubLaneEnabled,
@@ -832,7 +829,6 @@ const App: React.FC = () => {
     synthClockDivsRef,
     synthEvolveConfigsRef,
     synthLinkedRef,
-    synthPitchBindingModesRef,
     synthPitchSettingsRef,
     synthStepOverridesRef,
     synthSubLaneStatesRef,
@@ -867,7 +863,6 @@ const App: React.FC = () => {
           drumPitchSettings: drumPitchSettingsRef.current,
           synthPitchSettings: synthPitchSettingsRef.current,
         }),
-        synthPitchBindingModes: synthPitchBindingModesRef.current,
         drumScatterState: getDrumScatterPresetState(),
         presetPool: activePresetPool,
         refs: visualizerPresetName
@@ -1814,14 +1809,12 @@ const App: React.FC = () => {
       setProductSynthEuclidClockDivs,
       setProductSynthEuclidEvolveConfigs,
       setProductSynthEuclidSwings,
-      setProductSynthPitchBindingModes,
       setProductSynthPitchSettings,
       setProductSynthStepOverrides,
       setProductSynthSubLaneEnabled,
       synthClockDivsRef,
       synthEvolveConfigsRef,
       synthLinkedRef,
-      synthPitchBindingModesRef,
       synthPitchSettingsRef,
         synthStepOverridesRef,
       synthSubLaneStatesRef,
@@ -2771,8 +2764,6 @@ const App: React.FC = () => {
                 onSubLaneStatesChange={productPageRuntimeSurface.synthPageSequencerBridge.onSubLaneStatesChange}
                 initialPitchSettings={synthPitchSettingsRef.current}
                 onPitchSettingsChange={productPageRuntimeSurface.synthPageSequencerBridge.onPitchSettingsChange}
-                initialPitchBindingModes={synthPitchBindingModesRef.current}
-                onPitchBindingModesChange={productPageRuntimeSurface.synthPageSequencerBridge.onPitchBindingModesChange}
                 initialKeyboardUiState={synthKeyboardUiStateRef.current}
                 onKeyboardUiStateChange={(keyboardState) => {
                   synthKeyboardUiStateRef.current = keyboardState;

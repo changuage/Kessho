@@ -4,7 +4,7 @@ import { mergeRuntimeValues } from './runtimeValueState';
 import { emitVisualizerPulse } from './visualizer/visualizerSignals';
 import type { LaneDirection, TrigCondition } from '../audio/drumSeqTypes';
 import { DRUM_EUCLIDEAN_LANE_COUNT, SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
-import type { PitchSettings, StepOverrides, SubLaneKind, SubLaneState } from './sequencer/useEuclideanSequencer';
+import { normalizeSubLaneStates, type PitchSettings, type StepOverrides, type SubLaneKind, type SubLaneState } from './sequencer/useEuclideanSequencer';
 
 type EvolvedSubLanePatch = Partial<Record<SubLaneKind, Partial<SubLaneState>>>;
 type EvolvedRangeOverride = { min: number; max: number };
@@ -43,35 +43,6 @@ type RuntimeEvolveOverrideState = {
 const DEFAULT_SYNTH_EUCLIDEAN_SWINGS = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => 0);
 const DEFAULT_DRUM_EUCLIDEAN_SWINGS = Array.from({ length: DRUM_EUCLIDEAN_LANE_COUNT }, () => 0);
 const EVOLVED_SUBLANE_KEYS: SubLaneKind[] = ['pitch', 'expression', 'morph', 'distance', 'nudge'];
-const EVOLVED_SUBLANE_RANGE_DEFAULTS: Partial<Record<SubLaneKind, { min: number; max: number }>> = {
-  expression: { min: 0.75, max: 1 },
-  morph: { min: 0.25, max: 0.75 },
-  distance: { min: 0, max: 1 },
-};
-
-function defaultEvolvedSubLaneState(lane: SubLaneKind): SubLaneState {
-  const range = EVOLVED_SUBLANE_RANGE_DEFAULTS[lane];
-  return {
-    enabled: false,
-    steps: lane === 'pitch' ? 5 : 4,
-    direction: 'forward',
-    ...(lane === 'pitch' ? { scaleQuantize: false } : {}),
-    ...(range ? { valueMode: 'sequence' as const, rangeMin: range.min, rangeMax: range.max } : {}),
-  };
-}
-
-function defaultEvolvedSubLaneStates(laneCount: number): Record<SubLaneKind, SubLaneState>[] {
-  return Array.from({ length: laneCount }, () => ({
-    pitch: defaultEvolvedSubLaneState('pitch'),
-    expression: defaultEvolvedSubLaneState('expression'),
-    morph: defaultEvolvedSubLaneState('morph'),
-    distance: defaultEvolvedSubLaneState('distance'),
-    nudge: defaultEvolvedSubLaneState('nudge'),
-    slice: defaultEvolvedSubLaneState('slice'),
-    reverse: defaultEvolvedSubLaneState('reverse'),
-  }));
-}
-
 function normalizeEvolvedSubLanePatch(value: unknown): EvolvedSubLanePatch | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const out: EvolvedSubLanePatch = {};
@@ -92,7 +63,7 @@ function mergeEvolvedSubLanePatch(
   patch: EvolvedSubLanePatch | undefined,
 ): Record<SubLaneKind, SubLaneState>[] | undefined {
   if (!patch) return current;
-  const base = current ?? defaultEvolvedSubLaneStates(Math.max(4, laneIndex + 1));
+  const base = current ?? normalizeSubLaneStates(undefined, Math.max(4, laneIndex + 1));
   return base.map((laneState, index) => index === laneIndex
     ? {
         ...laneState,

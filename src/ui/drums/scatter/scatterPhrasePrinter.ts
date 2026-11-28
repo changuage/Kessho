@@ -1,12 +1,12 @@
 import type { ClockDivision } from '../../../audio/drumSeqTypes';
 import type { DrumVoiceType } from '../../../audio/drumSynth';
-import type { StepOverrides, SubLaneKind, SubLaneState } from '../../sequencer/useEuclideanSequencer';
+import type { StepOverrides, SubLaneKind, SubLaneState, ValueSubLaneKind } from '../../sequencer/useEuclideanSequencer';
 import type { GeneratedDrumPhrase } from './scatterTypes';
 import { createBitmapTriggerClip, resolveTriggerClip } from '../../sequencer/triggerClip';
 
 export type PhrasePrintMode = 'replace';
 
-type ScatterPhraseSubLane = SubLaneKind;
+type ScatterPhraseSubLane = ValueSubLaneKind;
 
 const AUDIBLE_SUB_LANES: ScatterPhraseSubLane[] = ['pitch', 'expression', 'morph', 'distance'];
 const DISABLED_SCATTER_SUB_LANES: ScatterPhraseSubLane[] = ['nudge', 'slice', 'reverse'];
@@ -144,7 +144,6 @@ export function printGeneratedPhraseToLane(args: {
         enabled: phrase.subLaneEnabled[lane] && values.length > 0,
         steps: Math.max(1, values.length),
         direction: phraseDirection(phrase, lane),
-        ...(lane === 'nudge' ? { followTriggerHits: true } : {}),
         ...(lane === 'pitch' ? { scaleQuantize: false } : {}),
         ...(lane === 'expression' || lane === 'morph' || lane === 'distance' ? { valueMode: 'sequence' as const } : {}),
       };

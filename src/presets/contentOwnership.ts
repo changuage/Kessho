@@ -104,7 +104,6 @@ const METADATA_OWNERS: Readonly<Record<string, PresetPersistenceOwner>> = Object
   synthSubLaneStates: 'portable-content',
   drumPitchSettings: 'portable-content',
   synthPitchSettings: 'portable-content',
-  synthPitchBindingModes: 'portable-content',
   synthSequenceVariationBanks: 'portable-content',
   drumScatterState: 'portable-content',
   journeyPreview: 'identity-metadata',

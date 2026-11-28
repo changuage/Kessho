@@ -140,11 +140,13 @@ function baseLane(): SynthVariationLane {
         methods: { rotate: true },
       },
       pitchSettings: { mode: 'semitones', root: 60, scale: 'Major' },
-      pitchBindingMode: 'linked',
       subLaneStates: {
-        pitch: { enabled: false, steps: 5, direction: 'reverse', valueMode: 'range' },
-        expression: { enabled: false, steps: 3, direction: 'pingpong', valueMode: 'range' },
-        nudge: { enabled: false, steps: 4, direction: 'reverse', valueMode: 'range' },
+        probability: { enabled: false, steps: 4, direction: 'forward', followTriggerHits: false },
+        ratchet: { enabled: false, steps: 4, direction: 'forward', followTriggerHits: false },
+        trigCondition: { enabled: false, steps: 4, direction: 'forward', followTriggerHits: false },
+        pitch: { enabled: false, steps: 5, direction: 'reverse', valueMode: 'range', followTriggerHits: true },
+        expression: { enabled: false, steps: 3, direction: 'pingpong', valueMode: 'range', followTriggerHits: true },
+        nudge: { enabled: false, steps: 4, direction: 'reverse', valueMode: 'range', followTriggerHits: true },
       },
     },
   };

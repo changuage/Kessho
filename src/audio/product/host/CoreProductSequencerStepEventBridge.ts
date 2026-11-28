@@ -62,6 +62,7 @@ export function applyCoreProductSequencerStepEventToCache(options: ApplyStepEven
         field,
         steps: Math.max(1, Math.min(64, Math.round(Number(event.value2 ?? 1)))),
         direction: Number(event.value3 ?? 0) as CoreProductSubLaneDirection,
+        followTriggerHits: Number(event.value4 ?? 0) < 0.5,
       });
     }
     lane.configs[laneIndex] = current.sort((left, right) => left.field - right.field);

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { SequencerState, LaneDirection, ScaleName, PitchMode, PitchBindingMode, TrigCondition } from '../../audio/drumSeqTypes';
+import type { SequencerState, LaneDirection, ScaleName, PitchMode, TrigCondition } from '../../audio/drumSeqTypes';
 import type { SubLaneValueMode } from '../sequencer/useEuclideanSequencer';
 import { seqLaneIndex } from '../../audio/drumSequencer';
 import {
@@ -220,9 +220,6 @@ interface SeqLaneProps {
   linked?: boolean;
   /** Pitch-specific: change mode */
   onChangePitchMode?: (mode: PitchMode) => void;
-  /** Pitch-specific: change pitch binding/index mode */
-  pitchBindingMode?: PitchBindingMode;
-  onChangePitchBindingMode?: (mode: PitchBindingMode) => void;
   /** Pitch-specific: change root note */
   onChangePitchRoot?: (root: number) => void;
   /** Pitch-specific: change scale */
@@ -290,8 +287,6 @@ const SeqLane: React.FC<SeqLaneProps> = ({
   onCycleDirection,
   linked = false,
   onChangePitchMode,
-  pitchBindingMode,
-  onChangePitchBindingMode,
   onChangePitchRoot,
   onChangePitchScale,
   allowHarmonyPitchScale = false,
@@ -382,7 +377,6 @@ const SeqLane: React.FC<SeqLaneProps> = ({
 
   const hasPitchControls = lane === 'pitch' && Boolean(
     onChangePitchMode ||
-    onChangePitchBindingMode ||
     onChangePitchRoot ||
     onChangePitchScale ||
     onChangePitchNoteMin ||
@@ -446,18 +440,6 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                   <option value="notes">Notes</option>
                   {!hidePitchNoteRange && <option value="noteRange">Note Range</option>}
                 </select>
-                {onChangePitchBindingMode && (
-                  <select
-                    className="seq-pitch-mode"
-                    value={pitchBindingMode ?? 'polyrhythmic'}
-                    onChange={(e) => onChangePitchBindingMode(e.target.value as PitchBindingMode)}
-                    title="How the pitch lane aligns with trigger steps"
-                  >
-                    <option value="polyrhythmic">Polyrhythmic</option>
-                    <option value="linked">Linked</option>
-                    <option value="sequence">Sequence</option>
-                  </select>
-                )}
                 {pitchMode !== 'notes' && (
                   <>
                     {showPitchRootControl && (
@@ -556,7 +538,7 @@ const SeqLane: React.FC<SeqLaneProps> = ({
             } else if (lane === 'trigger') {
               isPlayhead = inRange && playhead % laneSteps === step;
             } else {
-              const playheadMode = playheadModeOverride ?? (lane === 'pitch' && pitchBindingMode === 'sequence' ? 'step' : 'hit');
+              const playheadMode = playheadModeOverride ?? 'hit';
               const basis = playheadMode === 'step' ? Math.max(0, playhead) : Math.max(0, hitCount - 1);
               const idx = laneSteps > 0
                 ? seqLaneIndex({ enabled: true, steps: laneSteps, direction, _ppForward: true }, basis)

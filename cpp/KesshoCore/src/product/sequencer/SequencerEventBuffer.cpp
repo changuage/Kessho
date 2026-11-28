@@ -230,6 +230,8 @@
       static_cast<uint32_t>(std::lround(event.value3)),
       KESSHO_PRODUCT_SUBLANE_DIRECTION_FORWARD,
       KESSHO_PRODUCT_SUBLANE_DIRECTION_PINGPONG);
+  // value4 >= 0.5 advances by trigger steps; the default (0) advances by hits.
+  config.follow_trigger_hits = event.value4 < 0.5f;
   telemetry.last_error_code = KESSHO_PRODUCT_OK;
 }
 
@@ -257,12 +259,9 @@
   const uint32_t direction = variation_enabled
       ? variation->sublane_directions[field_id]
       : lane.step_value_configs[field_id].direction;
-  bool follow_trigger_hits = true;
-  if (variation_enabled) {
-    follow_trigger_hits = (variation->sublane_follow_trigger_hits_mask & (1u << field_id)) != 0u;
-  } else if (field_id == 4u) {
-    follow_trigger_hits = lane.midi_note_binding_mode != kSequencerPitchBindingStep;
-  }
+  const bool follow_trigger_hits = variation_enabled
+      ? (variation->sublane_follow_trigger_hits_mask & (1u << field_id)) != 0u
+      : lane.step_value_configs[field_id].follow_trigger_hits;
   return variationCyclePosition(
       steps, direction, follow_trigger_hits ? hit_count_phase : static_cast<uint64_t>(trigger_step));
 }

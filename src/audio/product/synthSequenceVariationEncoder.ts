@@ -2,7 +2,6 @@ import { sequencerClockDivisionToNumericValue } from '../../audio/sequencerClock
 import { SCALES, scaleDegreeToSemitone } from '../../audio/drumSeqTypes';
 import { chordIntentFields, noteListFields } from '../../audio/harmony/chord';
 import type { CoreProductChordIntent, CoreProductChordNote } from '../../audio/coreProductSnapshotTypes';
-import { normalizeSequencerPitchBindingMode } from '../../audio/sequencerPitchBinding';
 import { defaultProductArpConfig, type ProductArpConfig } from '../../audio/productArpeggiator';
 import type {
   NotesCell,
@@ -216,12 +215,7 @@ function writeSubLaneConfig(view: DataView, baseOffset: number, variation: Synth
   let followTriggerHitsMask = 0;
   kinds.forEach((kind, kindIndex) => {
     const field = kindIndex + 1;
-    const state: SerializedSubLaneState | undefined = kind === 'pitch' ? subLanes.pitch
-      : kind === 'expression' ? subLanes.expression
-        : kind === 'morph' ? subLanes.morph
-          : kind === 'distance' ? subLanes.distance
-            : kind === 'nudge' ? subLanes.nudge
-              : undefined;
+    const state: SerializedSubLaneState | undefined = subLanes[kind];
     const values: NumberArray | null = kind === 'probability' ? laneArray<number>(variation.lane.overrides, 'probability')
       : kind === 'ratchet' ? laneArray<number>(variation.lane.overrides, 'ratchet')
         : kind === 'trigCondition' ? laneArray<readonly [number, number]>(variation.lane.overrides, 'trigCondition') as unknown as NumberArray
@@ -231,12 +225,7 @@ function writeSubLaneConfig(view: DataView, baseOffset: number, variation: Synth
                 : kind === 'distance' ? laneArray<number>(variation.lane.overrides, 'distance')
                   : laneArray<number>(variation.lane.overrides, 'nudge');
     if (state?.enabled || (!state && values !== null)) enabledMask |= 1 << field;
-    // Pitch Advance comes from the lane's pitch binding: Hits for
-    // polyrhythmic and linked, Steps for sequence.
-    const followHits = kind === 'pitch'
-      ? normalizeSequencerPitchBindingMode(variation.lane.state.pitchBindingMode) !== 'sequence'
-      : state?.followTriggerHits === true;
-    if (followHits) followTriggerHitsMask |= 1 << field;
+    if (state?.followTriggerHits === true) followTriggerHitsMask |= 1 << field;
     const valueLength = values && values.length > 0 ? values.length : steps;
     const subLaneSteps = state?.steps ?? valueLength;
     if (!Number.isInteger(subLaneSteps) || subLaneSteps < 1 || subLaneSteps > 64) {
@@ -420,8 +409,11 @@ function writeVariation(view: DataView, offset: number, variation: SynthSequence
   view.setUint32(offset + SNAPSHOT_TRIGGER_MASK_OFFSET, triggerMask(overrides, steps), true);
   writeSubLaneConfig(view, offset, variation, steps);
 
-  const probability = laneArray<number>(overrides, 'probability');
-  const ratchet = laneArray<number>(overrides, 'ratchet');
+  // A lane that is turned off keeps its values but contributes nothing to playback.
+  const laneOn = (kind: 'probability' | 'ratchet' | 'trigCondition'): boolean =>
+    variation.lane.state.subLaneStates?.[kind]?.enabled !== false;
+  const probability = laneOn('probability') ? laneArray<number>(overrides, 'probability') : null;
+  const ratchet = laneOn('ratchet') ? laneArray<number>(overrides, 'ratchet') : null;
   const expression = laneArray<number>(overrides, 'expression');
   const morph = laneArray<number>(overrides, 'morph');
   const distance = laneArray<number>(overrides, 'distance');
@@ -440,7 +432,7 @@ function writeVariation(view: DataView, offset: number, variation: SynthSequence
   validateRangeArray(distanceRanges, `variation ${variation.id} distanceRanges`);
   writeMask(view, offset + SNAPSHOT_PROBABILITY_MASK_OFFSET, probability);
   writeMask(view, offset + SNAPSHOT_RATCHET_MASK_OFFSET, ratchet);
-  writeTrigConditions(view, offset, overrides);
+  writeTrigConditions(view, offset, laneOn('trigCondition') ? overrides : { ...overrides, trigCondition: undefined });
   writeMask(view, offset + SNAPSHOT_EXPRESSION_MASK_OFFSET, expression);
   writeMask(view, offset + SNAPSHOT_MORPH_MASK_OFFSET, morph);
   writeMask(view, offset + SNAPSHOT_DISTANCE_MASK_OFFSET, distance);

@@ -2,7 +2,6 @@ import {
   DRUM_EUCLIDEAN_LANE_COUNT,
   SYNTH_EUCLIDEAN_LANE_COUNT,
 } from '../audio/sequencerLaneCounts';
-import type { PitchBindingMode } from '../audio/drumSeqTypes';
 import type {
   SerializedEvolveConfig,
   SerializedPitchSettings,
@@ -13,6 +12,7 @@ import type {
 import type { PresetVersionMetadata } from './types';
 import type { PresetContentCandidate, PresetContentNodeType } from './contentNodes';
 import { PARAM_REGISTRY } from './ParamRegistry';
+import { migrateLegacyLaneStates, OVERRIDE_LANE_KINDS } from './legacyLaneModel';
 import {
   normalizeSynthSequenceVariationBank,
   type SynthSequenceVariationBanks,
@@ -20,6 +20,9 @@ import {
 
 export type SequencerPageKind = 'synth' | 'drum';
 export type SequencerSubLaneContentKind =
+  | 'probability'
+  | 'ratchet'
+  | 'trigCondition'
   | 'pitch'
   | 'expression'
   | 'morph'
@@ -29,6 +32,9 @@ export type SequencerSubLaneContentKind =
   | 'reverse';
 
 export const SEQUENCER_SUB_LANE_CONTENT_KINDS: readonly SequencerSubLaneContentKind[] = [
+  'probability',
+  'ratchet',
+  'trigCondition',
   'pitch',
   'expression',
   'morph',
@@ -71,6 +77,9 @@ export interface SequencerContentGroup {
 }
 
 const STEP_OVERRIDE_FIELD_BY_SUB_LANE: Record<SequencerSubLaneContentKind, keyof SerializedStepOverrides> = {
+  probability: 'probability',
+  ratchet: 'ratchet',
+  trigCondition: 'trigCondition',
   pitch: 'pitch',
   expression: 'expression',
   morph: 'morph',
@@ -80,7 +89,8 @@ const STEP_OVERRIDE_FIELD_BY_SUB_LANE: Record<SequencerSubLaneContentKind, keyof
   reverse: 'reverse',
 };
 
-const DIRECTION_FIELD_BY_SUB_LANE: Record<SequencerSubLaneContentKind, keyof SerializedStepOverrides> = {
+// Probability, Ratchet and trig conditions keep their direction in the lane state only.
+const DIRECTION_FIELD_BY_SUB_LANE: Partial<Record<SequencerSubLaneContentKind, keyof SerializedStepOverrides>> = {
   pitch: 'pitchDirection',
   expression: 'expressionDirection',
   morph: 'morphDirection',
@@ -171,9 +181,6 @@ function extractTriggerContent(
   const steps = integer(state[`${prefix}Steps`], 16, 1, 32);
   const triggerClip = laneArrayValue(overrides?.triggerClips, laneIndex);
   const triggerToggles = laneArrayValue(overrides?.triggerToggles, laneIndex);
-  const probability = trimValues(laneArrayValue(overrides?.probability, laneIndex), steps);
-  const ratchet = trimValues(laneArrayValue(overrides?.ratchet, laneIndex), steps);
-  const trigCondition = trimValues(laneArrayValue(overrides?.trigCondition, laneIndex), steps);
   const content: Record<string, unknown> = {
     generatorPreset: typeof state[`${prefix}Preset`] === 'string' ? state[`${prefix}Preset`] : 'custom',
     steps,
@@ -182,9 +189,6 @@ function extractTriggerContent(
     baseProbability: finiteNumber(state[`${prefix}Probability`], 1),
     ...(triggerClip ? { triggerClip } : {}),
     ...(triggerToggles && triggerToggles.length > 0 ? { triggerToggles } : {}),
-    ...(probability ? { probability } : {}),
-    ...(ratchet ? { ratchet } : {}),
-    ...(trigCondition ? { trigCondition } : {}),
   };
   const velocityMin = finiteNumber(state[`${prefix}VelocityMin`], 0.5);
   const velocityMax = finiteNumber(state[`${prefix}VelocityMax`], 1);
@@ -238,10 +242,9 @@ function extractSubLaneContent(
   const subLaneState = normalizedSubLaneState(rawState, rawValues?.length ?? 0);
   const values = trimValues(rawValues, subLaneState.steps) ?? [];
   const directionField = DIRECTION_FIELD_BY_SUB_LANE[subLane];
-  const serializedDirection = laneArrayValue(
-    overrides?.[directionField] as SerializedSubLaneState['direction'][] | undefined,
-    laneIndex,
-  );
+  const serializedDirection = directionField
+    ? laneArrayValue(overrides?.[directionField] as SerializedSubLaneState['direction'][] | undefined, laneIndex)
+    : undefined;
   const rangeField = RANGE_FIELD_BY_SUB_LANE[subLane];
   const serializedRange = rangeField
     ? laneArrayValue(
@@ -280,7 +283,6 @@ function extractSubLaneContent(
       scale: settings?.scale ?? 'Major',
       ...(kind === 'synth'
         ? {
-            bindingMode: laneArrayValue(metadata?.synthPitchBindingModes, laneIndex) ?? 'polyrhythmic',
             register: {
               min: integer(state[`${prefix}NoteMin`], 60, 0, 127),
               max: integer(state[`${prefix}NoteMax`], 72, 0, 127),
@@ -450,6 +452,7 @@ export function applySequencerContentComponents(options: {
   const overridesKey = kind === 'synth' ? 'synthStepOverrides' : 'drumStepOverrides';
   const overrides: SerializedStepOverrides = { ...(metadata[overridesKey] ?? {}) };
   const seen = new Set<string>();
+  let triggerContent: Record<string, unknown> | undefined;
 
   for (const component of options.components) {
     if (seen.has(component.componentSlot)) throw new Error(`Duplicate sequencer component: ${component.componentSlot}`);
@@ -469,14 +472,12 @@ export function applySequencerContentComponents(options: {
       for (const [contentKey, overrideField] of [
         ['triggerClip', 'triggerClips'],
         ['triggerToggles', 'triggerToggles'],
-        ['probability', 'probability'],
-        ['ratchet', 'ratchet'],
-        ['trigCondition', 'trigCondition'],
       ] as const) {
         if (content[contentKey] !== undefined) {
           setOverrideLane(overrides, overrideField, laneIndex, count, content[contentKey]);
         }
       }
+      triggerContent = content;
       continue;
     }
     if (component.componentSlot === 'variation') {
@@ -510,6 +511,15 @@ export function applySequencerContentComponents(options: {
     }
 
     const subLane = component.componentSlot as SequencerSubLaneContentKind;
+    // Components saved before pitch binding became Advance carry it as `pitch.bindingMode`.
+    const legacyPitchBinding = subLane === 'pitch' && content.pitch && typeof content.pitch === 'object'
+      ? (content.pitch as Record<string, unknown>).bindingMode
+      : undefined;
+    const followTriggerHits = content.followTriggerHits !== undefined
+      ? Boolean(content.followTriggerHits)
+      : legacyPitchBinding !== undefined
+        ? legacyPitchBinding !== 'sequence'
+        : undefined;
     const subLaneState: SerializedSubLaneState = {
       enabled: true,
       steps: integer(content.steps, 1, 1, 32),
@@ -517,9 +527,7 @@ export function applySequencerContentComponents(options: {
         ? content.direction
         : 'forward',
       ...(content.valueMode === 'range' ? { valueMode: 'range' } : { valueMode: 'sequence' }),
-      ...(content.followTriggerHits !== undefined
-        ? { followTriggerHits: Boolean(content.followTriggerHits) }
-        : {}),
+      ...(followTriggerHits !== undefined ? { followTriggerHits } : {}),
     };
     if (content.range && typeof content.range === 'object') {
       const range = content.range as { min?: unknown; max?: unknown };
@@ -533,7 +541,8 @@ export function applySequencerContentComponents(options: {
     if (content.values !== undefined) {
       setOverrideLane(overrides, STEP_OVERRIDE_FIELD_BY_SUB_LANE[subLane], laneIndex, count, content.values);
     }
-    setOverrideLane(overrides, DIRECTION_FIELD_BY_SUB_LANE[subLane], laneIndex, count, subLaneState.direction);
+    const directionField = DIRECTION_FIELD_BY_SUB_LANE[subLane];
+    if (directionField) setOverrideLane(overrides, directionField, laneIndex, count, subLaneState.direction);
     if (content.range !== undefined && RANGE_FIELD_BY_SUB_LANE[subLane]) {
       setOverrideLane(overrides, RANGE_FIELD_BY_SUB_LANE[subLane]!, laneIndex, count, content.range);
     }
@@ -547,14 +556,6 @@ export function applySequencerContentComponents(options: {
       const pitchKey = kind === 'synth' ? 'synthPitchSettings' : 'drumPitchSettings';
       metadata[pitchKey] = setLaneArrayValue(metadata[pitchKey], laneIndex, count, settings) as never;
       if (kind === 'synth') {
-        metadata.synthPitchBindingModes = setLaneArrayValue(
-          metadata.synthPitchBindingModes,
-          laneIndex,
-          count,
-          (pitch.bindingMode === 'linked' || pitch.bindingMode === 'sequence'
-            ? pitch.bindingMode
-            : 'polyrhythmic') as PitchBindingMode,
-        );
         if (pitch.register && typeof pitch.register === 'object') {
           const register = pitch.register as Record<string, unknown>;
           const low = integer(register.min, 60, 0, 127);
@@ -564,6 +565,29 @@ export function applySequencerContentComponents(options: {
         }
       }
     }
+  }
+  // Components saved before the three override lanes had their own component carry their
+  // values on the trigger component; read them once and give the lane the L3 defaults.
+  const legacyOverrides: Partial<Record<typeof OVERRIDE_LANE_KINDS[number], boolean>> = {};
+  for (const lane of OVERRIDE_LANE_KINDS) {
+    if (seen.has(lane) || triggerContent?.[lane] === undefined) continue;
+    setOverrideLane(overrides, lane, laneIndex, count, triggerContent[lane]);
+    legacyOverrides[lane] = Array.isArray(triggerContent[lane]) && (triggerContent[lane] as unknown[]).length > 0;
+  }
+  const statesKey = kind === 'synth' ? 'synthSubLaneStates' : 'drumSubLaneStates';
+  const currentStates = metadata[statesKey] ?? [];
+  if (triggerContent && OVERRIDE_LANE_KINDS.some((lane) => !seen.has(lane))) {
+    const laneState = migrateLegacyLaneStates(currentStates[laneIndex], {
+      triggerSteps: integer(triggerContent.steps, 16, 1, 32),
+      triggerHits: 0,
+      overridesPresent: {
+        probability: legacyOverrides.probability === true,
+        ratchet: legacyOverrides.ratchet === true,
+        trigCondition: legacyOverrides.trigCondition === true,
+      },
+      absentAdvanceHits: true,
+    });
+    metadata[statesKey] = setLaneArrayValue(currentStates, laneIndex, count, laneState) as never;
   }
   metadata[overridesKey] = overrides;
   return { statePatch, metadata };
@@ -600,7 +624,7 @@ const SEQUENCER_METADATA_FIELDS: readonly (keyof PresetVersionMetadata)[] = [
   'drumEvolveConfigs', 'synthEvolveConfigs', 'drumStepOverrides', 'synthStepOverrides',
   'drumClockDivs', 'synthClockDivs', 'drumSwings', 'synthSwings', 'drumLinked', 'synthLinked',
   'drumSubLaneStates', 'synthSubLaneStates', 'drumPitchSettings',
-  'synthPitchSettings', 'synthPitchBindingModes',
+  'synthPitchSettings',
   'synthSequenceVariationBanks',
 ];
 

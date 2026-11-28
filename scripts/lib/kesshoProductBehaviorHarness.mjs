@@ -909,8 +909,8 @@ export function loadCoreProductHostHarness(options = {}) {
         targetId: sequencer === 'synth' ? 1 : 2,
         index: laneIndex,
       }),
-    createCoreProductSequencerSubLaneConfigEvent: (sequencer, laneIndex, field, steps, direction) =>
-      event('sequencer-sublane-config', { sequencer, laneIndex, field, steps, direction }),
+    createCoreProductSequencerSubLaneConfigEvent: (sequencer, laneIndex, field, steps, direction, followTriggerHits) =>
+      event('sequencer-sublane-config', { sequencer, laneIndex, field, steps, direction, followTriggerHits }),
     createCoreProductSequencerStepEvent: (sequencer, laneIndex, step, value) =>
       event('sequencer-step', { sequencer, laneIndex, step, value }),
     createCoreProductSequencerStepValueEvent: (sequencer, laneIndex, step, field, value, value2, flags = 0) =>
@@ -1073,19 +1073,6 @@ Object.assign(globalThis, {
   shouldRejoinCoreProductSequencerClocks,
   withCoreProductClockStartDelayState,
 });`, context, { filename: clockPath });
-
-  const pitchBindingPath = 'src/audio/sequencerPitchBinding.ts';
-  const pitchBindingSource = stripImportsAndExports(readProjectFile(pitchBindingPath));
-  const pitchBindingJs = transpileForVm(pitchBindingSource, resolve(root, pitchBindingPath));
-  vm.runInNewContext(`${pitchBindingJs}
-Object.assign(globalThis, {
-  SEQUENCER_PITCH_BINDING_MODE_EVENT_IDS,
-  normalizeSequencerPitchBindingMode,
-  normalizeSequencerPitchBindingModes,
-  sequencerPitchBindingModeFromEventId,
-  sequencerPitchBindingModeToEventId,
-  sequencerPitchBindingModeToProductId,
-});`, context, { filename: pitchBindingPath });
 
   const sequencerSwingPath = 'src/audio/sequencerSwing.ts';
   const sequencerSwingSource = stripImportsAndExports(readProjectFile(sequencerSwingPath));
@@ -1251,7 +1238,6 @@ Object.assign(globalThis, {
 Object.assign(globalThis, {
   applyCoreProductSequencerLaneParamSet,
   patchCoreProductSequencerLaneAdapterParam,
-  patchCoreProductSynthPitchBindingModeFromEvent,
 });`, context, { filename: sequencerLaneParamBridgePath });
 
   const sequencerPitchSettingEventBridgePath = 'src/audio/product/host/CoreProductSequencerPitchSettingEventBridge.ts';

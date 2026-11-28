@@ -6,7 +6,7 @@ import {
   encodeStateToUrl,
   type SliderState,
 } from '../ui/state';
-import { autoPrintSynthSequenceVariation } from '../ui/sequencer/synthSequenceVariations';
+import { autoPrintSynthSequenceVariation, normalizeSynthSequenceVariationBank } from '../ui/sequencer/synthSequenceVariations';
 import {
   applySequencerContentComponents,
   buildSequencerContentGroup,
@@ -23,7 +23,8 @@ function bank() {
     bank: null,
   });
   assert.ok(result.bank);
-  return result.bank;
+  // The app prints from a complete lane state; loading adds the lane states a bare fixture lacks.
+  return normalizeSynthSequenceVariationBank(result.bank)!;
 }
 
 test('variation banks round-trip through URL and preset metadata', () => {

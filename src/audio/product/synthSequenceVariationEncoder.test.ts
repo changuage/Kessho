@@ -28,7 +28,6 @@ function baseLane(): SynthVariationLane {
       swing: 0,
       linked: false,
       pitchSettings: { mode: 'semitones', root: 60, scale: 'Chromatic' },
-      pitchBindingMode: 'sequence',
     },
   };
 }
@@ -105,13 +104,22 @@ test('encodes native ABI sizes, offsets, independent sub-lane lengths, and print
   assert.equal(view.getUint32(cellOffset(snapshot, 2) + 8, true), 0);
 });
 
-test('pitch Advance follows the pitch binding and Harmony cells ride the harmony pitch', () => {
+test('every lane Advance comes from its lane state and Harmony cells ride the harmony pitch', () => {
   const bank = printedBank();
   const lane = bank.variations.A!.lane;
-  for (const [binding, hits] of [['polyrhythmic', true], ['linked', true], ['sequence', false]] as const) {
-    lane.state.pitchBindingMode = binding;
+  // Field ids: 1 probability, 2 ratchet, 3 trigCondition, 4 pitch, 5 expression, 6 morph, 7 distance, 8 nudge.
+  const kinds = ['probability', 'ratchet', 'trigCondition', 'pitch', 'expression', 'morph', 'distance', 'nudge'] as const;
+  for (const hits of [true, false]) {
+    lane.state.subLaneStates = Object.fromEntries(kinds.map((kind) => [
+      kind,
+      { enabled: true, steps: 3, direction: 'reverse' as const, followTriggerHits: hits },
+    ]));
     const view = new DataView(encodeSynthSequenceVariationBank(bank));
-    assert.equal((view.getUint32(snapshotOffset(0) + 100, true) & (1 << 4)) !== 0, hits, binding);
+    const mask = view.getUint32(snapshotOffset(0) + 100, true);
+    kinds.forEach((kind, index) => assert.equal((mask & (1 << (index + 1))) !== 0, hits, `${kind} ${hits}`));
+    // Probability, Ratchet and trig conditions carry their own length and direction.
+    assert.equal(view.getUint32(snapshotOffset(0) + 20 + 1 * 4, true), 3);
+    assert.equal(view.getUint32(snapshotOffset(0) + 60 + 3 * 4, true), 1);
   }
   bank.variations.A!.cells[0] = { kind: 'harmony', intervals: [{ midi: -5, velocity: 0.5, gate: 2 }], gateBeats: 1, articulation: 'chord' };
   const view = new DataView(encodeSynthSequenceVariationBank(bank));

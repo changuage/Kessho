@@ -38,7 +38,6 @@ struct LaneState {
   float distance = 0.0f;
   float expression = kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_EXPRESSION;
   uint32_t seed = kessho::product::generated::KESSHO_PRODUCT_DEFAULT_RNG_SEED;
-  uint32_t midi_note_binding_mode = kSequencerPitchBindingHit;
   uint32_t pitch_mode = kSequencerPitchModeSemitones;
   float pitch_root = 60.0f;
   uint32_t pitch_scale_id = kSequencerPitchScaleMajor;
