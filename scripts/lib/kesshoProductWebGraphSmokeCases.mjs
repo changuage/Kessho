@@ -704,7 +704,7 @@ const sample2WalkerFaces = {
       mode: 'anchorWalker',
       anchorWalker: {
         enabled: true,
-        playMode: 'gridPattern',
+        triggerMode: 'stepGrid',
         targetSourceId: 8,
         anchorSource: 'manualLatch',
         manualAnchorMidi: 98,
@@ -736,7 +736,7 @@ const sample2WalkerFollowFaces = {
       mode: 'anchorWalker',
       anchorWalker: {
         enabled: true,
-        playMode: 'gridPattern',
+        triggerMode: 'stepGrid',
         targetSourceId: 3,
         anchorSource: 'manualLatch',
         manualAnchorMidi: 98,

@@ -79,6 +79,7 @@ import {
 import {
   applyAnchorWalkerLayerPreset,
   normalizeAnchorWalkerConfig,
+  walkerPlayModeForTrigger,
   type AnchorWalkerPerformanceEvent,
   type AnchorWalkerConfig,
   type AnchorWalkerRuntimeViewState,
@@ -106,6 +107,7 @@ import {
 import DragNumber from '../drums/DragNumber';
 import SeqLane from '../sequencer/lanes/SeqLane';
 import SynthLaneStack from './SynthLaneStack';
+import WalkerGridLanes from './WalkerGridLanes';
 import SeqMiniOverview from '../drums/SeqMiniOverview';
 import NotesLanePanel from './NotesLanePanel';
 import {
@@ -400,7 +402,7 @@ function walkerEnsembleConfig(
     ...base,
     enabled: true,
     mode: 'hybrid',
-    playMode: 'hybridPlay',
+    playMode: walkerPlayModeForTrigger(patch.triggerMode ?? 'gestureHold'),
     triggerMode: patch.triggerMode ?? 'gestureHold',
     boundaryMode: 'fold',
     autoRate: base.autoRate,
@@ -4635,7 +4637,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     const shouldBroadcastGesture =
       walkerEnsemblePreset !== 'off' &&
       safeLaneIdx === 0 &&
-      nextConfig.playMode === 'hybridPlay';
+      nextConfig.triggerMode === 'gestureHold';
     const next = {
       ...sequencerFaceState,
       slots: sequencerFaceState.slots.map((slot, index) => {
@@ -8858,7 +8860,11 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                     captureSlot={null}
                     onChange={(nextConfig) => updateAnchorWalkerSlot(seq.activeTab, nextConfig)}
                     onPerformanceEvent={(event) => sendAnchorWalkerPerformanceEvent(seq.activeTab, event)}
-                  />
+                  >
+                    {activeSequencerSlot.anchorWalker.triggerMode === 'stepGrid' ? (
+                      <WalkerGridLanes seq={seq} playhead={seq.playheads[seq.activeTab] ?? -1} />
+                    ) : null}
+                  </AnchorWalkerSequencerBody>
                 ) : activeSequencerSlot ? (
                   <OrbitSequencerBody
                     config={activeSequencerSlot.orbit}

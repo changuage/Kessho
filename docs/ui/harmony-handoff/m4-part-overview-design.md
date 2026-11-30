@@ -50,9 +50,10 @@ On load, a slot or variation without these lane states gets: length = trigger st
 
 ### W1 · Walker
 - **Trigger mode:** a three-way `Trigger: Hold · Grid · Auto` control (gesture hold, step grid, auto clock) replaces the Input `Hybrid / Grid` select.
-  - `playMode` becomes derived from the trigger mode, or is deleted if nothing else needs it.
-  - Auto shows the existing `autoRate` and `autoFeel` controls.
-- **Step grid:** the Trigger and Probability lanes render beneath the Walker surface, as the engine already uses them.
+  - `triggerMode` is the stored setting. `playMode` remains only as the native field derived from it (Grid → grid pattern, otherwise hybrid), so the snapshot layout is unchanged. A config saved with only the old Input choice loads Grid as the step grid and Hybrid as Hold.
+  - Auto shows the existing `autoRate` and `autoFeel` controls. Choosing Auto with no rate starts at 1/8, because the engine never moves an auto clock without one.
+  - Native also reads `auto_rate` as Hold's repeat rate while a gesture is held. The snapshot sends rate and feel only in Auto, so Hold keeps stepping once per press as before.
+- **Step grid:** the Trigger and Probability lanes render beneath the Walker surface, as the engine already uses them. They edit the slot's own lane, which the step grid reads. A Probability lane that is off shows the trigger steps, matching how the engine indexes it.
 - **Layer routing:** each layer's anchor and routing details get a sound control (`Follow slot` or a source), writing `targetSourceId`.
 
 ### O1 · Overview rows

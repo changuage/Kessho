@@ -638,6 +638,42 @@
   cursor: pointer;
 }
 
+.anchor-walker-layer-sound {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+.anchor-walker-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--k-sp-3);
+}
+
+.anchor-walker-trigger-label {
+  color: var(--k-text-muted);
+  font-size: var(--k-fs-4);
+}
+
+/* Step grid: the slot's Trigger and Probability lanes beneath the Walker surface. */
+.walker-grid-lanes {
+  display: grid;
+  gap: var(--k-sp-4);
+}
+
+.walker-grid-lane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-sp-4);
+  color: var(--k-text-muted);
+  font-size: var(--k-fs-4);
+}
+
+.walker-grid-lane-head strong {
+  color: var(--k-text);
+  font-weight: var(--k-fw-semi);
+}
+
 .anchor-walker-pattern {
   display: flex;
   gap: 4px;

@@ -942,6 +942,38 @@ for (const mode of ['anchorWalker', 'orbit'] as const) {
 }
 
 {
+  const walkerSnapshot = (anchorWalker: Record<string, unknown>) => {
+    const faces = createDefaultSynthSequencerFaceState();
+    const firstSlot = faces.slots[0]!;
+    faces.slots[0] = {
+      ...firstSlot,
+      mode: 'anchorWalker',
+      anchorWalker: { ...firstSlot.anchorWalker, ...anchorWalker },
+    } as unknown as typeof faces.slots[number];
+    return createCoreProductSnapshot({
+      synthEuclideanMasterEnabled: true,
+      synthEuclid1Enabled: true,
+      synthSequencerFaces: faces,
+    }).synthLanes[0]!.anchorWalker;
+  };
+
+  const legacyGrid = walkerSnapshot({ playMode: 'gridPattern', triggerMode: undefined });
+  assert.equal(legacyGrid.triggerMode, 1, 'A Walker saved with only the Grid input should load as the step grid');
+  assert.equal(legacyGrid.playMode, 1, 'The native play mode follows the step-grid trigger');
+
+  const auto = walkerSnapshot({ triggerMode: 'autoClock', autoRate: 'off', autoFeel: 'triplet' });
+  assert.equal(auto.triggerMode, 2, 'Auto clock should reach the engine');
+  assert.equal(auto.autoRate, 4, 'Auto clock without a rate should start at 1/8 so it moves');
+  assert.equal(auto.autoFeel, 2, 'Auto clock should send its feel');
+  assert.equal(auto.playMode, 0, 'Auto clock is not the grid play mode');
+
+  const hold = walkerSnapshot({ triggerMode: 'gestureHold', autoRate: '1/4', autoFeel: 'dotted' });
+  assert.equal(hold.triggerMode, 0, 'Hold should stay gesture hold');
+  assert.equal(hold.autoRate, 0, 'Hold should not repeat at the auto rate kept from an earlier Auto choice');
+  assert.equal(hold.autoFeel, 0, 'Hold should not send the auto feel');
+}
+
+{
   const nativeBaseAt60Bpm = TAU * (60 / 60) * 1 * 0.25;
   assert.equal(
     resolveAngularSpeed('bpmPercent', 100, 100, 60),
