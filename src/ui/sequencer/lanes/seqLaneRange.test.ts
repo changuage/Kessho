@@ -5,7 +5,7 @@ import {
   seqLaneRangeFromPercent,
   seqLaneRangeToPercent,
 } from './seqLaneRange';
-import { createRafCoalescedEmitter } from '../sliderSystem/useRafCoalescedEmitter';
+import { createRafCoalescedEmitter } from '../../sliderSystem/useRafCoalescedEmitter';
 
 test('SeqLane ranges are clamped and ordered before persistence callbacks', () => {
   assert.deepEqual(normalizeSeqLaneRange(0.9, 0.2), { min: 0.2, max: 0.9 });

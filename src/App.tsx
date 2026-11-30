@@ -755,7 +755,7 @@ const App: React.FC = () => {
     recordingProps: globalRecordingProps,
   });
   const [drumEditingVoice, setDrumEditingVoice] = useState<string | null>(null);
-  const drumViewModeRef = useRef<SequencerViewMode>('detail');
+  const drumViewModeRef = useRef<SequencerViewMode>('part');
   const drumStepOverridesRef = useRef<StepOverrides | undefined>(undefined);
   const drumSubLaneStatesRef = useRef<Record<SubLaneKind, SubLaneState>[] | undefined>(undefined);
   const drumEvolveConfigsRef = useRef<EvolveConfig[] | undefined>(undefined);
@@ -781,7 +781,7 @@ const App: React.FC = () => {
     productRuntimeCore,
   });
 
-  const synthViewModeRef = useRef<SequencerViewMode>('detail');
+  const synthViewModeRef = useRef<SequencerViewMode>('part');
   const synthStepOverridesRef = useRef<StepOverrides | undefined>(undefined);
   const synthSubLaneStatesRef = useRef<Record<SubLaneKind, SubLaneState>[] | undefined>(undefined);
   const synthClockDivsRef = useRef<ClockDivision[] | undefined>(undefined);

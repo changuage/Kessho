@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import type { SequencerState, LaneDirection, ScaleName, PitchMode, TrigCondition } from '../../audio/drumSeqTypes';
-import type { SubLaneValueMode } from '../sequencer/useEuclideanSequencer';
-import { seqLaneIndex } from '../../audio/drumSequencer';
+import type { SequencerState, LaneDirection, ScaleName, PitchMode, TrigCondition } from '../../../audio/drumSeqTypes';
+import type { SubLaneValueMode } from '../useEuclideanSequencer';
+import { seqLaneIndex } from '../../../audio/drumSequencer';
 import {
   clampMidiNote,
   NOTE_DEGREE_OFFSET_MIN,
@@ -9,17 +9,18 @@ import {
   SCALES,
   normalizeNoteDegreeOffset,
   scaleDegreeToSemitone,
-} from '../../audio/drumSeqTypes';
-import DragNumber from './DragNumber';
-import { SliderPrimitive } from '../sliderSystem';
-import { SEQUENCER_SUB_LANE_COLORS } from '../../designSystem/colors';
-import { DRUM_PITCH_OFFSET_LIMIT } from '../sequencer/drumPitchSequencer';
+} from '../../../audio/drumSeqTypes';
+import DragNumber from '../../drums/DragNumber';
+import { SliderPrimitive } from '../../sliderSystem';
+import { SEQUENCER_SUB_LANE_COLORS } from '../../../designSystem/colors';
+import { DRUM_PITCH_OFFSET_LIMIT } from '../drumPitchSequencer';
 import {
   EUCLIDEAN_SUB_LANE_STEP_MAX,
   sequencerGridCellCount,
   sequencerGridColumnCount,
-} from '../sequencer/sequencerLimits';
-import { clampNudge, nudgeLabel } from '../sequencer/nudgeTiming';
+} from '../sequencerLimits';
+import { clampNudge, nudgeLabel } from '../nudgeTiming';
+import { probabilityFromDrag, RatchetButton, TrigConditionButton } from './stepOverlayCells';
 import {
   normalizeSeqLaneRange,
   seqLaneRangeFromPercent,
@@ -35,7 +36,6 @@ const DIRECTION_LABELS: Record<LaneDirection, string> = {
   pingpong: '↔ PingPong',
 };
 
-const PROB_DRAG_RANGE_PX = 80; // vertical pixel range for full 0–100% drag
 const SEQ_BIPOLAR_DRAG_DISTANCE_FACTOR = 3.6;
 const SEQ_SUBSEQ_DRAG_DISTANCE_FACTOR = 1.8;
 
@@ -253,6 +253,11 @@ interface SeqLaneProps {
   onChangePitchNoteMin?: (v: number) => void;
   onChangePitchNoteMax?: (v: number) => void;
   maxSubLaneSteps?: number;
+  /**
+   * Title, on/off, length, direction and link badge in the sub-lane header.
+   * The Part lane panel owns those in its settings row, so it passes false and keeps only the lane's own controls.
+   */
+  showLaneChrome?: boolean;
 }
 
 const SeqLane: React.FC<SeqLaneProps> = ({
@@ -309,6 +314,7 @@ const SeqLane: React.FC<SeqLaneProps> = ({
   onChangePitchNoteMax,
   hidePitchNoteRange = false,
   maxSubLaneSteps = EUCLIDEAN_SUB_LANE_STEP_MAX,
+  showLaneChrome = true,
 }) => {
   const laneAccent = color || FALLBACK_LANE_COLORS[lane];
   const cursorMarkerStyle = getCursorMarkerStyle(laneAccent);
@@ -392,10 +398,11 @@ const SeqLane: React.FC<SeqLaneProps> = ({
   return (
     <div className={`seq-lane ${laneClassMap[lane]}${!enabled ? ' disabled' : ''}`} style={laneAccentStyle}>
       {/* Lane header with controls — hidden for trigger (DrumPage has its own) */}
-      {lane !== 'trigger' && (
+      {lane !== 'trigger' && (showLaneChrome || hasPitchControls || supportsRangeMode) && (
       <div className="seq-lane-header">
-        <span className="seq-lane-title">{laneTitle[lane]}</span>
+        {showLaneChrome && <span className="seq-lane-title">{laneTitle[lane]}</span>}
           <div className="seq-lane-controls">
+            {showLaneChrome && (<>
             <button
               className={`seq-lane-enable-btn${enabled ? ' on' : ''}`}
               onClick={onToggleEnabled}
@@ -428,6 +435,7 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                 </svg>
               </span>
             )}
+            </>)}
             {/* Pitch-specific controls */}
             {hasPitchControls && (
               <div className="seq-pitch-controls">
@@ -609,7 +617,7 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                           const absY = Math.abs(deltaY);
                           if (onSetTriggerHold && active && absX > 6 && absX > absY * 1.15) {
                             dragMode = 'hold';
-                          } else if (absY > 5) {
+                          } else if (absY > 5 && onSetProbability) {
                             dragMode = 'probability';
                           }
                         }
@@ -621,10 +629,7 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                           setDragPopup({ x: ev.clientX, y: ev.clientY, text: `Hold ${nextHold}` });
                           return;
                         }
-                        const pct = Math.max(0, Math.min(1,
-                          startProb + (startY - ev.clientY) / PROB_DRAG_RANGE_PX
-                        ));
-                        const snapped = Math.round(pct * 20) / 20;
+                        const snapped = probabilityFromDrag(startProb, startY - ev.clientY);
                         onSetProbability?.(step, snapped);
                         setDragPopup({ x: ev.clientX, y: ev.clientY, text: `${Math.round(snapped * 100)}%` });
                       };
@@ -657,8 +662,12 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                     }}
                     onDoubleClick={() => inRange ? onResetProbability?.(step) : undefined}
                   >
-                    <div className="prob-fill" style={{ height: `${probPct}%` }} />
-                    <span className="prob-label">{probPct}%</span>
+                    {onSetProbability ? (
+                      <>
+                        <div className="prob-fill" style={{ height: `${probPct}%` }} />
+                        <span className="prob-label">{probPct}%</span>
+                      </>
+                    ) : null}
                     {triggerStepLabels?.[step] ? (
                       <span className="seq-step-hold-label">{triggerStepLabels[step]}</span>
                     ) : null}
@@ -668,15 +677,9 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                       </span>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    className={`seq-trig-cond${trigCond[1] > 1 ? ' active' : ''}`}
-                    style={!inRange ? { opacity: 0.25 } : undefined}
-                    onClick={() => inRange ? onCycleTrigCondition?.(step) : undefined}
-                    title={`Trig condition: ${trigCond[0]}:${trigCond[1]}`}
-                  >
-                    {trigCond[0]}:{trigCond[1]}
-                  </button>
+                  {onCycleTrigCondition ? (
+                    <TrigConditionButton value={trigCond} inRange={inRange} onCycle={() => onCycleTrigCondition(step)} />
+                  ) : null}
                   {notesCellLabels ? (
                     <button
                       type="button"
@@ -904,24 +907,12 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                     />
                     <div className="seq-vel-label">{pct}%</div>
                   </div>
-                  {/* Ratchet indicator — in expression lane for polyrhythmic ratchet patterns */}
-                  {(() => {
+                  {/* Ratchet indicator: polyrhythmic ratchet patterns, only where the host offers it */}
+                  {onCycleRatchet ? (() => {
                     const ratchetValues = ratchetOverride ?? sequencer.trigger.ratchet;
                     const ratchet = ratchetValues[step % Math.max(1, ratchetValues.length)] ?? 1;
-                    return (
-                      <button
-                        type="button"
-                        className={`seq-step-ratchet${ratchet > 1 ? ` multi r${ratchet}` : ''}`}
-                        style={!inRange ? { opacity: 0.25 } : undefined}
-                        onClick={() => inRange ? onCycleRatchet?.(step) : undefined}
-                        title={`Ratchet: ${ratchet}x`}
-                      >
-                        {new Array(ratchet).fill(0).map((_, i) => (
-                          <span key={i} className="ratch-line" />
-                        ))}
-                      </button>
-                    );
-                  })()}
+                    return <RatchetButton value={ratchet} inRange={inRange} onCycle={() => onCycleRatchet(step)} />;
+                  })() : null}
                 </div>
               );
             }
@@ -1186,7 +1177,7 @@ const SeqLane: React.FC<SeqLaneProps> = ({
         </div>
           );
         })()}
-        {lane === 'trigger' && (
+        {lane === 'trigger' && onSetProbability && (
           <div className="seq-step-hint">tap=toggle │ drag↕=probability │ dbl-tap=reset │ tap cond below</div>
         )}
       </div>

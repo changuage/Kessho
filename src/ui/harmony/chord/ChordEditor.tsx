@@ -55,7 +55,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 /** Segmented choice in Kessho's 6px control shape; `pressed` is the sage on-state. */
 export const ChordSegment: React.FC<{
   label: string;
-  options: ReadonlyArray<{ id: string; label: string; disabled?: boolean }>;
+  options: ReadonlyArray<{ id: string; label: string; disabled?: boolean; ariaLabel?: string }>;
   value: string | null;
   onChange: (id: string) => void;
   disabled?: boolean;
@@ -66,6 +66,8 @@ export const ChordSegment: React.FC<{
         key={option.id}
         type="button"
         aria-pressed={value === option.id}
+        aria-label={option.ariaLabel}
+        title={option.ariaLabel}
         disabled={disabled || option.disabled}
         onClick={() => onChange(option.id)}
       >

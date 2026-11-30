@@ -1,4 +1,3 @@
-import { cycleSequencerRatchet } from '../../audio/seqEvolveCore';
 import { placeChordFromPalette, removeChordFromPalette, saveChordToPalette } from '../../audio/harmony/chordPalette';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type SerializedStepOverrides, type SliderMode, type SliderState } from '../state';
@@ -45,7 +44,6 @@ import {
   createPlainNotesCell,
   createRestNotesCell,
   isSameSynthSequenceVariationBank,
-  variationTriggerMask,
   SYNTH_NOTES_CELL_COUNT,
   SYNTH_SEQUENCE_VARIATION_SCHEMA_VERSION,
   settleSynthVariationCommit,
@@ -55,6 +53,13 @@ import {
   type SynthSequenceVariationBank,
   type SynthSequenceVariationBanks,
 } from '../sequencer/synthSequenceVariations';
+import {
+  variationHitIndex,
+  variationHitSteps,
+  variationLaneIndex,
+  variationTriggerPattern,
+  type VariationValueLane,
+} from './variationLaneProjection';
 import { shouldShowTriggerSourceBadge, triggerSourceDisplayLabel } from '../sequencer/triggerSourceLabel';
 import AnchorWalkerSequencerBody from '../sequencer/AnchorWalkerSequencerBody';
 import OrbitSequencerBody from '../sequencer/OrbitSequencerBody';
@@ -99,8 +104,8 @@ import {
 } from '../sequencer/sequencerLimits';
 // DrumStepOverrides no longer needed — SynthPage uses StepOverrides from the shared hook
 import DragNumber from '../drums/DragNumber';
-import SeqLane from '../drums/SeqLane';
-import SeqSparkline from '../drums/SeqSparkline';
+import SeqLane from '../sequencer/lanes/SeqLane';
+import SynthLaneStack from './SynthLaneStack';
 import SeqMiniOverview from '../drums/SeqMiniOverview';
 import NotesLanePanel from './NotesLanePanel';
 import {
@@ -115,7 +120,6 @@ import {
 import {
   SCALES,
   clampMidiNote,
-  normalizeNoteDegreeOffset,
   scaleDegreeToSemitone,
   semitoneToScaleDegree,
 } from '../../audio/drumSeqTypes';
@@ -688,17 +692,6 @@ function getKeyboardCursorMarkerStyle(color: string): React.CSSProperties {
   } as React.CSSProperties;
 }
 
-function variationTriggerPattern(variation: SynthSequenceVariation | null | undefined): boolean[] {
-  if (!variation) return [];
-  const mask = variationTriggerMask(variation.lane.overrides, variation.steps);
-  return Array.from({ length: variation.steps }, (_, step) => (mask & (1 << step)) !== 0);
-}
-
-/** The steps that fire, in order. */
-function variationHitSteps(variation: SynthSequenceVariation): number[] {
-  return variationTriggerPattern(variation).flatMap((hit, step) => hit ? [step] : []);
-}
-
 function variationHitCount(variation: SynthSequenceVariation | null | undefined): number {
   return variation ? variationHitSteps(variation).length : 0;
 }
@@ -711,31 +704,6 @@ function variationNoteCount(variation: SynthSequenceVariation | null | undefined
   }, 0);
 }
 
-function variationHitIndex(variation: SynthSequenceVariation, step: number): number {
-  return variationHitSteps(variation).indexOf(step);
-}
-
-type VariationValueLane = 'pitch' | 'expression' | 'morph' | 'distance' | 'nudge';
-
-const SYNTH_TRIG_CONDITION_CYCLE: readonly (readonly [number, number])[] = [
-  [1, 1], [1, 2], [2, 2], [1, 3], [2, 3], [3, 3], [1, 4], [2, 4], [3, 4], [4, 4],
-];
-
-function nextSynthTrigCondition(current: readonly [number, number] | null | undefined): [number, number] {
-  const index = SYNTH_TRIG_CONDITION_CYCLE.findIndex((condition) => condition[0] === (current?.[0] ?? 1) && condition[1] === (current?.[1] ?? 1));
-  const next = SYNTH_TRIG_CONDITION_CYCLE[(index + 1) % SYNTH_TRIG_CONDITION_CYCLE.length]!;
-  return [next[0], next[1]];
-}
-
-function variationLaneUsesTriggerHits(variation: SynthSequenceVariation, lane: VariationValueLane): boolean {
-  return variation.lane.state.subLaneStates?.[lane]?.followTriggerHits === true;
-}
-
-function variationLaneIndex(variation: SynthSequenceVariation, lane: VariationValueLane, step: number): number {
-  if (!variationLaneUsesTriggerHits(variation, lane)) return Math.max(0, Math.round(step));
-  return variationHitIndex(variation, step);
-}
-
 function variationForBankClock(variation: SynthSequenceVariation, clockDiv: ClockDivision): SynthSequenceVariation {
   const stepBeats = 4 / sequencerClockDivisionToNumericValue(clockDiv, 8);
   return {
@@ -743,29 +711,6 @@ function variationForBankClock(variation: SynthSequenceVariation, clockDiv: Cloc
     spanBeats: variation.steps * stepBeats,
     lane: { ...variation.lane, state: { ...variation.lane.state, clockDiv } },
   };
-}
-
-function variationHitLaneValues(
-  variation: SynthSequenceVariation | null | undefined,
-  lane: VariationValueLane,
-  steps: number | undefined,
-): number[] {
-  const values = variation?.lane.overrides[lane]?.[0];
-  const count = Math.max(1, Math.round(steps ?? values?.length ?? 1));
-  // Serialized pitch overrides are root-relative (including the printed
-  // `notes` mode), so an empty hit starts at degree/semitone zero.
-  const fallback = lane === 'pitch' ? 0 : lane === 'expression' ? 1 : 0;
-  return Array.from({ length: count }, (_, index) => (
-    Array.isArray(values) && typeof values[index % Math.max(1, values.length)] === 'number'
-      ? values[index % Math.max(1, values.length)] as number
-      : fallback
-  ));
-}
-
-function variationHitStep(variation: SynthSequenceVariation, step: number): number {
-  const hitSteps = variationHitSteps(variation);
-  if (hitSteps.length === 0) return Math.max(0, Math.min(variation.steps - 1, Math.round(step)));
-  return hitSteps[((Math.round(step) % hitSteps.length) + hitSteps.length) % hitSteps.length] ?? hitSteps[0]!;
 }
 
 /**
@@ -3525,8 +3470,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   );
   const activeSequencerSlot = sequencerFaceState.slots[seq.activeTab] ?? sequencerFaceState.slots[0];
   const activeSequencerMode = activeSequencerSlot?.mode ?? 'euclid';
-  const orbitRuntimeVisualsVisible = seq.viewMode === 'detail' && activeSequencerMode === 'orbit';
-  const anchorWalkerRuntimeVisualsVisible = seq.viewMode === 'detail' && activeSequencerMode === 'anchorWalker';
+  const orbitRuntimeVisualsVisible = seq.viewMode === 'part' && activeSequencerMode === 'orbit';
+  const anchorWalkerRuntimeVisualsVisible = seq.viewMode === 'part' && activeSequencerMode === 'anchorWalker';
   const synthRuntimeVisualsVisible = orbitRuntimeVisualsVisible || anchorWalkerRuntimeVisualsVisible;
 
   useEffect(() => {
@@ -3892,15 +3837,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       };
     });
   }, [createEmptyVariationForLane, createVariationBankFromCurrentLane, selectedVariations, seq.activeTab, updateSynthVariationBank]);
-
-  const updateSelectedVariationLaneDirection = useCallback((lane: SubLaneKind) => {
-    const current = state.synthSequenceVariationBanks?.[seq.activeTab]
-      ?.variations[selectedVariations[seq.activeTab] ?? 'A']
-      ?.lane.state.subLaneStates?.[lane]?.direction ?? 'forward';
-    const order: SubLaneState['direction'][] = ['forward', 'reverse', 'pingpong'];
-    const index = order.indexOf(current as SubLaneState['direction']);
-    updateSelectedVariationLaneState(lane, { direction: order[(index + 1 + order.length) % order.length] });
-  }, [selectedVariations, seq.activeTab, state.synthSequenceVariationBanks, updateSelectedVariationLaneState]);
 
   const updateSelectedVariationPitchSettings = useCallback((patch: Partial<PitchSettings>) => {
     updateSynthVariationBank(seq.activeTab, (bank) => {
@@ -4975,7 +4911,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       const printedVariation = result.bank.variations[printedVariationId] ?? result.bank.variations.A;
       setQueuedVariations((current) => current.map((value, index) => index === laneIndex ? null : value));
       setSequencerMode(laneIndex, 'euclid');
-      seq.setViewMode('detail');
+      seq.setViewMode('part');
       setSelectedVariations((current) => current.map((value, index) => index === laneIndex ? printedVariationId : value));
       const firstPrintedStep = Math.max(0, variationTriggerPattern(printedVariation).findIndex(Boolean));
       selectStepDetail(laneIndex, firstPrintedStep, printedVariation?.steps);
@@ -5405,6 +5341,17 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   const keyboardTargetVisible = showKeyboard && keyboardInputMode === 'sequence';
   const keyboardTriggerTargetVisible = keyboardTargetVisible && activeKeyboardEditLane === 'trigger';
   const keyboardTargetLabel = '⌖';
+  const synthLaneKeyboardStep = (lane: Exclude<SynthKeyboardEditLane, 'trigger'>): number | null => {
+    if (!keyboardTargetVisible || activeKeyboardEditLane !== lane) return null;
+    return lane === 'pitch' ? activePitchSelectionStep
+      : lane === 'expression' ? activeExpressionCursorStep
+        : lane === 'morph' ? activeMorphCursorStep
+          : lane === 'distance' ? activeDistanceCursorStep : activeNudgeCursorStep;
+  };
+  const selectLaneStackStep = (lane: string, step: number, length: number) => {
+    if (keyboardTargetVisible && getSynthKeyboardEditLane(lane) !== 'trigger') selectSynthKeyboardLaneStep(seq.activeTab, getSynthKeyboardEditLane(lane), step);
+    selectStepDetail(seq.activeTab, step, length);
+  };
   const sequenceWriteHelper = keyboardInputMode !== 'sequence'
     ? null
     : !activePitchLaneEnabled
@@ -5522,7 +5469,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   const cycleSynthKeyboardSequencer = useCallback((direction: 1 | -1) => {
     const nextLaneIdx = (seq.activeTab + direction + LANE_CONFIGS.length) % LANE_CONFIGS.length;
     seq.setActiveTab(nextLaneIdx);
-    seq.setViewMode('detail');
+    seq.setViewMode('part');
   }, [seq]);
 
   const toggleSynthKeyboardLane = useCallback(() => {
@@ -5806,7 +5753,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   const enterKeyboardSequenceMode = useCallback(() => {
     setKeyboardInputMode('sequence');
     setKeyboardSequenceCursorTarget(!pitchFollowsHits(seq.activeTab) ? 'trigger' : 'pitch');
-    seq.setViewMode('detail');
+    seq.setViewMode('part');
     seq.setOpenLane(getSynthKeyboardEditLane(seq.openLane));
     if (!(seq.subLaneStates[seq.activeTab]?.pitch.enabled ?? false)) {
       seq.toggleSubLaneEnabled(seq.activeTab, 'pitch');
@@ -5952,9 +5899,9 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   ]);
 
   const cycleSynthViewMode = useCallback((direction: 1 | -1) => {
-    const modes: SequencerViewMode[] = ['detail', 'overview'];
+    const modes: SequencerViewMode[] = ['part', 'overview'];
     const currentIndex = modes.indexOf(seq.viewMode);
-    const nextMode = modes[(currentIndex + direction + modes.length) % modes.length] ?? 'detail';
+    const nextMode = modes[(currentIndex + direction + modes.length) % modes.length] ?? 'part';
     seq.setViewMode(nextMode);
   }, [seq.viewMode, seq.setViewMode]);
 
@@ -5972,7 +5919,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
 
   useEffect(() => {
     if (!(showKeyboard && keyboardInputMode === 'sequence')) return;
-    seq.setViewMode('detail');
+    seq.setViewMode('part');
     if (!(seq.subLaneStates[seq.activeTab]?.pitch.enabled ?? false)) {
       seq.toggleSubLaneEnabled(seq.activeTab, 'pitch');
     }
@@ -8175,11 +8122,11 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
             {recordedCaptureControls}
             <div className="seq-view-toggle">
               <button
-                className={`seq-view-btn${seq.viewMode === 'detail' ? ' active' : ''}`}
-                onClick={() => seq.setViewMode('detail')}
+                className={`seq-view-btn${seq.viewMode === 'part' ? ' active' : ''}`}
+                onClick={() => seq.setViewMode('part')}
                 {...bindHelp('synthSeqViewDetail')}
               >
-                Detail
+                Part
               </button>
               <button
                 className={`seq-view-btn${seq.viewMode === 'overview' ? ' active' : ''}`}
@@ -8299,8 +8246,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
             </div>
           )}
 
-          {/* ══════ DETAIL MODE ══════ */}
-          {seq.viewMode === 'detail' && (
+          {/* ══════ PART MODE ══════ */}
+          {seq.viewMode === 'part' && (
             <div>
               {/* Slot strip: six slots, two rows of three in a narrow panel */}
               <div className="seq-slot-strip">
@@ -8666,6 +8613,31 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   </div>
                     </div>
 
+                <SynthLaneStack
+                  seq={seq}
+                  selectedVariation={selectedVariation}
+                  variationBankActive={Boolean(activeVariationBank)}
+                  variationEdits={{
+                    laneState: updateSelectedVariationLaneState,
+                    step: updateSelectedVariationStep,
+                    triggerField: updateSelectedVariationTriggerField,
+                    pitchSettings: updateSelectedVariationPitchSettings,
+                  }}
+                  playhead={selectedVariationPlayhead}
+                  selectedStep={selectedDetailStep}
+                  keyboardStep={synthLaneKeyboardStep}
+                  keyboardTargetLabel={keyboardTargetLabel}
+                  onSelectStep={selectLaneStackStep}
+                  pitch={{
+                    displayRoot: activeResolvedPitchSettings.root,
+                    displayScaleIntervals: activeResolvedPitchSettings.scaleIntervals,
+                    noteMin: liveSynthNoteMins[seq.activeTab] ?? (state[`synthEuclid${seq.activeTab + 1}NoteMin` as keyof SliderState] as number),
+                    noteMax: liveSynthNoteMaxs[seq.activeTab] ?? (state[`synthEuclid${seq.activeTab + 1}NoteMax` as keyof SliderState] as number),
+                    onNoteMin: (value) => onParamChange(`synthEuclid${seq.activeTab + 1}NoteMin` as keyof SliderState, value),
+                    onNoteMax: (value) => onParamChange(`synthEuclid${seq.activeTab + 1}NoteMax` as keyof SliderState, value),
+                    onMode: (mode) => setSynthPitchMode(seq.activeTab, mode),
+                  }}
+                >
                 {/* ── TRIGGER LANE ── */}
                 <div className="seq-trigger-always">
                   <div className="seq-lane-header">
@@ -8757,9 +8729,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                     hitCount={seq.hitCounts[seq.activeTab] ?? 0}
                     stepCountOverride={selectedVariation?.steps}
                     valueOverride={selectedVariation ? variationTriggerPattern(selectedVariation).map((hit) => hit ? 1 : 0) : undefined}
-                    probabilityOverride={selectedVariation?.lane.overrides.probability?.[0] ?? undefined}
-                    ratchetOverride={selectedVariation?.lane.overrides.ratchet?.[0] ?? undefined}
-                    trigConditionOverride={selectedVariation?.lane.overrides.trigCondition?.[0] ?? undefined}
                     notesCellLabels={notesCellLabels}
                     onSelectNotesCell={(cell) => selectNotesCell(cell, false)}
                     onToggleTriggerStep={(step) => {
@@ -8785,22 +8754,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                       selectTriggerSequenceStep(seq.activeTab, step);
                       selectStepDetail(seq.activeTab, step, selectedVariation?.steps ?? activeSeq.trigger.steps);
                     }}
-                    onSetProbability={(step, value) => activeVariationBank
-                      ? updateSelectedVariationTriggerField('probability', step, value)
-                      : seq.setStepProbability(seq.activeTab, step, value)}
-                    onResetProbability={(step) => activeVariationBank
-                      ? updateSelectedVariationTriggerField('probability', step, 1)
-                      : seq.resetStepProbability(seq.activeTab, step)}
-                    onCycleRatchet={(step) => activeVariationBank
-                      ? updateSelectedVariationTriggerField('ratchet', step, cycleSequencerRatchet(selectedVariation?.lane.overrides.ratchet?.[0]?.[step]))
-                      : seq.cycleStepRatchet(seq.activeTab, step)}
-                    onCycleTrigCondition={(step) => activeVariationBank
-                      ? updateSelectedVariationTriggerField(
-                        'trigCondition',
-                        step,
-                        nextSynthTrigCondition(selectedVariation?.lane.overrides.trigCondition?.[0]?.[step]),
-                      )
-                      : seq.cycleTrigCondition(seq.activeTab, step)}
                   />
                 </div>
 
@@ -8862,219 +8815,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                     </div>
                   ) : null}
                 />
-
-                {/* ── Sub-lane sparklines: pitch, expression, morph, distance ── */}
-                <div className="seq-spark-container">
-                  {(['pitch', 'expression', 'morph', 'distance', 'nudge'] as const).map((laneKind) => {
-                    const variationEditableLane = Boolean(activeVariationBank);
-                    const subState = seq.subLaneStates[seq.activeTab]?.[laneKind];
-                    const selectedVariationSubState = selectedVariation?.lane.state.subLaneStates?.[laneKind];
-                    const effectiveSubState = selectedVariationSubState ?? subState;
-                    const laneColor = SEQUENCER_SUB_LANE_COLORS[laneKind];
-                    const activePlayhead = selectedVariationPlayhead;
-                    const sparkHitCount = seq.hitCounts[seq.activeTab] ?? 0;
-                    const lanePlayheadMode = selectedVariation
-                      ? (variationLaneUsesTriggerHits(selectedVariation, laneKind) ? 'hit' : 'step')
-                      : seq.subLaneStates[seq.activeTab]?.[laneKind]?.followTriggerHits === false ? 'step' : 'hit';
-                    const printedValues = selectedVariation
-                      ? variationHitLaneValues(selectedVariation, laneKind, effectiveSubState?.steps)
-                      : null;
-                    const selectedPitchSettings = selectedVariation?.lane.state.pitchSettings;
-                    const selectedPitchDisplayRoot = selectedPitchSettings?.root ?? activeResolvedPitchSettings.root;
-                    const selectedPitchDisplayScale = selectedPitchSettings?.scale === 'Harmony'
-                      ? activeResolvedPitchSettings.scaleIntervals
-                      : selectedPitchSettings?.scale
-                        ? (SCALES[selectedPitchSettings.scale] ?? activeResolvedPitchSettings.scaleIntervals)
-                        : activeResolvedPitchSettings.scaleIntervals;
-
-                    const noteMinKey = `synthEuclid${seq.activeTab + 1}NoteMin` as keyof SliderState;
-                    const noteMaxKey = `synthEuclid${seq.activeTab + 1}NoteMax` as keyof SliderState;
-
-                    return (
-                      <React.Fragment key={laneKind}>
-                        <SeqSparkline
-                          label={`${laneKind.charAt(0).toUpperCase()}:`}
-                          steps={effectiveSubState?.steps ?? 5}
-                          values={
-                            laneKind === 'pitch'
-                              ? printedValues ?? activeSeq.pitch.offsets.map(off =>
-                                  activeSeq.pitch.mode === 'semitones'
-                                    ? normalizeNoteDegreeOffset(off)
-                                    : activeSeq.pitch.mode === 'noteRange'
-                                      ? 0.5
-                                      : clampMidiNote(off) / 127
-                                )
-                              : laneKind === 'expression' && effectiveSubState?.valueMode === 'range'
-                                ? new Array(effectiveSubState.steps).fill(((effectiveSubState.rangeMin ?? 0.75) + (effectiveSubState.rangeMax ?? 1)) * 0.5)
-                                : laneKind === 'expression'
-                                  ? printedValues ?? activeSeq.expression.velocities
-                                  : laneKind === 'morph' && effectiveSubState?.valueMode === 'range'
-                                    ? new Array(effectiveSubState.steps).fill(((effectiveSubState.rangeMin ?? 0.25) + (effectiveSubState.rangeMax ?? 0.75)) * 0.5)
-                                    : laneKind === 'morph'
-                                      ? activeSeq.morph.values
-                                      : laneKind === 'distance' && effectiveSubState?.valueMode === 'range'
-                                        ? new Array(effectiveSubState.steps).fill(((effectiveSubState.rangeMin ?? 0) + (effectiveSubState.rangeMax ?? 1)) * 0.5)
-                                        : laneKind === 'distance'
-                                          ? activeSeq.distance.values
-                                        : printedValues ?? activeSeq.nudge.values
-                          }
-                          color={laneColor}
-                          playhead={activePlayhead}
-                          hitCount={sparkHitCount}
-                          playheadMode={lanePlayheadMode}
-                          direction={effectiveSubState?.direction ?? 'forward'}
-                          bipolar={laneKind === 'morph'}
-                          mode={laneKind === 'nudge' ? 'signed' : undefined}
-                          invertFill={laneKind === 'expression'}
-                          enabled={effectiveSubState?.enabled ?? false}
-                          expanded={seq.openLane === laneKind}
-                          selectedStep={keyboardTargetVisible ? (
-                            laneKind === 'pitch'
-                              ? activeKeyboardEditLane === 'pitch'
-                                ? activePitchSelectionStep
-                                : null
-                              : laneKind === 'expression'
-                                ? activeKeyboardEditLane === 'expression'
-                                  ? activeExpressionCursorStep
-                                  : null
-                                : laneKind === 'morph'
-                                  ? activeKeyboardEditLane === 'morph'
-                                    ? activeMorphCursorStep
-                                    : null
-                                  : laneKind === 'distance'
-                                    ? activeKeyboardEditLane === 'distance'
-                                      ? activeDistanceCursorStep
-                                      : null
-                                    : activeKeyboardEditLane === 'nudge'
-                                      ? activeNudgeCursorStep
-                                      : null
-                          ) : selectedDetailStep}
-                          onClick={() => {
-                            seq.setOpenLane(seq.openLane === laneKind ? 'trigger' : laneKind);
-                          }}
-                          onToggleEnabled={() => variationEditableLane
-                            ? updateSelectedVariationLaneState(laneKind, { enabled: !(effectiveSubState?.enabled ?? false) })
-                            : seq.toggleSubLaneEnabled(seq.activeTab, laneKind)}
-                        />
-                        {seq.openLane === laneKind && (
-                          <div className="seq-lane-editor-wrap">
-                            <SeqLane
-                              sequencer={activeSeq}
-                              lane={laneKind}
-                              color={laneColor}
-                              playhead={selectedVariationPlayhead}
-                              hitCount={seq.hitCounts[seq.activeTab] ?? 0}
-                              playheadMode={lanePlayheadMode}
-                              selectedStep={keyboardTargetVisible ? (
-                                laneKind === 'pitch'
-                                  ? activeKeyboardEditLane === 'pitch'
-                                    ? activePitchSelectionStep
-                                    : null
-                                  : laneKind === 'expression'
-                                    ? activeKeyboardEditLane === 'expression'
-                                      ? activeExpressionCursorStep
-                                      : null
-                                    : laneKind === 'morph'
-                                      ? activeKeyboardEditLane === 'morph'
-                                        ? activeMorphCursorStep
-                                        : null
-                                      : laneKind === 'distance'
-                                        ? activeKeyboardEditLane === 'distance'
-                                          ? activeDistanceCursorStep
-                                          : null
-                                        : activeKeyboardEditLane === 'nudge'
-                                          ? activeNudgeCursorStep
-                                          : null
-                              ) : selectedDetailStep}
-                              selectedStepLabel={keyboardTargetLabel}
-                              onSelectStep={(step) => {
-                                if (keyboardTargetVisible) selectSynthKeyboardLaneStep(seq.activeTab, laneKind, step);
-                                    selectStepDetail(seq.activeTab, step, effectiveSubState?.steps ?? activeSeq.trigger.steps);
-                              }}
-                              enabled={effectiveSubState?.enabled ?? false}
-                              stepCountOverride={printedValues ? effectiveSubState?.steps : undefined}
-                              valueOverride={printedValues ?? undefined}
-                              direction={effectiveSubState?.direction ?? 'forward'}
-                              onToggleEnabled={() => variationEditableLane
-                                ? updateSelectedVariationLaneState(laneKind, { enabled: !(effectiveSubState?.enabled ?? false) })
-                                : seq.toggleSubLaneEnabled(seq.activeTab, laneKind)}
-                              onChangeSteps={(v) => variationEditableLane
-                                ? updateSelectedVariationLaneState(laneKind, { steps: v })
-                                : seq.setSubLaneSteps(seq.activeTab, laneKind, v)}
-                              onCycleDirection={() => variationEditableLane
-                                ? updateSelectedVariationLaneDirection(laneKind)
-                                : seq.cycleSubLaneDirection(seq.activeTab, laneKind)}
-                              onChangeValue={(step, value) => {
-                                if (variationEditableLane) {
-                                  const targetStep = selectedVariation && (laneKind === 'expression' || laneKind === 'nudge')
-                                    ? variationHitStep(selectedVariation, step)
-                                    : step;
-                                  updateSelectedVariationStep(
-                                    laneKind === 'pitch'
-                                      ? { pitch: value }
-                                      : laneKind === 'expression'
-                                        ? { velocity: value }
-                                        : laneKind === 'morph'
-                                          ? { morph: value }
-                                          : laneKind === 'distance'
-                                            ? { distance: value }
-                                            : { nudge: value },
-                                    targetStep,
-                                  );
-                                  return;
-                                }
-                                seq.changeStepValue(seq.activeTab, laneKind, step, value);
-                              }}
-                              valueMode={laneKind === 'expression' || laneKind === 'morph' || laneKind === 'distance' ? effectiveSubState?.valueMode ?? 'sequence' : undefined}
-                              rangeMin={laneKind === 'expression' || laneKind === 'morph' || laneKind === 'distance' ? effectiveSubState?.rangeMin : undefined}
-                              rangeMax={laneKind === 'expression' || laneKind === 'morph' || laneKind === 'distance' ? effectiveSubState?.rangeMax : undefined}
-                              onChangeValueMode={laneKind === 'expression' || laneKind === 'morph' || laneKind === 'distance'
-                                ? (mode) => variationEditableLane
-                                  ? updateSelectedVariationLaneState(laneKind, { valueMode: mode })
-                                  : seq.setSubLaneValueMode(seq.activeTab, laneKind, mode)
-                                : undefined}
-                              onChangeRange={laneKind === 'expression' || laneKind === 'morph' || laneKind === 'distance'
-                                ? (min, max) => variationEditableLane
-                                  ? updateSelectedVariationLaneState(laneKind, { rangeMin: min, rangeMax: max })
-                                  : seq.setSubLaneRange(seq.activeTab, laneKind, min, max)
-                                : undefined}
-                              linked={laneKind === 'pitch' && effectiveSubState?.followTriggerHits === false}
-                              {...(laneKind === 'expression' ? {
-                                onCycleRatchet: (step: number) => variationEditableLane
-                                  ? updateSelectedVariationTriggerField('ratchet', selectedVariation ? variationHitStep(selectedVariation, step) : step, cycleSequencerRatchet(selectedVariation?.lane.overrides.ratchet?.[0]?.[selectedVariation ? variationHitStep(selectedVariation, step) : step]))
-                                  : seq.cycleStepRatchet(seq.activeTab, step),
-                              } : {})}
-                              {...(laneKind === 'pitch' ? {
-                                onChangePitchMode: (mode) => {
-                                  if (variationEditableLane) updateSelectedVariationPitchSettings({ mode });
-                                  else setSynthPitchMode(seq.activeTab, mode);
-                                },
-                                onChangePitchRoot: (root) => {
-                                  if (variationEditableLane) updateSelectedVariationPitchSettings({ root });
-                                  else seq.setPitchRoot(seq.activeTab, root);
-                                },
-                                onChangePitchScale: (scale) => {
-                                  if (variationEditableLane) updateSelectedVariationPitchSettings({ scale });
-                                  else seq.setPitchScale(seq.activeTab, scale);
-                                },
-                                allowHarmonyPitchScale: true,
-                                pitchDisplayRoot: selectedPitchDisplayRoot,
-                                pitchDisplayScaleIntervals: selectedPitchDisplayScale,
-                                pitchModeOverride: selectedPitchSettings?.mode,
-                                pitchValuesAreScaleDegrees: variationEditableLane,
-                                hidePitchNoteRange: effectiveSubState?.followTriggerHits === false,
-                                pitchNoteMin: liveSynthNoteMins[seq.activeTab] ?? (state[noteMinKey] as number),
-                                pitchNoteMax: liveSynthNoteMaxs[seq.activeTab] ?? (state[noteMaxKey] as number),
-                                onChangePitchNoteMin: (v: number) => onParamChange(noteMinKey, v),
-                                onChangePitchNoteMax: (v: number) => onParamChange(noteMaxKey, v),
-                              } : {})}
-                            />
-                          </div>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
+                </SynthLaneStack>
                   </>
                 ) : (
                   <>
@@ -9186,7 +8927,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                     >
                       <div className="seq-ov-header" onClick={() => {
                           seq.setActiveTab(row);
-                        seq.setViewMode('detail');
+                        seq.setViewMode('part');
                       }}>
                         <span className="seq-ov-name">{seqModel.name}</span>
                         {chainBadge && (
@@ -9343,7 +9084,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                                         const finishTap = () => {
                                           if (printedVariation) {
                                             seq.setActiveTab(row);
-                                            seq.setViewMode('detail');
+                                            seq.setViewMode('part');
                                             selectStepDetail(row, step, overviewSteps);
                                             return;
                                           }
@@ -9392,7 +9133,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                                         e.stopPropagation();
                                         if (printedVariation) {
                                           seq.setActiveTab(row);
-                                          seq.setViewMode('detail');
+                                          seq.setViewMode('part');
                                           selectStepDetail(row, step, overviewSteps);
                                           return;
                                         }
@@ -9452,7 +9193,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                 variationPhraseBeats={variationOverviewPhraseBeats}
                 onRowClick={(idx) => {
                   seq.setActiveTab(idx);
-                  seq.setViewMode('detail');
+                  seq.setViewMode('part');
                 }}
               />
 

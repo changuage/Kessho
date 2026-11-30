@@ -11,10 +11,14 @@ import {
   type SequencerKind,
 } from '../CoreProductHostSequencerAdapter';
 
-const SUB_LANE_FIELDS: ReadonlyArray<readonly [string, CoreProductStepValueField]> = Object.freeze([
+/** Probability, Ratchet and trig conditions are lanes of their own only on Synth. */
+const SYNTH_ONLY_SUB_LANE_FIELDS: ReadonlyArray<readonly [string, CoreProductStepValueField]> = Object.freeze([
   ['probability', CORE_PRODUCT_STEP_VALUE_FIELDS.probability],
   ['ratchet', CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet],
   ['trigCondition', CORE_PRODUCT_STEP_VALUE_FIELDS.trigCondition],
+] as const);
+
+const SUB_LANE_FIELDS: ReadonlyArray<readonly [string, CoreProductStepValueField]> = Object.freeze([
   ['pitch', CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote],
   ['expression', CORE_PRODUCT_STEP_VALUE_FIELDS.expression],
   ['morph', CORE_PRODUCT_STEP_VALUE_FIELDS.morph],
@@ -28,9 +32,11 @@ export function createCoreProductSequencerSubLaneEnabledEvents(
 ): CoreProductEvent[] {
   const normalized = normalizeSubLaneEnabledStates(states);
   const events: CoreProductEvent[] = [];
+  // Drums repost these on every sub-lane change; the extra events would crowd the engine's event queue.
+  const fields = sequencer === 'synth' ? [...SYNTH_ONLY_SUB_LANE_FIELDS, ...SUB_LANE_FIELDS] : SUB_LANE_FIELDS;
   for (let laneIndex = 0; laneIndex < normalized.length; laneIndex += 1) {
     const state = normalized[laneIndex] ?? {};
-    for (const [key, field] of SUB_LANE_FIELDS) {
+    for (const [key, field] of fields) {
       events.push(createCoreProductSequencerSubLaneConfigEvent(
         sequencer,
         laneIndex,

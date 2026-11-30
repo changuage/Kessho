@@ -1,0 +1,160 @@
+/* Part lane stack: summaries, one detail panel and the add-lane control. */
+
+.seq-lane-summaries .seq-spark-strip {
+  min-height: var(--k-hit-min);
+}
+
+.seq-lane-summaries .seq-spark-badge {
+  min-width: 0;
+  flex: 0 0 auto;
+  gap: var(--k-sp-3);
+  padding: 2px var(--k-sp-4);
+}
+
+.seq-lane-summaries .seq-spark-badge-label {
+  opacity: 1;
+  letter-spacing: 0;
+  font-size: var(--k-fs-3);
+}
+
+.seq-lane-summaries .seq-spark-badge-steps {
+  color: var(--k-text-soft);
+  font-size: var(--k-fs-3);
+}
+
+.seq-lane-summaries .seq-spark-strip:focus-visible {
+  outline: 2px solid var(--k-ring-color);
+  outline-offset: 1px;
+}
+
+.seq-lane-panel {
+  display: grid;
+  gap: var(--k-sp-4);
+  margin-top: var(--k-sp-4);
+  padding: var(--k-sp-4) 10px 0;
+  border-top: 1px solid var(--k-border);
+}
+
+.seq-lane-panel-head,
+.seq-lane-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--k-sp-4);
+}
+
+.seq-lane-panel-head strong {
+  font-size: var(--k-fs-4);
+  font-weight: var(--k-fw-semi);
+  color: var(--k-text);
+}
+
+.seq-lane-panel-btn {
+  min-height: var(--k-hit-min);
+  padding: 0 var(--k-sp-5);
+  border: 1px solid var(--k-border);
+  border-radius: var(--k-radius-control);
+  background: var(--k-control);
+  color: var(--k-text-soft);
+  font: inherit;
+  font-size: var(--k-fs-4);
+  font-weight: var(--k-fw-medium);
+  cursor: pointer;
+}
+
+.seq-lane-panel-btn:hover:not(:disabled) {
+  background: var(--k-control-hover);
+  color: var(--k-text);
+}
+
+.seq-lane-panel-btn[aria-expanded="true"] {
+  border-color: var(--k-on-border);
+  background: var(--k-on-bg);
+  color: var(--k-on-text);
+  font-weight: var(--k-fw-bold);
+}
+
+.seq-lane-panel-btn:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.seq-lane-panel-btn:focus-visible {
+  outline: 2px solid var(--k-ring-color);
+  outline-offset: 1px;
+}
+
+.lane-settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-sp-4) var(--k-sp-5);
+}
+
+.lane-settings-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--k-sp-3);
+}
+
+.lane-settings-label {
+  color: var(--k-text-muted);
+  font-size: var(--k-fs-4);
+}
+
+.seq-lane-add {
+  padding: 0 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-sp-3);
+  margin-top: var(--k-sp-4);
+}
+
+.seq-lane-add-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--k-sp-3);
+}
+
+/* Override lanes: cells are real targets, so the grid wraps instead of shrinking them. */
+.seq-override-grid {
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+  row-gap: var(--k-sp-4);
+}
+
+.seq-lane-panel .seq-step-ratchet,
+.seq-lane-panel .seq-trig-cond {
+  height: var(--k-hit-min);
+  font-size: var(--k-fs-3);
+}
+
+.seq-lane-panel .seq-step-cell {
+  min-height: var(--k-hit-min);
+}
+
+.seq-lane-panel .seq-step-cell.playing {
+  box-shadow: none;
+  transform: none;
+  outline: 1px solid var(--sc);
+}
+
+.seq-lane-panel .seq-step-ratchet.multi .ratch-line {
+  box-shadow: none;
+}
+
+.seq-lane-panel .seq-step.playing .seq-step-num {
+  color: var(--k-text);
+  font-weight: var(--k-fw-bold);
+}
+
+@media (pointer: coarse), (max-width: 680px) {
+  .seq-lane-summaries .seq-spark-strip,
+  .seq-lane-panel-btn,
+  .lane-settings-row .seq-drag-num,
+  .seq-lane-panel .seq-step-cell,
+  .seq-lane-panel .seq-step-ratchet,
+  .seq-lane-panel .seq-trig-cond {
+    min-height: var(--k-hit-touch);
+  }
+}

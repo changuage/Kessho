@@ -2,7 +2,7 @@
 // M1 UI screenshot baselines. Usage: node scripts/m1/capture-ui-baselines.mjs
 // Set KESSHO_BASE_URL to use an already running dev server. Audio is never started.
 // KESSHO_SCREENSHOT_DIR overrides the output folder (default: the M1 baselines).
-// KESSHO_NOTES_EDITOR=1 also opens the Synth Detail view's first Notes cell and captures the editor.
+// KESSHO_NOTES_EDITOR=1 also opens the Synth Part view's first Notes cell and captures the editor.
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -22,8 +22,8 @@ const VIEWPORTS = [
 ];
 const PAGES = [
   { id: 'global', label: 'Global', views: [] },
-  { id: 'synth', label: 'Synth', views: ['Detail', 'Overview'] },
-  { id: 'drums', label: 'Drums', views: ['Overview', 'Detail', 'Scatter'] },
+  { id: 'synth', label: 'Synth', views: ['Part', 'Overview'] },
+  { id: 'drums', label: 'Drums', views: ['Overview', 'Part', 'Scatter'] },
 ];
 
 async function waitForHttp(url, timeoutMs, out) {
@@ -168,7 +168,7 @@ try {
         await settle(page);
         if (def.id === 'synth') {
           // Show all six slots with a Random slot: slot 5 becomes Random Chords, slot 6 Random Notes.
-          const detail = page.locator('.seq-view-btn', { hasText: /^Detail$/ }).first();
+          const detail = page.locator('.seq-view-btn', { hasText: /^Part$/ }).first();
           if (await detail.count()) { await detail.click(); await settle(page); }
           for (const [slotName, plays] of [['Seq 6', 'Notes'], ['Seq 5', 'Chords']]) {
             const slotTab = page.locator('.seq-tab[role="button"]').filter({ hasText: new RegExp(`^\\s*${slotName.replace(' ', '\\s*')}\\b`) }).first();
@@ -200,10 +200,10 @@ try {
           const { size } = await stat(join(outDir, file));
           captured.push({ file, page: def.label, view: viewName, width: vp.width, size });
           console.log(`captured ${file} (${(size / 1024).toFixed(0)} KB)`);
-          if (captureProgressionEditor && def.id === 'synth' && view === 'Detail') {
+          if (captureProgressionEditor && def.id === 'synth' && view === 'Part') {
             try { await captureNotesPalette(page, vp); } catch (e) { failures.push(`Notes Palette @ ${vp.width}: ${e.message}`); }
           }
-          if (captureNotesEditor && def.id === 'synth' && view === 'Detail') {
+          if (captureNotesEditor && def.id === 'synth' && view === 'Part') {
             try { await captureNotesEditorStates(page, vp); } catch (e) { failures.push(`Notes editor @ ${vp.width}: ${e.message}`); }
           }
         }

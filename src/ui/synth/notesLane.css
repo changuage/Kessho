@@ -29,8 +29,7 @@
   font-size: var(--k-fs-4);
 }
 
-.notes-lane-settings-btn,
-.notes-lane-direction {
+.notes-lane-settings-btn {
   min-height: var(--k-hit-min);
 }
 
@@ -57,10 +56,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--k-sp-4) var(--k-sp-5);
-}
-
-.notes-lane-direction {
-  width: var(--k-hit-min);
 }
 
 .notes-lane-cells {
@@ -98,8 +93,7 @@
 }
 
 .notes-cell:focus-visible,
-.notes-lane-settings-btn:focus-visible,
-.notes-lane-direction:focus-visible {
+.notes-lane-settings-btn:focus-visible {
   outline: 2px solid var(--k-ring-color);
   outline-offset: 1px;
 }
@@ -200,7 +194,6 @@
   }
 
   .notes-lane-settings-btn,
-  .notes-lane-direction,
   .notes-editor-gate input {
     min-height: var(--k-hit-touch);
   }

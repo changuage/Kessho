@@ -48,8 +48,8 @@ import type { ScatterPreviewTriggerOptions } from './scatter/useScatterPhrasePla
 import { normalizeSeqScatterState, seqSimpleStateFromScatterState } from './scatter/scatterDefaults';
 import { printGeneratedPhraseToLane, type PhrasePrintMode } from './scatter/scatterPhrasePrinter';
 import SeqMiniOverview from './SeqMiniOverview';
-import SeqLane from './SeqLane';
-import SeqSparkline from './SeqSparkline';
+import SeqLane from '../sequencer/lanes/SeqLane';
+import SeqSparkline from '../sequencer/lanes/SeqSparkline';
 import {
   DRUM_LANE_ENABLED_KEYS,
   applySequencerTransportPlan,
@@ -1056,13 +1056,13 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     const currentIndex = DRUM_KEYBOARD_LANES.indexOf(currentLane);
     const nextLane = DRUM_KEYBOARD_LANES[(currentIndex + direction + DRUM_KEYBOARD_LANES.length) % DRUM_KEYBOARD_LANES.length] ?? 'trigger';
     seq.setOpenLane(nextLane);
-    seq.setViewMode('detail');
+    seq.setViewMode('part');
   }, [seq.openLane, seq.setOpenLane, seq.setViewMode]);
 
   const cycleDrumKeyboardSequencer = useCallback((direction: 1 | -1) => {
     const nextLaneIdx = (seq.activeTab + direction + LANE_CONFIGS.length) % LANE_CONFIGS.length;
     seq.setActiveTab(nextLaneIdx);
-    seq.setViewMode('detail');
+    seq.setViewMode('part');
   }, [seq]);
 
   const adjustDrumKeyboardLaneSteps = useCallback((direction: 1 | -1) => {
@@ -1150,9 +1150,9 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
 
   // ── Keyboard shortcuts ──
   const cycleDrumViewMode = useCallback((direction: 1 | -1) => {
-    const modes: SequencerViewMode[] = ['overview', 'detail', 'scatter'];
+    const modes: SequencerViewMode[] = ['overview', 'part', 'scatter'];
     const currentIndex = modes.indexOf(seq.viewMode);
-    const nextMode = modes[(currentIndex + direction + modes.length) % modes.length] ?? 'detail';
+    const nextMode = modes[(currentIndex + direction + modes.length) % modes.length] ?? 'part';
     seq.setViewMode(nextMode);
   }, [seq.viewMode, seq.setViewMode]);
 
@@ -1231,7 +1231,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
       trigger: prev.trigger.map((value, index) => index === laneIdx ? targetStep : value),
       pitch: prev.pitch.map((value, index) => index === laneIdx ? targetStep : value),
     }));
-    seq.setViewMode('detail');
+    seq.setViewMode('part');
     seq.setOpenLane('pitch');
   }, [
     activeTriggerKeyboardStep,
@@ -1245,7 +1245,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     }
     const laneIdx = seq.activeTab;
     const triggerStepCount = seq.sequencerModels[laneIdx]?.trigger.steps ?? 16;
-    seq.setViewMode('detail');
+    seq.setViewMode('part');
     seq.setOpenLane('trigger');
     if (triggerStepCount > 0) {
       seq.setSubLaneStates((prev) => prev.map((laneState, index) => (
@@ -1602,11 +1602,11 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                 Overview
               </button>
               <button
-                className={`seq-view-btn${seq.viewMode === 'detail' ? ' active' : ''}`}
-                onClick={() => seq.setViewMode('detail')}
+                className={`seq-view-btn${seq.viewMode === 'part' ? ' active' : ''}`}
+                onClick={() => seq.setViewMode('part')}
                 {...bindHelp('drumSeqViewDetail')}
               >
-                Detail
+                Part
               </button>
               <button
                 className={`seq-view-btn${seq.viewMode === 'scatter' ? ' active' : ''}`}
@@ -1636,8 +1636,8 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
             />
           )}
 
-          {/* ── Detail Mode ── */}
-          {seq.viewMode === 'detail' && (
+          {/* ── Part Mode ── */}
+          {seq.viewMode === 'part' && (
             <div>
               {/* Tab bar */}
               <div className="seq-tab-bar">
@@ -2114,7 +2114,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                 activeChainLaneIndex={drumChainPosition?.activeLaneIndex ?? null}
                 onSelectSequencer={(index) => {
                   seq.setActiveTab(index);
-                  seq.setViewMode('detail');
+                  seq.setViewMode('part');
                 }}
                 onSetParam={(seqIdx, param, value) => seq.setParam(seqIdx, param, value)}
                 onRotateSequence={(seqIdx, direction) => seq.rotateSequence(seqIdx, direction)}
@@ -2134,7 +2134,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                 sequencers={seq.sequencerModels}
                 onRowClick={(idx) => {
                   seq.setActiveTab(idx);
-                  seq.setViewMode('detail');
+                  seq.setViewMode('part');
                 }}
               />
             </>

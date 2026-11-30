@@ -3,12 +3,11 @@ import type { Chord, ChordNote } from '../../audio/harmony/chord';
 import { chordPaletteSaveBlock } from '../../audio/harmony/chordPalette';
 import { ChordEditor, ChordSegment } from '../harmony/chord/ChordEditor';
 import PaletteRow from '../harmony/chord/PaletteRow';
-import DragNumber from '../drums/DragNumber';
+import LaneSettingsRow from '../sequencer/lanes/LaneSettingsRow';
 import {
   resolveNotesCellArticulation,
   notesCellNotes,
   type LaneDirection,
-  type NotesAdvance,
   type NotesArticulation,
   type NotesCell,
   type NotesCellArticulation,
@@ -19,9 +18,7 @@ import './notesLane.css';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 const noteName = (midi: number) => `${NOTE_NAMES[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`;
-const DIRECTION_ORDER: readonly LaneDirection[] = ['forward', 'reverse', 'pingpong'];
-const DIRECTION_LABEL: Record<LaneDirection, string> = { forward: 'Forward', reverse: 'Reverse', pingpong: 'Ping-pong' };
-const DIRECTION_GLYPH: Record<LaneDirection, string> = { forward: '→', reverse: '←', pingpong: '↔' };
+const DIRECTIONS: readonly LaneDirection[] = ['forward', 'reverse', 'pingpong'];
 
 export interface NotesLanePanelProps {
   lane: NotesLane;
@@ -122,7 +119,7 @@ export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
     ? `Cells ${[...selected].sort((a, b) => a - b).map((index) => index + 1).join(', ')}`
     : shownIndex == null ? '' : `Cell ${shownIndex + 1}`;
   const effective = shown ? resolveNotesCellArticulation(shown, lane) : 'chord';
-  const direction = DIRECTION_ORDER.includes(lane.direction) ? lane.direction : 'forward';
+  const direction = DIRECTIONS.includes(lane.direction) ? lane.direction : 'forward';
 
   return (
     <div className="notes-lane seq-lane" data-testid="notes-lane">
@@ -140,33 +137,18 @@ export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
       </div>
       <div className="notes-lane-body">
       {settingsOpen ? (
-        <div className="notes-lane-settings" id="notes-lane-settings" role="group" aria-label="Notes lane settings">
-          <DragNumber
-            value={lane.length}
-            min={1}
-            max={32}
-            label="Length"
+        <div className="notes-lane-settings" id="notes-lane-settings">
+          <LaneSettingsRow
+            lane="Notes"
+            length={lane.length}
+            maxLength={32}
+            direction={direction}
+            advance={lane.advance}
             disabled={disabled}
-            onChange={(length) => onLaneChange({ length })}
-          />
-          <button
-            type="button"
-            className="seq-spark-ctrl-btn notes-lane-direction"
-            aria-label={`Direction ${DIRECTION_LABEL[direction]}`}
-            title={`Direction ${DIRECTION_LABEL[direction]}`}
-            disabled={disabled}
-            onClick={() => onLaneChange({ direction: DIRECTION_ORDER[(DIRECTION_ORDER.indexOf(direction) + 1) % DIRECTION_ORDER.length]! })}
+            onLength={(length) => onLaneChange({ length })}
+            onDirection={(next) => onLaneChange({ direction: next })}
+            onAdvance={(advance) => onLaneChange({ advance })}
           >
-            {DIRECTION_GLYPH[direction]}
-          </button>
-          <span className="notes-setting-label">Advance</span>
-          <ChordSegment
-            label="Advance"
-            value={lane.advance}
-            disabled={disabled}
-            onChange={(advance) => onLaneChange({ advance: advance as NotesAdvance })}
-            options={[{ id: 'steps', label: 'Steps' }, { id: 'hits', label: 'Hits' }]}
-          />
           <span className="notes-setting-label">Articulation</span>
           <ChordSegment
             label="Default articulation"
@@ -175,6 +157,7 @@ export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
             onChange={(articulation) => onLaneChange({ articulation: articulation as NotesArticulation })}
             options={[{ id: 'chord', label: 'Chord' }, { id: 'arp', label: 'Arp' }]}
           />
+          </LaneSettingsRow>
         </div>
       ) : null}
       <div className="notes-lane-cells" role="group" aria-label="Notes cells">

@@ -593,7 +593,7 @@ async function captureSynthArpProbe(page, baseUrl) {
       tempoMultiplier: 1,
     });
   });
-  await page.getByRole('button', { name: 'Detail', exact: true }).click();
+  await page.getByRole('button', { name: 'Part', exact: true }).click();
   capture.timingSamples.push(...await sampleUiTimingWindow('ui-clock-baseline', 600));
 
   const clockSelect = page.getByRole('combobox', { name: 'Clock', exact: true });
