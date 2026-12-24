@@ -61,8 +61,8 @@ static NSStackView* row(NSArray<NSView*>* views) {
 }
 
 - (void)loadView {
-  self.preferredContentSize = NSMakeSize(500, 416);
-  self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 500, 416)];
+  self.preferredContentSize = NSMakeSize(500, 488);
+  self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 500, 488)];
   [self buildControlsIfReady];
 }
 
@@ -128,7 +128,8 @@ static NSStackView* row(NSArray<NSView*>* views) {
   ]);
   NSStackView* patterns = row(@[
     [self checkboxForAddress:KesshoParameterPadPattern title:@"Pad Pattern"],
-    [self checkboxForAddress:KesshoParameterDrumPattern title:@"Drum Pattern"]
+    [self checkboxForAddress:KesshoParameterDrumPattern title:@"Drum Pattern"],
+    [self checkboxForAddress:KesshoParameterEarthScene title:@"Earth Scene"]
   ]);
 
   NSMutableArray<NSArray<NSView*>*>* mixerRows = [NSMutableArray array];

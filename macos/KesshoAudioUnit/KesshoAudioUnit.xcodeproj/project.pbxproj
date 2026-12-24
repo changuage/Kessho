@@ -152,6 +152,7 @@
 			buildConfigurationList = CDE527E33C0521E150FEF60C /* Build configuration list for PBXNativeTarget "KesshoAudioUnitExtension" */;
 			buildPhases = (
 				369EDC557956071EFC559110 /* Sources */,
+				A8E717D60C3B5E4FD042F129 /* Copy Factory Stem Assets */,
 				E33C54ABC19FE8FBFB15EA2A /* Frameworks */,
 			);
 			buildRules = (
@@ -199,6 +200,21 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A8E717D60C3B5E4FD042F129 /* Copy Factory Stem Assets */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			inputPaths = ();
+			name = "Copy Factory Stem Assets";
+			outputPaths = ();
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$SRCROOT/CopyStemAssets.sh\"";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		369EDC557956071EFC559110 /* Sources */ = {
