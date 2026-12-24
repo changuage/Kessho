@@ -43,6 +43,8 @@ const files = {
   hostDiagnostics: read('src/audio/product/host/CoreProductHostDiagnostics.ts'),
   hostCommitService: read('src/audio/product/host/CoreProductResolvedStateCommitService.ts'),
   generatedCaptureTelemetryHistory: read('src/audio/product/host/CoreProductGeneratedSequencerCaptureTelemetryHistory.ts'),
+  synthTake: read('src/ui/synth/useSynthTake.tsx'),
+  partEditing: read('src/ui/sequencer/synthPartEditing.ts'),
   recordedCaptureHook: read('src/ui/sequencer/useRecordedNoteCapture.ts'),
   host: read('src/audio/coreProductEngineHost.ts'),
   hostStateApplyCoordinator: read('src/audio/product/host/CoreProductHostStateApplyCoordinator.ts'),
@@ -240,6 +242,35 @@ check(
 }
 
 {
+  const { host, context, runtime } = loadCoreProductHostHarness();
+  host.runtimeReady = true;
+  const fields = context.CORE_PRODUCT_STEP_VALUE_FIELDS;
+  const flags = context.CORE_PRODUCT_STEP_TOGGLE_FLAGS.subLaneEnabledState | fields.subLaneConfig;
+  const enabled = Array.from({ length: 6 }, (_, index) =>
+    ['expression', 'morph', 'distance', 'ratchet', 'probability', 'nudge', 'midiNote', 'trigCondition'].map(key => ({
+      eventKind: context.KESSHO_PRODUCT_EVENT_IDS.SetSequencerStep,
+      targetId: context.CORE_PRODUCT_SEQUENCER_IDS.synth,
+      index, paramId: fields[key] >> 8, value: 1, flags,
+    })),
+  ).flat();
+  host.postProductEvents(enabled);
+  const initial = runtime.events.length;
+  for (let i = 0; i < 100; ++i) host.postProductEvents(enabled);
+  const repeated = runtime.events.length;
+  enabled[enabled.length - 1].value = 0;
+  host.postProductEvents(enabled);
+  const clock = context.createCoreProductSequencerLaneParamEvent('synth', 0,
+    context.KESSHO_PRODUCT_PARAM_IDS.SequencerLaneClockDivision, 4);
+  host.postProductEvents([clock]);
+  check(
+    'sublane-edits-leave-no-clock-backlog',
+    initial === 6 && repeated === initial && runtime.events.length === initial + 2 &&
+      runtime.events[initial].laneIndex === 5 && runtime.events.at(-1) === clock,
+    'a gate change must rebuild only its own part, with no pending replay ahead of a live clock edit',
+  );
+}
+
+{
   const clockHarness = loadCoreProductHostHarness();
   const rejoin = clockHarness.context.shouldRejoinCoreProductSequencerClocks;
   const runningSynthBase = {
@@ -252,6 +283,11 @@ check(
     synthEuclidClockSource: 'localBeat',
     synthEuclidJoinPolicy: 'bar',
   };
+  const singleOverride = clockHarness.context.coreProductSequencerClockRejoinMask(
+    runningSynthBase, { ...runningSynthBase, synthEuclid5JoinPolicy: 'grid' },
+  );
+  check('single-part-join', singleOverride.synth === 16 && singleOverride.drum === 0,
+    'editing the fifth Synth join policy must affect only that part');
   check(
     'preset-morph-does-not-rejoin-default-synth-lane',
     rejoin(
@@ -313,7 +349,8 @@ check(
       callbackRegistrationBody.includes('if (telemetry) this.publish(telemetry)') &&
       !files.host.includes('callback?.([0, 0, 0, 0], [0, 0, 0, 0]);') &&
       files.sequencerClock.includes('sequencerKindRejoinMask') &&
-      files.sequencerClock.includes('return timingKeys.some') &&
+      files.sequencerClock.includes('resolvePartTiming(next, kind, lane)') &&
+      files.sequencerClock.includes('mask |= 1 << (lane - 1)') &&
       !files.sequencerClock.includes('resolvedSequencerLaneEnabled'),
     'running callback registration and phase-continuous lane audibility changes must preserve existing playhead state',
   );
@@ -513,24 +550,23 @@ check(
 );
 check(
   'recorded-capture-transport-and-bank-receipts',
-  files.synthPage.includes('const recordedCaptureControls = recordedCaptureAvailable ? (') &&
-    files.synthPage.includes('{recordedCaptureControls}') &&
-    files.synthPage.includes('if (onRequestPlaybackStart) setRecordedCaptureStartPendingLane(laneIndex)') &&
-    files.synthPage.includes('if (laneIndex === null || !isRunning) return') &&
-    files.synthPage.includes('if (laneIndex === seq.activeTab) startRecordedCaptureForActiveLane()') &&
-    files.synthPage.includes('sourceForMode(activeSequencerMode, activeRandomMode)') &&
-    files.synthPage.includes("policy: 'fixed'") &&
+  files.synthPage.includes('useSynthTake({') &&
+    files.synthPage.includes('take.controls') &&
+    files.synthTake.includes('!waiting || !arm || !isRunning') &&
+    files.synthTake.includes('sourceForMode(slot.mode,') &&
+    files.synthTake.includes('sourceLaneIndex: arm.laneIndex, targetLaneIndex: arm.laneIndex') &&
+    files.synthTake.includes("policy: 'fixed'") &&
     files.recordedCaptureHook.includes("request.policy ?? 'fixed'") &&
     files.recordedCaptureHook.includes("if (mode === 'anchorWalker') return 'walker'") &&
     files.recordedCaptureHook.includes("if (mode === 'orbit') return 'orbit'") &&
     files.recordedCaptureHook.includes("active.runtimePhase !== 'ready' || !watermarkReached(active)") &&
-    files.synthPage.includes('if (!await commitSynthSequenceVariationBank(laneIndex, result.bank))') &&
-    files.synthPage.includes('if (!settlement.accepted) return') &&
-    // A print replaces one variation and commits only against the bank it was armed on.
-    files.synthPage.includes('targetVariation: arm.targetVariation') &&
-    files.synthPage.includes('isSameSynthSequenceVariationBank(current, arm.bank) ? result.bank : current') &&
-    files.synthPage.indexOf('await commitSynthSequenceVariationBank(laneIndex, result.bank)') <
-      files.synthPage.indexOf('updateSynthVariationBank(laneIndex, (current) => ('),
+    files.synthTake.includes('if (!await commitSynthSequenceVariationBank(change.laneIndex, next))') &&
+    files.synthTake.includes('if (!settlement.accepted) return') &&
+    files.synthTake.includes('targetVariation: arm.target') &&
+    files.partEditing.includes('isSameSynthSequenceVariationBank(state.synthSequenceVariationBanks?.[laneIndex]') &&
+    files.synthTake.includes('if (!canApplyTake(latest.current, change, reverse))') &&
+    files.synthTake.indexOf('await commitSynthSequenceVariationBank(change.laneIndex, next)') <
+      files.synthTake.indexOf('onStateChange(current => applyTake(current, change, reverse))'),
   'recording must wait for transport, drain the final runtime watermark, and publish a printed bank after an accepted receipt',
 );
 check(

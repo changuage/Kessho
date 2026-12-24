@@ -37,7 +37,7 @@ const SOURCE_HEIGHT = 48;
 const MASTER_RADIUS = 38;
 const NODE_RACK_HEIGHT = 116;
 const SOUND_SOURCE_ORDER = [
-  'pad1', 'pad2', 'lead1', 'lead2', 'sample1', 'sample2', 'drums', 'waves', 'water', 'insects', 'nature',
+  'pad1', 'pad2', 'lead1', 'lead2', 'sample1', 'sample2', 'drums', 'water', 'insects', 'nature',
 ] as const;
 const SOUND_SOURCES = SOUND_SOURCE_ORDER
   .map((id) => ROUTING_SOURCE_REGISTRY.find((source) => source.id === id))
@@ -83,7 +83,7 @@ const hexPoints = (width: number, height: number): string => hexVertices(width, 
   .map(({ x, y }) => `${x},${y}`).join(' ');
 const sourceSymbol = (source: RoutingSourceDef): string => {
   if (source.id === 'drums') return '⋮';
-  if (['waves', 'water', 'insects', 'nature'].includes(source.id)) return '≈';
+  if (['water', 'insects', 'nature'].includes(source.id)) return '≈';
   return '∿';
 };
 const sourceTargets = (

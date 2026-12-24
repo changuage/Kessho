@@ -1,6 +1,6 @@
 import React from 'react';
 import { SEQUENCER_SUB_LANE_COLORS } from '../../designSystem/colors';
-import DragNumber from '../drums/DragNumber';
+import NumberStepper from '../sliderSystem/NumberStepper';
 import OverrideLaneEditor from '../sequencer/lanes/OverrideLaneEditor';
 import SeqLane from '../sequencer/lanes/SeqLane';
 import { EUCLIDEAN_STEP_MAX } from '../sequencer/sequencerLimits';
@@ -30,7 +30,7 @@ export const WalkerGridLanes: React.FC<WalkerGridLanesProps> = ({ seq, playhead 
     <section className="walker-grid-lanes" aria-label="Walker step grid">
       <div className="walker-grid-lane-head">
         <strong>Trigger</strong>
-        <DragNumber
+        <NumberStepper
           value={trigger.steps}
           min={2}
           max={EUCLIDEAN_STEP_MAX}
@@ -38,7 +38,7 @@ export const WalkerGridLanes: React.FC<WalkerGridLanesProps> = ({ seq, playhead 
           onChange={(value) => seq.setParam(tab, 'Steps', value)}
         />
         {euclidean ? (
-          <DragNumber
+          <NumberStepper
             value={trigger.hits}
             min={0}
             max={trigger.steps}
@@ -69,7 +69,7 @@ export const WalkerGridLanes: React.FC<WalkerGridLanesProps> = ({ seq, playhead 
         trigCondition={trigger.trigCondition ?? []}
         direction={laneOn ? probabilityLane.direction : 'forward'}
         playhead={playhead}
-        hitCount={hitCount}
+        hitCount={seq.candidateCounts[tab] ?? 0}
         advance={laneOn && probabilityLane.followTriggerHits ? 'hits' : 'steps'}
         selectedStep={null}
         onSetProbability={(step, value) => seq.setStepProbability(tab, step, value)}

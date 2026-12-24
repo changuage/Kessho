@@ -177,7 +177,8 @@ int32_t NativeProductRuntime::setSequencerVariationBank(
       ? ui_state.drum_lane_count
       : ui_state.synth_lane_count;
   if (lane_index >= lane_count) return KESSHO_PRODUCT_ERROR_INVALID_SEQUENCER_LANE;
-  if (!kessho::product::internal::validateSequencerVariationBank(bank)) {
+  if ((bank.drum_program_bytes && (sequencer_id != KESSHO_PRODUCT_SEQUENCER_DRUM || lane_index >= 6)) ||
+      !kessho::product::internal::validateSequencerVariationBank(bank)) {
     return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
   }
   const uint32_t slot = sequencerVariationRevisionSlot(sequencer_id, lane_index);

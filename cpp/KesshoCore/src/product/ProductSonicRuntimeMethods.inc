@@ -4,12 +4,8 @@
   void applySynthArpConfigEvent(const KesshoProductEvent& event);
   void applySynthArpStepEvent(const KesshoProductEvent& event);
   void applyCommitSynthArpPatternEvent(const KesshoProductEvent& event);
-  void applyScatterVoiceParamEvent(const KesshoProductEvent& event);
-  void commitScatterConfig();
-  void setScatterEnabled(bool enabled);
-  ProductScatterPhrase generateScatterPhrase(uint32_t voice, uint32_t seed) const;
-  void scheduleScatterEvents(uint32_t frames, SequencerBuffer& out, bool include_inactive_sources);
   void beginSceneProgram(const KesshoProductEvent& event);
+  void setSceneProgression(const KesshoProductEvent& event);
   void setSceneProgramEntry(const KesshoProductEvent& event);
   void setSceneProgramCommandHeader(const KesshoProductEvent& event);
   void setSceneProgramCommandValues(const KesshoProductEvent& event);
@@ -26,6 +22,9 @@
   void commitJourneyTransitionProgram(const KesshoProductEvent& event);
   void commitJourneySchedule();
   void setJourneyScheduleEnabled(bool enabled);
+  void setJourneySchedulePaused(bool paused);
+  void setJourneyMovement(bool moving);
+  void updateJourneyRoot(float position);
   void completeJourneySchedule();
   void scheduleJourneyRuntime();
   uint64_t nextJourneyScheduleFrame() const;
@@ -38,6 +37,9 @@
       uint32_t lane_index,
       uint64_t cycle);
   void applyParityEvolveSequencerLaneEvent(const KesshoProductEvent& event);
+  void evolveSequencerValues(LaneStepState& lane, const LaneEvolveHomeState& home,
+      const KesshoProductEvent& event, uint32_t* independent_rng);
+  void evolveCompletedSynthVariation(uint32_t lane_index);
   void applyDiceSequencerLaneEvent(const KesshoProductEvent& event);
   void applyJourneyStateEvent(const KesshoProductEvent& event);
   void resetSonicRuntimeState();

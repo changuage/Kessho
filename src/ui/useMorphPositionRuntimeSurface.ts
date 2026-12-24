@@ -2,7 +2,7 @@ import { prepareSpectralFreezeCaptureForMorph } from './spectralFreezeGesture';
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { calculateDriftedRoot } from '../audio/harmony';
 import { SYNTH_EUCLIDEAN_LANE_NUMBERS } from '../audio/sequencerLaneCounts';
-import { normalizeSynthSequencerFaceState } from './sequencer/sequencerModeTypes';
+import { alignSynthParts, previousPartIndices } from './sequencer/synthPartOrder';
 import { clampMorphPosition, isAtEndpoint0, isAtEndpoint1, isInMidMorph } from '../audio/morphUtils';
 import type { DualSliderRange } from './DualSlider';
 import type { DualSliderConfig } from './sliderSystem/dualConfigReducer';
@@ -123,6 +123,7 @@ function sameMorphResolvedInputs(left: MorphResolvedInputs, right: MorphResolved
 function captureMorphLiveStateValues(state: SliderState, stateRef: SliderState): unknown[] {
   return [
     ...USER_PREFERENCE_KEYS.map((key) => state[key]),
+    ...stateRef.synthSequencerFaces.slots.flatMap(slot => [slot.partId, slot.mode]),
     ...SYNTH_EUCLIDEAN_LANE_NUMBERS.flatMap((lane) => [
       stateRef[`synthEuclid${lane}Enabled`],
       stateRef[`synthEuclid${lane}Source`],
@@ -165,7 +166,7 @@ type UseMorphPositionRuntimeSurfaceOptions<TPreset extends MorphRuntimePreset> =
     direction?: 'toA' | 'toB',
   ) => MorphRuntimeResult;
   resetCofDrift: () => void;
-  resetRuntimeWalkPositionsForModes: (modes: Record<string, SliderMode>) => void;
+  syncRuntimeWalkPositionsForModes: (modes: Record<string, SliderMode>) => void;
   scheduleProductRuntimeParamUpdate: (nextState: SliderState, options?: ProductRuntimeParamUpdateOptions) => void;
   isEngineRunning: boolean;
   productRuntimeActive: boolean;
@@ -179,15 +180,21 @@ type MorphPositionRuntimeSurface = {
 
 /** A morph never switches off a Random slot that is playing, nor changes its source. */
 export function preserveRunningRandomSlots(next: SliderState, current: SliderState): SliderState {
-  const slots = normalizeSynthSequencerFaceState(current.synthSequencerFaces).slots;
+  const from = current.synthSequencerFaces;
+  const to = next.synthSequencerFaces;
+  const indices = previousPartIndices(from, to);
   let preserved = next;
   for (const lane of SYNTH_EUCLIDEAN_LANE_NUMBERS) {
-    if (slots[lane - 1]?.mode !== 'random' || !current[`synthEuclid${lane}Enabled`]) continue;
-    preserved = {
-      ...preserved,
-      [`synthEuclid${lane}Enabled`]: true,
-      [`synthEuclid${lane}Source`]: current[`synthEuclid${lane}Source`],
-    };
+    const index = indices[lane - 1] ?? -1;
+    // Unrelated presets retain the historical positional fallback, but a
+    // displaced part must never lend its route to a second destination.
+    const source = index >= 0 ? index : lane - 1;
+    if (index < 0 && indices.includes(source)) continue;
+    const sourceLane = SYNTH_EUCLIDEAN_LANE_NUMBERS[source];
+    if (!sourceLane || from.slots[source]?.mode !== 'random' || !current[`synthEuclid${sourceLane}Enabled`]) continue;
+    if (preserved === next) preserved = { ...next };
+    preserved[`synthEuclid${lane}Enabled`] = true;
+    preserved[`synthEuclid${lane}Source`] = current[`synthEuclid${sourceLane}Source`];
   }
   return preserved;
 }
@@ -220,7 +227,7 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
   setMorphCountdown,
   lerpPresets,
   resetCofDrift,
-  resetRuntimeWalkPositionsForModes,
+  syncRuntimeWalkPositionsForModes,
   scheduleProductRuntimeParamUpdate,
   isEngineRunning,
   productRuntimeActive,
@@ -436,8 +443,6 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
 
       const overrides = morphManualOverridesRef.current;
       let finalState = { ...morphResult.state };
-      const endpointStateA = { ...DEFAULT_STATE, ...effectiveA.state };
-      const endpointStateB = { ...DEFAULT_STATE, ...effectiveB.state };
 
       for (const key of USER_PREFERENCE_KEYS) {
         (finalState as unknown as Record<string, unknown>)[key] = state[key];
@@ -448,9 +453,12 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
         const lerpedValue = morphResult.state[typedKey];
         if (typeof lerpedValue !== 'number') continue;
 
-        const destValue = direction === 'toB'
-          ? (endpointStateB[typedKey] as number)
-          : (endpointStateA[typedKey] as number);
+        // Manual overrides return to raw preset values. A reordered part's
+        // controls use the matching part in the prepared B endpoint.
+        const destination = direction === 'toA' ? effectiveA.state
+          : /^synthEuclid\d/.test(key) ? morphResult.endpointStateB : effectiveB.state;
+        const destValue = destination[typedKey] ?? DEFAULT_STATE[typedKey];
+        if (typeof destValue !== 'number') continue;
         const destPosition = direction === 'toB' ? 100 : 0;
 
         const overridePos = override.morphPosition;
@@ -485,14 +493,16 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
       if (atEndpoint) {
         const targetPreset = isAtEndpoint0(nextMorphPosition, true) ? effectiveA : effectiveB;
         const targetState = { ...DEFAULT_STATE, ...targetPreset.state };
-        if (!targetState.cofDriftEnabled) {
+        // Product Core receives the resolved endpoint above. A second,
+        // full host reset here can replay stale state and cut live FX tails.
+        if (!productRuntimeActive && !targetState.cofDriftEnabled) {
           resetCofDrift();
         }
         morphManualOverridesRef.current = {};
       }
 
       mergeMorphDualRuntime(morphResult);
-      resetRuntimeWalkPositionsForModes(morphResult.dualModes);
+      syncRuntimeWalkPositionsForModes(morphResult.dualModes);
       lastResolvedMorphRef.current = {
         position: nextMorphPosition,
         inputs: {
@@ -519,8 +529,9 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
       morphManualOverridesRef,
       morphPresetA,
       morphPresetB,
+      productRuntimeActive,
       resetCofDrift,
-      resetRuntimeWalkPositionsForModes,
+      syncRuntimeWalkPositionsForModes,
       scheduleProductRuntimeParamUpdate,
       setMorphCoFViz,
       setMorphPosition,
@@ -582,11 +593,11 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
       modulationSourceB: endpointResult.state.modulationSourceB,
     }));
     mergeMorphDualRuntime(endpointResult);
-    resetRuntimeWalkPositionsForModes(endpointResult.dualModes);
+    syncRuntimeWalkPositionsForModes(endpointResult.dualModes);
   }, [
     lerpPresets,
     mergeMorphDualRuntime,
-    resetRuntimeWalkPositionsForModes,
+    syncRuntimeWalkPositionsForModes,
     setState,
   ]);
   applyProductAutoModulationSideRef.current = applyProductAutoModulationSide;
@@ -607,10 +618,9 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
       }
       return next;
     };
-    return {
-      endpointA: { ...effectiveA, state: endpointState(effectiveA) },
-      endpointB: { ...effectiveB, state: endpointState(effectiveB) },
-    };
+    const endpointA = { ...effectiveA, state: endpointState(effectiveA) };
+    const endpointB = alignSynthParts(endpointA.state, { ...effectiveB, state: endpointState(effectiveB) });
+    return { endpointA, endpointB };
   }, [buildFallbackPreset, stateRef]);
   const rememberProductAutoEndpointSnapshot = useCallback((endpointPair: ProductAutoModulationEndpointPair): ProductAutoCycleEndpointPair => {
     productAutoEndpointSnapshotsRef.current.set(endpointPair.endpointA.state, endpointPair);
@@ -972,6 +982,7 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
         for (const key of USER_PREFERENCE_KEYS) {
           (stateWithPrefs as unknown as Record<string, unknown>)[key] = currentState[key];
         }
+        stateWithPrefs = preserveRunningRandomSlots(stateWithPrefs, currentState);
       }
 
       if (positionChanged && stateWithPrefs) {
@@ -994,7 +1005,7 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
           const atEndpoint = isAtEndpoint0(newPos, true) || isAtEndpoint1(newPos, true);
           setMorphCoFViz(atEndpoint ? null : morphResult.morphCoFInfo || null);
           mergeMorphDualRuntime(morphResult);
-          resetRuntimeWalkPositionsForModes(morphResult.dualModes);
+          syncRuntimeWalkPositionsForModes(morphResult.dualModes);
         }
       }
 
@@ -1051,7 +1062,7 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
     morphPresetB,
     morphTransitionPhrasesRef,
     resetCofDrift,
-    resetRuntimeWalkPositionsForModes,
+    syncRuntimeWalkPositionsForModes,
     scheduleProductRuntimeParamUpdate,
     setMorphCoFViz,
     setMorphCountdown,

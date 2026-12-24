@@ -1,3 +1,4 @@
+import { migrateLegacyWavesPreset } from '../audio/natureSlots';
 import type { PresetLevel } from './types';
 import { RETIRED_STATE_KEYS, applyLegacyStateKeyAliases } from '../ui/state';
 import { migrateSynthRandomSlots, stripRetiredStateKeys } from './synthRandomMigration';
@@ -184,8 +185,10 @@ function canonicalizeStoredVersion(
       dualSliderConfigs: isRecord(version.dualSliderConfigs) ? { ...version.dualSliderConfigs } : undefined,
     };
     const target = { state: data, ...metadataMaps };
-    if (type === 'state') migrateSynthRandomSlots(target);
-    else stripRetiredStateKeys(target);
+    if (type === 'state') {
+      migrateSynthRandomSlots(target);
+      migrateLegacyWavesPreset(target);
+    } else stripRetiredStateKeys(target);
     for (const [field, map] of Object.entries(metadataMaps)) {
       if (map) version[field] = map;
     }

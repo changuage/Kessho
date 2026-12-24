@@ -211,7 +211,10 @@ export function productAnchorWalkerFromConfig(
     leadMode: false,
     mwToVelocity: false,
     pitchWheelWalk: false,
-    gesturePattern: fixedPattern(config.gesturePattern, config.gesturePatternLength),
+    gesturePattern: fixedPattern(
+      config.gesturePattern.map((delta) => delta * Math.max(1, Math.round(config.movementStride || 1))),
+      config.gesturePatternLength,
+    ),
     gesturePatternLength: Math.round(clamp(config.gesturePatternLength, 1, 16)),
     activePadDelta: Math.round(clamp(config.activePadDelta, -7, 7)),
     layerPreset: WALKER_LAYER_PRESET_IDS[config.layerPreset] ?? 0,

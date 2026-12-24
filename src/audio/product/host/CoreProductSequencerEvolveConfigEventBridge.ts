@@ -1,3 +1,4 @@
+import { euclideanLaneCount } from '../../sequencerLaneCounts';
 import {
   CORE_PRODUCT_DICE_FLAGS,
   CORE_PRODUCT_EVOLVE_FLAGS,
@@ -29,8 +30,9 @@ export function applyCoreProductSequencerEvolveConfigEvent(options: {
   const key = sequencer === 'synth' ? 'synthEuclidEvolveConfigs' : 'drumEuclidEvolveConfigs';
   if (typeof event.value === 'number' && event.value < 0) return { handled: true, adapterState: { ...adapterState, [key]: [] } };
   const configs = Array.isArray(adapterState[key]) ? [...adapterState[key] as NormalizedSequencerEvolveConfig[]] : [];
-  while (configs.length <= laneIndex && configs.length < 4) configs.push(defaultDisabledConfig(sequencer));
-  if (laneIndex >= 0 && laneIndex < 4) configs[laneIndex] = configFromEvent(event, sequencer);
+  if (!Number.isInteger(laneIndex) || laneIndex < 0 || laneIndex >= euclideanLaneCount(sequencer)) return { handled: false, adapterState };
+  while (configs.length <= laneIndex) configs.push(defaultDisabledConfig(sequencer));
+  configs[laneIndex] = configFromEvent(event, sequencer);
   return { handled: true, adapterState: { ...adapterState, [key]: configs } };
 }
 

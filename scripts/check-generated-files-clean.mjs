@@ -15,6 +15,8 @@ for (const token of ['productWorkletSourcePath', 'productWorkletOutputPath', 'ap
   }
 }
 const generatedFiles = [
+  'cpp/KesshoCore/generated/KesshoProductEventIds.h',
+  'src/audio/generated/kesshoProductEvents.ts',
   'cpp/KesshoCore/generated/KesshoProductSchema.h',
   'cpp/KesshoCore/generated/KesshoProductSchemaHash.h',
   'src/audio/generated/kesshoProductSchema.ts',
@@ -29,6 +31,7 @@ function fileHash(relativePath) {
 
 function normalizeProductBindings(source) {
   return source
+    .replace(/const (SEQUENCER_VARIATION_(?:SCHEMA_VERSION|BANK_BYTES|COUNT)) = \d+;/g, 'const $1 = <generated>;')
     .replace(/const EXPECTED_PRODUCT_SCHEMA_HASH = 0x[0-9a-f]+;/, 'const EXPECTED_PRODUCT_SCHEMA_HASH = <generated>;')
     .replace(
       /const PRODUCT_EVENT_IDS = Object\.freeze\(\{[\s\S]*?\n\}\);/,

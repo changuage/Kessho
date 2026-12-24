@@ -13,6 +13,9 @@ void KesshoProductEngine::setHostPosition(
   const float previous_bpm = transport.bpm;
   transport.applyImmediateTransition(bpm, beats_per_bar, transport.bars_per_phrase, 0.0f, sample_rate);
   transport.setHostPosition(sample_frame, beat_position, measure_downbeat);
+  if (pending_phrase_timing_event_count > 0u) {
+    pending_phrase_timing_apply_frame = transport.nextPhraseBoundaryFrame(sample_rate);
+  }
   if (previous_bpm != transport.bpm) retimeTempoSyncedFx(previous_bpm);
   const bool changed_running = running != transport.running;
   if (changed_running) {
@@ -22,6 +25,7 @@ void KesshoProductEngine::setHostPosition(
   }
   const auto rebase_lane = [&](LaneState& lane) {
     if (!changed_running) resetSequencerLaneRuntime(lane);
+    lane.initial_start_delay_seconds = -1.0f;
     if (!running || !lane.enabled || lane.sequencer_mode != kSequencerModeEuclid) return;
     const uint32_t step_count = kessho::product::internal::variationStepCount(
         lane.variation_runtime, lane.step_count);

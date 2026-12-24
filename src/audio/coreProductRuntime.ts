@@ -1,6 +1,8 @@
+import { receiveGrooveCapture } from './grooveCapture';
+import { DRUM_EUCLIDEAN_LANE_COUNT, SYNTH_EUCLIDEAN_LANE_COUNT } from './sequencerLaneCounts';
 import type { CoreProductEvent } from './coreProductEvents';
 import { cloneDecodedCoreProductAssetForTransfer, type DecodedCoreProductAsset } from './coreProductAssets';
-import { encodeSynthSequenceVariationBank } from './product/synthSequenceVariationEncoder';
+import { encodeDrumPrintBank, encodeSynthSequenceVariationBank, SYNTH_SEQUENCE_VARIATION_COUNT } from './product/synthSequenceVariationEncoder';
 import type { SynthSequenceVariationBank } from '../ui/sequencer/synthSequenceVariations';
 import type {
   RecordedNoteCaptureBatch,
@@ -68,6 +70,7 @@ type RuntimeMessage =
       type: 'sequencer-variation-runtime';
       activeSynthSequenceVariationIndices: readonly (number | null)[];
     }
+  | { type: 'groove-capture'; events: NonNullable<CoreProductTelemetrySnapshot['generatedSequencerCaptureEvents']> }
   | { type: 'recorded-capture-batch'; batch: RecordedNoteCaptureBatch }
   | { type: 'graph-capture-chunk'; tapId: number; frameCount: number; left: Float32Array; right: Float32Array }
   | { type: 'graph-capture-flushed'; tapId: number; stopped?: boolean }
@@ -100,7 +103,6 @@ type PendingSnapshotReceipt = {
 
 type PendingSequencerVariationCommit = {
   laneIndex: number;
-  bank: SynthSequenceVariationBank | null;
   resolve: (accepted: boolean) => void;
   reject: (error: Error) => void;
 };
@@ -205,7 +207,7 @@ export class CoreProductRuntime {
   }>();
   private sequencerVariationRequestId = 0;
   private readonly pendingSequencerVariationCommits = new Map<number, PendingSequencerVariationCommit>();
-  private activeSynthSequenceVariationIndices: readonly (number | null)[] = [null, null, null, null];
+  private activeSynthSequenceVariationIndices: readonly (number | null)[] = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => null);
   private readonly synthSequenceVariationRuntimeListeners = new Set<
     (indices: readonly (number | null)[]) => void
   >();
@@ -397,8 +399,8 @@ export class CoreProductRuntime {
           const pending = this.pendingSequencerVariationCommits.get(message.requestId);
           if (!pending) return;
           this.pendingSequencerVariationCommits.delete(message.requestId);
-          if (!message.accepted) {
-            pending.reject(new Error(message.error ?? `Synth variation bank transaction failed: ${message.result}`));
+          if (message.laneIndex !== pending.laneIndex || !message.accepted || message.revision !== message.activeRevision) {
+            pending.reject(new Error(message.error ?? `Variation bank transaction failed: ${message.result}`));
             return;
           }
           pending.resolve(true);
@@ -406,15 +408,19 @@ export class CoreProductRuntime {
         }
         if (message.type === 'sequencer-variation-runtime') {
           this.activeSynthSequenceVariationIndices = Array.from(
-            { length: 4 },
+            { length: SYNTH_EUCLIDEAN_LANE_COUNT },
             (_, index) => {
               const value = message.activeSynthSequenceVariationIndices[index];
-              return Number.isInteger(value) && Number(value) >= 0 && Number(value) < 4 ? Number(value) : null;
+              return Number.isInteger(value) && Number(value) >= 0 && Number(value) < SYNTH_SEQUENCE_VARIATION_COUNT ? Number(value) : null;
             },
           );
           for (const listener of this.synthSequenceVariationRuntimeListeners) {
             listener(this.activeSynthSequenceVariationIndices);
           }
+          return;
+        }
+        if (message.type === 'groove-capture') {
+          receiveGrooveCapture(message.events);
           return;
         }
         if (message.type === 'recorded-capture-batch') {
@@ -708,23 +714,36 @@ export class CoreProductRuntime {
   async commitSynthSequenceVariationBank(
     laneIndex: number,
     bank: SynthSequenceVariationBank | null,
+    partId?: number,
   ): Promise<boolean> {
-    if (!Number.isInteger(laneIndex) || laneIndex < 0 || laneIndex >= 4) {
+    if (!Number.isInteger(laneIndex) || laneIndex < 0 || laneIndex >= SYNTH_EUCLIDEAN_LANE_COUNT) {
       throw new RangeError(`Invalid synth variation lane: ${laneIndex}`);
     }
     await this.ensureStarted();
     if (this.nativeRuntime) {
-      return this.nativeRuntime.commitSynthSequenceVariationBank(laneIndex, bank);
+      return this.nativeRuntime.commitSynthSequenceVariationBank(laneIndex, bank, partId);
     }
+    return this.submitVariationBank(1, laneIndex, encodeSynthSequenceVariationBank(bank, partId));
+  }
+
+  async commitDrumPrint(laneIndex: number, destination: number, program: Uint8Array): Promise<boolean> {
+    if (!Number.isInteger(laneIndex) || laneIndex < 0 || laneIndex >= DRUM_EUCLIDEAN_LANE_COUNT) {
+      throw new RangeError('Invalid drum kit');
+    }
+    const payload = encodeDrumPrintBank(destination, program);
+    if (this.nativeRuntime) return this.nativeRuntime.commitVariationPayload(laneIndex, payload, 2);
+    return this.submitVariationBank(2, laneIndex, payload);
+  }
+
+  private submitVariationBank(sequencerId: 1 | 2, laneIndex: number, payload: ArrayBuffer): Promise<boolean> {
     const requestId = ++this.sequencerVariationRequestId;
-    const node = this.requireNode('commitSynthSequenceVariationBank');
-    const payload = encodeSynthSequenceVariationBank(bank);
+    const node = this.requireNode('submitVariationBank');
     const receipt = new Promise<boolean>((resolve, reject) => {
-      this.pendingSequencerVariationCommits.set(requestId, { laneIndex, bank, resolve, reject });
+      this.pendingSequencerVariationCommits.set(requestId, { laneIndex, resolve, reject });
     });
     try {
       node.port.postMessage(
-        { type: 'sequencer-variation-bank-set', requestId, laneIndex, payload },
+        { type: 'sequencer-variation-bank-set', requestId, sequencerId, laneIndex, payload },
         [payload],
       );
     } catch (error) {

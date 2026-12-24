@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { migrateLegacyNatureSlotState } from './natureSlots';
+import { migrateLegacyNatureSlotState, migrateLegacyWavesPreset } from './natureSlots';
 import { getCoreProductSoundscapeAssetDescriptorsForState } from './coreProductAssets';
 import { coreProductStateUsesSoundscape } from './product/host/CoreProductAssetReadiness';
 import {
@@ -32,6 +32,93 @@ test('legacy Waves and Nature textures migrate to stable Nature slots', () => {
   assert.equal(migrated.nature1FilterType, 'highpass');
   assert.equal(migrated.nature2Enabled, true);
   assert.equal(migrated.nature2Level, 0.4);
+});
+
+test('Waves-only presets use one Nature slot, their original level and their own sends', () => {
+  const box = {
+    state: {
+      oceanSampleEnabled: true, oceanSampleLevel: 0.23, natureLevel: 0.4,
+      oceanFilterType: 'highpass', oceanFilterCutoff: 320,
+      oceanReverbSend: 0.2, natureReverbSend: 0.18,
+      oceanDelayASend: 0.3, oceanDelayBSend: 0.4, granularWavesSend: 0.5,
+      degradeWavesSend: 0.6, spectralFreezeWavesSend: 0.7, dynamicsWavesBus: 2,
+    } as Record<string, unknown>,
+    dualRanges: { oceanSampleLevel: { min: 0.1, max: 0.27 } } as Record<string, unknown>,
+    sliderModes: { oceanSampleLevel: 'walk' } as Record<string, unknown>,
+    dualSliderConfigs: { oceanFilterCutoff: { source: 'b', range: [100, 440] } } as Record<string, unknown>,
+  };
+  assert.equal(migrateLegacyWavesPreset(box), true);
+  assert.equal(box.state.natureMasterEnabled, true);
+  assert.equal(box.state.natureLevel, 1);
+  assert.equal(box.state.nature1SampleId, 'ghetary-waves');
+  assert.equal(box.state.nature1FilterType, 'highpass');
+  assert.equal(box.state.dynamicsNatureBus, 2);
+  assert.deepEqual(box.dualRanges, { nature1Level: { min: 0.1, max: 0.27 } });
+  assert.deepEqual(box.sliderModes, { nature1Level: 'walk' });
+  assert.deepEqual(box.dualSliderConfigs, { nature1FilterCutoff: { source: 'b', range: [100, 440] } });
+  assert.equal('oceanSampleEnabled' in box.state, false);
+  assert.equal('oceanReverbSend' in box.state, false);
+  const routes = soundscapeSnapshotPayloadFromState(box.state);
+  assert.deepEqual(routes.textureParams.slice(0, 6), [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(routes.textureParams.slice(18, 24), [0.2, 0.3, 0.4, 0.5, 0.6, 0.7]);
+  assert.equal(routes.textureParams[SOUNDSCAPE_TEXTURE_PARAM_START + 7], 0.23);
+  assert.equal(migrateLegacyWavesPreset(box), false, 'repeat reads must not apply the legacy conversion again');
+});
+
+test('a mixed old Waves and birds preset keeps its shared sends and original dry levels', () => {
+  const state: Record<string, unknown> = {
+    oceanSampleEnabled: true, oceanSampleLevel: 0.23, oceanReverbSend: 0.2,
+    birdsEnabled: true, birdsLevel: 0.59, natureLevel: 0.93, natureReverbSend: 0.18,
+  };
+  const dualRanges: Record<string, unknown> = {
+    oceanSampleLevel: { min: 0, max: 0.28 },
+    birdsLevel: { min: 0, max: 0.64 },
+    natureLevel: { min: 0, max: 0.68 },
+  };
+  const sliderModes: Record<string, unknown> = {
+    oceanSampleLevel: 'walk', birdsLevel: 'walk', natureLevel: 'walk',
+  };
+  const dualSliderConfigs: Record<string, unknown> = {
+    birdsLevel: { source: 'a', range: [0, 0.64] },
+    natureLevel: { source: 'a', range: [0, 0.68] },
+  };
+  assert.equal(migrateLegacyWavesPreset({ state, dualRanges, sliderModes, dualSliderConfigs }), true);
+  assert.deepEqual(dualRanges, {
+    nature1Level: { min: 0, max: 0.28 }, nature2Level: { min: 0, max: 0.64 * 0.93 },
+  });
+  assert.deepEqual(sliderModes, { nature1Level: 'walk', nature2Level: 'walk' });
+  assert.deepEqual(dualSliderConfigs, {
+    nature2Level: { source: 'a', range: [0, 0.64 * 0.93] },
+  });
+  assert.equal(state.natureLevel, 1);
+  assert.equal(state.nature1Enabled, true);
+  assert.equal(state.nature2Enabled, true);
+  const payload = soundscapeSnapshotPayloadFromState(state).textureParams;
+  assert.equal(payload[SOUNDSCAPE_TEXTURE_PARAM_START + 7], 0.23);
+  assert.equal(payload[SOUNDSCAPE_TEXTURE_PARAM_START + SOUNDSCAPE_TEXTURE_PARAM_STRIDE + 7], 0.59 * 0.93);
+  assert.equal(payload[18], 0.18, 'the Waves send cannot overwrite the other samples’ mix');
+});
+
+test('already migrated presets retain canonical Nature gain, sends and metadata', () => {
+  const state: Record<string, unknown> = {
+    natureMasterEnabled: true, natureLevel: 0, nature1Enabled: true,
+    nature1SampleId: 'ghetary-waves', nature1Level: 0.23, natureReverbSend: 0.18,
+    oceanSampleEnabled: true, oceanSampleLevel: 0.99, oceanReverbSend: 0.97,
+  };
+  const dualRanges: Record<string, unknown> = {
+    nature1Level: { min: 0, max: 0.33 },
+    oceanSampleLevel: { min: 0, max: 0.25 },
+  };
+  assert.equal(migrateLegacyWavesPreset({ state, dualRanges }), true);
+  assert.equal(state.nature1Level, 0.23);
+  assert.equal(state.natureLevel, 0);
+  assert.equal(state.natureReverbSend, 0.18);
+  assert.deepEqual(dualRanges, { nature1Level: { min: 0, max: 0.33 } });
+  const held = soundscapeSnapshotPayloadFromState(state).textureParams;
+  assert.equal(held[SOUNDSCAPE_TEXTURE_PARAM_START + 7], 0, 'old Wave enable cannot bypass a muted Nature fader');
+  const raised = soundscapeSnapshotPayloadFromState({ ...state, natureLevel: 0.5 }).textureParams;
+  assert.equal(raised[SOUNDSCAPE_TEXTURE_PARAM_START + 7], 0.115);
+  assert.equal(raised[18], 0.18);
 });
 
 test('canonical slots allow duplicate selections and serialize identity independently', () => {

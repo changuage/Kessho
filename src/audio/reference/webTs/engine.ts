@@ -37,13 +37,13 @@ import {
   computeSeed,
   computeGranularRuntimeSeed,
   granularRuntimeSeedMaterial,
-  rngFloat,
 } from '../../rng';
 import { DrumSynth, DrumVoiceType } from '../../drumSynth';
 import type { DrumStepOverrides, LaneDirection, TrigCondition, ClockDivision, PitchMode, ScaleName } from '../../drumSeqTypes';
 import { SCALES } from '../../drumSeqTypes';
 import { seqLaneIndex, seqEuclidean } from '../../drumSequencer';
-import { sequencerClockDivisionToSeconds } from '../../sequencerClockDivisions';
+import { defaultEuclideanClockDivision, sequencerClockDivisionToSeconds } from '../../sequencerClockDivisions';
+import { SYNTH_EUCLIDEAN_LANE_NUMBERS, type SYNTH_EUCLIDEAN_LANE_COUNT } from '../../sequencerLaneCounts';
 import { resolveSequencerLaneAudibility } from '../../sequencerAudibility';
 import { sequencerResumeQuantizationForLane } from '../../sequencerResumeQuantization';
 import {
@@ -92,6 +92,7 @@ import {
   getEffectiveSequencerBpm,
   getNextBarBoundaryCtxTime,
   getNextBeatGridCtxTime,
+  getNextUnscheduledJoinCtxTime,
   getPhraseDurationForClockSource,
   sampleGlobalWalkPosition,
   getTimeUntilNextBoundaryWall,
@@ -103,11 +104,9 @@ import { harmonySeedPayloadJsonFromState } from '../../harmonySeedMaterial';
 import { SEQUENCER_VISUAL_SYNC_OFFSET_MS } from '../../sequencerVisualSync';
 import { getChangedRuntimeWalkParameterKeys } from './runtimeWalkParameterDiff';
 import type { StemRecordTrackId } from '../../recordingTracks';
-import { DEFAULT_REVERB_PRE_COMP, getIndexedDelayDivisionValue, getStateValueFromSliderNumber, quantize, type IndexedDelayDivisionKey, type SliderState as ProductSliderState } from '../../../ui/state';
-import type { LegacyArrangementKeys } from '../legacyArrangementState';
-
-// The reference engine still plays the retired singleton generators.
-type SliderState = ProductSliderState & LegacyArrangementKeys;
+import { DEFAULT_REVERB_PRE_COMP, getIndexedDelayDivisionValue, getStateValueFromSliderNumber, quantize, type IndexedDelayDivisionKey, type SliderState } from '../../../ui/state';
+import { ReferenceRandomParts, referenceSynthUses } from './ReferenceRandomParts';
+import { partTimingKeys, resolvePartTiming } from '../../sequencerPartTiming';
 import {
   applyDistanceValue,
   applyLeadDistanceEnvelope,
@@ -555,7 +554,16 @@ export type FxOwnershipDebugState = Record<
   }
 >;
 
-const SYNTH_LANE_INDICES = [0, 1, 2, 3] as const;
+const GRANULAR_VOICE_INDICES = [0, 1, 2, 3] as const;
+const SYNTH_LANE_INDICES = [0, 1, 2, 3, 4, 5] as const satisfies { length: typeof SYNTH_EUCLIDEAN_LANE_COUNT };
+type SynthLaneIndex = typeof SYNTH_LANE_INDICES[number];
+const SYNTH_PART_TIMING_KEYS = SYNTH_EUCLIDEAN_LANE_NUMBERS.map(lane => partTimingKeys('synth', lane));
+
+function createSynthLanes<T>(create: (index: SynthLaneIndex) => T): Hex<T> {
+  const [a, b, c, d, e, f] = SYNTH_LANE_INDICES;
+  return [create(a), create(b), create(c), create(d), create(e), create(f)];
+}
+
 const DRUM_LANE_INDICES = [0, 1, 2, 3] as const;
 const PAD_VOICE_COUNT = 8;
 const PAD_VOICE_MASK_ALL = (1 << PAD_VOICE_COUNT) - 1;
@@ -809,7 +817,6 @@ const PAD1_TRIGGER_HOLD_KEYS = new Set<string>([
   ...PAD1_MORPH_HOLD_KEYS,
   'padMorph',
   'synthLevel',
-  'synthOctave',
   'pad1ReverbSend',
   'pad1DelayASend',
   'pad1DelayBSend',
@@ -1100,51 +1107,62 @@ export class AudioEngine {
   private lead2DelayBSend: GainNode | null = null;
   private pianoDelayASend: GainNode | null = null;
   private pianoDelayBSend: GainNode | null = null;
-  private leadMelodyTimer: number | null = null;  // Random lead mode (phrase-based)
-  private leadNoteTimeouts: number[] = [];  // Track scheduled random note timeouts
-  private synthEuclidCurrentStep: Quad<number> = [0, 0, 0, 0];  // Step position per lane
+  private readonly randomParts = new ReferenceRandomParts({
+    anchors: () => this.ensureTransportAnchors(),
+    chord: () => this.harmonyState?.currentChord?.midiNotes ?? [],
+    notes: (low, high) => this.harmonyState
+      ? getScaleNotesInRange(this.harmonyState.scaleFamily, low, high, this.effectiveRoot) : [],
+    pick: pickChordWeightedNote,
+    play: (source, midi, velocity, tension, index, hold) => {
+      if (!this.isRunning || !this.sliderState) return;
+      const frequency = midiToFreq(midi);
+      if (source === 'lead1' || source === 'lead2') {
+        this.playLeadNote(frequency, velocity, source, null, false, tension);
+      } else if (source === 'pad1' || source === 'pad2') {
+        const voice = index ?? this.pickPadVoice(source);
+        if (voice >= PAD_VOICE_COUNT) return;
+        this.setPadVoiceTarget(voice, source === 'pad2');
+        this.triggerSynthVoice(voice, frequency, velocity, hold, this.buildPadTriggerState(source, this.sliderState) ?? undefined);
+      } else if (source === 'sample1') {
+        this.playPianoNote(frequency, velocity);
+      }
+    },
+  });
+  private synthEuclidCurrentStep: Hex<number> = createSynthLanes(() => 0);  // Step position per lane
   private onSynthStepPositionChange: ((steps: number[], hitCounts: number[]) => void) | null = null;
-  private synthEuclidHitCounts: Quad<number> = [0, 0, 0, 0];  // Hit counts per lane
-  private synthEuclidVisualStep: Quad<number> = [0, 0, 0, 0];
-  private synthEuclidVisualHitCounts: Quad<number> = [0, 0, 0, 0];
+  private synthEuclidHitCounts: Hex<number> = createSynthLanes(() => 0);  // Hit counts per lane
+  private synthEuclidVisualStep: Hex<number> = createSynthLanes(() => 0);
+  private synthEuclidVisualHitCounts: Hex<number> = createSynthLanes(() => 0);
   private synthEuclidVisualTimers = new Set<number>();
 
   // Continuous lead Euclidean scheduler (look-ahead, like drum sequencer)
   private synthEuclidScheduleTimer: number | null = null;
-  private synthEuclidNextStepTime: Quad<number> = [0, 0, 0, 0]; // AudioContext time per lane
-  private synthEuclidStepIndex: Quad<number> = [0, 0, 0, 0]; // Current step index per lane
-  private synthEuclidClockDivs: Quad<ClockDivision> = ['1/8', '1/16', '1/8T', '1/4']; // Per-lane clock division
-  private synthEuclidSwings: Quad<number> = [0, 0, 0, 0]; // Per-lane swing amount (0-1)
+  private synthEuclidNextStepTime: Hex<number> = createSynthLanes(() => 0); // AudioContext time per lane
+  private synthEuclidLastScheduledAttack = createSynthLanes(() => -Infinity);
+  private synthEuclidStepIndex: Hex<number> = createSynthLanes(() => 0); // Current step index per lane
+  private synthEuclidClockDivs: Hex<ClockDivision> = createSynthLanes(i => defaultEuclideanClockDivision(i, 'synth')); // Per-lane clock division
+  private synthEuclidSwings: Hex<number> = createSynthLanes(() => 0); // Per-lane swing amount (0-1)
   private synthEuclidStarting = false;
   private pendingDrumPresetHomeCapture = false;
 
   // Synth evolve state
-  private synthEvolveConfigs: Quad<SynthEvolveConfig> = [
-    defaultSynthEvolveConfig(), defaultSynthEvolveConfig(),
-    defaultSynthEvolveConfig(), defaultSynthEvolveConfig(),
-  ];
-  private synthEvolveStates: Quad<SynthEvolveState> = [
-    defaultSynthEvolveState(), defaultSynthEvolveState(),
-    defaultSynthEvolveState(), defaultSynthEvolveState(),
-  ];
-  private synthEuclidTotalStepCounts: Quad<number> = [0, 0, 0, 0];
+  private synthEvolveConfigs: Hex<SynthEvolveConfig> = createSynthLanes(() => defaultSynthEvolveConfig());
+  private synthEvolveStates: Hex<SynthEvolveState> = createSynthLanes(() => defaultSynthEvolveState());
+  private synthEuclidTotalStepCounts: Hex<number> = createSynthLanes(() => 0);
   private onSynthEvolveTrigger: ((laneIndex: number) => void) | null = null;
   private onSynthEvolveOverridesChanged: ((laneIndex: number, overrides: SynthEvolveOverridesPayload) => void) | null = null;
   /** Per-lane pitch settings for MIDI↔offset conversion at evolve boundary */
-  private synthPitchSettings: Quad<{ mode: PitchMode; root: number; scale: ScaleName }> = [
-    { mode: 'semitones', root: 60, scale: 'Major' },
-    { mode: 'semitones', root: 60, scale: 'Major' },
-    { mode: 'semitones', root: 60, scale: 'Major' },
-    { mode: 'semitones', root: 60, scale: 'Major' },
-  ];
+  private synthPitchSettings = createSynthLanes<{ mode: PitchMode; root: number; scale: ScaleName }>(() => ({
+    mode: 'semitones', root: 60, scale: 'Major',
+  }));
   /** Per-lane pitch binding/indexing mode for the synth sequencer. */
-  private synthPitchFollowTriggerHits: Quad<boolean> = [true, true, true, true];
+  private synthPitchFollowTriggerHits: Hex<boolean> = createSynthLanes(() => true);
   /** Per-lane noteRange overrides from evolve (null = use sliderState) */
-  private synthNoteRangeOverrides: Quad<{ min: number; max: number } | null> = [null, null, null, null];
+  private synthNoteRangeOverrides: Hex<{ min: number; max: number } | null> = createSynthLanes(() => null);
   /** Callback fired when evolve mutates noteRange bounds → UI updates sliders */
   private onSynthNoteRangeEvolved: ((laneIndex: number, noteMin: number, noteMax: number) => void) | null = null;
   /** Per-lane sub-lane enabled state (from UI). Keys are sub-lane names (e.g. 'expression', 'ratchet'). */
-  private synthSubLaneEnabled: Quad<Record<string, boolean>> = [{}, {}, {}, {}];
+  private synthSubLaneEnabled: Hex<Record<string, boolean>> = createSynthLanes(() => ({}));
 
   // Lead 4op FM preset slots
   private lead1PresetA: Lead4opFMPreset = DEFAULT_SOFT_RHODES;
@@ -1340,7 +1358,7 @@ export class AudioEngine {
   private chordSubTickCount = 0;    // Sub-phrase tick counter for multi-chord phrases
   private effectiveRoot = 4;  // Current root note including CoF drift
   private transportAnchors: TransportAnchors | null = null;
-  private prevSynthEuclidLaneEnabled: Quad<boolean> = [false, false, false, false];
+  private prevSynthEuclidLaneEnabled: Hex<boolean> = createSynthLanes(() => false);
   private synthResumeRuntime = createSequencerResumeRuntimeState(4);
 
   // Reverb harmony coupling — transient modulation amounts
@@ -1506,27 +1524,27 @@ export class AudioEngine {
     ratchet: (number[] | null)[];
     trigCondition: (TrigCondition[] | null)[];
   } = {
-    pitch: [null, null, null, null],
-    pitchDirection: [null, null, null, null],
-    triggerToggles: [new Map(), new Map(), new Map(), new Map()],
-    expression: [null, null, null, null],
-    expressionDirection: [null, null, null, null],
-    expressionRanges: [null, null, null, null],
-    morph: [null, null, null, null],
-    morphDirection: [null, null, null, null],
-    morphRanges: [null, null, null, null],
-    distance: [null, null, null, null],
-    distanceDirection: [null, null, null, null],
-    distanceRanges: [null, null, null, null],
-    nudge: [null, null, null, null],
-    nudgeDirection: [null, null, null, null],
-    probability: [null, null, null, null],
-    ratchet: [null, null, null, null],
-    trigCondition: [null, null, null, null],
+    pitch: createSynthLanes(() => null),
+    pitchDirection: createSynthLanes(() => null),
+    triggerToggles: createSynthLanes(() => new Map<number, boolean>()),
+    expression: createSynthLanes(() => null),
+    expressionDirection: createSynthLanes(() => null),
+    expressionRanges: createSynthLanes(() => null),
+    morph: createSynthLanes(() => null),
+    morphDirection: createSynthLanes(() => null),
+    morphRanges: createSynthLanes(() => null),
+    distance: createSynthLanes(() => null),
+    distanceDirection: createSynthLanes(() => null),
+    distanceRanges: createSynthLanes(() => null),
+    nudge: createSynthLanes(() => null),
+    nudgeDirection: createSynthLanes(() => null),
+    probability: createSynthLanes(() => null),
+    ratchet: createSynthLanes(() => null),
+    trigCondition: createSynthLanes(() => null),
   };
 
   // Lead Euclidean trig condition counters per lane per step
-  private synthTrigConditionCounters: Quad<number[]> = [[], [], [], []];
+  private synthTrigConditionCounters: Hex<number[]> = createSynthLanes(() => []);
 
   // Temporary per-trigger overrides for lead sub-lanes (set before playLeadNote, cleared after)
   private synthMorphOverride: number | null = null;  // 0-1 morph position override
@@ -1695,16 +1713,51 @@ export class AudioEngine {
   }
 
   private resetSynthEuclidTransportAlignment(resetCounters: boolean): void {
-    this.synthEuclidNextStepTime = [0, 0, 0, 0];
+    this.synthEuclidNextStepTime.fill(0);
     if (resetCounters) {
-      this.synthEuclidCurrentStep = [0, 0, 0, 0];
-      this.synthEuclidHitCounts = [0, 0, 0, 0];
-      this.synthEuclidStepIndex = [0, 0, 0, 0];
-      this.synthEuclidTotalStepCounts = [0, 0, 0, 0];
+      this.synthEuclidCurrentStep.fill(0);
+      this.synthEuclidHitCounts.fill(0);
+      this.synthEuclidStepIndex.fill(0);
+      this.synthEuclidTotalStepCounts.fill(0);
       this.resetSynthEuclidEvolveBarCounters();
-      this.synthTrigConditionCounters = [[], [], [], []];
-      this.onSynthStepPositionChange?.([0, 0, 0, 0], [0, 0, 0, 0]);
+      this.synthTrigConditionCounters = createSynthLanes(() => []);
+      this.onSynthStepPositionChange?.([...this.synthEuclidCurrentStep], [...this.synthEuclidHitCounts]);
     }
+  }
+
+  private rejoinSynthEuclidParts(previous: SliderState, next: SliderState): void {
+    const groupChanged = previous.synthEuclidClockSource !== next.synthEuclidClockSource ||
+      previous.synthEuclidJoinPolicy !== next.synthEuclidJoinPolicy;
+    if (!this.ctx || (!groupChanged && !SYNTH_PART_TIMING_KEYS.some(
+      keys => previous[keys.source] !== next[keys.source] || previous[keys.join] !== next[keys.join],
+    ))) return;
+    const now = this.ctx.currentTime;
+    const wall = Date.now() / 1000;
+    const anchors = this.ensureTransportAnchors();
+    const beat = 60 / (getSharedSequencerBpm(next) * (next.synthEuclideanTempo ?? 1));
+    let mask = 0;
+    for (const index of SYNTH_LANE_INDICES) {
+      if (!this.prevSynthEuclidLaneEnabled[index]) continue;
+      const slot = next.synthSequencerFaces.slots[index];
+      // This reference scheduler owns Steps; other players have their own clock.
+      if (slot?.mode !== 'euclid') continue;
+      const previousIndex = previous.synthSequencerFaces.slots.findIndex(part => part.partId === slot.partId);
+      if (previousIndex < 0) continue;
+      const prior = resolvePartTiming(previous, 'synth', previousIndex + 1);
+      const { source, join } = resolvePartTiming(next, 'synth', index + 1);
+      if (prior.source === source && prior.join === join) continue;
+      mask |= 1 << index;
+      this.synthEuclidHitCounts[index] = 0;
+      this.synthEuclidStepIndex[index] = 0;
+      this.synthEuclidTotalStepCounts[index] = 0;
+      this.synthEvolveStates[index].lastEvolveBar = 0;
+      this.synthTrigConditionCounters[index] = [];
+      this.synthEuclidNextStepTime[index] = getNextUnscheduledJoinCtxTime(
+        source, join, clockDivToSeconds(this.synthEuclidClockDivs[index], beat),
+        next, anchors, wall, now, this.synthEuclidLastScheduledAttack[index], this.ctx.sampleRate,
+      );
+    }
+    if (mask) invalidatePendingSequencerResumeBoundaries(this.synthResumeRuntime, mask);
   }
 
   private resetSynthEuclidEvolveBarCounters(): void {
@@ -2082,66 +2135,16 @@ export class AudioEngine {
     }
   }
 
-  private getLeadRandomSource(state: SliderState): SliderState['leadRandomSource'] {
-    return state.leadRandomSource ?? 'lead1';
-  }
-
-  private isLeadRandomSourceEnabled(state: SliderState): boolean {
-    const randomSource = this.getLeadRandomSource(state);
-    if (randomSource === 'lead2') return !!state.lead2Enabled;
-    if (randomSource === 'sample1' || randomSource === 'sample2') return false;
-    return !!state.leadEnabled;
-  }
-
-  private usesRandomLeadPath(state: SliderState): boolean {
-    if (!state.leadRandomEnabled || !this.isLeadRandomSourceEnabled(state)) return false;
-    const randomSource = this.getLeadRandomSource(state);
-    return randomSource === 'lead1' || randomSource === 'lead2';
-  }
-
-  private euclidUsesLead1Source(state: SliderState): boolean {
-    return !!(
-      state.synthEuclideanMasterEnabled && (
-        (state.synthEuclid1Enabled && ((state.synthEuclid1Source ?? 'lead') === 'lead' || (state.synthEuclid1Source ?? 'lead') === 'lead1')) ||
-        (state.synthEuclid2Enabled && ((state.synthEuclid2Source ?? 'lead') === 'lead' || (state.synthEuclid2Source ?? 'lead') === 'lead1')) ||
-        (state.synthEuclid3Enabled && ((state.synthEuclid3Source ?? 'lead') === 'lead' || (state.synthEuclid3Source ?? 'lead') === 'lead1')) ||
-        (state.synthEuclid4Enabled && ((state.synthEuclid4Source ?? 'lead') === 'lead' || (state.synthEuclid4Source ?? 'lead') === 'lead1'))
-      )
-    );
-  }
-
-  private euclidUsesLead2Source(state: SliderState): boolean {
-    return !!(
-      state.synthEuclideanMasterEnabled && (
-        (state.synthEuclid1Enabled && state.synthEuclid1Source === 'lead2') ||
-        (state.synthEuclid2Enabled && state.synthEuclid2Source === 'lead2') ||
-        (state.synthEuclid3Enabled && state.synthEuclid3Source === 'lead2') ||
-        (state.synthEuclid4Enabled && state.synthEuclid4Source === 'lead2')
-      )
-    );
-  }
-
-  private euclidUsesPianoSource(state: SliderState): boolean {
-    return !!(
-      state.synthEuclideanMasterEnabled && (
-        (state.synthEuclid1Enabled && String(state.synthEuclid1Source) === 'piano') ||
-        (state.synthEuclid2Enabled && String(state.synthEuclid2Source) === 'piano') ||
-        (state.synthEuclid3Enabled && String(state.synthEuclid3Source) === 'piano') ||
-        (state.synthEuclid4Enabled && String(state.synthEuclid4Source) === 'piano')
-      )
-    );
-  }
-
   private isLead1RouteActive(state: SliderState): boolean {
-    return !!state.leadEnabled || this.euclidUsesLead1Source(state);
+    return !!state.leadEnabled || referenceSynthUses(state, 'lead1');
   }
 
   private isLead2RouteActive(state: SliderState): boolean {
-    return !!state.lead2Enabled || this.euclidUsesLead2Source(state);
+    return !!state.lead2Enabled || referenceSynthUses(state, 'lead2');
   }
 
   private isPianoRouteActive(state: SliderState): boolean {
-    return !!state.pianoEnabled || this.euclidUsesPianoSource(state);
+    return !!state.pianoEnabled || !!state.sample1Enabled || referenceSynthUses(state, 'sample1');
   }
 
   private setPadVoiceTarget(voiceIndex: number, isPad2: boolean): void {
@@ -2412,40 +2415,29 @@ export class AudioEngine {
     }
   }
 
-  private getManualPadVoicePool(pad: 'pad1' | 'pad2', state: SliderState): number[] {
-    const mask = (state.synthVoiceMask ?? 63) & PAD_VOICE_MASK_ALL;
-    const assign = (state.pad2VoiceAssign ?? 0) & PAD_VOICE_MASK_ALL;
-    const enabledVoices = Array.from({ length: PAD_VOICE_COUNT }, (_, voiceIndex) => voiceIndex)
-      .filter((voiceIndex) => (mask & (1 << voiceIndex)) !== 0);
-
-    if (enabledVoices.length === 0) return [0];
-
-    const preferred = enabledVoices.filter((voiceIndex) => {
-      const isPad2 = (assign & (1 << voiceIndex)) !== 0;
-      return pad === 'pad2' ? isPad2 : !isPad2;
-    });
-
-    return preferred.length > 0 ? preferred : enabledVoices;
+  private pickPadVoice(pad: 'pad1' | 'pad2', mask = PAD_VOICE_MASK_ALL): number {
+    const allowed = mask & PAD_VOICE_MASK_ALL || PAD_VOICE_MASK_ALL;
+    const preferred = allowed & (pad === 'pad2' ? this.lastPad2VoiceAssign : ~this.lastPad2VoiceAssign);
+    const pool = preferred || allowed;
+    const start = this.manualPadVoiceCursor[pad];
+    for (let offset = 0; offset < PAD_VOICE_COUNT; ++offset) {
+      const index = (start + offset) % PAD_VOICE_COUNT;
+      if (!(pool & (1 << index))) continue;
+      this.manualPadVoiceCursor[pad] = (index + 1) % PAD_VOICE_COUNT;
+      return index;
+    }
+    return 0;
   }
 
-  private pickManualPadVoice(pad: 'pad1' | 'pad2', state: SliderState): number {
-    const pool = this.getManualPadVoicePool(pad, state);
-    const cursor = this.manualPadVoiceCursor[pad] % pool.length;
-    const voiceIndex = pool[cursor] ?? pool[0] ?? 0;
-    this.manualPadVoiceCursor[pad] = (cursor + 1) % pool.length;
-    return voiceIndex;
-  }
-
-  private resolveManualPadVoiceIndex(note: ManualSynthNoteOptions, pad: 'pad1' | 'pad2', state: SliderState): number {
+  private resolveManualPadVoiceIndex(note: ManualSynthNoteOptions, pad: 'pad1' | 'pad2'): number {
     return Number.isInteger(note.voiceIndex) && note.voiceIndex! >= 0 && note.voiceIndex! < PAD_VOICE_COUNT
       ? note.voiceIndex!
-      : this.pickManualPadVoice(pad, state);
+      : this.pickPadVoice(pad);
   }
 
   private createManualAuditionState(
     source: ManualSynthSource,
     baseState: SliderState,
-    voiceIndex: number | null,
   ): SliderState {
     const nextState = { ...baseState };
 
@@ -2465,13 +2457,6 @@ export class AudioEngine {
       case 'piano':
         nextState.pianoEnabled = true;
         break;
-    }
-
-    if (voiceIndex !== null) {
-      const bit = 1 << voiceIndex;
-      nextState.pad2VoiceAssign = source === 'pad2'
-        ? ((nextState.pad2VoiceAssign ?? 0) | bit)
-        : ((nextState.pad2VoiceAssign ?? 0) & ~bit);
     }
 
     return nextState;
@@ -5024,8 +5009,8 @@ export class AudioEngine {
     }
     this.synthEuclidVisualTimers.clear();
     if (resetVisualState) {
-      this.synthEuclidVisualStep = [0, 0, 0, 0];
-      this.synthEuclidVisualHitCounts = [0, 0, 0, 0];
+      this.synthEuclidVisualStep.fill(0);
+      this.synthEuclidVisualHitCounts.fill(0);
     }
   }
 
@@ -5073,7 +5058,7 @@ export class AudioEngine {
     trigCondition?: (TrigCondition[] | null)[];
   }, subLaneStates?: Record<string, { followTriggerHits?: boolean }>[]) {
     if (subLaneStates) {
-      this.synthPitchFollowTriggerHits = SYNTH_LANE_INDICES.map(i => subLaneStates[i]?.pitch?.followTriggerHits !== false) as Quad<boolean>;
+      this.synthPitchFollowTriggerHits = createSynthLanes(i => subLaneStates[i]?.pitch?.followTriggerHits !== false);
     }
     this.synthStepOverrides = {
       pitch: overrides.pitch,
@@ -5100,25 +5085,25 @@ export class AudioEngine {
   /** Set per-lane clock divisions for the synth Euclidean sequencer. */
   setSynthEuclidClockDivs(divs: ClockDivision[]) {
     const previous = this.synthEuclidClockDivs;
-    this.synthEuclidClockDivs = SYNTH_LANE_INDICES.map(i => divs[i] ?? this.synthEuclidClockDivs[i]) as Quad<ClockDivision>;
-    if (
-      this.synthEuclidScheduleTimer &&
-      this.synthEuclidClockDivs.some((div, index) => div !== previous[index])
-    ) {
-      this.resetSynthEuclidTransportAlignment(false);
+    this.synthEuclidClockDivs = createSynthLanes(i => divs[i] ?? this.synthEuclidClockDivs[i]);
+    if (this.synthEuclidScheduleTimer) {
+      this.synthEuclidClockDivs.forEach((div, laneIndex) => {
+        if (div !== previous[laneIndex]) this.synthEuclidNextStepTime[laneIndex] = 0;
+      });
     }
   }
 
   /** Set per-lane swing amounts for the synth Euclidean sequencer. */
   setSynthEuclidSwings(swings: number[]) {
-    this.synthEuclidSwings = SYNTH_LANE_INDICES.map(i =>
+    this.synthEuclidSwings = createSynthLanes(i =>
       normalizeSequencerSwing(swings[i], this.synthEuclidSwings[i])
-    ) as Quad<number>;
+    );
   }
 
   /** Set evolve configs for the synth Euclidean sequencer (from UI). */
   setSynthEuclidEvolveConfigs(configs: Partial<SynthEvolveConfig>[]) {
-    this.synthEvolveConfigs = this.synthEvolveConfigs.map((current, i) => {
+    this.synthEvolveConfigs = createSynthLanes<SynthEvolveConfig>(i => {
+      const current = this.synthEvolveConfigs[i];
       const incoming = configs[i] ?? {};
       const enabledSubLanes = mergeEvolveEnabledSubLanes(incoming.enabledSubLanes, current.enabledSubLanes);
       return {
@@ -5135,12 +5120,12 @@ export class AudioEngine {
         methods: mergeEvolveMethods(current.methods, incoming.methods),
         ...(enabledSubLanes ? { enabledSubLanes } : {}),
       };
-    }) as Quad<SynthEvolveConfig>;
+    });
   }
 
   /** Set per-lane sub-lane enabled state for synth Euclidean sequencer. */
   setSynthSubLaneEnabled(states: Record<string, boolean>[]) {
-    this.synthSubLaneEnabled = SYNTH_LANE_INDICES.map(i => ({ ...(states[i] ?? {}) })) as Quad<Record<string, boolean>>;
+    this.synthSubLaneEnabled = createSynthLanes(i => ({ ...(states[i] ?? {}) }));
   }
 
   setSequencerPresetHomeSnapshots(): void {
@@ -5193,9 +5178,9 @@ export class AudioEngine {
 
   /** Update per-lane pitch settings for MIDI↔offset conversion at evolve boundary. */
   setSynthPitchSettings(settings: { mode: PitchMode; root: number; scale: ScaleName }[]) {
-    this.synthPitchSettings = SYNTH_LANE_INDICES.map(i =>
+    this.synthPitchSettings = createSynthLanes(i =>
       normalizeSequencerPitchSettings(settings[i], this.synthPitchSettings[i])
-    ) as Quad<{ mode: PitchMode; root: number; scale: ScaleName }>;
+    );
   }
 
   /** Keep drum evolve-home pitch metadata aligned with the reference UI. */
@@ -5243,7 +5228,7 @@ export class AudioEngine {
     this.onSynthEvolveOverridesChanged?.(laneIndex, {
       ...restored,
       swing: state.homeSwing,
-      ...(ps ? { pitchSettings: [null, null, null, null].map((_, index) => index === laneIndex ? { ...ps } : null) } : {}),
+      ...(ps ? { pitchSettings: createSynthLanes(index => index === laneIndex ? { ...ps } : null) } : {}),
       ...(Object.keys(subLaneStates).length > 0 ? { subLaneStates } : {}),
     });
     if (state.homeSwing !== undefined) {
@@ -5787,13 +5772,7 @@ export class AudioEngine {
 
   private euclideanUsesPadSource(state: SliderState | null | undefined = this.sliderState): boolean {
     if (!state?.synthEuclideanMasterEnabled) return false;
-    const isPadSource = (source: string | undefined) => typeof source === 'string' && (source === 'pad1' || source === 'pad2' || source.startsWith('synth'));
-    return (
-      (state.synthEuclid1Enabled && isPadSource(state.synthEuclid1Source)) ||
-      (state.synthEuclid2Enabled && isPadSource(state.synthEuclid2Source)) ||
-      (state.synthEuclid3Enabled && isPadSource(state.synthEuclid3Source)) ||
-      (state.synthEuclid4Enabled && isPadSource(state.synthEuclid4Source))
-    );
+    return referenceSynthUses(state, 'pad1') || referenceSynthUses(state, 'pad2');
   }
 
   // Public resume method for iOS media session
@@ -5890,8 +5869,8 @@ export class AudioEngine {
     const velocity = Math.max(0.05, Math.min(1, note.velocity ?? 0.82));
     const frequency = midiToFreq(safeMidi);
     const padSource = note.source === 'pad1' || note.source === 'pad2' ? note.source : null;
-    const voiceIndex = padSource ? this.resolveManualPadVoiceIndex(note, padSource, baseState) : null;
-    const effectiveState = this.createManualAuditionState(note.source, baseState, voiceIndex);
+    const voiceIndex = padSource ? this.resolveManualPadVoiceIndex(note, padSource) : null;
+    const effectiveState = this.createManualAuditionState(note.source, baseState);
     const previousState = this.sliderState ?? baseState;
 
     await this.prepareManualSynthChain(effectiveState, note.source, safeMidi);
@@ -5914,7 +5893,7 @@ export class AudioEngine {
           if (voiceIndex === null) return;
           const isPad2 = note.source === 'pad2';
           const bit = 1 << voiceIndex;
-          const originalIsPad2 = ((baseState.pad2VoiceAssign ?? 0) & bit) !== 0;
+          const originalIsPad2 = (this.lastPad2VoiceAssign & bit) !== 0;
           const noteState = this.buildPadTriggerState(note.source, effectiveState) ?? effectiveState;
           const noteDuration = note.durationMs !== undefined
             ? Math.max(80, note.durationMs) / 1000
@@ -5976,7 +5955,7 @@ export class AudioEngine {
       sources.add(note.source);
       const safeMidi = Math.max(24, Math.min(108, Math.round(note.midi)));
       const padSource = note.source === 'pad1' || note.source === 'pad2' ? note.source : null;
-      const voiceIndex = padSource ? this.resolveManualPadVoiceIndex(note, padSource, effectiveState) : null;
+      const voiceIndex = padSource ? this.resolveManualPadVoiceIndex(note, padSource) : null;
       const bit = voiceIndex === null ? 0 : 1 << voiceIndex;
       entries.push({
         note,
@@ -5985,9 +5964,9 @@ export class AudioEngine {
         frequency: midiToFreq(safeMidi),
         velocity: Math.max(0.05, Math.min(1, note.velocity ?? 0.82)),
         voiceIndex,
-        originalIsPad2: voiceIndex === null ? false : ((baseState.pad2VoiceAssign ?? 0) & bit) !== 0,
+        originalIsPad2: voiceIndex === null ? false : (this.lastPad2VoiceAssign & bit) !== 0,
       });
-      effectiveState = this.createManualAuditionState(note.source, effectiveState, voiceIndex);
+      effectiveState = this.createManualAuditionState(note.source, effectiveState);
     }
 
     const previousState = this.sliderState ?? baseState;
@@ -6072,6 +6051,7 @@ export class AudioEngine {
     const water = state ? this.resolveWaterSoundscapeState(state) : null;
     return {
       engineMode: 'web-ts',
+      runtimeWalkPositions: this.runtimeWalkPositions,
       running: this.isRunning,
       soundscapesWasmReady: this.soundscapesWasmReady,
       soundscapes: state ? {
@@ -6512,9 +6492,9 @@ export class AudioEngine {
     if (this.hasGranularTempoSyncVoices(this.sliderState)) {
       this.startGranularTempoSyncScheduler();
     }
-    // Start random lead scheduling if enabled
-    if (this.sliderState?.leadRandomEnabled && this.isLeadRandomSourceEnabled(this.sliderState)) {
-      this.startLeadMelody((this.sliderState.leadRandomSyncPolicy ?? 'nextPhrase') === 'nextPhrase');
+    if (this.sliderState) {
+      this.randomParts.sync(this.sliderState, this.currentBucket, true);
+      this.randomParts.chord(chordIntervalSecondsFromState(this.sliderState.chordRate, this.getEffectiveHarmonyPhraseSeconds(this.sliderState)));
     }
 
     // Start drum synth if enabled
@@ -6575,13 +6555,7 @@ export class AudioEngine {
     this.granularVoicePositions = [0, 0, 0, 0];
     this.granularActiveGrainCount = 0;
     this.granularVisualEvents = [];
-    // Stop lead random melody timer
-    if (this.leadMelodyTimer !== null) {
-      clearTimeout(this.leadMelodyTimer);
-      this.leadMelodyTimer = null;
-    }
-    for (const timeout of this.leadNoteTimeouts) clearTimeout(timeout);
-    this.leadNoteTimeouts = [];
+    this.randomParts.stop();
 
     // Clear tracked voice release and ratchet timers
     for (const t of this.voiceReleaseTimers) clearTimeout(t);
@@ -6964,7 +6938,7 @@ export class AudioEngine {
     this.reverbInputBus = null;
     this.spectralFreezeReverbSend = null;
     this.transportAnchors = null;
-    this.prevSynthEuclidLaneEnabled = [false, false, false, false];
+    this.prevSynthEuclidLaneEnabled.fill(false);
     resetSequencerResumeRuntimeState(this.synthResumeRuntime);
 
     this.isRunning = false;
@@ -7012,31 +6986,19 @@ export class AudioEngine {
       prevState.transportBarsPerPhrase !== effectiveState.transportBarsPerPhrase ||
       prevState.transportBeatsPerBar !== effectiveState.transportBeatsPerBar
     );
-    const leadTimingChanged = !!prevState && (
-      prevState.transportPrimaryClock !== effectiveState.transportPrimaryClock ||
-      prevState.leadRandomClockSource !== effectiveState.leadRandomClockSource ||
-      prevState.phraseLength !== effectiveState.phraseLength ||
-      prevState.sequencerMasterBPM !== effectiveState.sequencerMasterBPM ||
-      prevState.transportBarsPerPhrase !== effectiveState.transportBarsPerPhrase ||
-      prevState.transportBeatsPerBar !== effectiveState.transportBeatsPerBar
-    );
     const synthBeatTransportChanged = !!prevState && (
       prevState.transportPrimaryClock !== effectiveState.transportPrimaryClock ||
       prevState.phraseLength !== effectiveState.phraseLength ||
       prevState.sequencerMasterBPM !== effectiveState.sequencerMasterBPM ||
       prevState.transportBeatsPerBar !== effectiveState.transportBeatsPerBar ||
-      prevState.transportBarsPerPhrase !== effectiveState.transportBarsPerPhrase ||
-      prevState.synthEuclidClockSource !== effectiveState.synthEuclidClockSource ||
-      prevState.synthEuclidJoinPolicy !== effectiveState.synthEuclidJoinPolicy
+      prevState.transportBarsPerPhrase !== effectiveState.transportBarsPerPhrase
     );
     const drumBeatTransportChanged = !!prevState && (
       prevState.transportPrimaryClock !== effectiveState.transportPrimaryClock ||
       prevState.phraseLength !== effectiveState.phraseLength ||
       prevState.sequencerMasterBPM !== effectiveState.sequencerMasterBPM ||
       prevState.transportBeatsPerBar !== effectiveState.transportBeatsPerBar ||
-      prevState.transportBarsPerPhrase !== effectiveState.transportBarsPerPhrase ||
-      prevState.drumEuclidClockSource !== effectiveState.drumEuclidClockSource ||
-      prevState.drumEuclidJoinPolicy !== effectiveState.drumEuclidJoinPolicy
+      prevState.transportBarsPerPhrase !== effectiveState.transportBarsPerPhrase
     );
 
     // Update Circle of Fifths config from slider state
@@ -7177,11 +7139,6 @@ export class AudioEngine {
       }
     }
 
-    if (this.isRunning && leadTimingChanged && effectiveState.leadRandomEnabled && this.isLeadRandomSourceEnabled(effectiveState)) {
-      const leadPolicy = effectiveState.leadRandomSyncPolicy ?? 'nextPhrase';
-      this.startLeadMelody(leadPolicy === 'nextPhrase');
-    }
-
     if (this.synthEuclidScheduleTimer && synthBeatTransportChanged) {
       invalidatePendingSequencerResumeBoundaries(this.synthResumeRuntime);
       const resetCounters = (effectiveState.synthEuclidJoinPolicy ?? 'bar') === 'bar';
@@ -7189,6 +7146,8 @@ export class AudioEngine {
         this.resetLocalBeatAnchor();
       }
       this.resetSynthEuclidTransportAlignment(resetCounters);
+    } else if (this.synthEuclidScheduleTimer && prevState) {
+      this.rejoinSynthEuclidParts(prevState, effectiveState);
     }
 
     if (this.drumSynth && drumBeatTransportChanged) {
@@ -7239,6 +7198,8 @@ export class AudioEngine {
     }
 
     // (drum synth params already updated above, before isRunning guard)
+
+    if (this.isRunning) this.randomParts.sync(effectiveState, getUtcBucket(effectiveState.seedWindow));
 
     // Only recompute seed if seedWindow setting changed (not on every param change)
     if (oldSeedWindow !== effectiveState.seedWindow) {
@@ -7420,7 +7381,7 @@ export class AudioEngine {
     // Lead synth (Rhodes/Bell)
     this.leadGain = ctx.createGain();
     this.leadGain.gain.value = this.sliderState
-      ? ((this.isLead1RouteActive(this.sliderState) || this.isLead2RouteActive(this.sliderState) || this.usesRandomLeadPath(this.sliderState)) ? 1.0 : 0)
+      ? ((this.isLead1RouteActive(this.sliderState) || this.isLead2RouteActive(this.sliderState)) ? 1.0 : 0)
       : 0;
 
     this.leadFilter = ctx.createBiquadFilter();
@@ -7760,9 +7721,9 @@ export class AudioEngine {
       postLpfSlope: 24,
     });
 
-    // Route voices to pad buses based on pad2VoiceAssign
+    // Each triggered voice selects its pad bus.
     const pad2Assign = this.sliderState?.pad2Enabled
-      ? (this.sliderState?.pad2VoiceAssign ?? 0)
+      ? this.lastPad2VoiceAssign
       : 0;
     this.lastPad2VoiceAssign = pad2Assign;
     const pad1Bus = this.pad1Bus;
@@ -8244,7 +8205,7 @@ export class AudioEngine {
     for (const [key, range] of walkEntries) {
       if (!range) continue;
       const position = this.runtimeWalkStates.get(key)?.position ?? 0.5;
-      const paramKey = key as keyof ProductSliderState;
+      const paramKey = key as keyof SliderState;
       const numericValue = quantize(paramKey, range.min + position * (range.max - range.min));
       nextStateRecord[key] = getStateValueFromSliderNumber(paramKey, numericValue) as SliderState[keyof SliderState];
     }
@@ -8749,6 +8710,8 @@ export class AudioEngine {
     // Update effective root from harmony module
     this.effectiveRoot = this.harmonyState.effectiveRoot;
 
+    this.randomParts.chord(chordIntervalSecondsFromState(this.sliderState.chordRate, effectivePhraseLength));
+
     // Sync cofConfig for backward compatibility with any code that reads it
     this.cofConfig.currentStep = this.harmonyState.cof.currentStep;
     this.cofConfig.phraseCounter = this.harmonyState.cof.phraseCounter;
@@ -8802,7 +8765,7 @@ export class AudioEngine {
         this.padWasmUnavailableWarned = false;
         if (this.sliderState) {
           this.sendPadWasmParams(this.sliderState);
-          const pad2Assign = (this.sliderState.pad2VoiceAssign ?? 0) & PAD_VOICE_MASK_ALL;
+          const pad2Assign = this.lastPad2VoiceAssign & PAD_VOICE_MASK_ALL;
           for (let i = 0; i < PAD_VOICE_COUNT; i++) {
             const isPad2 = (pad2Assign & (1 << i)) !== 0;
             this.padWasmNode?.port.postMessage({ type: 'voicePad', voiceIndex: i, pad: isPad2 ? 1 : 0 });
@@ -9126,7 +9089,7 @@ export class AudioEngine {
     // Euclidean synth lanes can target pad voices even when the pad engine toggle is off.
     if (!this.isAnyPadSourceActive(this.sliderState)) return;
 
-    const isPad2Voice = this.sliderState.pad2Enabled && ((this.sliderState.pad2VoiceAssign ?? 0) & (1 << voiceIndex)) !== 0;
+    const isPad2Voice = this.sliderState.pad2Enabled && (this.lastPad2VoiceAssign & (1 << voiceIndex)) !== 0;
     // Don't bake pad level into velocity — WASM C++ applies level to main output only
     // (reverb and granular pre-fader outputs are independent of pad level).
     const clampedVelocity = Math.max(0, Math.min(1, velocity));
@@ -9422,7 +9385,7 @@ export class AudioEngine {
     this.currentPad1LfoValue = lfoValue;
 
     // ── Build Pad 2 derived param set (only when enabled + voices assigned) ──
-    const pad2Assign = state.pad2VoiceAssign ?? 0;
+    const pad2Assign = this.lastPad2VoiceAssign;
     const pad2On = state.pad2Enabled === true;
     let p2 = p1;
     let p2l1ValForUi = 0;
@@ -10145,21 +10108,9 @@ export class AudioEngine {
     // Keep gain active if Euclidean sequencer is driving lead
     const leadActive =
       this.isLead1RouteActive(state) ||
-      this.isLead2RouteActive(state) ||
-      this.usesRandomLeadPath(state);
+      this.isLead2RouteActive(state);
     this.leadDry?.gain.setTargetAtTime(leadActive ? 1.0 : 0, now, smoothTime);
 
-    // Lead random scheduling (phrase-based, independent of Euclidean)
-    if (state.leadRandomEnabled && this.isLeadRandomSourceEnabled(state) && this.leadMelodyTimer === null && this.isRunning) {
-      this.startLeadMelody((state.leadRandomSyncPolicy ?? 'nextPhrase') === 'nextPhrase');
-    } else if ((!state.leadRandomEnabled || !this.isLeadRandomSourceEnabled(state)) && this.leadMelodyTimer !== null) {
-      clearTimeout(this.leadMelodyTimer);
-      this.leadMelodyTimer = null;
-      for (const timeout of this.leadNoteTimeouts) clearTimeout(timeout);
-      this.leadNoteTimeouts = [];
-    }
-
-    // Load/update lead presets when selections change
     if (state.lead1PresetA !== this.lead1PresetAId && state.lead1PresetA !== this.leadPresetPendingIds.A) {
       void this.loadLeadPreset('A', state.lead1PresetA);
     }
@@ -10758,6 +10709,7 @@ export class AudioEngine {
     leadSource: 'lead' | 'lead1' | 'lead2' = 'lead1',
     distanceOverride: number | null = null,
     manualAudition = false,
+    partTension?: number,
   ): void {
     if (!this.ctx || !this.leadGain || !this.sliderState) return;
     // Determine which lead to use and check if enabled
@@ -10910,8 +10862,8 @@ export class AudioEngine {
     }
 
     // ─── Shared delay (NOT from presets) ───
-    const lead1DelayActive = this.isLead1RouteActive(this.sliderState) || (this.sliderState.leadRandomEnabled === true && this.getLeadRandomSource(this.sliderState) === 'lead1' && this.isLeadRandomSourceEnabled(this.sliderState));
-    const lead2DelayActive = this.isLead2RouteActive(this.sliderState) || (this.sliderState.leadRandomEnabled === true && this.getLeadRandomSource(this.sliderState) === 'lead2' && this.isLeadRandomSourceEnabled(this.sliderState));
+    const lead1DelayActive = this.isLead1RouteActive(this.sliderState);
+    const lead2DelayActive = this.isLead2RouteActive(this.sliderState);
     const pianoDelayActive = this.isPianoRouteActive(this.sliderState);
     const granularBusArmed = this.isGranularBusArmed(this.sliderState, lead1DelayActive, lead2DelayActive, pianoDelayActive);
     const delayAState = this.getSharedDelayAState(
@@ -10937,11 +10889,7 @@ export class AudioEngine {
 
     // ─── Per-engine tension → timbre randomization ───
     // Higher tension adds random offsets to FM params (mod index, feedback, beat detune)
-    const leadTension = getEffectiveTension(
-      this.sliderState.tension ?? 0.3,
-      this.sliderState.leadTensionMode ?? 'follow',
-      this.sliderState.leadTensionValue ?? 0,
-    );
+    const leadTension = partTension ?? this.sliderState.tension ?? 0.3;
     if (!manualAudition && leadTension > 0.05) {
       const spread = leadTension * 0.3; // max ±30% at tension=1
       const rOff = () => (Math.random() * 2 - 1) * spread;
@@ -11305,126 +11253,6 @@ export class AudioEngine {
   };
 
   /**
-   * Schedule sparse random melody notes for the lead synth (phrase-based).
-   * Euclidean patterns are now handled by the continuous scheduler (startSynthEuclidScheduler).
-   */
-  private scheduleLeadMelody(): void {
-    if (!this.sliderState || !this.harmonyState || !this.rng) return;
-    const anchors = this.ensureTransportAnchors();
-
-    // Clear any previously scheduled note timeouts
-    for (const timeout of this.leadNoteTimeouts) clearTimeout(timeout);
-    this.leadNoteTimeouts = [];
-
-    if (!this.sliderState.leadRandomEnabled) {
-      if (this.leadMelodyTimer !== null) {
-        clearTimeout(this.leadMelodyTimer);
-        this.leadMelodyTimer = null;
-      }
-      return;
-    }
-
-    if (!this.isLeadRandomSourceEnabled(this.sliderState)) {
-      if (this.leadMelodyTimer !== null) {
-        clearTimeout(this.leadMelodyTimer);
-        this.leadMelodyTimer = null;
-      }
-      return;
-    }
-
-    const randomSource = this.getLeadRandomSource(this.sliderState);
-    const rng = this.rng;
-    const scale = this.harmonyState.scaleFamily;
-    const rootNote = this.effectiveRoot;
-    const baseOctaveOffset = Math.max(-4, Math.min(4, Math.round(this.sliderState.lead1Octave ?? 1)));
-    const octaveRange = Math.max(1, Math.min(4, Math.round(this.sliderState.lead1OctaveRange ?? 2)));
-    const phraseDuration = getPhraseDurationForClockSource(
-      this.sliderState,
-      this.sliderState.leadRandomClockSource ?? 'globalPhrase',
-    ) * 1000;
-    const density = this.sliderState.lead1Density ?? 0.5;
-    const notesThisPhrase = Math.max(1, Math.round(density * 3 + rng() * 2));
-    const baseLow = 64 + (baseOctaveOffset * 12);
-    const baseHigh = baseLow + (octaveRange * 12);
-
-    const chordMidi = this.harmonyState.currentChord?.midiNotes;
-    const leadT = getEffectiveTension(
-      this.sliderState.tension ?? 0.3,
-      this.sliderState.leadTensionMode ?? 'follow',
-      this.sliderState.leadTensionValue ?? 0,
-    );
-    const leadChordBias = leadT < 0 ? 0.9 : 0.9 - leadT * 0.4;
-    for (let i = 0; i < notesThisPhrase; i++) {
-      const timing = rng() * phraseDuration;
-      let availableNotes = getScaleNotesInRange(scale, Math.max(24, baseLow), Math.min(127, baseHigh), rootNote);
-      if (availableNotes.length === 0) continue;
-      const midiNote = pickChordWeightedNote(rng, availableNotes, chordMidi, leadChordBias);
-      const frequency = midiToFreq(midiNote);
-      const velocity = rngFloat(rng, 0.5, 0.9); // Per-note loudness + timbre; per-lead mix level still lives on lead1LevelGain
-      const timeoutId = window.setTimeout(() => {
-        const idx = this.leadNoteTimeouts.indexOf(timeoutId);
-        if (idx > -1) this.leadNoteTimeouts.splice(idx, 1);
-        if (randomSource === 'lead2') {
-          this.playLeadNote(frequency, velocity, 'lead2');
-        } else {
-          this.playLeadNote(frequency, velocity, 'lead1');
-        }
-      }, timing);
-      this.leadNoteTimeouts.push(timeoutId);
-    }
-
-    // Schedule next phrase
-    const nowWallSec = Date.now() / 1000;
-    const phraseSeconds = getPhraseDurationForClockSource(
-      this.sliderState,
-      this.sliderState.leadRandomClockSource ?? 'globalPhrase',
-    );
-    const timeUntilNextPhrase = getTimeUntilNextBoundaryWall(
-      this.sliderState.leadRandomClockSource ?? 'globalPhrase',
-      phraseSeconds,
-      anchors,
-      nowWallSec,
-    ) * 1000;
-    this.leadMelodyTimer = window.setTimeout(() => {
-      this.scheduleLeadMelody();
-    }, timeUntilNextPhrase);
-  }
-
-  /**
-   * Start or restart random lead melody scheduling (phrase-based)
-   */
-  private startLeadMelody(deferToBoundary = false): void {
-    if (this.leadMelodyTimer !== null) {
-      clearTimeout(this.leadMelodyTimer);
-      this.leadMelodyTimer = null;
-    }
-    for (const timeout of this.leadNoteTimeouts) clearTimeout(timeout);
-    this.leadNoteTimeouts = [];
-
-    if (this.sliderState?.leadRandomEnabled && this.isLeadRandomSourceEnabled(this.sliderState)) {
-      if (deferToBoundary && this.sliderState) {
-        const anchors = this.ensureTransportAnchors();
-        const nowWallSec = Date.now() / 1000;
-        const phraseSeconds = getPhraseDurationForClockSource(
-          this.sliderState,
-          this.sliderState.leadRandomClockSource ?? 'globalPhrase',
-        );
-        const delayMs = getTimeUntilNextBoundaryWall(
-          this.sliderState.leadRandomClockSource ?? 'globalPhrase',
-          phraseSeconds,
-          anchors,
-          nowWallSec,
-        ) * 1000;
-        this.leadMelodyTimer = window.setTimeout(() => {
-          this.scheduleLeadMelody();
-        }, delayMs);
-      } else {
-        this.scheduleLeadMelody();
-      }
-    }
-  }
-
-  /**
    * Ensure AudioContext, master output, and lead audio chain exist for independent operation.
    * Similar to ensureDrumSynth() — allows lead Euclidean to run without master engine start.
    */
@@ -11708,12 +11536,7 @@ export class AudioEngine {
         this.attachAudioContextMonitoring();
         this.unlockAudioContext();
 
-        const usesSynthVoices = !!this.sliderState && [
-          this.sliderState.synthEuclid1Enabled && this.sliderState.synthEuclid1Source.startsWith('synth'),
-          this.sliderState.synthEuclid2Enabled && this.sliderState.synthEuclid2Source.startsWith('synth'),
-          this.sliderState.synthEuclid3Enabled && this.sliderState.synthEuclid3Source.startsWith('synth'),
-          this.sliderState.synthEuclid4Enabled && this.sliderState.synthEuclid4Source.startsWith('synth'),
-        ].some(Boolean);
+        const usesSynthVoices = this.euclideanUsesPadSource();
         if (usesSynthVoices) {
           await this.ensurePadWasmForIndependentSynth();
         }
@@ -11723,15 +11546,16 @@ export class AudioEngine {
         }
 
         // Reset step positions
-        this.synthEuclidCurrentStep = [0, 0, 0, 0];
-        this.synthEuclidHitCounts = [0, 0, 0, 0];
+        this.synthEuclidCurrentStep.fill(0);
+        this.synthEuclidHitCounts.fill(0);
         this.clearSynthEuclidVisualTimers(true);
-        this.synthEuclidStepIndex = [0, 0, 0, 0];
-        this.synthEuclidTotalStepCounts = [0, 0, 0, 0];
+        this.synthEuclidStepIndex.fill(0);
+        this.synthEuclidTotalStepCounts.fill(0);
         this.resetSynthEuclidEvolveBarCounters();
 
-        this.synthEuclidNextStepTime = [0, 0, 0, 0];
-        this.prevSynthEuclidLaneEnabled = [false, false, false, false];
+        this.synthEuclidNextStepTime.fill(0);
+        this.synthEuclidLastScheduledAttack.fill(-Infinity);
+        this.prevSynthEuclidLaneEnabled.fill(false);
         resetSequencerResumeRuntimeState(this.synthResumeRuntime);
         this.ensureTransportAnchors();
 
@@ -11764,16 +11588,21 @@ export class AudioEngine {
               return;
             }
 
-            // Read lane params fresh each tick (so changes take effect seamlessly)
-            const laneParams = [
-              { enabled: true, muted: resolveSequencerLaneAudibility(this.sliderState, 'synth', 1).muted, preset: this.sliderState.synthEuclid1Preset, steps: this.sliderState.synthEuclid1Steps, hits: this.sliderState.synthEuclid1Hits, rotation: this.sliderState.synthEuclid1Rotation, noteMin: this.sliderState.synthEuclid1NoteMin, noteMax: this.sliderState.synthEuclid1NoteMax, level: this.sliderState.synthEuclid1Level, probability: this.sliderState.synthEuclid1Probability ?? 1.0, source: (this.sliderState.synthEuclid1Source ?? 'lead') as string },
-              { enabled: true, muted: resolveSequencerLaneAudibility(this.sliderState, 'synth', 2).muted, preset: this.sliderState.synthEuclid2Preset, steps: this.sliderState.synthEuclid2Steps, hits: this.sliderState.synthEuclid2Hits, rotation: this.sliderState.synthEuclid2Rotation, noteMin: this.sliderState.synthEuclid2NoteMin, noteMax: this.sliderState.synthEuclid2NoteMax, level: this.sliderState.synthEuclid2Level, probability: this.sliderState.synthEuclid2Probability ?? 1.0, source: (this.sliderState.synthEuclid2Source ?? 'lead') as string },
-              { enabled: true, muted: resolveSequencerLaneAudibility(this.sliderState, 'synth', 3).muted, preset: this.sliderState.synthEuclid3Preset, steps: this.sliderState.synthEuclid3Steps, hits: this.sliderState.synthEuclid3Hits, rotation: this.sliderState.synthEuclid3Rotation, noteMin: this.sliderState.synthEuclid3NoteMin, noteMax: this.sliderState.synthEuclid3NoteMax, level: this.sliderState.synthEuclid3Level, probability: this.sliderState.synthEuclid3Probability ?? 1.0, source: (this.sliderState.synthEuclid3Source ?? 'lead') as string },
-              { enabled: true, muted: resolveSequencerLaneAudibility(this.sliderState, 'synth', 4).muted, preset: this.sliderState.synthEuclid4Preset, steps: this.sliderState.synthEuclid4Steps, hits: this.sliderState.synthEuclid4Hits, rotation: this.sliderState.synthEuclid4Rotation, noteMin: this.sliderState.synthEuclid4NoteMin, noteMax: this.sliderState.synthEuclid4NoteMax, level: this.sliderState.synthEuclid4Level, probability: this.sliderState.synthEuclid4Probability ?? 1.0, source: (this.sliderState.synthEuclid4Source ?? 'lead') as string },
-            ] as const;
-
+        const state = this.sliderState;
         for (const laneIndex of SYNTH_LANE_INDICES) {
-          const lane = laneParams[laneIndex];
+          const n = SYNTH_EUCLIDEAN_LANE_NUMBERS[laneIndex];
+          if (state.synthSequencerFaces.slots[laneIndex]?.mode === 'random') {
+            this.prevSynthEuclidLaneEnabled[laneIndex] = false;
+            continue;
+          }
+          const prefix = `synthEuclid${n}` as const;
+          const lane = {
+            enabled: true, muted: resolveSequencerLaneAudibility(state, 'synth', n).muted,
+            preset: state[`${prefix}Preset`], steps: state[`${prefix}Steps`], hits: state[`${prefix}Hits`],
+            rotation: state[`${prefix}Rotation`], noteMin: state[`${prefix}NoteMin`], noteMax: state[`${prefix}NoteMax`],
+            level: state[`${prefix}Level`], probability: state[`${prefix}Probability`] ?? 1,
+            source: state[`${prefix}Source`] as string,
+          };
           const wasEnabled = this.prevSynthEuclidLaneEnabled[laneIndex];
           const justEnabled = lane.enabled && !wasEnabled;
           // Resolve pattern params
@@ -11801,10 +11630,9 @@ export class AudioEngine {
             this.synthTrigConditionCounters[laneIndex] = new Array(steps).fill(0);
           }
 
-          const laneClockDiv = this.synthEuclidClockDivs[laneIndex] ?? '1/8';
+          const laneClockDiv = this.synthEuclidClockDivs[laneIndex];
           const laneStepDuration = clockDivToSec(laneClockDiv);
-          const laneClockSource = this.sliderState.synthEuclidClockSource ?? 'localBeat';
-          const joinPolicy = this.sliderState.synthEuclidJoinPolicy ?? 'bar';
+          const { source: laneClockSource, join: joinPolicy } = resolvePartTiming(state, 'synth', n);
           const isMutedAt = updateSequencerResumeRuntimeLane({
             state: this.synthResumeRuntime,
             laneIndex,
@@ -11864,7 +11692,7 @@ export class AudioEngine {
               const evolveConfig = this.synthEvolveConfigs[laneIndex];
               if (evolveConfig?.enabled) {
                 // Use pad tension when lane source is a pad voice, synth tension otherwise
-                const isPadSource = lane.source.startsWith('synth');
+                const isPadSource = lane.source.startsWith('synth') || lane.source.startsWith('pad');
                 const evolveTension = isPadSource
                   ? getEffectiveTension(
                       this.sliderState!.tension ?? 0.3,
@@ -12089,7 +11917,7 @@ export class AudioEngine {
 
                   const capturedMorphOverride = this.synthMorphOverride;
                   const ratchetFactor = 1 / ratchet;
-                  const ratchetClockDiv = this.synthEuclidClockDivs[laneIndex] ?? '1/8';
+                  const ratchetClockDiv = this.synthEuclidClockDivs[laneIndex];
                   const ratchetStepDuration = clockDivToSec(ratchetClockDiv);
                   const ratchetWindow = ratchetStepDuration / ratchet;
 
@@ -12097,6 +11925,9 @@ export class AudioEngine {
                   for (let r = 0; r < ratchet; r++) {
                     const ratchetDelayMs = delayMs + r * ratchetWindow * 1000;
                     if (isMutedAt(now + ratchetDelayMs / 1000)) continue;
+                    this.synthEuclidLastScheduledAttack[laneIndex] = Math.max(
+                      this.synthEuclidLastScheduledAttack[laneIndex], now + ratchetDelayMs / 1000,
+                    );
                     const frequency = midiToFreq(midiNote);
                     const ratchetTimerId = window.setTimeout(() => {
                       this.ratchetTimers.delete(ratchetTimerId);
@@ -12106,15 +11937,14 @@ export class AudioEngine {
                         this.playLeadNote(frequency, velocity, 'lead1', capturedDistanceOverride);
                       } else if (noteSource === 'lead2') {
                         this.playLeadNote(frequency, velocity, 'lead2', capturedDistanceOverride);
-                      } else if (noteSource === 'piano') {
+                      } else if (noteSource === 'piano' || noteSource === 'sample1') {
                         this.playPianoNote(frequency, velocity, capturedDistanceOverride);
-                      } else if (noteSource.startsWith('synth')) {
-                        const parsedVoiceIndex = Number.parseInt(noteSource.replace('synth', ''), 10) - 1;
-                        const baseVoiceIndex = Number.isFinite(parsedVoiceIndex) ? Math.max(0, parsedVoiceIndex) : 0;
-                        const voiceIndex = baseVoiceIndex;
-                        // Determine if this voice belongs to Pad 2
-                        const isPad2 = this.sliderState?.pad2Enabled &&
-                          ((this.sliderState?.pad2VoiceAssign ?? 0) & (1 << voiceIndex)) !== 0;
+                      } else if (noteSource.startsWith('synth') || noteSource.startsWith('pad')) {
+                        const isPad2 = noteSource === 'pad2';
+                        const voiceIndex = noteSource.startsWith('synth')
+                          ? Number.parseInt(noteSource.slice(5), 10) - 1
+                          : this.pickPadVoice(isPad2 ? 'pad2' : 'pad1', state[`${prefix}VoiceMask`]);
+                        this.setPadVoiceTarget(voiceIndex, isPad2);
                         const padParamsOverride = this.sliderState
                           ? (this.buildPadTriggerState(
                               isPad2 ? 'pad2' : 'pad1',
@@ -12189,17 +12019,17 @@ export class AudioEngine {
     }
     this.clearSynthEuclidVisualTimers(true);
     this.synthMorphOverride = null; // Clear morph sub-lane override so slider control resumes
-    this.synthNoteRangeOverrides = [null, null, null, null]; // Clear noteRange overrides so slider control resumes
-    this.synthEuclidCurrentStep = [0, 0, 0, 0];
-    this.synthEuclidHitCounts = [0, 0, 0, 0];
-    this.synthEuclidStepIndex = [0, 0, 0, 0];
-    this.synthEuclidTotalStepCounts = [0, 0, 0, 0];
+    this.synthNoteRangeOverrides.fill(null); // Clear noteRange overrides so slider control resumes
+    this.synthEuclidCurrentStep.fill(0);
+    this.synthEuclidHitCounts.fill(0);
+    this.synthEuclidStepIndex.fill(0);
+    this.synthEuclidTotalStepCounts.fill(0);
     this.resetSynthEuclidEvolveBarCounters();
-    this.synthEuclidNextStepTime = [0, 0, 0, 0];
-    this.prevSynthEuclidLaneEnabled = [false, false, false, false];
+    this.synthEuclidNextStepTime.fill(0);
+    this.prevSynthEuclidLaneEnabled.fill(false);
     resetSequencerResumeRuntimeState(this.synthResumeRuntime);
-    this.synthTrigConditionCounters = [[], [], [], []];
-    this.onSynthStepPositionChange?.([0, 0, 0, 0], [0, 0, 0, 0]);
+    this.synthTrigConditionCounters = createSynthLanes(() => []);
+    this.onSynthStepPositionChange?.([...this.synthEuclidCurrentStep], [...this.synthEuclidHitCounts]);
 
     // Clear tracked ratchet and voice release timers (prevent firing after stop)
     for (const t of this.ratchetTimers) clearTimeout(t);
@@ -12254,7 +12084,7 @@ export class AudioEngine {
         const baseBPM = getSharedSequencerBpm(this.sliderState);
         const beatDuration = 60 / baseBPM;
 
-        for (const voiceIndex of SYNTH_LANE_INDICES) {
+        for (const voiceIndex of GRANULAR_VOICE_INDICES) {
           if (!this.isGranularTempoSyncVoiceActive(this.sliderState, voiceIndex)) {
             this.granularTempoSyncNextStepTime[voiceIndex] = 0;
             continue;

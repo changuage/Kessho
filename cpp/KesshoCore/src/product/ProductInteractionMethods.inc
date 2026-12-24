@@ -10,13 +10,15 @@
       uint32_t tap,
       uint64_t sample_frame,
       float value,
-      float strength);
+      float strength,
+      uint32_t part_number = 0u);
   void emitVoiceInteractionEvent(
       uint32_t source_id,
       uint32_t origin,
       uint64_t sample_frame,
       float midi_note,
-      float strength);
+      float strength,
+      uint32_t part_number = 0u);
   void emitTransportClockInteractionEvents();
   uint32_t drainInteractionEvents(
       KesshoProductInteractionEvent* out_events,

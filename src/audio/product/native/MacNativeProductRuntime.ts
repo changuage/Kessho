@@ -1,6 +1,11 @@
+import { grooveCapturePending } from '../../grooveCapture';
+import type { GeneratedSequencerCaptureEvent } from '../../coreProductGeneratedSequencerCaptureTypes';
+import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../../sequencerLaneCounts';
 import type { CoreProductEvent } from '../../coreProductEvents';
 import type { DecodedCoreProductAsset } from '../../coreProductAssets';
-import { encodeSynthSequenceVariationBank } from '../synthSequenceVariationEncoder';
+import {
+  encodeSynthSequenceVariationBank, SYNTH_SEQUENCE_VARIATION_COUNT, SYNTH_SEQUENCE_VARIATION_SCHEMA_VERSION_WIRE,
+} from '../synthSequenceVariationEncoder';
 import type { SynthSequenceVariationBank } from '../../../ui/sequencer/synthSequenceVariations';
 import type {
   RecordedNoteCaptureBatch,
@@ -24,11 +29,10 @@ import {
 } from '../../../native/capacitorAudioSession';
 
 const EVENT_BYTES = 40;
-const TELEMETRY_BYTES = 14912;
+const TELEMETRY_BYTES = 14976;
 const INTERACTION_SIGNAL_BYTES = 192;
 const INTERACTION_EVENT_BYTES = 40;
 const SYNTH_SEQUENCE_VARIATION_RUNTIME_BYTES = 32;
-const SYNTH_SEQUENCE_VARIATION_LANE_COUNT = 4;
 const SYNTH_SEQUENCE_VARIATION_COMMIT_POLL_MS = 50;
 // Core accepts low-BPM test/session states below the normal UI slider floor.
 // Eight minutes covers a 32-step 1/4 variation at 20 BPM, including the
@@ -109,6 +113,30 @@ function readUint64(view: DataView, offset: number): number {
   return Number(view.getBigUint64(offset, true));
 }
 
+// The generated capture ABI is shared by the worklet and Apple renderer.
+// The Apple bridge transfers binary records only while a kit is armed.
+export function decodeMacGrooveCapture(encoded: string): GeneratedSequencerCaptureEvent[] {
+  const bytes = base64ToBytes(encoded);
+  const stride = 72;
+  if (bytes.length % stride) throw new RangeError('Incomplete native capture record');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const events: GeneratedSequencerCaptureEvent[] = [];
+  for (let at = 0; at < bytes.length; at += stride) {
+    if (view.getUint32(at + 20, true) !== 5) continue;
+    events.push({
+      eventId: readUint64(view, at), absoluteSample: readUint64(view, at + 8),
+      sourceLaneIndex: view.getUint32(at + 16, true), sourceMode: 'groove',
+      targetSourceId: view.getUint32(at + 24, true), midiNote: view.getFloat32(at + 28, true),
+      velocity: view.getFloat32(at + 32, true), gateSeconds: view.getFloat32(at + 36, true),
+      sourceStepIndex: view.getInt32(at + 40, true), sourceLayerIndex: view.getInt32(at + 44, true),
+      sourceNoteIndex: view.getInt32(at + 48, true), targetStepIndex: view.getInt32(at + 52, true),
+      targetStepFloat: view.getFloat32(at + 56, true), nudge: view.getFloat32(at + 60, true),
+      attackId: readUint64(view, at + 64),
+    });
+  }
+  return events;
+}
+
 export function decodeMacNativeProductTelemetry(encoded: string): CoreProductTelemetrySnapshot {
   const bytes = base64ToBytes(encoded);
   if (bytes.byteLength !== TELEMETRY_BYTES) {
@@ -177,6 +205,7 @@ export function decodeMacNativeProductTelemetry(encoded: string): CoreProductTel
     pad2FilterFreq: view.getFloat32(1032, true),
     pad2Lfo1Value: view.getFloat32(1036, true),
     synthSequencerHitCounts: u32s(1040, 16),
+    synthSequencerCandidateCounts: u32s(14908, 16),
     drumSequencerHitCounts: u32s(1104, 16),
     synthSequencerCurrentSteps: u32s(1168, 16),
     drumSequencerCurrentSteps: u32s(1232, 16),
@@ -198,10 +227,8 @@ export function decodeMacNativeProductTelemetry(encoded: string): CoreProductTel
     autoStopEnabled: view.getUint32(14176, true) !== 0,
     autoStopTargetSampleFrame: readUint64(view, 14184),
     synthArpCurrentMidis: f32s(14192, 16),
-    scatterCurrentPhraseId: view.getUint32(14256, true),
-    scatterCurrentVoice: view.getUint32(14260, true),
-    scatterCurrentStep: view.getUint32(14264, true),
-    scatterPulseCount: view.getUint32(14268, true),
+    grooveBars: Array.from({ length: 6 }, (_, index) => view.getUint16(14256 + index * 2, true)),
+    grooveLoopPositions: view.getUint32(14268, true),
     sceneProgramRevision: view.getUint32(14272, true),
     scenePosition: view.getFloat32(14276, true),
     routingMuteGroupRevision: view.getUint32(14280, true),
@@ -307,7 +334,7 @@ export class MacNativeProductRuntime {
   private nativeCaptureListenerInstall: Promise<void> | null = null;
   private nativeCaptureListenerHandle: { remove: () => Promise<void> | void } | null = null;
   private activeSynthSequenceVariationIndices: readonly (number | null)[] =
-    Array.from({ length: SYNTH_SEQUENCE_VARIATION_LANE_COUNT }, () => null);
+    Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => null);
   private readonly synthSequenceVariationRuntimeListeners = new Set<
     (indices: readonly (number | null)[]) => void
   >();
@@ -399,44 +426,48 @@ export class MacNativeProductRuntime {
   async commitSynthSequenceVariationBank(
     laneIndex: number,
     bank: SynthSequenceVariationBank | null,
+    partId?: number,
   ): Promise<boolean> {
-    if (!Number.isInteger(laneIndex) || laneIndex < 0 || laneIndex >= SYNTH_SEQUENCE_VARIATION_LANE_COUNT) {
+    if (!Number.isInteger(laneIndex) || laneIndex < 0 || laneIndex >= SYNTH_EUCLIDEAN_LANE_COUNT) {
       throw new RangeError(`Invalid synth variation lane: ${laneIndex}`);
     }
+    return this.commitVariationPayload(laneIndex, encodeSynthSequenceVariationBank(bank, partId), 1);
+  }
+
+  async commitVariationPayload(laneIndex: number, payload: ArrayBuffer, sequencerId: 1 | 2): Promise<boolean> {
     if (!this.running) {
-      throw new Error('Native synth variation bank transaction requires a running audio runtime');
+      throw new Error('Native variation bank transaction requires a running audio runtime');
     }
     const lifecycleGeneration = this.lifecycleGeneration;
     await this.prepare();
     if (lifecycleGeneration !== this.lifecycleGeneration || !this.running) {
-      throw new Error('Native synth variation bank transaction cancelled by the audio lifecycle');
+      throw new Error('Native variation bank transaction cancelled by the audio lifecycle');
     }
-    const payload = encodeSynthSequenceVariationBank(bank);
     const staged = await this.enqueue(() => this.plugin.setNativeSynthSequenceVariationBank({
-      laneIndex,
+      laneIndex, sequencerId,
       bankBase64: bytesToBase64(new Uint8Array(payload)),
     }));
     if (staged.result !== 1) {
-      throw new Error(`Native synth variation bank transaction failed: ${staged.result}`);
+      throw new Error(`Native variation bank transaction failed: ${staged.result}`);
     }
     const expectedNativeRevision = Number(staged.nativeRevision);
     if (!Number.isSafeInteger(expectedNativeRevision) || expectedNativeRevision <= 0) {
-      throw new Error(`Native synth variation bank transaction returned invalid revision: ${String(staged.nativeRevision)}`);
+      throw new Error(`Native variation bank transaction returned invalid revision: ${String(staged.nativeRevision)}`);
     }
     let lastRuntimeReadError: unknown = null;
     const deadline = Date.now() + SYNTH_SEQUENCE_VARIATION_COMMIT_TIMEOUT_MS;
     for (;;) {
       if (lifecycleGeneration !== this.lifecycleGeneration || !this.running) {
-        throw new Error('Native synth variation bank transaction cancelled by the audio lifecycle');
+        throw new Error('Native variation bank transaction cancelled by the audio lifecycle');
       }
       try {
         const runtime = decodeMacNativeSynthSequenceVariationRuntime(
-          (await this.enqueue(() => this.plugin.getNativeSynthSequenceVariationRuntime({ laneIndex }))).runtimeBase64,
+          (await this.enqueue(() => this.plugin.getNativeSynthSequenceVariationRuntime({ laneIndex, sequencerId }))).runtimeBase64,
         );
         if (runtime.revision === expectedNativeRevision) return true;
         if (runtime.revision > expectedNativeRevision) {
           throw new Error(
-            `Native synth variation bank transaction superseded by revision ${runtime.revision}`,
+            `Native variation bank transaction superseded by revision ${runtime.revision}`,
           );
         }
         lastRuntimeReadError = null;
@@ -454,7 +485,7 @@ export class MacNativeProductRuntime {
       ? `: ${lastRuntimeReadError instanceof Error ? lastRuntimeReadError.message : String(lastRuntimeReadError)}`
       : '';
     throw new Error(
-      `Native synth variation bank transaction did not reach revision ${expectedNativeRevision} before timeout${readError}`,
+      `Native variation bank transaction did not reach revision ${expectedNativeRevision} before timeout${readError}`,
     );
   }
 
@@ -501,13 +532,14 @@ export class MacNativeProductRuntime {
     this.synthSequenceVariationRuntimePollInFlight = true;
     try {
       const runtimes = await Promise.all(Array.from(
-        { length: SYNTH_SEQUENCE_VARIATION_LANE_COUNT },
+        { length: SYNTH_EUCLIDEAN_LANE_COUNT },
         async (_, laneIndex) => decodeMacNativeSynthSequenceVariationRuntime(
           (await this.enqueue(() => this.plugin.getNativeSynthSequenceVariationRuntime({ laneIndex }))).runtimeBase64,
         ),
       ));
       const next = runtimes.map((runtime) => (
-        runtime.schemaVersion === 1 && runtime.activeVariation < SYNTH_SEQUENCE_VARIATION_LANE_COUNT
+        runtime.schemaVersion === SYNTH_SEQUENCE_VARIATION_SCHEMA_VERSION_WIRE &&
+          runtime.activeVariation < SYNTH_SEQUENCE_VARIATION_COUNT
           ? runtime.activeVariation
           : null
       ));
@@ -626,9 +658,10 @@ export class MacNativeProductRuntime {
   }
 
   async telemetry(): Promise<CoreProductTelemetrySnapshot> {
-    const result = await this.enqueue(() => this.plugin.getNativeProductTelemetry());
+    const result = await this.enqueue(() => this.plugin.getNativeProductTelemetry({ includeGrooveCapture: grooveCapturePending() }));
     return {
       ...decodeMacNativeProductTelemetry(result.telemetryBase64),
+      generatedSequencerCaptureEvents: result.grooveCaptureBase64 ? decodeMacGrooveCapture(result.grooveCaptureBase64) : undefined,
       interactionSignals: decodeMacNativeProductInteractionSignals(result.interactionBase64),
       interactionEvents: decodeMacNativeProductInteractionEvents(result.interactionEventsBase64),
       interactionEventOverflowCount: result.interactionEventOverflowCount,

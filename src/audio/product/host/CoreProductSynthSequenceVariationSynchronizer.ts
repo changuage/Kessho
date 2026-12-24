@@ -7,6 +7,7 @@ export type CoreProductSynthSequenceVariationRuntimeBridge = {
   commitSynthSequenceVariationBank: (
     laneIndex: number,
     bank: SynthSequenceVariationBank | null,
+    partId?: number,
   ) => Promise<boolean>;
 };
 
@@ -21,32 +22,50 @@ function assertAccepted(accepted: boolean, laneIndex: number): void {
 /** Serializes bank transactions and keeps the last accepted target for replay. */
 export class CoreProductSynthSequenceVariationSynchronizer {
   private readonly targets: Array<SynthSequenceVariationBank | null>;
-  private readonly applied: Array<SynthSequenceVariationBank | null>;
+  private applied: Array<{ signature: string | null }>;
+  private readonly partIds: Array<number | undefined>;
   private readonly targetSignatures: Array<string | null>;
-  private readonly appliedSignatures: Array<string | null>;
-  private source: unknown = Symbol('uninitialized-synth-variation-banks');
+  private readonly owners: Array<string | undefined>;
+  private readonly ownerVersions: number[];
   private sourceValues: readonly unknown[] | null = null;
   private operations: Promise<void> = Promise.resolve();
 
   constructor(private readonly laneCount: number) {
     if (!Number.isInteger(laneCount) || laneCount <= 0) throw new RangeError('Invalid synth variation lane count');
+    this.owners = new Array(laneCount);
+    this.ownerVersions = new Array(laneCount).fill(0);
     this.targets = Array.from({ length: laneCount }, () => null);
-    this.applied = Array.from({ length: laneCount }, () => null);
+    this.applied = Array.from({ length: laneCount }, () => ({ signature: null }));
+    this.partIds = new Array(laneCount);
     this.targetSignatures = Array.from({ length: laneCount }, () => null);
-    this.appliedSignatures = Array.from({ length: laneCount }, () => null);
   }
 
-  setTargetsFromState(raw: unknown): void {
-    if (raw === this.source) return;
+  // An outstanding audio receipt keeps its record when the physical lane
+  // changes. This avoids resending the bank and resetting its Evolve stream.
+  moveApplied(order: readonly number[]): void {
+    this.applied = order.map(from => this.applied[from]!);
+  }
+
+  setTargetsFromState(raw: unknown, state?: Record<string, unknown>): void {
+    const faces = state?.synthSequencerFaces as { slots?: Array<{ partId?: number; mode?: string }> } | undefined;
+    const slots = faces?.slots;
     const values = raw === undefined || raw === null
       ? []
       : Array.isArray(raw) ? raw : (() => { throw new TypeError('Synth variation banks must be an array'); })();
-    this.source = raw;
     for (let laneIndex = 0; laneIndex < this.laneCount; laneIndex += 1) {
+      const slot = slots?.[laneIndex];
+      this.partIds[laneIndex] = slot?.partId;
+      const player = slot?.mode === 'random' ? state?.[`synthEuclid${laneIndex + 1}RandomMode`] : slot?.mode;
+      const owner = slot?.partId ? `${slot.partId}:${player}` : undefined;
+      const moved = owner !== this.owners[laneIndex];
+      if (moved) {
+        this.owners[laneIndex] = owner;
+        this.ownerVersions[laneIndex] = (this.ownerVersions[laneIndex] ?? 0) + 1;
+      }
       // State updates commonly replace the outer array while retaining the
       // unchanged bank objects. Keep those lanes on their existing normalized
       // signature; JSON serialization here is otherwise needless CPU work.
-      if (this.sourceValues && this.sourceValues[laneIndex] === values[laneIndex]) continue;
+      if (!moved && this.sourceValues && this.sourceValues[laneIndex] === values[laneIndex]) continue;
       const bank = normalizeSynthSequenceVariationBank(values[laneIndex]);
       this.targets[laneIndex] = bank;
       this.targetSignatures[laneIndex] = contentSignature(bank);
@@ -62,14 +81,22 @@ export class CoreProductSynthSequenceVariationSynchronizer {
     this.assertLane(laneIndex);
     const normalized = bank === null ? null : normalizeSynthSequenceVariationBank(bank);
     const previousTargetSignature = this.targetSignatures[laneIndex];
+    const version = this.ownerVersions[laneIndex];
     const normalizedSignature = contentSignature(normalized);
     return this.enqueue(async () => {
+      if (version !== this.ownerVersions[laneIndex]) return false;
       const bridge = runtime();
       if (!bridge) throw new Error('Product Core runtime is not ready for a synth variation commit');
-      const accepted = await bridge.commitSynthSequenceVariationBank(laneIndex, normalized);
+      const applied = this.applied[laneIndex]!;
+      const accepted = await bridge.commitSynthSequenceVariationBank(laneIndex, normalized, this.partIds[laneIndex]);
       assertAccepted(accepted, laneIndex);
-      this.applied[laneIndex] = normalized;
-      this.appliedSignatures[laneIndex] = normalizedSignature;
+      applied.signature = normalizedSignature;
+      // Two empty banks have identical signatures. A receipt still belongs
+      // to the player that requested it, even if it moved away and back.
+      if (version !== this.ownerVersions[laneIndex]) {
+        await this.syncNow(runtime);
+        return false;
+      }
       if (this.targetSignatures[laneIndex] === previousTargetSignature) {
         this.targets[laneIndex] = normalized;
         this.targetSignatures[laneIndex] = normalizedSignature;
@@ -97,15 +124,15 @@ export class CoreProductSynthSequenceVariationSynchronizer {
     for (let laneIndex = 0; laneIndex < this.laneCount; laneIndex += 1) {
       const bank = this.targets[laneIndex] ?? null;
       const signature = this.targetSignatures[laneIndex] ?? null;
-      if ((!force && this.targetSignatures[laneIndex] === this.appliedSignatures[laneIndex]) ||
-          (force && bank === null && this.appliedSignatures[laneIndex] === null)) continue;
-      const accepted = await bridge.commitSynthSequenceVariationBank(laneIndex, bank);
+      const applied = this.applied[laneIndex]!;
+      if ((!force && signature === applied.signature) ||
+          (force && bank === null && applied.signature === null)) continue;
+      const accepted = await bridge.commitSynthSequenceVariationBank(laneIndex, bank, this.partIds[laneIndex]);
       assertAccepted(accepted, laneIndex);
-      this.applied[laneIndex] = bank;
       // The target can change while the bridge waits for an audio boundary.
       // Mark the bank that actually received the accepted receipt; a later
       // sync will submit the newer target.
-      this.appliedSignatures[laneIndex] = signature;
+      applied.signature = signature;
     }
   }
 

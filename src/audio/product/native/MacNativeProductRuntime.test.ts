@@ -6,13 +6,15 @@ import {
   decodeMacNativeProductInteractionSignals,
   decodeMacNativeProductInteractionEvents,
   decodeMacNativeProductTelemetry,
+  decodeMacGrooveCapture,
   encodeMacNativeProductEvents,
 } from './MacNativeProductRuntime';
 import type { DecodedCoreProductAsset } from '../../coreProductAssets';
 import type { CoreProductEvent } from '../../coreProductEvents';
 import { KESSHO_PRODUCT_SCHEMA_HASH } from '../../generated/kesshoProductSchema';
+import { SYNTH_SEQUENCE_VARIATION_SCHEMA_VERSION_WIRE } from '../synthSequenceVariationEncoder';
 
-const TELEMETRY_BYTES = 14912;
+const TELEMETRY_BYTES = 14976;
 const INTERACTION_SIGNAL_BYTES = 192;
 
 type PluginCall = { method: string; options?: unknown };
@@ -27,6 +29,8 @@ function makeTelemetryBase64(): string {
   view.setBigUint64(24, 96_000n, true);
   view.setFloat32(972, 0.5, true);
   view.setFloat32(14076, 120, true);
+  view.setUint32(1040 + 5 * 4, 3, true);
+  view.setUint32(14908 + 5 * 4, 7, true);
   return Buffer.from(bytes).toString('base64');
 }
 
@@ -60,7 +64,7 @@ function makeInteractionEventsBase64(): string {
 function makeVariationRuntimeBase64(revision = 0, activeVariation = 0): string {
   const bytes = new Uint8Array(32);
   const view = new DataView(bytes.buffer);
-  view.setUint32(0, 1, true);
+  view.setUint32(0, SYNTH_SEQUENCE_VARIATION_SCHEMA_VERSION_WIRE, true);
   view.setUint32(4, activeVariation, true);
   view.setBigUint64(16, BigInt(revision), true);
   return Buffer.from(bytes).toString('base64');
@@ -150,7 +154,7 @@ test('encodes the native Product event ABI exactly', () => {
 });
 
 test('decodes the native Product telemetry ABI', () => {
-  const bytes = new Uint8Array(14912);
+  const bytes = new Uint8Array(14976);
   const view = new DataView(bytes.buffer);
   view.setUint32(0, KESSHO_PRODUCT_SCHEMA_HASH, true);
   view.setFloat64(8, 48_000, true);
@@ -159,6 +163,8 @@ test('decodes the native Product telemetry ABI', () => {
   view.setBigUint64(24, 96_000n, true);
   view.setFloat32(972, 0.5, true);
   view.setFloat32(14076, 120, true);
+  view.setUint32(1040 + 5 * 4, 3, true);
+  view.setUint32(14908 + 5 * 4, 7, true);
   const telemetry = decodeMacNativeProductTelemetry(Buffer.from(bytes).toString('base64'));
   assert.equal(telemetry.schemaHash, KESSHO_PRODUCT_SCHEMA_HASH);
   assert.equal(telemetry.sampleRate, 48_000);
@@ -167,6 +173,8 @@ test('decodes the native Product telemetry ABI', () => {
   assert.equal(telemetry.absoluteSampleTime, 96_000);
   assert.equal(telemetry.masterOutputPeak, 0.5);
   assert.equal(telemetry.transportBpm, 120);
+  assert.equal(telemetry.synthSequencerHitCounts?.[5], 3);
+  assert.equal(telemetry.synthSequencerCandidateCounts?.[5], 7);
 });
 
 test('decodes the compact native interaction signal ABI', () => {
@@ -205,7 +213,7 @@ test('commits synth variation banks and publishes compact native runtime indices
   try {
     const decoded = decodeMacNativeSynthSequenceVariationRuntime(makeVariationRuntimeBase64(7, 3));
     assert.deepEqual(decoded, {
-      schemaVersion: 1,
+      schemaVersion: SYNTH_SEQUENCE_VARIATION_SCHEMA_VERSION_WIRE,
       activeVariation: 3,
       chainPosition: 0,
       activeStep: 0,
@@ -216,7 +224,10 @@ test('commits synth variation banks and publishes compact native runtime indices
     const runtime = MacNativeProductRuntime.createIfAvailable();
     assert.ok(runtime);
     await runtime.resume();
-    assert.equal(await runtime.commitSynthSequenceVariationBank(0, null), true);
+    for (const lane of [0, 4, 5]) {
+      assert.equal(await runtime.commitSynthSequenceVariationBank(lane, null), true);
+    }
+    await assert.rejects(runtime.commitSynthSequenceVariationBank(6, null), RangeError);
 
     const observed: Array<readonly (number | null)[]> = [];
     const unsubscribe = runtime.subscribeSynthSequenceVariationRuntime((indices) => {
@@ -226,7 +237,7 @@ test('commits synth variation banks and publishes compact native runtime indices
     unsubscribe();
     await runtime.suspend();
 
-    assert.deepEqual(observed[observed.length - 1], [2, 2, 2, 2]);
+    assert.deepEqual(observed[observed.length - 1], [2, 2, 2, 2, 2, 2]);
     assert.ok(calls.some(({ method }) => method === 'setNativeSynthSequenceVariationBank'));
     assert.ok(calls.filter(({ method }) => method === 'getNativeSynthSequenceVariationRuntime').length >= 5);
   } finally {
@@ -388,4 +399,24 @@ test('routes the macOS Product runtime lifecycle through the plugin boundary', a
     if (previousWindow === undefined) delete globalWithWindow.window;
     else Object.defineProperty(globalThis, 'window', { configurable: true, value: previousWindow });
   }
+});
+
+test('Mac capture drain separates synth events and preserves kit end markers and 48-bit receipts', () => {
+  const bytes = new Uint8Array(72 * 3);
+  const view = new DataView(bytes.buffer);
+  for (const at of [72, 144]) {
+    view.setUint32(at + 20, 5, true);
+    view.setUint32(at + 16, 5, true);
+    view.setInt32(at + 44, at === 72 ? 3 : -1, true);
+    view.setInt32(at + 48, at === 72 ? 66 : -1, true);
+    view.setFloat32(at + 60, -.125, true);
+    view.setBigUint64(at + 64, 0xabcdef123456n, true);
+  }
+  const events = decodeMacGrooveCapture(Buffer.from(bytes).toString('base64'));
+  assert.equal(events.length, 2);
+  assert.equal(events[0]!.sourceNoteIndex, 66);
+  assert.equal(events[0]!.nudge, -.125);
+  assert.equal(events[1]!.sourceLayerIndex, -1);
+  assert.equal(events[1]!.attackId, 0xabcdef123456);
+  assert.throws(() => decodeMacGrooveCapture('AA=='), RangeError);
 });

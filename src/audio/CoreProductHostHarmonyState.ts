@@ -178,6 +178,7 @@ export function createCoreProductHostHarmonySnapshot(
   const signature = [
     currentBucket,
     currentSeed,
+    homeRoot,
     resolved.effectiveRoot,
     resolved.scaleFamily.name,
     resolved.scaleTension.toFixed(4),
@@ -186,6 +187,10 @@ export function createCoreProductHostHarmonySnapshot(
     resolved.currentChord.midiNotes.map((note) => note.toFixed(3)).join(','),
     resolved.runtimeHarmonyReady === undefined ? '' : resolved.runtimeHarmonyReady ? 'ready' : 'pending',
     runtimeNextNotePoolMidi?.map((note) => note.toFixed(3)).join(',') ?? '',
+    resolved.runtimeNextSource ?? '',
+    resolved.runtimeNextStepIndex ?? '',
+    resolved.progression.step,
+    barsPerPhrase,
     telemetry?.barIndex ?? '',
     telemetry?.phraseIndex ?? '',
   ].join('|');

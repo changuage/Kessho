@@ -80,7 +80,7 @@ interface SnowflakeUIProps {
 }
 
 // Macro slider configuration
-// 6 prongs starting from top, going clockwise: Reverb, Synth, Granular, Lead, Drum, Wave
+// 6 prongs starting from top, going clockwise: Reverb, Synth, Granular, Lead, Drum, Nature
 // Length = level, Width/complexity = reverb send (except Reverb which has no send)
 interface MacroSlider {
   key: keyof SliderState;           // Level parameter (controls prong length)
@@ -97,7 +97,7 @@ const MACRO_SLIDERS: MacroSlider[] = [
   { key: 'granularLevel', reverbSendKey: 'granularReverbSend', label: 'Granular', min: 0, max: 4, color: '#7B9A6D' }, // Sage green
   { key: 'lead1Level', reverbSendKey: 'lead1ReverbSend', label: 'Lead', min: 0, max: 1, color: '#D4A520' },            // Mustard gold
   { key: 'drumLevel', reverbSendKey: 'drumReverbSend', label: 'Drum', min: 0, max: 1, color: '#8B5CF6' },            // Purple
-  { key: 'oceanSampleLevel', reverbSendKey: 'oceanFilterCutoff', label: 'Wave', min: 0, max: 1, color: '#5A7B8A' }, // Slate blue - width = filter cutoff
+  { key: 'natureLevel', reverbSendKey: 'natureReverbSend', label: 'Nature', min: 0, max: 1, color: '#A6B98A' },
 ];
 
 const SNOWFLAKE_RUNTIME_KEYS: readonly (keyof SliderState)[] = Array.from(new Set<keyof SliderState>([
@@ -225,7 +225,7 @@ function getSendValue(state: SliderState, key: keyof SliderState | null | undefi
 }
 
 // Get normalized arm values (0-1) from current state - with log scaling for display
-// Returns { lengths, widths } where lengths are based on level and widths on reverb send (or filter cutoff for Wave)
+// Returns { lengths, widths } where lengths are based on level and widths on reverb send
 function getArmValues(state: SliderState): { lengths: number[], widths: number[] } {
   const lengths = MACRO_SLIDERS.map(slider => {
     const value = state[slider.key] as number;
@@ -235,13 +235,7 @@ function getArmValues(state: SliderState): { lengths: number[], widths: number[]
   const widths = MACRO_SLIDERS.map(slider => {
     if (!slider.reverbSendKey) return 0.3; // No width control, use base width
     const sendValue = state[slider.reverbSendKey] as number;
-    let normalized: number;
-    // Special case: oceanFilterCutoff is 40-12000 Hz, normalize to 0-1
-    if (slider.reverbSendKey === 'oceanFilterCutoff') {
-      normalized = Math.max(0, Math.min(1, (sendValue - 40) / (12000 - 40)));
-    } else {
-      normalized = Math.max(0, Math.min(1, sendValue)); // 0-1 directly for reverb send/decay
-    }
+    const normalized = Math.max(0, Math.min(1, sendValue));
     // Apply exponential curve so lower values show more complexity
     // Drum gets very aggressive curve (0.1): 1% → 63%, 5% → 78%, 10% → 79%
     // Others use sqrt curve (0.5): 25% → 50%, 50% → 71%
@@ -695,7 +689,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
       return;
     }
     
-    // Handle width drag (reverb send or filter cutoff) - tangential movement
+    // Handle width drag (reverb send) - tangential movement
     if (draggingWidth !== null) {
       const slider = MACRO_SLIDERS[draggingWidth];
       if (slider?.reverbSendKey) {
@@ -712,13 +706,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
         const sensitivity = 100;
         const normalizedValue = Math.max(0, Math.min(1, dragStartValueRef.current + tangentMovement / sensitivity));
         
-        // Convert to actual value - special case for oceanFilterCutoff
-        if (slider.reverbSendKey === 'oceanFilterCutoff') {
-          const hzValue = 40 + normalizedValue * (12000 - 40);
-          onChange(slider.reverbSendKey, hzValue);
-        } else {
-          onChange(slider.reverbSendKey, normalizedValue);
-        }
+        onChange(slider.reverbSendKey, normalizedValue);
       }
       return;
     }
@@ -1930,10 +1918,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
             const isWidthActive = draggingWidth === index || hoveringWidth === index;
             const hasReverbSend = !!slider.reverbSendKey;
             const reverbSendValue = hasReverbSend ? (snowflakeState[slider.reverbSendKey!] as number) : 0;
-            // Normalize for drag calculation - oceanFilterCutoff is 40-12000Hz, others are 0-1
-            const normalizedSendValue = slider.reverbSendKey === 'oceanFilterCutoff' 
-              ? (reverbSendValue - 40) / (12000 - 40)
-              : reverbSendValue;
+            const normalizedSendValue = reverbSendValue;
             
             return (
               <g key={index}>
@@ -2004,9 +1989,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                       fontSize={10 * scaleFactor} 
                       fontWeight="bold"
                     >
-                      {slider.reverbSendKey === 'oceanFilterCutoff' 
-                        ? `Filter: ${Math.round(reverbSendValue / 1000)}kHz`
-                        : slider.reverbSendKey === 'reverbDecay'
+                      {slider.reverbSendKey === 'reverbDecay'
                         ? `Decay: ${Math.round(reverbSendValue * 100)}%`
                         : `Verb: ${Math.round(reverbSendValue * 100)}%`}
                     </text>

@@ -118,6 +118,7 @@ int main() {
         event.parent == KESSHO_PRODUCT_INTERACTION_PARENT_SYNTHS &&
         event.child == KESSHO_PRODUCT_INTERACTION_CHILD_PAD1 &&
         event.origin == KESSHO_PRODUCT_INTERACTION_ORIGIN_SEQUENCER) {
+      require((event.flags & 0xffu) == 1u, "sequencer interaction lost its part identity");
       found_sequencer_voice = true;
     }
   }

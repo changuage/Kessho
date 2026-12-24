@@ -12,13 +12,13 @@
 //   LFO:     UI helper presets                      → deferred; no matching ParamRegistry scope
 
 import type { PresetEntry } from './types';
-import { getVersionData } from './codec';
 import { getPresetStore } from './PresetStore';
 import { morphWaterPresets, WATER_PRESETS } from '../audio/waterPresets';
-import { SHARED_PRESET_TEST_MODE } from './sharedMode';
+import { isSharedPresetCloudOnlyMode, SHARED_PRESET_TEST_MODE } from './sharedMode';
 import { normalizeResolvedVersionData } from './presetStorageV2';
 import { getPresetScope, presetValuesEqual } from './presetUtils';
-import { decodeCurrentPresetEntry } from './currentPresetSchema';
+import { loadPresetsFromFolder } from './bundledPresetLoader';
+import { buildPresetVersionMetadata, getPresetVersionSnapshot } from './versionMetadataHelpers';
 import {
   buildEuclideanPatternPresetData,
   EUCLIDEAN_PATTERN_LABELS,
@@ -26,7 +26,7 @@ import {
 import { extractDynamicsEqContent, extractSaturatorContent } from './sharedComponentPools';
 import { EQUALIZER_SCOPE, SATURATOR_SCOPE } from './presetScopeAliases';
 
-const FACTORY_LOADED_KEY = 'preset:factory-loaded:v28';
+const FACTORY_LOADED_KEY = 'preset:factory-loaded:v29';
 
 function canUseLocalStorage(): boolean {
   try {
@@ -76,7 +76,7 @@ function addFactoryEntry(
 export function isFactoryLoaded(): boolean {
   // In shared cloud mode, Supabase is the source of truth. Do not let a local
   // browser flag suppress seeding/checking newly added factory presets.
-  if (SHARED_PRESET_TEST_MODE) return false;
+  if (isSharedPresetCloudOnlyMode()) return false;
   return readFactoryLoadedFlag();
 }
 
@@ -125,13 +125,6 @@ function makeFactory(
   };
 }
 
-function getLatestVersionData(entry: PresetEntry): Record<string, unknown> | null {
-  const current = entry.versions.find(v => v.v === entry.currentVersion);
-  const version = current || entry.versions[entry.versions.length - 1];
-  if (!version || !version.data || typeof version.data !== 'object') return null;
-  return version.data;
-}
-
 function isDynamicsFactoryScope(entry: PresetEntry): boolean {
   const scope = entry.scope ?? entry.engine ?? entry.source;
   return scope === 'dynamicsSidechain' ||
@@ -150,30 +143,17 @@ function isDynamicsFactoryScope(entry: PresetEntry): boolean {
     scope === 'dynamicsEndChain';
 }
 
-function shouldRefreshBundledFactoryEntry(existing: PresetEntry, next: PresetEntry): boolean {
-  return (SHARED_PRESET_TEST_MODE || isDynamicsFactoryScope(next)) &&
-    existing.library === 'stock' &&
-    existing.author === 'factory';
-}
+export function refreshBundledFactoryEntry(existing: PresetEntry, next: PresetEntry): PresetEntry | null {
+  if (!SHARED_PRESET_TEST_MODE && !isDynamicsFactoryScope(next)) return null;
+  if (existing.library !== 'stock' || existing.author !== 'factory') return null;
 
-function shouldAppendBundledFactoryVersion(existing: PresetEntry, next: PresetEntry): boolean {
-  if (!SHARED_PRESET_TEST_MODE && !isDynamicsFactoryScope(next)) return false;
-  if (existing.library !== 'stock' || existing.author !== 'factory') return false;
-
-  const existingData = getVersionData(existing);
-  const nextData = getLatestVersionData(next);
-  if (!existingData || !nextData) return false;
-
-  const existingScope = getPresetScope(existing, existing.type);
-  const nextScope = getPresetScope(next, next.type);
-  const normalizedExisting = normalizeResolvedVersionData(existing.type, existingScope, existingData);
-  const normalizedNext = normalizeResolvedVersionData(next.type, nextScope, nextData);
-  return !presetValuesEqual(normalizedExisting, normalizedNext);
-}
-
-async function appendBundledFactoryVersion(existing: PresetEntry, next: PresetEntry): Promise<PresetEntry | null> {
-  const data = getLatestVersionData(next);
-  if (!data) return null;
+  const previous = getPresetVersionSnapshot(existing);
+  const incoming = getPresetVersionSnapshot(next);
+  if (!previous || !incoming) return null;
+  const normalizedExisting = normalizeResolvedVersionData(existing.type, getPresetScope(existing, existing.type), previous.data);
+  const normalizedNext = normalizeResolvedVersionData(next.type, getPresetScope(next, next.type), incoming.data);
+  if (presetValuesEqual(normalizedExisting, normalizedNext) &&
+      presetValuesEqual(previous.metadata, incoming.metadata)) return null;
 
   const timestamp = Date.now();
   const nextVersion = Math.max(0, ...existing.versions.map(version => version.v)) + 1;
@@ -188,7 +168,8 @@ async function appendBundledFactoryVersion(existing: PresetEntry, next: PresetEn
         v: nextVersion,
         note: 'factory preset cloud refresh',
         timestamp,
-        data,
+        data: incoming.data,
+        ...incoming.metadata,
       },
     ],
     currentVersion: nextVersion,
@@ -524,36 +505,18 @@ async function loadGranularFactory(): Promise<PresetEntry[]> {
 
 // ─── State (L4) presets from /presets/*.json ─────────────────────────────────
 
-async function loadStateFactory(): Promise<PresetEntry[]> {
+export async function loadStateFactory(): Promise<PresetEntry[]> {
+  // The local picker and startup must decode the same saved state, including
+  // direct-file bundles and the modulation and sequencer data outside state.
   const entries: PresetEntry[] = [];
   const seen = new Set<string>();
-  try {
-    const manifestRes = await fetch('/presets/manifest.json');
-    if (!manifestRes.ok) return entries;
-    const manifest = await manifestRes.json();
-    for (const file of manifest.files || []) {
-      try {
-        const res = await fetch(`/presets/${file}`);
-        if (!res.ok) continue;
-        const data = await res.json();
-        if (data?.kesshoPreset === true && data?.entry) {
-          const entry = decodeCurrentPresetEntry(data.entry);
-          if (entry.type !== 'state') continue;
-          const latest = getLatestVersionData(entry);
-          if (!latest) continue;
-          addFactoryEntry(entries, seen, makeFactory('state', entry.name || file.replace('.json', ''), latest, {
-            scope: 'global',
-            tags: entry.tags?.length ? entry.tags : ['factory'],
-          }));
-          continue;
-        }
-        throw new Error(`Bundled state preset ${file} is not a current Kessho preset envelope`);
-      } catch {
-        // Skip
-      }
-    }
-  } catch (e) {
-    console.warn('Failed to load state factory presets:', e);
+  for (const preset of await loadPresetsFromFolder()) {
+    const entry = makeFactory('state', preset.name, { ...preset.state }, {
+      scope: 'global',
+      tags: preset.tags?.length ? preset.tags : ['factory'],
+    });
+    Object.assign(entry.versions[0]!, buildPresetVersionMetadata(preset));
+    addFactoryEntry(entries, seen, entry);
   }
   return entries;
 }
@@ -639,14 +602,10 @@ export async function loadFactoryPresets(): Promise<number> {
     if (SHARED_PRESET_TEST_MODE || entry.library === 'stock') {
       const existing = await store.load(entry.type, entry.name, scope);
       if (existing) {
-        if (shouldRefreshBundledFactoryEntry(existing, entry)) {
-          const refreshed = shouldAppendBundledFactoryVersion(existing, entry)
-            ? await appendBundledFactoryVersion(existing, entry)
-            : null;
-          if (refreshed) {
-            await store.save(refreshed);
-            savedCount += 1;
-          }
+        const refreshed = refreshBundledFactoryEntry(existing, entry);
+        if (refreshed) {
+          await store.save(refreshed);
+          savedCount += 1;
         }
         continue;
       }

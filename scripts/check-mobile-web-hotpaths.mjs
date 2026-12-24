@@ -15,9 +15,11 @@ const sliderHelp = read('src/ui/SliderHelpOverlay.tsx');
 const keyboardTargets = read('src/ui/keyboard/keyboardTargets.ts');
 const app = read('src/App.tsx');
 const synthPage = read('src/ui/synth/SynthPage.tsx');
-const drumSeqOverview = read('src/ui/drums/SeqOverview.tsx');
+const overview = read('src/ui/sequencer/SequencerOverview.tsx');
+const overviewCss = read('src/ui/sequencer/sequencerOverview.css');
+const kitRows = read('src/ui/drums/DrumKitRows.tsx');
 const seqLane = read('src/ui/sequencer/lanes/SeqLane.tsx');
-const drumCss = read('src/ui/drums/drums.css');
+const kitCss = read('src/ui/drums/DrumKitRows.css');
 const delayPage = read('src/ui/delay/DelayPage.tsx');
 const delayRhythmMap = read('src/ui/delay/DelayRhythmMap.tsx');
 const delayCss = read('src/ui/delay/delay.css');
@@ -100,34 +102,32 @@ assert(
 );
 
 assert(
-  synthPage.includes('const synthRuntimeVisualsVisible = orbitRuntimeVisualsVisible || anchorWalkerRuntimeVisualsVisible;') &&
+  synthPage.includes('const synthRuntimeVisualsVisible = orbitRuntimeVisualsVisible || anchorWalkerRuntimeVisualsVisible || overviewActivityVisible;') &&
+    synthPage.includes("const overviewActivityVisible = isRunning && seq.viewMode === 'overview'") &&
+    synthPage.includes('onVisualTelemetryActiveChange?.(synthRuntimeVisualsVisible);') &&
     synthPage.includes('onVisualTelemetryActiveChange?.(false);'),
   'Synth visual telemetry demand must follow visible Orbit/Walker detail visuals and clean up'
 );
 
 assert(
-  drumSeqOverview.includes('aria-label={`${DRUM_VOICES[voice].label} source`}') &&
-    drumSeqOverview.includes('aria-pressed={on}') &&
+  kitRows.includes("aria-label={label + ' step ' + (step + 1)}") &&
+    kitRows.includes("aria-pressed={mixed ? 'mixed' : on}") &&
     seqLane.includes('aria-pressed={inRange ? active : undefined}') &&
     seqLane.includes('onClick={(event) =>') &&
     seqLane.includes('event.detail !== 0') &&
     seqLane.includes('onCycleTriggerHold(step)') &&
-    drumCss.includes('.drum-root .seq-ov-controls .seq-ov-src-toggle') &&
-    drumCss.includes('min-width: var(--k-hit-min)') &&
-    drumCss.includes('min-height: var(--k-hit-min)') &&
-    drumCss.includes('min-width: var(--k-hit-touch)') &&
-    drumCss.includes('min-height: var(--k-hit-touch)') &&
-    !drumCss.includes('.drum-root .seq-ov-src-toggle { width: 18px; height: 18px;') &&
-    [drumSeqOverview, synthPage].every(source =>
-      source.includes("touchAction: 'pan-y'") &&
-      source.includes("const probabilityDelta = pointerType === 'touch' ? deltaX : -deltaY;") &&
-      source.includes("pointerType === 'touch' && Math.abs(deltaX) <= Math.abs(deltaY)") &&
-      source.includes("addEventListener('pointercancel'") &&
-      // Synth labels a printed variation's steps by its name ("Printed A step 3").
-      /aria-label=\{`[^`]*step \$\{step \+ 1\}`\}/.test(source) &&
-      source.includes('aria-pressed={inRange ? hit : undefined}') &&
-      source.includes('e.detail !== 0')
-    ),
+    kitCss.includes('minmax(44px, 1fr)') && kitCss.includes('min-height: 44px') &&
+    overviewCss.includes('minmax(var(--k-hit-touch), 1fr)') &&
+    overviewCss.includes('min-height: var(--k-hit-touch)') &&
+    [kitRows, synthPage].every(source => source.includes('onSetProbability={seq.setStepProbability}')) &&
+    overview.includes("touchAction: 'pan-y'") &&
+    overview.includes("const probabilityDelta = pointerType === 'touch' ? deltaX : -deltaY;") &&
+    overview.includes("pointerType === 'touch' && Math.abs(deltaX) <= Math.abs(deltaY)") &&
+    overview.includes('setPointerCapture(event.pointerId)') &&
+    overview.includes('onPointerCancel=') &&
+    overview.includes('trigger ${step + 1}') &&
+    overview.includes('aria-pressed={hit}') &&
+    overview.includes('event.detail === 0 || !drag.current?.moved'),
   'Sequencer overview triggers must keep accessible toggle state, vertical touch scrolling, and horizontal touch probability editing'
 );
 

@@ -107,6 +107,7 @@ function reconcileSynthSequencerLane(
     configs: coreProductStepValueConfigsFromLaneOrPrevious(lane, true, previous.configs, denseStepValues),
     swing: lane.swing,
   });
+  if (!notify) return;
   options.setLaneSwing('synth', laneIndex, lane.swing);
   const baseMidi = laneBaseMidi(lane, options.synthBaseMidi(laneIndex));
   const payload = coreProductSynthEvolvePayloadFromLane(
@@ -116,11 +117,9 @@ function reconcileSynthSequencerLane(
     options.synthPitchSettings,
     laneIndex,
   );
-  if (notify) {
-    if (denseStepValues) payload.manualDiceHome = true;
-    options.publish('synthEvolveOverrides', laneIndex, payload);
-    reconcileCoreProductSequencerSynthNoteRange({ laneIndex, lane, synthPitchSettings: options.synthPitchSettings, clearOverride: changeKind === CORE_PRODUCT_SEQUENCER_UI_CHANGE_RESET_HOME, setSynthNoteRangeOverride: options.setSynthNoteRangeOverride, publishNoteRange: options.publishNoteRange });
-  }
+  if (denseStepValues) payload.manualDiceHome = true;
+  options.publish('synthEvolveOverrides', laneIndex, payload);
+  reconcileCoreProductSequencerSynthNoteRange({ laneIndex, lane, synthPitchSettings: options.synthPitchSettings, clearOverride: changeKind === CORE_PRODUCT_SEQUENCER_UI_CHANGE_RESET_HOME, setSynthNoteRangeOverride: options.setSynthNoteRangeOverride, publishNoteRange: options.publishNoteRange });
 }
 
 function reconcileDrumSequencerLane(
@@ -139,6 +138,7 @@ function reconcileDrumSequencerLane(
     configs: coreProductStepValueConfigsFromLaneOrPrevious(lane, true, previous.configs, denseStepValues),
     swing: lane.swing,
   });
+  if (!notify) return;
   options.setLaneSwing('drum', laneIndex, lane.swing);
   const baseMidi = laneBaseMidi(lane, options.drumBaseMidi(laneIndex));
   const payload = coreProductDrumEvolvePayloadFromLane(
@@ -147,9 +147,7 @@ function reconcileDrumSequencerLane(
     baseMidi,
     includeEmpty,
   );
-  if (notify) {
-    options.publish('drumEvolveOverrides', laneIndex, payload);
-  }
+  options.publish('drumEvolveOverrides', laneIndex, payload);
 }
 
 function laneBaseMidi(lane: CoreProductSequencerLaneUiState, fallback: number): number {

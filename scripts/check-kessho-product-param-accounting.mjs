@@ -211,7 +211,7 @@ function addDynamicAppVisibleReferences(references, sliderKeys) {
       key,
       'dynamic drum exact-patch preset selector',
       false,
-      'src/ui/drums/MorphSlider.tsx',
+      'src/ui/drums/VoicePresetPair.tsx',
     );
   }
 
@@ -230,7 +230,7 @@ function addDynamicAppVisibleReferences(references, sliderKeys) {
       key,
       'dynamic drum morph slider',
       true,
-      'src/ui/drums/MorphSlider.tsx',
+      'src/ui/drums/VoicePresetPair.tsx',
     );
   }
 }
@@ -401,6 +401,14 @@ function appVisibleLiveUpdatePathForKey(key, rangeTargetKeys, snapshotReferenced
     };
   }
 
+  if (key === 'drumKits') {
+    return {
+      path: 'sequencer-lane-diff',
+      evidence: ['src/audio/coreProductSnapshot.ts#drumLaneBaseFromState', 'src/audio/CoreProductRuntimeAdapter.ts#appendDrumBytes', 'cpp/KesshoCore/src/product/ProductGrooveRuntime.h'],
+      reason: 'Kit variations and Groove programs use indexed drum lane events for changed groups of eight bytes.',
+    };
+  }
+
   if (key === 'synthSequencerFaces') {
     return {
       path: 'sequencer-face-diff',
@@ -439,10 +447,10 @@ function appVisibleLiveUpdatePathForKey(key, rangeTargetKeys, snapshotReferenced
     };
   }
 
-  if (['synthEuclidClockSource', 'synthEuclidJoinPolicy', 'drumEuclidClockSource', 'drumEuclidJoinPolicy'].includes(key)) {
+  if (/^(?:synth|drum)Euclid[1-6]?(?:ClockSource|JoinPolicy)$/.test(key)) {
     return {
       path: 'sequencer-clock-rejoin-policy',
-      evidence: ['src/audio/CoreProductHostSequencerClock.ts#shouldRejoinCoreProductSequencerClocks', 'src/audio/coreProductSnapshot.ts#initialStartDelaySecondsFromState', 'src/audio/CoreProductRuntimeAdapter.ts#SequencerLaneInitialStartDelaySeconds'],
+      evidence: ['src/audio/sequencerPartTiming.ts#resolvePartTiming', 'src/audio/CoreProductHostSequencerClock.ts#shouldRejoinCoreProductSequencerClocks', 'src/audio/coreProductSnapshot.ts#initialStartDelaySecondsFromState', 'src/audio/CoreProductRuntimeAdapter.ts#SequencerLaneInitialStartDelaySeconds'],
     };
   }
 
@@ -583,15 +591,21 @@ function appVisibleLiveUpdatePathForKey(key, rangeTargetKeys, snapshotReferenced
     };
   }
 
+  if (['chordRate', 'harmonyClockSource', 'harmonySyncPolicy'].includes(key)) {
+    return {
+      path: 'harmony-timing',
+      evidence: ['src/audio/coreProductSnapshot.ts#harmonySeconds', 'src/audio/CoreProductRuntimeAdapter.ts#createCoreProductHarmonyTimingEvent', 'cpp/KesshoCore/src/product/music/HarmonyEngine.cpp#setHarmonyTiming'],
+      reason: 'The snapshot supplies initial Harmony timing. Live edits are applied together according to the selected sync policy.',
+    };
+  }
+
   if ([
-    'chordRate',
     'cofDriftDirection',
     'cofDriftEnabled',
     'cofDriftRange',
     'cofDriftRate',
     'detune',
     'drumEuclidMasterEnabled',
-    'harmonyClockSource',
     'seedWindow',
     'synthEuclideanMasterEnabled',
     'voicingSpread',
@@ -766,6 +780,10 @@ function collectPostLpfBoundedNumberRangeMismatches() {
 }
 
 function addDynamicSequencerKeys(keys) {
+  for (const kind of ['synth', 'drum']) {
+    keys.add(`${kind}EuclidClockSource`);
+    keys.add(`${kind}EuclidJoinPolicy`);
+  }
   for (let lane = 1; lane <= 6; lane += 1) {
     for (const suffix of [
       'Source',
@@ -784,6 +802,8 @@ function addDynamicSequencerKeys(keys) {
       'Probability',
       'Level',
       'ResumeQuantization',
+      'ClockSource',
+      'JoinPolicy',
     ]) {
       keys.add(`synthEuclid${lane}${suffix}`);
     }
@@ -801,6 +821,8 @@ function addDynamicSequencerKeys(keys) {
       'Probability',
       'Level',
       'ResumeQuantization',
+      'ClockSource',
+      'JoinPolicy',
       'TargetSub',
       'TargetKick',
       'TargetClick',

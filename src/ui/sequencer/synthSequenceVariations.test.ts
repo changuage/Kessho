@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { SliderState } from '../state';
+import { createDefaultSynthSequencerFaceState } from './sequencerModeTypes';
+import { applyTake, initialVariations, selectNotesAt, takeDestination, type TakeChange } from './synthPartEditing';
 import {
   autoPrintSynthSequenceVariation,
+  editVariationTiming,
   createRestNotesCell,
   isCurrentSynthVariationCommit,
   isSameSynthSequenceVariationBank,
@@ -517,4 +521,69 @@ test('notesLaneCellIndex walks forward, reverse and pingpong over the lane lengt
   assert.deepEqual(walk('forward'), [0, 1, 2, 3, 0, 1, 2, 3]);
   assert.deepEqual(walk('reverse'), [3, 2, 1, 0, 3, 2, 1, 0]);
   assert.deepEqual(walk('pingpong'), [0, 1, 2, 3, 2, 1, 0, 1]);
+});
+
+test('all six parts have independent Notes selection and recall their own playing variation', () => {
+  const legacy = [null, null, null, null];
+  const initial = initialVariations(legacy);
+  assert.deepEqual(initial, ['A', 'A', 'A', 'A', 'A', 'A']);
+  let notes = initial.map((): number[] => []);
+  for (let slot = 0; slot < 6; slot++) notes = selectNotesAt(notes, slot, slot + 1, false);
+  notes = selectNotesAt(notes, 4, 12, true);
+  assert.deepEqual(notes, [[1], [2], [3], [4], [5, 12], [6]]);
+  const take = [{ onsetBeats: 0, durationBeats: 0.5, pitch: 60, velocity: 1 }];
+  const a = printedBank(take);
+  const b = print({ notes: take, bank: a, target: 'B' });
+  const d = print({ notes: take, bank: a, target: 'D' });
+  assert.equal(takeDestination(a, 'A', 'random'), 'B');
+  assert.equal(takeDestination(a, 'D', 'euclid'), 'D');
+  assert.deepEqual(initialVariations([...legacy, b, d]), ['A', 'A', 'A', 'A', 'B', 'D']);
+});
+
+test('a print on slot six and Undo restore the player, keep other edits and ignore stale receipts', () => {
+  const faces = createDefaultSynthSequencerFaceState();
+  faces.slots[5]!.mode = 'random';
+  const after = printedBank([{ onsetBeats: 0, durationBeats: 0.5, pitch: 60, velocity: 1 }]);
+  const state = { synthSequencerFaces: faces, synthSequenceVariationBanks: [null, null, null, null, after, null] } as SliderState;
+  const change: TakeChange = { laneIndex: 5, partId: faces.slots[5]!.partId, mode: 'random',
+    before: null, after, selected: 'A', target: 'A' };
+  const kept = applyTake(state, change, false);
+  assert.equal(kept.synthSequencerFaces.slots[5]?.mode, 'euclid');
+  assert.equal(kept.synthSequenceVariationBanks?.[5], after);
+  assert.equal(applyTake(state, { ...change, partId: 0 }, false), state);
+  assert.equal(applyTake(kept, change, false), kept);
+  const newer = { ...kept, synthSequenceVariationBanks: [...kept.synthSequenceVariationBanks!] };
+  newer.synthSequenceVariationBanks[5] = null;
+  assert.equal(applyTake(newer, change, true), newer);
+  const restored = applyTake({ ...kept, transportBeatsPerBar: 3 }, change, true);
+  assert.equal(restored.transportBeatsPerBar, 3);
+  assert.deepEqual(restored.synthSequenceVariationBanks, state.synthSequenceVariationBanks);
+  assert.deepEqual(restored.synthSequencerFaces, faces);
+});
+
+test('printing preserves the target grid when possible and can fit B on a finer clock without changing A', () => {
+  const notes = [0.1, 0.6].map(onsetBeats => ({ onsetBeats, durationBeats: 0.2, pitch: 60, velocity: 1 }));
+  const fine = printedBank(notes);
+  const combined = print({ notes: notes.slice(0, 1), bank: fine, target: 'B' });
+  const reloaded = normalizeSynthSequenceVariationBank(JSON.parse(JSON.stringify(serializeSynthSequenceVariationBank(combined))))!;
+  assert.equal(reloaded.variations.B?.lane.state.clockDiv, fine.clockDiv);
+  assert.equal(reloaded.variations.B?.steps, fine.variations.A?.steps);
+  assert.equal(reloaded.playVariation, 1);
+  assert.deepEqual(reloaded.chainOrder, ['A', 'B']);
+  const coarse = printedBank(notes.slice(0, 1));
+  const original = JSON.stringify(coarse);
+  const mixed = print({ notes, bank: coarse, target: 'B' });
+  assert.equal(mixed.variations.A?.lane.state.clockDiv, '1/4');
+  assert.equal(mixed.variations.B?.lane.state.clockDiv, fine.clockDiv);
+  const saved = normalizeSynthSequenceVariationBank(serializeSynthSequenceVariationBank(mixed))!;
+  assert.equal(saved.variations.B?.steps, fine.variations.A?.steps);
+  const b = saved.variations.B!;
+  const resized = editVariationTiming(saved, { ...b, steps: b.steps * 2, spanBeats: b.spanBeats * 2 });
+  assert.equal(normalizeSynthSequenceVariationBank(resized)?.phraseBeats, 8);
+  assert.equal(resized.variations.A, saved.variations.A);
+  const chained = editVariationTiming({ ...saved, chainEnabled: true, chainOrder: ['A'] }, resized.variations.B!);
+  assert.equal(normalizeSynthSequenceVariationBank(chained)?.phraseBeats, 4);
+  const rejected = autoPrintSynthSequenceVariation({ notes: [notes[0]!, notes[0]!], baseLane: baseLane(), bank: coarse, targetVariation: 'B', phraseBeats: 4 });
+  assert.equal(rejected.failure, 'collision');
+  assert.equal(JSON.stringify(coarse), original);
 });

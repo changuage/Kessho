@@ -5,13 +5,13 @@ import { deriveHarmonyWorkspaceTonalContext } from './useHarmonyWorkspaceControl
 import type { HarmonyProjection } from '../../audio/harmony/harmonyProjection';
 
 const projection = {
-  engine: { homeRootNote: 0, effectiveRootNote: 0, rootMidi: 60, homeScaleName: 'Major (Ionian)', homeScaleId: 1, scaleId: 1, scaleName: 'Ionian', scaleMode: 'manual', morphLocked: false },
+  engine: { homeRootNote: 0, effectiveRootNote: 0, rootMidi: 60, homeScaleName: 'Major (Ionian)', homeScaleId: 1, scaleId: 1, scaleName: 'Ionian', scaleMode: 'manual' },
   underlyingFrame: { activeSource: 'baseline', rootMidi: 60, quality: 'maj', currentNotePool: [], scaleId: 1 },
   activeFrame: { activeSource: 'baseline', rootMidi: 60, quality: 'maj', currentNotePool: [], scaleId: 1 },
   position: { eventIndex: -1, eventId: null, barInEvent: 0, phraseIndex: 0 },
   progression: [], canonicalProgression: { version: 2, enabled: false, events: [], currentEventIndex: 0 },
   tension: 0.3,
-  manualControl: {}, liveLayer: null, activeLiveInputScope: null, morphPlan: {}, bank: 'A', isEndpoint: true,
+  manualControl: {}, liveLayer: null, owner: 'engine', liveAvailable: true, authoringAvailable: true, morphPlan: {}, bank: 'A', isEndpoint: true,
 } as unknown as HarmonyProjection;
 
 test('workspace header exposes Engine plus one advisory context', () => {
@@ -59,7 +59,8 @@ test('workspace tonal bridge derives Playing from progression chords and Preview
   const workspaceProjection = {
     ...projection,
     progression: [{ id: 'chord-a', chord: { behavior: 'follow', degree: 0, notes: [] }, source: 'chord', durationBars: 1, startBar: 0, endBar: 1 }],
-    liveLayer: { kind: 'draft-live', frame: { currentNotePool: [57, 60, 64, 67], rootMidi: 57 } },
+    activeFrame: { ...projection.activeFrame, currentNotePool: [57, 60, 64, 67], rootMidi: 57 },
+    liveLayer: { kind: 'harmony-live', rootOffset: -3, destination: null, latched: true },
   } as unknown as HarmonyProjection;
   const context = deriveHarmonyWorkspaceTonalContext(workspaceProjection, 1000);
   assert.ok(context.playing.evidenceWeight > 0);
@@ -72,7 +73,8 @@ test('running live Preview does not replace committed Playing evidence', () => {
   const withoutPreview = deriveHarmonyWorkspaceTonalContext({ ...projection, liveLayer: null } as HarmonyProjection, 1000, true);
   const withPreview = deriveHarmonyWorkspaceTonalContext({
     ...projection,
-    liveLayer: { kind: 'draft-live', frame: { currentNotePool: [57, 60, 64, 67], rootMidi: 57 } },
+    activeFrame: { ...projection.activeFrame, currentNotePool: [57, 60, 64, 67], rootMidi: 57 },
+    liveLayer: { kind: 'harmony-live', rootOffset: -3, destination: null, latched: true },
   } as unknown as HarmonyProjection, 1000, true);
   assert.deepEqual(withPreview.playing.top, withoutPreview.playing.top);
   assert.equal(withPreview.preview?.mode, 'preview');

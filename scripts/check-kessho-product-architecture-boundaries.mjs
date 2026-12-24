@@ -643,12 +643,12 @@ const nativeHarmonySnapshot = read('cpp/KesshoCore/src/product/KesshoProductSnap
 const nativeHarmonyVoicing = read('cpp/KesshoCore/src/product/music/VoicingEngine.cpp');
 const nativeHarmonyEvents = read('cpp/KesshoCore/src/product/KesshoProductEvents.cpp');
 const nativeSequencer = read('cpp/KesshoCore/src/product/sequencer/SynthEuclidSequencer.cpp');
-assert(nativeHarmonySnapshot.includes('rebuildHarmonyAuthorityCache();'), 'Native Product snapshot must populate Harmony authority caches');
+assert(nativeHarmonySnapshot.includes('rebuildHarmonyAuthorityCache(true);'), 'Native Product snapshot must populate Harmony authority caches');
 assert(nativeHarmonyVoicing.includes('harmony.cached_scale_degree_map'), 'Native sequencer voice resolution must consume cached Harmony degree maps');
-assert(nativeHarmonyVoicing.includes('harmony.live_gesture_note_count'), 'Native sequencer voice resolution must consume bounded live Harmony gestures');
-assert(nativeHarmonyVoicing.includes('harmony.takeover_progress'), 'Native sequencer voice resolution must consume bounded takeover anchors');
-assert(nativeHarmonyVoicing.includes('live_gesture_playback_behavior'), 'Native sequencer voice resolution must consume live gesture playback behavior');
-assert(nativeHarmonyVoicing.includes('live_gesture_intent_quality'), 'Native sequencer voice resolution must consume live gesture semantic intent');
+assert(nativeHarmonyVoicing.includes('music::resolveChord('), 'Brain must resolve against the shared Chord model');
+assert(nativeHarmonyVoicing.includes('live.part_mask'), 'Each part must opt into live pitch resolution');
+assert(nativeSequencer.split('harmony.livePitch(').length === 2, 'Brain must apply once at voice dispatch');
+assert(nativeHarmonyEvents.includes('pending_live_notes'), 'Incomplete live destinations must remain pending');
 assert(nativeHarmonyVoicing.includes('morph_voice_pair_count'), 'Native sequencer voice resolution must consume cached MorphHarmonyPlan pairs');
 assert(nativeSequencer.includes('harmony.harmony_play_dispatch_count'), 'Native sequencer must record actual Harmony Play dispatch telemetry');
 assert(nativeSequencer.includes('harmony.harmony_play_last_dispatch_latency_ms'), 'Native sequencer must record Harmony Play dispatch latency');
@@ -657,7 +657,8 @@ const generatedSchema = read('src/audio/generated/kesshoProductSchema.ts');
 for (const token of [
   'KESSHO_PRODUCT_HARMONY_AUTHORITY',
   'liveGestureCapacity',
-  'takeoverAnchorCount',
+  'harmony-live',
+  'chord-entry',
   'morphEndpointCount',
 ]) {
   assert(generatedSchema.includes(token), `Generated Product Harmony schema is missing ${token}`);

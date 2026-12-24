@@ -27,7 +27,11 @@ int main() {
   static_assert(sizeof(KesshoSequencerEvent) == 60, "sequencer event ABI size changed");
   static_assert(sizeof(KesshoProductGranularVisualEvent) == 32, "granular visual event ABI size changed");
   static_assert(sizeof(KesshoProductCaptureClock) == 32, "capture clock ABI size changed");
-  static_assert(sizeof(KesshoProductTelemetry) == 14912, "product telemetry ABI size changed");
+  static_assert(offsetof(KesshoProductTelemetry, synth_sequencer_candidate_counts) == 14908,
+      "synth candidate cursor telemetry offset changed");
+  static_assert(offsetof(KesshoProductTelemetry, synth_variation_attack_steps) == 14972,
+      "synth variation attack step telemetry offset changed");
+  static_assert(sizeof(KesshoProductTelemetry) == 14976, "product telemetry ABI size changed");
   static_assert(sizeof(KesshoProductSequencerLaneUiState) == 3300, "sequencer UI lane state ABI size changed");
   static_assert(sizeof(KesshoProductSequencerUiState) == 105636, "sequencer UI state ABI size changed");
 
@@ -51,8 +55,8 @@ int main() {
       offsetof(KesshoProductTelemetry, synth_arp_current_midis) == 14192,
       "telemetry synth ARP current MIDI offset changed");
   require(
-      offsetof(KesshoProductTelemetry, scatter_current_phrase_id) == 14256,
-      "telemetry Scatter projection offset changed");
+      offsetof(KesshoProductTelemetry, groove_bars) == 14256,
+      "telemetry Groove projection offset changed");
   require(
       offsetof(KesshoProductTelemetry, scene_program_revision) == 14272,
       "telemetry scene projection offset changed");
@@ -191,7 +195,7 @@ int main() {
   require(offsetof(KesshoProductTelemetry, auto_cycle_revision) == 14316, "telemetry auto-cycle revision offset changed");
   require(offsetof(KesshoProductTelemetry, auto_cycle_phase_start_frame) == 14328, "telemetry auto-cycle phase-start offset changed");
   require(offsetof(KesshoProductTelemetry, auto_cycle_phase_end_frame) == 14336, "telemetry auto-cycle phase-end offset changed");
-  require(sizeof(KesshoProductTelemetry) == 14912, "telemetry byte size changed");
+  require(sizeof(KesshoProductTelemetry) == 14976, "telemetry byte size changed");
   require(offsetof(KesshoProductTelemetry, harmony_play_dispatch_count) == 14408, "harmony dispatch telemetry offset changed");
   require(offsetof(KesshoProductTelemetry, harmony_play_last_dispatch_frame) == 14416, "harmony dispatch frame telemetry offset changed");
   require(offsetof(KesshoProductTelemetry, harmony_play_dispatch_latency_ms) == 14424, "harmony dispatch latency telemetry offset changed");

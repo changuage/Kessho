@@ -76,6 +76,33 @@ int32_t kessho_product_register_asset_buffer(
   return KESSHO_PRODUCT_OK;
 }
 
+// Prepared by the host while the engine is still stopped and quiescent.
+// Use the normal Earth asset references so the existing texture engine owns
+// generation, note lifetimes, seeks, and the published stem.
+int32_t kessho_product_prepare_earth_asset(KesshoProductEngine* engine, uint32_t asset_id) {
+  if (engine == nullptr) return KESSHO_PRODUCT_ERROR_INVALID_ENGINE;
+  if (asset_id == 0u) return KESSHO_PRODUCT_ERROR_INVALID_ASSET_ID;
+  if (engine->transport.running || engine->audio_render_sample_frame != 0u ||
+      engine->control_event_count != 0u || engine->snapshot_loaded_once) {
+    return KESSHO_PRODUCT_ERROR_ASSET_IN_USE;
+  }
+  const uint32_t slot = engine->findAssetSlot(asset_id);
+  if (slot == kessho::product::generated::KESSHO_PRODUCT_MAX_ASSETS) {
+    return KESSHO_PRODUCT_ERROR_MISSING_ASSET;
+  }
+  if ((engine->assets[slot].flags & KESSHO_PRODUCT_ASSET_SOUNDSCAPE) == 0u ||
+      !engine->isSoundscapeTextureAsset(asset_id)) {
+    return KESSHO_PRODUCT_ERROR_ASSET_FORMAT_UNSUPPORTED;
+  }
+  auto& earth = engine->sources[KESSHO_PRODUCT_SOURCE_SOUNDSCAPE - 1u];
+  if (earth.asset_ref_count != 0u) return KESSHO_PRODUCT_ERROR_ASSET_IN_USE;
+  earth.asset_id = asset_id;
+  earth.asset_refs[0] = asset_id;
+  earth.asset_ref_levels[0] = 1.0f;
+  earth.asset_ref_count = 1u;
+  return KESSHO_PRODUCT_OK;
+}
+
 int32_t kessho_product_unregister_asset_buffer(KesshoProductEngine* engine, uint32_t asset_id) {
   if (engine == nullptr) return KESSHO_PRODUCT_ERROR_INVALID_ENGINE;
   const uint32_t slot = engine->findAssetSlot(asset_id);

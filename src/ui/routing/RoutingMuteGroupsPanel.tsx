@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import DragNumber from '../drums/DragNumber';
+import NumberStepper from '../sliderSystem/NumberStepper';
 import {
   isRoutingMuteGroupSlotStored,
   normalizeRoutingMuteGroupRandomSettings,
@@ -233,7 +233,7 @@ export default function RoutingMuteGroupsPanel({
         <SourceDotStrip slot={slot} />
         {randomSettings.enabled && (
           <div className="routing-mute-card-range">
-            <DragNumber
+            <NumberStepper
               value={range.min}
               min={ROUTING_MUTE_GROUP_MIN_PHRASES}
               max={ROUTING_MUTE_GROUP_MAX_PHRASES}
@@ -241,7 +241,7 @@ export default function RoutingMuteGroupsPanel({
               label="Min"
               onChange={(v) => updateRange({ min: v })}
             />
-            <DragNumber
+            <NumberStepper
               value={range.max}
               min={ROUTING_MUTE_GROUP_MIN_PHRASES}
               max={ROUTING_MUTE_GROUP_MAX_PHRASES}
@@ -280,7 +280,7 @@ export default function RoutingMuteGroupsPanel({
                 → {runtimeSnapshot.nextSlotIndex + 1}
               </span>
             )}
-            <DragNumber
+            <NumberStepper
               value={randomSettings.defaultMinPhrases}
               min={ROUTING_MUTE_GROUP_MIN_PHRASES}
               max={ROUTING_MUTE_GROUP_MAX_PHRASES}
@@ -288,7 +288,7 @@ export default function RoutingMuteGroupsPanel({
               label="Min"
               onChange={(v) => onUpdateRandomSettings({ defaultMinPhrases: v })}
             />
-            <DragNumber
+            <NumberStepper
               value={randomSettings.defaultMaxPhrases}
               min={ROUTING_MUTE_GROUP_MIN_PHRASES}
               max={ROUTING_MUTE_GROUP_MAX_PHRASES}
@@ -296,7 +296,7 @@ export default function RoutingMuteGroupsPanel({
               label="Max"
               onChange={(v) => onUpdateRandomSettings({ defaultMaxPhrases: v })}
             />
-            <DragNumber
+            <NumberStepper
               value={randomSettings.transitionPhrases}
               min={ROUTING_MUTE_GROUP_MIN_PHRASES}
               max={ROUTING_MUTE_GROUP_MAX_PHRASES}

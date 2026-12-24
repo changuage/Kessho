@@ -1,4 +1,7 @@
 import { sequencerClockDivisionToNumericValue } from '../../audio/sequencerClockDivisions';
+import { KESSHO_PRODUCT_VARIATION } from '../generated/kesshoProductSchema';
+import { normalizeEvolveConfigs } from '../CoreProductHostSequencerEvolveConfig';
+import { nativeEvolveFlagsForEvolveConfig } from './host/CoreProductSequencerNativeEvolveFlags';
 import { SCALES, scaleDegreeToSemitone } from '../../audio/drumSeqTypes';
 import { chordIntentFields, noteListFields } from '../../audio/harmony/chord';
 import type { CoreProductChordIntent, CoreProductChordNote } from '../../audio/coreProductSnapshotTypes';
@@ -12,7 +15,7 @@ import type {
 import { normalizeSynthSequenceVariationBank, resolveNotesCellArticulation, variationTriggerMask } from '../../ui/sequencer/synthSequenceVariations';
 import type { SerializedStepOverrides, SerializedSubLaneState } from '../../ui/state';
 
-export const SYNTH_SEQUENCE_VARIATION_COUNT = 4;
+export const SYNTH_SEQUENCE_VARIATION_COUNT = KESSHO_PRODUCT_VARIATION.count;
 export const SYNTH_SEQUENCE_VARIATION_MAX_STEPS = 32;
 export const SYNTH_SEQUENCE_VARIATION_MAX_CHAIN_ENTRIES = 4;
 export const SYNTH_SEQUENCE_VARIATION_MAX_NOTES_PER_STEP = 32;
@@ -20,11 +23,27 @@ export const SYNTH_SEQUENCE_VARIATION_MAX_NOTES_PER_STEP = 32;
 // KesshoProductSequencerVariations.h.  The payload is copied directly into
 // the C ABI struct by the WASM/native hosts, so an omitted field corrupts every
 // following variation.
-export const SYNTH_SEQUENCE_VARIATION_SCHEMA_VERSION_WIRE = 2;
+export const SYNTH_SEQUENCE_VARIATION_SCHEMA_VERSION_WIRE = KESSHO_PRODUCT_VARIATION.version;
 export const SYNTH_SEQUENCE_VARIATION_NOTES_SUBLANE = 9;
 export const SYNTH_SEQUENCE_VARIATION_CELL_BYTES = 792;
-export const SYNTH_SEQUENCE_VARIATION_SNAPSHOT_BYTES = 27028;
-export const SYNTH_SEQUENCE_VARIATION_BANK_BYTES = 108152;
+export const SYNTH_SEQUENCE_VARIATION_SNAPSHOT_BYTES = KESSHO_PRODUCT_VARIATION.snapshotBytes;
+export const SYNTH_SEQUENCE_VARIATION_BANK_BYTES = KESSHO_PRODUCT_VARIATION.bankBytes;
+
+// Drum takes use the same mailbox and revision header. Only their active
+// destination goes to audio. The host retains all four editable variations.
+export function encodeDrumPrintBank(destination: number, program: Uint8Array): ArrayBuffer {
+  if (!Number.isInteger(destination) || destination < 0 || destination >= SYNTH_SEQUENCE_VARIATION_COUNT ||
+      program[0] !== 2 || program.byteLength > KESSHO_PRODUCT_VARIATION.drumProgramBytes) {
+    throw new RangeError('Invalid drum print destination or program');
+  }
+  const bytes = new ArrayBuffer(KESSHO_PRODUCT_VARIATION.bankBytes);
+  const view = new DataView(bytes);
+  view.setUint32(0, KESSHO_PRODUCT_VARIATION.version, true);
+  view.setUint32(28, destination, true);
+  view.setUint32(bytes.byteLength - 4, program.byteLength, true);
+  new Uint8Array(bytes, KESSHO_PRODUCT_VARIATION.headerBytes, program.byteLength).set(program);
+  return bytes;
+}
 
 const SNAPSHOT_STEP_COUNT_OFFSET = 0;
 const SNAPSHOT_CLOCK_DIVISION_OFFSET = 4;
@@ -85,7 +104,8 @@ const CELL_KIND_REST = 0;
 const CELL_KIND_HARMONY = 1;
 const CELL_KIND_FIXED = 2;
 const CELL_KIND_FOLLOW = 3;
-const BANK_VARIATIONS_OFFSET = 40;
+const BANK_VARIATIONS_OFFSET = KESSHO_PRODUCT_VARIATION.headerBytes;
+const BANK_EVOLVE_OFFSET = BANK_VARIATIONS_OFFSET + SYNTH_SEQUENCE_VARIATION_COUNT * SYNTH_SEQUENCE_VARIATION_SNAPSHOT_BYTES;
 
 type NumberArray = readonly number[] | null | undefined;
 type RangeValue = { min: number; max: number } | null;
@@ -467,18 +487,15 @@ function writeVariation(view: DataView, offset: number, variation: SynthSequence
   writeCells(view, offset, variation, clockDiv);
 }
 
-export function encodeSynthSequenceVariationBank(bank: SynthSequenceVariationBank | null): ArrayBuffer {
-  if (bank === null) {
-    const bytes = new ArrayBuffer(SYNTH_SEQUENCE_VARIATION_BANK_BYTES);
-    new DataView(bytes).setUint32(0, SYNTH_SEQUENCE_VARIATION_SCHEMA_VERSION_WIRE, true);
-    return bytes;
-  }
-  const normalized = normalizeSynthSequenceVariationBank(bank);
-  if (!normalized) throw new TypeError('A variation bank is required');
+export function encodeSynthSequenceVariationBank(bank: SynthSequenceVariationBank | null, partId = 0): ArrayBuffer {
   const bytes = new ArrayBuffer(SYNTH_SEQUENCE_VARIATION_BANK_BYTES);
   const view = new DataView(bytes);
-  const bankClockDiv = sequencerClockDivisionToNumericValue(normalized.clockDiv, 16);
   view.setUint32(0, SYNTH_SEQUENCE_VARIATION_SCHEMA_VERSION_WIRE, true);
+  view.setUint32(bytes.byteLength - KESSHO_PRODUCT_VARIATION.ownerBytes, partId, true);
+  if (bank === null) return bytes;
+  const normalized = normalizeSynthSequenceVariationBank(bank);
+  if (!normalized) throw new TypeError('A variation bank is required');
+  const bankClockDiv = sequencerClockDivisionToNumericValue(normalized.clockDiv, 16);
   view.setUint32(4, 1, true);
   const playId = String.fromCharCode(65 + normalized.playVariation) as SynthSequenceVariationId;
   const chain = normalized.chainEnabled ? normalized.chainOrder : [playId];
@@ -492,7 +509,19 @@ export function encodeSynthSequenceVariationBank(bank: SynthSequenceVariationBan
   for (let index = 0; index < SYNTH_SEQUENCE_VARIATION_COUNT; index += 1) {
     const id = String.fromCharCode(65 + index) as SynthSequenceVariationId;
     const variation = normalized.variations[id];
-    if (variation) writeVariation(view, BANK_VARIATIONS_OFFSET + index * SYNTH_SEQUENCE_VARIATION_SNAPSHOT_BYTES, variation, bankClockDiv);
+    if (!variation) continue;
+    writeVariation(view, BANK_VARIATIONS_OFFSET + index * SYNTH_SEQUENCE_VARIATION_SNAPSHOT_BYTES, variation, bankClockDiv);
+    const raw = variation.lane.state.evolveConfig;
+    if (!raw?.enabled) continue;
+    const [config] = normalizeEvolveConfigs([raw], 'synth');
+    if (!config?.enabled || config.evolution === 0) continue;
+    const flags = nativeEvolveFlagsForEvolveConfig(config, 'synth');
+    if (!flags) continue;
+    const offset = BANK_EVOLVE_OFFSET + index * KESSHO_PRODUCT_VARIATION.evolveBytes;
+    view.setUint32(offset, flags, true);
+    view.setFloat32(offset + 4, config.evolution, true);
+    view.setUint32(offset + 8, Math.min(32, config.everyBars), true);
+    view.setInt32(offset + 12, config.writeOffset === 'auto' ? -1 : Math.min(31, config.writeOffset), true);
   }
   return bytes;
 }

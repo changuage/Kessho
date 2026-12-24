@@ -443,10 +443,10 @@ const findings = [
       ? 'misleading-and-overactive'
       : 'partial',
     productionReady: nativeRenderCpuMeasured && iosUnderrunCounterUpdated,
-    summary: 'The native audio thread copies 14,912 bytes of telemetry every block, yet native render CPU is not timed and the published iOS underrun counter is never updated.',
+    summary: 'The native audio thread copies 14,976 bytes of telemetry every block, yet native render CPU is not timed and the published iOS underrun counter is never updated.',
     evidence: [
       evidence('nativeRuntime', 'publishTelemetryOnRenderThread();', 'Full telemetry is published after every render callback.'),
-      evidence('abiTests', 'sizeof(KesshoProductTelemetry) == 14912', 'Each telemetry snapshot is 14,912 bytes.'),
+      evidence('abiTests', 'sizeof(KesshoProductTelemetry) == 14976', 'Each telemetry snapshot is 14,976 bytes.'),
       evidence('iosRenderer', 'private(set) var underrunCount = 0', 'The iOS counter exists without an increment path.'),
     ],
   },

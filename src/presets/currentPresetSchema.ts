@@ -4,7 +4,9 @@ import {
   EUCLIDEAN_PATTERN_SEQUENCE_STATE_KEY,
   EUCLIDEAN_PATTERN_SOURCE_SEQUENCE_STATE_KEY,
   EUCLIDEAN_PATTERN_STEP_OVERRIDES_KEY,
+  EUCLIDEAN_PATTERN_SYNTH_VARIATION_KEY,
 } from './euclideanPatternBank';
+import { decodeSynthSequencePresetVariation } from '../ui/sequencer/synthSequenceVariations';
 import {
   isLead4opFMPresetData,
   isLegacyLead4opFMPresetData,
@@ -124,17 +126,23 @@ function validateVersionData(value: Record<string, unknown>, index: number, type
   }
 
   const isJourneyData = type === 'journey';
-  const componentDataKeys = type === 'engine'
-    ? CURRENT_COMPONENT_DATA_KEYS.get(canonicalizePresetScope(scope) ?? '')
-    : undefined;
+  const engineScope = type === 'engine' ? canonicalizePresetScope(scope) : undefined;
+  const componentDataKeys = CURRENT_COMPONENT_DATA_KEYS.get(engineScope ?? '');
   for (const [key, child] of Object.entries(value)) {
+    const isPrintedSequence = engineScope === 'euclideanPattern' && key === EUCLIDEAN_PATTERN_SYNTH_VARIATION_KEY;
     const allowed = isJourneyData
       ? CURRENT_JOURNEY_DATA_KEYS.has(key)
-      : CURRENT_PARAMETER_KEYS.has(key) || CURRENT_SPECIAL_DATA_KEYS.has(key) || componentDataKeys?.has(key) === true;
-    if (!allowed) {
-      fail(`versions[${index}].data.${key}`, 'key is not part of the current preset contract');
+      : isPrintedSequence || CURRENT_PARAMETER_KEYS.has(key) || CURRENT_SPECIAL_DATA_KEYS.has(key) || componentDataKeys?.has(key) === true;
+    const path = `versions[${index}].data.${key}`;
+    if (!allowed) fail(path, 'key is not part of the current preset contract');
+    validateJsonValue(child, path);
+    if (isPrintedSequence) {
+      try {
+        decodeSynthSequencePresetVariation(child);
+      } catch {
+        fail(path, 'printed sequence must contain one playable Synth variation');
+      }
     }
-    validateJsonValue(child, `versions[${index}].data.${key}`);
   }
 
   if (isJourneyData) {

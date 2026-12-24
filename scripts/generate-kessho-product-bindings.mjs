@@ -40,6 +40,13 @@ function writeGenerated(path, content) {
 const productWorkletEventNames = [
   'SetParam',
   'SetTransport',
+  'SetHarmonyTiming',
+  'HarmonyLiveChordGesture',
+  'SwapSynthParts',
+  'SetHarmonyKeyMotion',
+  'SetDrumKitSteps',
+  'SetGrooveProgram',
+  'GrooveControl',
   'Start',
   'Stop',
   'ResetTransport',
@@ -68,11 +75,9 @@ const productWorkletEventNames = [
   'SetSynthArpStep',
   'CommitSynthArpPattern',
   'SetAutoStop',
-  'SetScatterVoiceParam',
-  'CommitScatterConfig',
-  'SetScatterEnabled',
   'BeginSceneProgram',
   'SetSceneEntry',
+  'SetSceneProgression',
   'SetSceneCommandHeader',
   'SetSceneCommandValues',
   'CommitSceneProgram',
@@ -115,6 +120,15 @@ function applyProductBindings(source, schemaHashLiteral, events) {
   const generatedEventIds = `const PRODUCT_EVENT_IDS = Object.freeze({\n${workletEvents
     .map((event) => `  ${event.name}: ${event.id},`)
     .join('\n')}\n});`;
+  for (const [name, value] of Object.entries({
+    SEQUENCER_VARIATION_SCHEMA_VERSION: variation.version,
+    SEQUENCER_VARIATION_COUNT: variation.count,
+    SEQUENCER_VARIATION_BANK_BYTES: variationBankBytes,
+  })) {
+    const marker = `const ${name} = 0;`;
+    if (!source.includes(marker)) throw new Error(`Missing worklet binding ${name}`);
+    source = source.replace(marker, `const ${name} = ${value};`);
+  }
   return source
     .replace(
       schemaHashPattern,
@@ -529,17 +543,9 @@ const drumSourcePresetRows = sourcePresetIds
   }));
 const groups = schema.groups;
 const limits = schema.limits;
-const harmonyAuthority = schema.harmonyAuthority ?? {
-  progressionCapacity: 64,
-  playLaneCount: 4,
-  maxVoicingNotes: 8,
-  liveGestureCapacity: 8,
-  takeoverAnchorCount: 12,
-  morphEndpointCount: 2,
-  playbackBehaviors: ['auto', 'relative', 'exact'],
-  gestureScopes: ['detail', 'overview', 'suggestion', 'seqDraft', 'seqLive'],
-  takeoverTargets: ['global', 'detail', 'overview', 'seq1', 'seq2', 'seq3', 'seq4'],
-};
+const harmonyAuthority = schema.harmonyAuthority;
+const variation = schema.sequencerVariation;
+const variationBankBytes = variation.headerBytes + variation.count * (variation.snapshotBytes + variation.evolveBytes) + variation.ownerBytes;
 const canonical = stableStringify({
   schema,
   params,
@@ -577,6 +583,12 @@ writeGenerated(resolve(root, 'cpp/KesshoCore/generated/KesshoProductSchemaHash.h
 
 #define KESSHO_PRODUCT_GENERATED_SCHEMA_VERSION ${schema.version}u
 #define KESSHO_PRODUCT_GENERATED_SCHEMA_HASH ${schemaHashLiteral}
+#define KESSHO_PRODUCT_GENERATED_VARIATION_VERSION ${variation.version}u
+#define KESSHO_PRODUCT_GENERATED_VARIATION_DRUM_PROGRAM_BYTES ${variation.drumProgramBytes}u
+#define KESSHO_PRODUCT_GENERATED_VARIATION_COUNT ${variation.count}u
+#define KESSHO_PRODUCT_GENERATED_VARIATION_SNAPSHOT_BYTES ${variation.snapshotBytes}u
+#define KESSHO_PRODUCT_GENERATED_VARIATION_EVOLVE_BYTES ${variation.evolveBytes}u
+#define KESSHO_PRODUCT_GENERATED_VARIATION_BANK_BYTES ${variationBankBytes}u
 
 #ifdef __cplusplus
 namespace kessho::product::generated {
@@ -632,14 +644,9 @@ inline constexpr uint32_t KESSHO_PRODUCT_HARMONY_PROGRESSION_CAPACITY = ${harmon
 inline constexpr uint32_t KESSHO_PRODUCT_HARMONY_PLAY_LANE_COUNT = ${harmonyAuthority.playLaneCount}u;
 inline constexpr uint32_t KESSHO_PRODUCT_HARMONY_MAX_VOICING_NOTES = ${harmonyAuthority.maxVoicingNotes}u;
 inline constexpr uint32_t KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_CAPACITY = ${harmonyAuthority.liveGestureCapacity}u;
-inline constexpr uint32_t KESSHO_PRODUCT_HARMONY_TAKEOVER_ANCHOR_COUNT = ${harmonyAuthority.takeoverAnchorCount}u;
 
 enum KesshoProductHarmonyGestureScope : uint32_t {
 ${harmonyAuthority.gestureScopes.map((scope, index) => `  KESSHO_PRODUCT_HARMONY_GESTURE_SCOPE_${scope.replace(/[^A-Za-z0-9]/g, '_').toUpperCase()} = ${index}u,`).join('\n')}
-};
-
-enum KesshoProductHarmonyTakeoverTarget : uint32_t {
-${harmonyAuthority.takeoverTargets.map((target, index) => `  KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_${target.replace(/[^A-Za-z0-9]/g, '_').toUpperCase()} = ${index}u,`).join('\n')}
 };
 
 enum KesshoProductHarmonyPlaybackBehavior : uint32_t {
@@ -676,31 +683,6 @@ struct KesshoProductHarmonyProgressionEvent {
   uint32_t slot_id;
   uint32_t duration_unit;
   uint32_t duration_value;
-};
-
-struct KesshoProductHarmonyLiveChordGesture {
-  uint32_t revision;
-  uint32_t scope;
-  uint32_t target;
-  uint32_t phase;
-  uint32_t playback_behavior;
-  uint32_t intent_present;
-  uint32_t intent_quality;
-  uint32_t intent_root_mode;
-  int32_t intent_degree;
-  float intent_root_note;
-  int32_t intent_inversion;
-  float intent_spread;
-  int32_t intent_octave;
-  uint32_t intent_bass_mode;
-  float intent_bass_note;
-  uint32_t intent_extension_mask;
-  uint32_t intent_alteration_mask;
-  float captured_root_midi;
-  uint32_t captured_scale_id;
-  uint32_t exact_note_count;
-  float exact_midi_notes[KESSHO_PRODUCT_HARMONY_MAX_VOICING_NOTES];
-  uint64_t expires_at_frame;
 };
 
 ${cppStringArray('KESSHO_PRODUCT_GROUPS', groups)}
@@ -873,6 +855,7 @@ writeGenerated(resolve(root, 'src/audio/generated/kesshoProductSchema.ts'), `${t
 export const KESSHO_PRODUCT_SCHEMA_VERSION = ${schema.version} as const;
 export const KESSHO_PRODUCT_SCHEMA_HASH = ${schemaHash} as const;
 export const KESSHO_PRODUCT_SCHEMA_HASH_HEX = '${hashHex}' as const;
+export const KESSHO_PRODUCT_VARIATION = Object.freeze(${JSON.stringify({ ...variation, bankBytes: variationBankBytes }, null, 2)} as const);
 export const KESSHO_PRODUCT_GROUPS = Object.freeze(${JSON.stringify(groups, null, 2)}) as readonly string[];
 export const KESSHO_PRODUCT_PAD_PARAM_COUNT = ${padParamCount} as const;
 export const KESSHO_PRODUCT_LEAD_PARAM_COUNT = ${leadParamCount} as const;
@@ -933,7 +916,6 @@ export const KESSHO_PRODUCT_LIMITS = Object.freeze(${JSON.stringify(limits, null
 export const KESSHO_PRODUCT_HARMONY_AUTHORITY = Object.freeze(${JSON.stringify(harmonyAuthority, null, 2)} as const);
 export const KESSHO_PRODUCT_HARMONY_PLAYBACK_BEHAVIOR_IDS = Object.freeze({ auto: 0, relative: 1, exact: 2 } as const);
 export const KESSHO_PRODUCT_HARMONY_GESTURE_SCOPE_IDS = Object.freeze(${JSON.stringify(Object.fromEntries(harmonyAuthority.gestureScopes.map((scope, index) => [scope, index])), null, 2)} as const);
-export const KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_IDS = Object.freeze(${JSON.stringify(Object.fromEntries(harmonyAuthority.takeoverTargets.map((target, index) => [target, index])), null, 2)} as const);
 `);
 
 writeGenerated(resolve(root, 'src/audio/generated/kesshoProductParams.ts'), `${tsPreamble}

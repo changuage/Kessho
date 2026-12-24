@@ -28,7 +28,7 @@ export function MidiLearnBar() {
 
   return (
     <div className="midi-learn-bar" role="status">
-      <span className="midi-learn-bar-title">MIDI LEARN ON</span>
+      <span className="midi-learn-bar-title">{learnState.mode === 'error' ? 'MIDI unavailable' : 'MIDI LEARN ON'}</span>
       <span className="midi-learn-bar-copy">{copy}</span>
       <div className="midi-learn-bar-actions">
         {learnState.mode === 'captured' ? (

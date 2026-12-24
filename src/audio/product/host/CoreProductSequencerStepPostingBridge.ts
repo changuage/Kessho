@@ -60,10 +60,11 @@ export function postCoreProductSequencerStepValueOverrides(options: { sequencer:
   }
 }
 
-export function syncCoreProductSequencerStepState(options: { sequencer: SequencerKind; cache: CoreProductSequencerCacheState; forceClear: boolean; synthSubLaneEnabled: Record<string, boolean>[]; drumSubLaneEnabled: Record<string, boolean>[]; post: (event: CoreProductEvent) => void }): void {
+export function syncCoreProductSequencerStepState(options: { sequencer: SequencerKind; cache: CoreProductSequencerCacheState; forceClear: boolean; laneMask?: number; synthSubLaneEnabled: Record<string, boolean>[]; drumSubLaneEnabled: Record<string, boolean>[]; post: (event: CoreProductEvent) => void }): void {
   const { toggles, values, configs } = selectCoreProductSequencerCache(options.cache, options.sequencer);
   const laneCount = coreProductSequencerLaneCacheCount(options.cache, options.sequencer);
   for (let laneIndex = 0; laneIndex < laneCount; laneIndex += 1) {
+    if (options.laneMask !== undefined && !(options.laneMask & (1 << laneIndex))) continue;
     const laneToggles = toggles[laneIndex] ?? [];
     const activeStepValues = (values[laneIndex] ?? [])
       .filter(isStepValueOverride)

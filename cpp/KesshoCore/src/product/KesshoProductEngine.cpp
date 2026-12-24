@@ -8,10 +8,9 @@
         journey_schedule_runtime(*journey_schedule_runtime_storage),
         sequencer_variation_storage(std::make_unique<kessho::product::internal::SequencerVariationStorage>()),
         random_slot_pending_storage(std::make_unique<kessho::product::internal::RandomSlotPendingStorage>()),
-        generated_sequencer_capture_ring(
-            std::unique_ptr<kessho::product::GeneratedSequencerCaptureRing<2048>>(
-                new (std::nothrow) kessho::product::GeneratedSequencerCaptureRing<2048>())) {
-  if (!generated_sequencer_capture_ring) {
+        generated_sequencer_capture_ring(new (std::nothrow) CaptureRing()),
+        groove_capture_ring(new (std::nothrow) CaptureRing()) {
+  if (!generated_sequencer_capture_ring || !groove_capture_ring) {
     modules_ready = false;
     return;
   }
@@ -77,10 +76,8 @@
   rng_seed = kessho::product::generated::KESSHO_PRODUCT_DEFAULT_RNG_SEED;
   rng_state = rng_seed;
   resetSonicRuntimeState();
-  scatter_runtime = {};
-  scene_program_runtime = {};
-  // This member is already value-initialized. Aggregate assignment would create
-  // the multi-megabyte schedule bank on the constrained WASM stack.
+  for (auto& kit : groove_kits) kit = {};
+  // The scene and Journey banks were value-initialized in the constructor.
   auto_cycle_runtime = {};
   routing_mute_groups = {};
   resetHarmonyClock();
@@ -90,6 +87,7 @@
   sequencer_evolve_rng_stream_initialized = false;
   generated_sequencer_capture_config = {};
   generated_sequencer_capture_ring->reset();
+  groove_capture_ring->reset();
   generated_sequencer_capture_event_counter = 1u;
   generated_sequencer_capture_attack_counter = 1u;
   resetInteractionSignals();
@@ -265,12 +263,16 @@
   resetDiffuseRuntime();
   rng_state = rng_seed;
   resetSonicRuntimeState();
-  scatter_runtime = {};
-  scene_program_runtime = {};
+  for (auto& kit : groove_kits) kit = {};
+  // Construct both banks in place. A temporary scene bank alone exceeds
+  // the default WASM stack, even before the caller's frame is counted.
+  scene_program_runtime.~ProductSceneProgramRuntimeState();
+  new (&scene_program_runtime) ProductSceneProgramRuntimeState{};
   journey_schedule_runtime.~ProductJourneyScheduleRuntimeState();
   new (&journey_schedule_runtime) ProductJourneyScheduleRuntimeState{};
   generated_sequencer_capture_config = {};
   generated_sequencer_capture_ring->reset();
+  groove_capture_ring->reset();
   generated_sequencer_capture_event_counter = 1u;
   generated_sequencer_capture_attack_counter = 1u;
   resetInteractionSignals();

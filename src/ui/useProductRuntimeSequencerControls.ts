@@ -113,6 +113,9 @@ function commitCoreProductSequencerEvents(
       triggerCritical: true,
       productEvents: events,
       applyMode: 'event',
+      // A lane event owns only its lane settings. During preset restore the
+      // visible UI may still be one render behind the committed sound.
+      syncVisibleSliders: false,
     },
   ).catch((error) => {
     console.warn('Product sequencer control commit failed:', error);

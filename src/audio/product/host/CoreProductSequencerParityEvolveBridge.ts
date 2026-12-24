@@ -1,3 +1,4 @@
+import { DRUM_EUCLIDEAN_LANE_COUNT } from '../../sequencerLaneCounts';
 import {
   CORE_PRODUCT_STEP_VALUE_FIELDS,
   createCoreProductSequencerLaneParamEvent,
@@ -465,8 +466,8 @@ function configsFromDrumSequencer(sequencer: SequencerState): Omit<SequencerStep
 }
 
 function drumPayloadFromSequencer(laneIndex: number, sequencer: SequencerState): Record<string, unknown> {
-  const laneArray = <T>(value: T): (T | null)[] => [null, null, null, null].map((_, index) => index === laneIndex ? value : null);
-  const triggerToggles = [new Map<number, boolean>(), new Map<number, boolean>(), new Map<number, boolean>(), new Map<number, boolean>()];
+  const laneArray = <T>(value: T): (T | null)[] => Array.from({ length: DRUM_EUCLIDEAN_LANE_COUNT }, (_, index) => index === laneIndex ? value : null);
+  const triggerToggles = Array.from({ length: DRUM_EUCLIDEAN_LANE_COUNT }, () => new Map<number, boolean>());
   triggerToggles[laneIndex] = new Map(sequencer.trigger.pattern.map((value, step) => [step, value] as const));
   return {
     triggerToggles,

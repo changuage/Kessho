@@ -59,9 +59,7 @@ type UploadedProgram = InstalledProgram & {
   baselineAbsoluteSampleTime: number | null;
 };
 
-export function productSceneRevisionOnWire(revision: number): number {
-  return Math.round(Math.fround(Number.isFinite(revision) ? revision : 0)) >>> 0;
-}
+export { productSceneRevisionOnWire } from '../audio/product/scene/compileProductAutoCycle';
 
 function sameDurations(left: ProductAutoCycleDurations | null, right: ProductAutoCycleDurations): boolean {
   return left?.playPhrases === right.playPhrases && left.transitionPhrases === right.transitionPhrases;
@@ -180,7 +178,7 @@ export function useProductRuntimeAutoCycleSurface(): ProductAutoCycleRuntimeSurf
           createCoreProductSnapshot(candidate.endpointA),
           createCoreProductSnapshot(candidate.endpointB),
         );
-        const expectedRevision = productSceneRevisionOnWire(program.revision);
+        const expectedRevision = program.revision;
         const programEvents = createCoreProductSceneProgramEvents(program);
         try {
           await productEngine.prepareSceneAssets(confirmed

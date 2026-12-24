@@ -109,8 +109,9 @@
   return [NSData dataWithBytes:&clock length:sizeof(clock)];
 }
 
-- (NSDictionary<NSString*, NSNumber*>*)setSynthSequenceVariationBankData:(NSData*)data
-                                                                  laneIndex:(uint32_t)laneIndex {
+- (NSDictionary<NSString*, NSNumber*>*)setSequenceVariationBankData:(NSData*)data
+                                                              sequencerId:(uint32_t)sequencerId
+                                                                laneIndex:(uint32_t)laneIndex {
   if (data.length != sizeof(KesshoProductSequencerVariationBank)) {
     return @{
       @"result": @(KESSHO_PRODUCT_ERROR_INVALID_PARAM),
@@ -118,8 +119,7 @@
     };
   }
   uint64_t nativeRevision = 0u;
-  const int32_t result = [_renderer setSequencerVariationBank:
-      KESSHO_PRODUCT_SEQUENCER_SYNTH
+  const int32_t result = [_renderer setSequencerVariationBank:sequencerId
                               laneIndex:laneIndex
                                   bank:static_cast<const KesshoProductSequencerVariationBank*>(data.bytes)
                         nativeRevision:&nativeRevision];
@@ -136,9 +136,9 @@
                              variationIndex:variationIndex] == KESSHO_PRODUCT_OK;
 }
 
-- (NSData* _Nullable)copySynthSequenceVariationRuntimeDataForLane:(uint32_t)laneIndex {
+- (NSData* _Nullable)copySequenceVariationRuntimeDataForLane:(uint32_t)laneIndex sequencerId:(uint32_t)sequencerId {
   KesshoProductSequencerVariationRuntime runtime{};
-  if (![_renderer copySequencerVariationRuntime:KESSHO_PRODUCT_SEQUENCER_SYNTH
+  if (![_renderer copySequencerVariationRuntime:sequencerId
                                       laneIndex:laneIndex
                                        runtime:&runtime]) {
     return nil;

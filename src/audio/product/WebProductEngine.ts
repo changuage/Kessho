@@ -179,6 +179,10 @@ export class WebProductEngine implements ProductEnginePort {
     return coreProductRuntimeHostPort.getRecordedNoteCaptureClockBeat();
   }
 
+  commitDrumPrint(laneIndex: number, destination: number, program: Uint8Array): Promise<boolean> {
+    return coreProductRuntimeHostPort.commitDrumPrint(laneIndex, destination, program);
+  }
+
   commitSynthSequenceVariationBank(laneIndex: number, bank: SynthSequenceVariationBank | null): Promise<boolean> {
     return coreProductRuntimeHostPort.commitSynthSequenceVariationBank(laneIndex, bank);
   }

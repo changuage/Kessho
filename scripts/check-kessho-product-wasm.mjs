@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { instantiateProductWorklet, waitForMessage } from './lib/productWorkletHarness.mjs';
 import { kesshoCoreWasmExportedFunctions } from './kessho-core-build-manifest.mjs';
 
 const root = process.cwd();
@@ -77,7 +77,10 @@ assert(
 );
 for (const [name, id] of [
   ['SetAutoStop', 51],
-  ['SetScatterEnabled', 54],
+  ['SetDrumKitSteps', 81],
+  ['SetGrooveProgram', 82],
+  ['GrooveControl', 83],
+  ['SetSceneProgression', 84],
   ['CommitSceneProgram', 59],
   ['SetRoutingMuteGroupsEnabled', 65],
   ['ConfigureGlobalAutoCycle', 66],
@@ -136,7 +139,7 @@ const SEQUENCER_UI_LANE_BASE_OFFSET = 36;
 const SEQUENCER_UI_LANE_SIZE = 3296;
 const LANE_EXPRESSION_OVERRIDE_SET_LOW_OFFSET = 76;
 const LANE_EXPRESSION_OVERRIDES_OFFSET = 1448;
-const TELEMETRY_BYTES = 14912;
+const TELEMETRY_BYTES = 14976;
 const TELEMETRY_SYNTH_ARP_CURRENT_STEPS_OFFSET = 1296;
 const TELEMETRY_TRANSPORT_BPM_OFFSET = 14076;
 const TELEMETRY_TRANSPORT_PHRASE_SECONDS_OFFSET = 14088;
@@ -334,63 +337,8 @@ free(eventPtr);
 free(telemetryPtr);
 free(sequencerUiStatePtr);
 
-function waitForMessage(messages, predicate, timeoutMs = 5000) {
-  const start = Date.now();
-  return new Promise((resolveWait, rejectWait) => {
-    const tick = () => {
-      const message = messages.find(predicate);
-      if (message) {
-        resolveWait(message);
-        return;
-      }
-      if (Date.now() - start > timeoutMs) {
-        rejectWait(new Error('Timed out waiting for Product worklet message'));
-        return;
-      }
-      setTimeout(tick, 10);
-    };
-    tick();
-  });
-}
-
 function instantiateWorklet({ wasmBinaryOverride = toArrayBuffer(wasmBinary), webAssemblyOverride = WebAssembly } = {}) {
-  const messages = [];
-  let Processor = null;
-  class AudioWorkletProcessor {
-    constructor() {
-      this.port = {
-        onmessage: null,
-        postMessage: (message) => messages.push(message),
-      };
-    }
-  }
-  const sandbox = {
-    AudioWorkletProcessor,
-    registerProcessor: (_name, processorClass) => {
-      Processor = processorClass;
-    },
-    sampleRate: 48000,
-    WebAssembly: webAssemblyOverride,
-    ArrayBuffer,
-    Uint8Array,
-    Float32Array,
-    DataView,
-    Map,
-    Error,
-    Math,
-    Number,
-    console,
-    fetch: async () => {
-      throw new Error('Product worklet test must not fetch WASM');
-    },
-  };
-  vm.createContext(sandbox);
-  vm.runInContext(workletSource, sandbox, { filename: workletPath });
-  assert(typeof Processor === 'function', 'Product worklet did not register its processor');
-  return {
-    processor: new Processor({ processorOptions: { wasmBinary: wasmBinaryOverride } }),
-    messages,
-  };
+  return instantiateProductWorklet(workletPath, workletSource, wasmBinaryOverride, webAssemblyOverride);
 }
 
 function fakeWebAssemblyWithTelemetryHash(schemaHash, hooks = {}) {
@@ -439,6 +387,7 @@ function fakeWebAssemblyWithTelemetryHash(schemaHash, hooks = {}) {
     kessho_product_set_sequencer_variation_bank: () => 1,
     kessho_product_select_sequencer_variation: () => 1,
     kessho_product_copy_sequencer_variation_runtime: () => 1,
+    kessho_product_synth_variation_indices: () => 0,
     kessho_product_set_meter_demand: () => 1,
     kessho_product_drain_generated_sequencer_capture_events: () => 0,
     kessho_product_copy_granular_waveform: () => 1,
@@ -586,6 +535,45 @@ const liveWorklet = instantiateWorklet();
 await waitForMessage(liveWorklet.messages, (message) => message.type === 'ready' || message.type === 'error');
 const liveInitError = liveWorklet.messages.find((message) => message.type === 'error');
 assert(!liveInitError, `Product worklet failed to initialize with committed WASM: ${liveInitError?.message}`);
+// The engine exposes six part slots. Each has four variations.
+for (const lane of [4, 5]) {
+  assert(liveWorklet.processor.normalizeSequencerVariationLane(lane) === lane, 'Missing synth slot ' + (lane + 1));
+  assert(liveWorklet.processor.readSequencerVariationRuntime(lane) !== null, 'No native variation state for slot ' + (lane + 1));
+}
+for (const lane of [-1, 4.5, 6]) {
+  let rejected = false;
+  try { liveWorklet.processor.normalizeSequencerVariationLane(lane); } catch { rejected = true; }
+  assert(rejected, 'Invalid synth slot accepted ' + lane);
+}
+for (const event of [
+  { eventKind: 2, value: 123, value2: 7, value3: 3, value4: 10.25, flags: 1 },
+  { eventKind: 78, value: 12, value2: 3, value3: 12, flags: 2 },
+  { eventKind: 8, targetId: 1, index: 5, paramId: 1, value: -1, flags: 8 },
+]) {
+  const normalized = liveWorklet.processor.normalizeEvent(event);
+  for (const [key, value] of Object.entries(event)) {
+    assert(normalized[key] === value, 'Worklet lost timing field ' + key + ' on event ' + event.eventKind);
+  }
+}
+for (const frame of [liveWorklet.processor.readTelemetry(), liveWorklet.processor.readVisualTelemetry(false)]) {
+  assert(frame.synthSequencerCandidateCounts?.length === 16 && frame.synthSequencerCandidateCounts[5] === 0,
+    'Both worklet telemetry paths must expose fresh per-part gate counters');
+}
+liveWorklet.processor.postSequencerVariationRuntime();
+assert(liveWorklet.messages.at(-1)?.activeSynthSequenceVariationIndices?.length === 6,
+  'Variation playback feedback must include all six slots');
+const afterFirstSelection = liveWorklet.messages.length;
+liveWorklet.processor.postSequencerVariationRuntime();
+assert(liveWorklet.messages.length === afterFirstSelection, 'Unchanged variation selection produced another message');
+for (const [source, lane] of [['randomChords', 4], ['randomNotes', 5]]) {
+  const request = { sessionToken: source, source, sourceLaneIndex: lane, targetLaneIndex: lane,
+    policy: 'fixed', durationBeats: 4, beatsPerBar: 4, gridSteps: 16 };
+  liveWorklet.processor.handleRecordedCaptureControl({ ...request, action: 'start', enabled: true });
+  const mode = liveWorklet.processor.captureControlMode(request);
+  assert(liveWorklet.processor.captureSourceName(liveWorklet.processor.generatedCaptureModeName(mode)) === source,
+    'Generated note lost its producer in capture');
+  liveWorklet.processor.handleRecordedCaptureControl({ ...request, action: 'cancel', enabled: false });
+}
 liveWorklet.processor.handleMessage({ type: 'event', event: { eventKind: 3 } });
 liveWorklet.processor.process([], [[new Float32Array(128), new Float32Array(128)]]);
 const refreshesBeforeCapture = liveWorklet.processor.exports.kessho_product_get_telemetry_refresh_count(

@@ -166,3 +166,59 @@ test('UI bank-only resize and clock patches reach the host queue and encoded run
   assert.deepEqual(payloads.map((payload) => payload.getUint32(40, true)), [8, 24, 24]);
   assert.deepEqual(payloads.map((payload) => payload.getUint32(44, true)), [4, 4, 12]);
 });
+
+test('a pending playback receipt follows the moved part without restarting its bank', async () => {
+  const sync = new CoreProductSynthSequenceVariationSynchronizer(6);
+  const take = bank();
+  const calls: Array<[number, number | undefined]> = [];
+  let release!: (accepted: boolean) => void;
+  const receipt = new Promise<boolean>(resolve => { release = resolve; });
+  const runtime: CoreProductSynthSequenceVariationRuntimeBridge = {
+    commitSynthSequenceVariationBank: async (lane, _, partId) => {
+      calls.push([lane, partId]);
+      return receipt;
+    },
+  };
+  const layout = (ids: number[]) => sync.setTargetsFromState(ids.map(id => id === 6 ? take : null), {
+    synthSequencerFaces: { slots: ids.map(partId => ({ partId, mode: 'euclid' })) },
+  });
+  layout([1, 2, 3, 4, 5, 6]);
+  const pending = sync.sync(() => runtime);
+  await Promise.resolve();
+  layout([1, 2, 3, 4, 6, 5]);
+  sync.moveApplied([0, 1, 2, 3, 5, 4]);
+  release(true);
+  await pending;
+  await sync.sync(() => runtime);
+  assert.deepEqual(calls, [[5, 6]]);
+});
+
+test('a late Print receipt cannot transfer a bank to another part with an identical empty bank', async () => {
+  const sync = new CoreProductSynthSequenceVariationSynchronizer(6);
+  const empty = Array(6).fill(null);
+  const layout = (ids: number[]) => ({
+    synthSequencerFaces: { slots: ids.map(partId => ({ partId, mode: 'random' })) },
+    synthEuclid5RandomMode: 'notes', synthEuclid6RandomMode: 'notes',
+  });
+  const a = layout([1, 2, 3, 4, 5, 6]);
+  const b = layout([1, 2, 3, 4, 6, 5]);
+  sync.setTargetsFromState(empty, a);
+  let release!: (accepted: boolean) => void;
+  const receipt = new Promise<boolean>(resolve => { release = resolve; });
+  const calls: Array<[number, boolean]> = [];
+  const runtime: CoreProductSynthSequenceVariationRuntimeBridge = {
+    commitSynthSequenceVariationBank: async (lane, next) => {
+      calls.push([lane, Boolean(next)]);
+      return calls.length === 1 ? receipt : true;
+    },
+  };
+  const inFlight = sync.commit(5, bank(), () => runtime);
+  await Promise.resolve();
+  const queued = sync.commit(4, bank(), () => runtime);
+  sync.setTargetsFromState(empty, b);
+  release(true);
+  assert.equal(await inFlight, false);
+  assert.equal(await queued, false);
+  await sync.replay(() => runtime);
+  assert.deepEqual(calls, [[5, true], [5, false]], 'restore the empty lane once and never replay the stale take');
+});

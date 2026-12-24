@@ -10,6 +10,6 @@ export function euclideanLaneCount(kind: EuclideanSequencerKind): number {
   return kind === 'synth' ? SYNTH_EUCLIDEAN_LANE_COUNT : DRUM_EUCLIDEAN_LANE_COUNT;
 }
 
-export function euclideanLaneNumbers(kind: EuclideanSequencerKind): readonly number[] {
+export function euclideanLaneNumbers(kind: EuclideanSequencerKind) {
   return kind === 'synth' ? SYNTH_EUCLIDEAN_LANE_NUMBERS : DRUM_EUCLIDEAN_LANE_NUMBERS;
 }

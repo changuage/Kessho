@@ -109,6 +109,7 @@ struct FxRoutingGraphState {
   bool setFxEdgeEnabled(uint8_t from, uint8_t to, bool enabled) {
     if (from >= kFxNodeCount || to >= kFxNodeCount || from == to) return false;
     const uint16_t bit = static_cast<uint16_t>(1u << to);
+    if (((fx_edge_mask[from] & bit) != 0u) == enabled) return true;
     if (enabled) {
       if (!canEnableFxEdge(from, to)) return false;
       fx_edge_mask[from] |= bit;

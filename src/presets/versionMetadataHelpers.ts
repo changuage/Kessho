@@ -328,10 +328,6 @@ export function buildPresetVersionMetadata(
     hasMetadata = true;
   }
 
-  if (source.drumScatterState) {
-    metadata.drumScatterState = cloneJson(source.drumScatterState);
-    hasMetadata = true;
-  }
 
   if (source.journeyPreview) {
     metadata.journeyPreview = cloneJson(source.journeyPreview);

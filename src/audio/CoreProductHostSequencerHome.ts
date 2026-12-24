@@ -95,6 +95,11 @@ export function createCoreProductSequencerHomeStore() {
   const pendingManualDice: Record<SequencerKind, boolean[]> = { synth: [], drum: [] };
   const pendingManualDiceReady: Record<SequencerKind, boolean[]> = { synth: [], drum: [] };
   return {
+    moveSynthParts(order: readonly number[]) {
+      homes.synth = order.map(from => homes.synth[from] ?? null);
+      pendingManualDice.synth = order.map(from => pendingManualDice.synth[from] ?? false);
+      pendingManualDiceReady.synth = order.map(from => pendingManualDiceReady.synth[from] ?? false);
+    },
     capture(
       sequencer: SequencerKind,
       laneIndex: number,
@@ -121,7 +126,11 @@ export function createCoreProductSequencerHomeStore() {
       pendingManualDice[sequencer][laneIndex] = true;
       pendingManualDiceReady[sequencer][laneIndex] = false;
     },
-    hasManualDice(sequencer: SequencerKind, laneIndex: number): boolean { return pendingManualDice[sequencer][laneIndex] === true; },
+    // Keep an accepted roll available for one home capture. Later step
+    // telemetry must not be interpreted as another dice receipt.
+    awaitingManualDice(sequencer: SequencerKind, laneIndex: number): boolean {
+      return pendingManualDice[sequencer][laneIndex] === true && !pendingManualDiceReady[sequencer][laneIndex];
+    },
     markManualDiceReady(sequencer: SequencerKind, laneIndex: number): void {
       if (pendingManualDice[sequencer][laneIndex] === true) pendingManualDiceReady[sequencer][laneIndex] = true;
     },

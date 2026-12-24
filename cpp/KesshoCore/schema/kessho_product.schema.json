@@ -1,6 +1,15 @@
 {
   "name": "kessho-product",
-  "version": 27,
+  "version": 34,
+  "sequencerVariation": {
+    "version": 4,
+    "drumProgramBytes": 2056,
+    "count": 4,
+    "snapshotBytes": 27028,
+    "headerBytes": 40,
+    "evolveBytes": 16,
+    "ownerBytes": 8
+  },
   "groups": [
     "transport",
     "harmony",
@@ -2354,10 +2363,9 @@
   },
   "harmonyAuthority": {
     "progressionCapacity": 64,
-    "playLaneCount": 4,
+    "playLaneCount": 6,
     "maxVoicingNotes": 8,
     "liveGestureCapacity": 8,
-    "takeoverAnchorCount": 12,
     "morphEndpointCount": 2,
     "playbackBehaviors": [
       "auto",
@@ -2365,20 +2373,8 @@
       "exact"
     ],
     "gestureScopes": [
-      "detail",
-      "overview",
-      "suggestion",
-      "seqDraft",
-      "seqLive"
-    ],
-    "takeoverTargets": [
-      "global",
-      "detail",
-      "overview",
-      "seq1",
-      "seq2",
-      "seq3",
-      "seq4"
+      "harmony-live",
+      "chord-entry"
     ]
   },
   "limits": {
@@ -2392,7 +2388,6 @@
     "maxAssets": 128,
     "maxStemFrames": 4096,
     "maxHarmonyProgressionEvents": 64,
-    "maxHarmonyLiveGestures": 8,
-    "maxHarmonyTakeoverAnchors": 12
+    "maxHarmonyLiveGestures": 8
   }
 }

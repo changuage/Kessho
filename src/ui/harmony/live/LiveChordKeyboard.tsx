@@ -23,11 +23,7 @@ export {
   LIVE_CHORD_WHITE_KEYS,
 } from './liveKeyboardGeometry';
 
-export type LiveChordScope =
-  | { kind: 'draft'; owner: 'harmony-detail' }
-  | { kind: 'draft'; owner: 'seq'; seqId: number }
-  | { kind: 'harmony-takeover' }
-  | { kind: 'seq-live'; seqId: number };
+export type LiveChordScope = { kind: 'harmony-live' } | { kind: 'chord-entry' };
 
 export type LiveChordInputSource = 'onscreen' | 'qwerty' | 'midi';
 
@@ -77,13 +73,6 @@ function releaseFocusedControl(target: EventTarget | null): void {
   if (!(target instanceof HTMLElement)) return;
   if (target.matches('button, select, summary, [role="button"], [tabindex]')) target.blur();
 }
-function scopeLabel(scope: LiveChordScope): string {
-  if (scope.kind === 'draft') return scope.owner === 'seq' ? `SEQ ${scope.seqId + 1} DRAFT` : 'DRAFT';
-  if (scope.kind === 'harmony-takeover') return 'HARMONY TAKEOVER';
-  return `SEQ ${scope.seqId + 1} LIVE`;
-}
-function scopeId(scope: LiveChordScope): string { return scopeLabel(scope).toLowerCase().replace(/\s+/g, '-'); }
-
 export const LiveChordKeyboard: React.FC<LiveChordKeyboardProps> = ({
   scope,
   notes = [],
@@ -109,6 +98,8 @@ export const LiveChordKeyboard: React.FC<LiveChordKeyboardProps> = ({
   onCommandKeyDown,
   className,
 }) => {
+  const isLive = scope.kind === 'harmony-live';
+  const scopeLabel = isLive ? 'Harmony live' : 'Chord entry';
   const held = useRef(new Map<string, number>());
   const midiSustainDownRef = useRef(false);
   const sustainedMidiIdsRef = useRef(new Set<string>());
@@ -146,10 +137,10 @@ export const LiveChordKeyboard: React.FC<LiveChordKeyboardProps> = ({
     if (midi == null) return false;
     held.current.delete(id);
     syncHeldState();
-    if (announce) setAnnouncement(`${scopeLabel(scope)} released`);
+    if (announce) setAnnouncement(`${scopeLabel} released`);
     callbacksRef.current.onNoteUp(midi, source);
     return true;
-  }, [scope, syncHeldState]);
+  }, [scopeLabel, syncHeldState]);
   const releaseAll = useCallback(() => {
     const callbacks = callbacksRef.current;
     held.current.forEach((midi, id) => callbacks.onNoteUp(
@@ -162,34 +153,31 @@ export const LiveChordKeyboard: React.FC<LiveChordKeyboardProps> = ({
     syncHeldState();
     callbacks.onReleaseAll?.();
   }, [syncHeldState]);
-  useEffect(() => () => releaseAll(), [releaseAll]);
+  useEffect(() => () => releaseAll(), [scope.kind, releaseAll]);
   useEffect(() => { if (!active || disabled) releaseAll(); }, [active, disabled, releaseAll]);
-  useEffect(() => () => releaseAll(), [
-    scope.kind,
-    scope.kind === 'draft' ? scope.owner : scope.kind === 'seq-live' ? scope.seqId : null,
-    scope.kind === 'draft' && scope.owner === 'seq' ? scope.seqId : null,
-    releaseAll,
-  ]);
   const keyboardScope = useKeyboardScope({
     enabled: active && !disabled,
-    priority: scope.kind === 'seq-live' ? 20 : 10,
+    priority: isLive ? 10 : 20,
     requiresClaim: true,
     onKeyDown: (event) => {
       if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (isTextEditingTarget(event.target)) return;
-      const offset = LIVE_CHORD_KEY_MAP[event.key.toLowerCase()];
+      const key = event.key.toLowerCase();
+      // Brain owns the lower row, including when a command handler is present.
+      if (isLive && /^[zxcvbnm]$/.test(key)) return;
+      const offset = LIVE_CHORD_KEY_MAP[key];
       if (offset == null) {
         onCommandKeyDown?.(event);
         return;
       }
       event.preventDefault();
       releaseFocusedControl(event.target);
-      const id = `q:${event.key.toLowerCase()}`;
+      const id = `q:${key}`;
       if (held.current.has(id)) return;
       const midi = clampMidi(qwertyBase + offset);
       if (!holdNote(id, midi)) return;
       callbacksRef.current.onScopeFocus?.();
-      setAnnouncement(`${scopeLabel(scope)} ${NOTE_NAMES[midi % 12]}${Math.floor(midi / 12) - 1} held`);
+      setAnnouncement(`${scopeLabel} ${NOTE_NAMES[midi % 12]}${Math.floor(midi / 12) - 1} held`);
       callbacksRef.current.onNoteDown(midi, 0.85, 'qwerty');
     },
     onKeyUp: (event) => {
@@ -199,13 +187,12 @@ export const LiveChordKeyboard: React.FC<LiveChordKeyboardProps> = ({
     },
     onBlur: releaseAll,
   });
-  const ownsPersistentDetailScope = scope.kind === 'draft' && scope.owner === 'harmony-detail';
   useEffect(() => {
-    if (!ownsPersistentDetailScope || !active || disabled) return;
+    if (isLive || !active || disabled) return;
     keyboardScope.claim();
     callbacksRef.current.onScopeFocus?.();
     return () => keyboardScope.release();
-  }, [active, disabled, keyboardScope, ownsPersistentDetailScope]);
+  }, [active, disabled, keyboardScope, isLive]);
   useEffect(() => subscribeHarmonyMidiCapture((event) => {
     if (!active || disabled || !keyboardScope.isActive()) return;
     if (event.kind === 'noteOn') {
@@ -213,7 +200,7 @@ export const LiveChordKeyboard: React.FC<LiveChordKeyboardProps> = ({
       const id = `m:${midi}`;
       sustainedMidiIdsRef.current.delete(id);
       if (!holdNote(id, midi)) return;
-      setAnnouncement(`${scopeLabel(scope)} ${NOTE_NAMES[midi % 12]}${Math.floor(midi / 12) - 1} held`);
+      setAnnouncement(`${scopeLabel} ${NOTE_NAMES[midi % 12]}${Math.floor(midi / 12) - 1} held`);
       callbacksRef.current.onNoteDown(midi, event.velocity, 'midi');
       return;
     }
@@ -230,13 +217,12 @@ export const LiveChordKeyboard: React.FC<LiveChordKeyboardProps> = ({
     if (event.down) return;
     for (const id of sustainedMidiIdsRef.current) releaseNote(id, 'midi', false);
     sustainedMidiIdsRef.current.clear();
-  }), [active, disabled, holdNote, keyboardScope, releaseNote, scope]);
+  }), [active, disabled, holdNote, keyboardScope, releaseNote, scopeLabel]);
   const renderKey = (midi: number) => {
     const pitchClass = ((midi % 12) + 12) % 12;
     const black = !isLiveChordWhiteMidi(midi);
     const relativeDegree = ((pitchClass - rootPitchClass) % 12 + 12) % 12;
     const relativeLabel = RELATIVE_DEGREE_LABELS[relativeDegree];
-    const takeover = scope.kind === 'harmony-takeover';
     const keyId = `p:${midi}`;
     const isRetained = notePitchClasses.has(pitchClass);
     const isSemantic = semanticPitchClasses.has(pitchClass);
@@ -260,7 +246,7 @@ export const LiveChordKeyboard: React.FC<LiveChordKeyboardProps> = ({
       setSelectedMidi(midi);
       keyboardScope.claim();
       callbacksRef.current.onScopeFocus?.();
-      setAnnouncement(`${scopeLabel(scope)} ${NOTE_NAMES[pitchClass]}${Math.floor(midi / 12) - 1} held`);
+      setAnnouncement(`${scopeLabel} ${NOTE_NAMES[pitchClass]}${Math.floor(midi / 12) - 1} held`);
       callbacksRef.current.onNoteDown(midi, 0.85, 'onscreen');
     };
     const stop = () => releaseNote(keyId, 'onscreen');
@@ -274,10 +260,10 @@ export const LiveChordKeyboard: React.FC<LiveChordKeyboardProps> = ({
           type="button"
           className={keyClass}
           disabled={disabled}
-          aria-label={`${takeover ? `relative ${relativeLabel}, ` : ''}${NOTE_NAMES[pitchClass]}${Math.floor(midi / 12) - 1}, ${isRetained ? 'retained, ' : ''}${isSemantic ? 'semantic chord, ' : ''}${black ? 'black' : 'white'} key${shortcut ? `, shortcut ${shortcut}` : ''}`}
+          aria-label={`${isLive ? `relative ${relativeLabel}, ` : ''}${NOTE_NAMES[pitchClass]}${Math.floor(midi / 12) - 1}, ${isRetained ? 'retained, ' : ''}${isSemantic ? 'semantic chord, ' : ''}${black ? 'black' : 'white'} key${shortcut ? `, shortcut ${shortcut}` : ''}`}
           aria-keyshortcuts={`${shortcut} Enter Space`.trim()}
           aria-pressed={isRetained || isHeld}
-          title={`${takeover ? `${relativeLabel} · ` : ''}${NOTE_NAMES[pitchClass]}${Math.floor(midi / 12) - 1}${shortcut ? ` · ${shortcut}` : ''}`}
+          title={`${isLive ? `${relativeLabel} · ` : ''}${NOTE_NAMES[pitchClass]}${Math.floor(midi / 12) - 1}${shortcut ? ` · ${shortcut}` : ''}`}
           onPointerDown={(event) => {
             if (event.button !== 0 || disabled) return;
             event.preventDefault();
@@ -305,8 +291,8 @@ export const LiveChordKeyboard: React.FC<LiveChordKeyboardProps> = ({
           onFocus={() => setSelectedMidi(midi)}
         >
           <span>{isRoot ? 'Root' : isSemantic ? 'Shape' : ''}</span>
-          <strong>{takeover ? relativeLabel : NOTE_NAMES[pitchClass]}</strong>
-          <small>{takeover ? NOTE_NAMES[pitchClass] : `${Math.floor(midi / 12) - 1}${shortcut ? ` · ${shortcut}` : ''}`}</small>
+          <strong>{isLive ? relativeLabel : NOTE_NAMES[pitchClass]}</strong>
+          <small>{isLive ? NOTE_NAMES[pitchClass] : `${Math.floor(midi / 12) - 1}${shortcut ? ` · ${shortcut}` : ''}`}</small>
         </button>
       </div>
     );
@@ -331,25 +317,25 @@ export const LiveChordKeyboard: React.FC<LiveChordKeyboardProps> = ({
     <section
       className={`harmony-live-keyboard ${className ?? ''}`}
       data-live-scope={scope.kind}
-      data-keyboard-owner={scopeLabel(scope)}
+      data-keyboard-owner={scopeLabel}
       role="group"
-      aria-label={`${scopeLabel(scope)} piano`}
-      aria-describedby={`${scopeId(scope)}-instructions`}
+      aria-label={`${scopeLabel} piano`}
+      aria-describedby={`${scope.kind}-instructions`}
       onFocusCapture={() => {
         keyboardScope.claim();
         callbacksRef.current.onScopeFocus?.();
       }}
       onBlurCapture={(event) => {
         if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-        if (ownsPersistentDetailScope) return;
+        if (!isLive) return;
         keyboardScope.release();
         releaseAll();
       }}
     >
       <span className="harmony-sr-only" aria-live="polite">{announcement}</span>
-      <span id={`${scopeId(scope)}-instructions`} className="harmony-sr-only">Use the visible piano keys for touch. QWERTY A through J plays scoped notes; release stops held notes.</span>
+      <span id={`${scope.kind}-instructions`} className="harmony-sr-only">Use the visible piano keys for touch. QWERTY A through J plays scoped notes; release stops held notes.</span>
       <header className="harmony-live-keyboard-header">
-        <strong>{scopeLabel(scope)}</strong>
+        <strong>{scopeLabel}</strong>
         <span>{noteSet.size > 0 ? `${noteSet.size} retained` : 'Play a chord'}</span>
         {heldMidis.size > 0 ? <button type="button" onClick={releaseAll} disabled={disabled}>Release</button> : null}
       </header>

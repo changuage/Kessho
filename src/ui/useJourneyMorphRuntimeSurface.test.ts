@@ -1,25 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { act, useState } from 'react';
+import { mountProbe } from './sequencer/mountSequencerProbe';
 import { prepareMorphPair, evaluatePreparedMorphPair } from '../app/morphInterpolation';
 import { DEFAULT_STATE, type SliderState } from './state';
 import type { DualSliderConfig } from './sliderSystem/dualConfigReducer';
-import { useJourneyMorphRuntimeSurface } from './useJourneyMorphRuntimeSurface';
+import { continueJourneyRoot, useJourneyMorphRuntimeSurface } from './useJourneyMorphRuntimeSurface';
 
 const ref = <T,>(current: T) => ({ current });
 
 test('Journey updates ranges throughout both morph directions and ignores cancelled preset resolution', async () => {
-  const priorDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { visibilityState: 'visible' } });
-  const a = { name: 'A', state: { ...DEFAULT_STATE },
+  const a = { name: 'A', state: { ...DEFAULT_STATE, scaleMode: 'manual' as const, manualScale: 'Major (Ionian)' },
     dualSliderConfigs: { nature1FilterCutoff: { source: 'a' as const, range: [100, 1000] as readonly [number, number] } } };
-  const b = { name: 'B', state: { ...DEFAULT_STATE, spectralFreezeEnabled: true, spectralFreezeActive: true },
+  const b = { name: 'B', state: { ...DEFAULT_STATE, scaleMode: 'manual' as const, manualScale: 'Dorian', spectralFreezeEnabled: true, spectralFreezeActive: true },
     dualSliderConfigs: { nature1FilterCutoff: { source: 'a' as const, range: [1000, 2000] as readonly [number, number] } } };
   const direction = ref<'toA' | 'toB'>('toB');
   const lastState = ref<SliderState | null>({ ...a.state, spectralFreezeCaptureSerial: 41 });
   const positions: number[] = [];
   const submissions: SliderState[] = [];
+  const immediate: boolean[] = [];
   const configs: Record<string, DualSliderConfig>[] = [];
   let clock: ((now: number) => void) | null = null;
   let api!: ReturnType<typeof useJourneyMorphRuntimeSurface<typeof a>>;
@@ -27,8 +26,13 @@ test('Journey updates ranges throughout both morph directions and ignores cancel
   let stageAssets = 0;
   let progress = 0;
   const noop = () => undefined;
+  let changePlayback!: (state: { paused: boolean; effectiveRoot: number }) => void;
+  const stopClock = () => { clock = null; };
   function Probe() {
+    const [playback, setPlayback] = useState({ paused: false, effectiveRoot: a.state.rootNote });
+    changePlayback = setPlayback;
     api = useJourneyMorphRuntimeSurface({
+      ...playback,
       journeyPresetARef: ref<typeof a | null>(a), journeyPresetBRef: ref<typeof a | null>(b),
       journeyLastAppliedStateRef: lastState,
       journeyLastDualModesRef: ref({}), journeyLastDualRangesRef: ref({}), journeyLastDualConfigsRef: ref({}),
@@ -43,14 +47,17 @@ test('Journey updates ranges throughout both morph directions and ignores cancel
       handleLoadPresetFromList: async () => true, lastAppliedPresetLoadRef: ref(null),
       prepareMorphSceneAssets: async () => { stageAssets += 1; }, startJourneyPlayback: async () => undefined,
       lerpPresets: (left, right, position) => evaluatePreparedMorphPair(prepareMorphPair(left, right), position),
-      resetCofDrift: noop, scheduleProductRuntimeParamUpdate: (state) => submissions.push(state),
-      startJourneyMorphClock: (callback) => { clock = callback; }, stopJourneyMorphClock: () => { clock = null; },
+      scheduleProductRuntimeParamUpdate: (state, options) => {
+        submissions.push(state);
+        immediate.push(options?.immediate === true);
+      },
+      startJourneyMorphClock: (callback) => { clock = callback; }, stopJourneyMorphClock: stopClock,
       setIsJourneyPlaying: noop,
     });
     return null;
   }
+  const cleanup = await mountProbe(Probe);
   try {
-    renderToStaticMarkup(createElement(Probe));
     const frame = (now: number) => {
       assert.ok(clock);
       (clock as (now: number) => void)(now);
@@ -59,15 +66,25 @@ test('Journey updates ranges throughout both morph directions and ignores cancel
     const start = performance.now();
     progress = 0.5;
     frame(start + 500);
+    assert.equal(immediate[immediate.length - 1], true, 'first Journey update publishes the authored context');
+    assert.equal(submissions[submissions.length - 1]?.manualScale, 'Dorian');
     const range = configs[configs.length - 1]!.nature1FilterCutoff!.range;
     assert.ok(range[0] > 500 && range[0] < 600, 'range already moves in the middle of the morph');
     assert.equal(submissions[submissions.length - 1]!.spectralFreezeCaptureSerial, 42);
     const count = submissions.length;
     frame(start + 501);
     assert.equal(submissions.length, count, 'closely spaced frames do not rebuild audio state');
+    await act(async () => changePlayback({ paused: true, effectiveRoot: 7 }));
+    frame(start + 30000);
+    assert.equal(submissions.length, count, 'a paused Journey cannot overwrite key drift');
+    await act(async () => changePlayback({ paused: false, effectiveRoot: 7 }));
+    frame(start + 60000);
+    assert.equal(submissions[submissions.length - 1]?.rootNote, 7, 'resume jumps to the old route');
+    assert.equal(positions[positions.length - 1], 50, 'resume loses held A/B weights');
     progress = 0.6;
     frame(start + 100600);
     assert.equal(positions[positions.length - 1], 68, 'a hidden wall-clock gap cannot advance beyond Journey progress');
+    assert.equal(immediate[immediate.length - 1], false, 'ordinary blend frames stay on the coalesced path');
     progress = 1;
     frame(start + 101100);
     assert.equal(positions[positions.length - 1], 100);
@@ -92,7 +109,16 @@ test('Journey updates ranges throughout both morph directions and ignores cancel
     assert.equal(clock, null);
     assert.equal(stageAssets, staged, 'cancelled resolution cannot stage assets or start a morph');
   } finally {
-    if (priorDocument) Object.defineProperty(globalThis, 'document', priorDocument);
-    else Reflect.deleteProperty(globalThis, 'document');
+    await cleanup();
+  }
+});
+
+test('resuming a held Journey routes both directions from the drifted key without restarting weights', () => {
+  for (const [held, end] of [[50, 100], [75, 0]] as const) {
+    const first = continueJourneyRoot(7, 9, held, end, held);
+    assert.equal(first.effectiveRoot, 7);
+    assert.equal(first.cofStep, 0);
+    assert.equal(continueJourneyRoot(7, 9, held, end, (2 * held + end) / 3).effectiveRoot, 2);
+    assert.equal(continueJourneyRoot(7, 9, held, end, end).effectiveRoot, 9);
   }
 });

@@ -5,6 +5,8 @@ const root = process.cwd();
 const workflowPath = '.github/workflows/product-core-ci.yml';
 const workflow = readFileSync(resolve(root, workflowPath), 'utf8');
 const browserRuntime = readFileSync(resolve(root, 'scripts/check-kessho-product-browser-runtime.mjs'), 'utf8');
+const browserRuntimeHelperPath = 'scripts/lib/browserProductRuntime.mjs';
+const browserRuntimeHelper = readFileSync(resolve(root, browserRuntimeHelperPath), 'utf8');
 
 function assert(condition, message) {
   if (!condition) {
@@ -28,11 +30,16 @@ const requiredPaths = [
   'src/audio/CoreProduct*',
   'src/audio/coreProduct*',
   'src/audio/generated/**',
+  'src/audio/drumSynth.ts',
+  'src/audio/reference/webTs/**',
+  'src/audio/sequencerResumeRuntime.ts',
+  'src/audio/transport.ts',
   'src/App.tsx',
   'public/worklets/kessho-core-product.worklet.js',
   'public/worklets/kessho_core.wasm',
   'public/samples/**',
   'scripts/check-kessho-product*',
+  browserRuntimeHelperPath,
   'scripts/build-kessho-core-wasm.mjs',
   'scripts/generate-kessho-product-bindings.mjs',
   'scripts/run-kessho-product-ci.mjs',
@@ -111,10 +118,8 @@ assert(
 );
 
 for (const token of [
-  'startPreview',
-  "spawn('npm', ['run', 'preview', '--', '--host', '127.0.0.1'",
-  '--strictPort',
-  'Timed out waiting for',
+  "from './lib/browserProductRuntime.mjs'",
+  'await startPreview(',
   'await vite.stop();',
   'default-pad-note',
   'default-lead-note',
@@ -123,6 +128,15 @@ for (const token of [
   'kessho-product-browser-runtime-latest.json',
 ]) {
   assert(browserRuntime.includes(token), `Product browser runtime proof is missing token: ${token}`);
+}
+
+for (const token of [
+  'export async function startPreview(',
+  "spawn('npm', ['run', 'preview', '--', '--host', '127.0.0.1'",
+  '--strictPort',
+  'Timed out waiting for',
+]) {
+  assert(browserRuntimeHelper.includes(token), `Product browser runtime preview helper is missing token: ${token}`);
 }
 
 assert(

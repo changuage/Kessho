@@ -1,5 +1,5 @@
 import React from 'react';
-import { seqLaneIndex } from '../../../audio/drumSequencer';
+import { lanePlayhead } from './lanePlayhead';
 import type { LaneDirection, TrigCondition } from '../../../audio/drumSeqTypes';
 import { ProbabilityStepCell, RatchetButton, TrigConditionButton } from './stepOverlayCells';
 
@@ -34,10 +34,7 @@ export const OverrideLaneEditor: React.FC<OverrideLaneEditorProps> = ({
   kind, color, length, probability, ratchet, trigCondition, direction, playhead, hitCount, advance, selectedStep,
   onSelectStep, onSetProbability, onResetProbability, onCycleRatchet, onCycleTrigCondition,
 }) => {
-  const basis = advance === 'steps' ? Math.max(0, playhead) : Math.max(0, hitCount - 1);
-  const playing = playhead >= 0 && (advance === 'steps' || hitCount > 0)
-    ? seqLaneIndex({ enabled: true, steps: length, direction, _ppForward: true }, basis)
-    : -1;
+  const playing = lanePlayhead(length, direction, advance === 'steps' ? 'step' : 'hit', playhead, hitCount);
   return (
     <div className="seq-lane-body">
       <div

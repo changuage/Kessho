@@ -10,7 +10,7 @@
 #include "ProductSourcePresetPatch.h"
 #include "ProductArrangementState.h"
 #include "ProductSequencerState.h"
-#include "ProductScatterRuntimeState.h"
+#include "ProductGrooveRuntime.h"
 #include "ProductSceneProgramRuntimeState.h"
 #include "ProductJourneyScheduleRuntimeState.h"
 #include "ProductAutoCycleRuntimeState.h"
@@ -50,7 +50,6 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   // while the musical transport is stopped.
   uint64_t audio_render_sample_frame = 0u;
   ProductSonicRuntimeState sonic_runtime{};
-  ProductScatterRuntimeState scatter_runtime{};
   ProductSceneProgramRuntimeState scene_program_runtime{};
   std::unique_ptr<ProductJourneyScheduleRuntimeState> journey_schedule_runtime_storage;
   ProductJourneyScheduleRuntimeState& journey_schedule_runtime;
@@ -63,6 +62,7 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   std::unique_ptr<kessho::product::internal::RandomSlotPendingStorage> random_slot_pending_storage;
   LaneState synth_lanes[kMaxLaneCount]{};
   LaneState drum_lanes[kMaxLaneCount]{};
+  GrooveRuntime groove_kits[kGrooveKitCount]{};
   uint32_t synth_lane_count = 6; uint32_t drum_lane_count = 8;
   AssetSlot assets[kessho::product::generated::KESSHO_PRODUCT_MAX_ASSETS]{};
   Voice voices[kessho::product::generated::KESSHO_PRODUCT_MAX_VOICES]{};
@@ -100,10 +100,11 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   uint32_t pending_phrase_timing_event_count = 0u;
   uint64_t pending_phrase_timing_apply_frame = 0u;
   KesshoProductGeneratedSequencerCaptureConfig generated_sequencer_capture_config{};
-  // Keep the capture ring off the aggregate so direct core test fixtures and
-  // native stack callers do not cross the platform stack limit when the event
-  // ABI grows.
-  std::unique_ptr<kessho::product::GeneratedSequencerCaptureRing<2048>> generated_sequencer_capture_ring;
+  // Heap allocation keeps stack fixtures small as the event ABI grows.
+  using CaptureRing = kessho::product::GeneratedSequencerCaptureRing<2048>;
+  std::unique_ptr<CaptureRing> generated_sequencer_capture_ring;
+  // Synth re-arm must preserve pending drum events, including split end markers.
+  std::unique_ptr<CaptureRing> groove_capture_ring;
   uint64_t generated_sequencer_capture_event_counter = 1u;
   uint64_t generated_sequencer_capture_attack_counter = 1u;
   bool snapshot_loaded_once = false;
@@ -292,11 +293,12 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   void copySequencerVariationRuntime(uint32_t sequencer_id, uint32_t lane_index,
       KesshoProductSequencerVariationRuntime& out) const;
   void bindSequencerVariationRuntimes();
+  void swapSynthParts(uint32_t first, uint32_t second);
   bool isSequencerLaneTimingEvent(const KesshoProductEvent& event) const;
   void stageNextPhraseTimingEvent(const KesshoProductEvent& event);
   uint32_t resolveMidiTargetSource(const KesshoProductEvent& event, uint32_t status) const;
   void applyMidiEvent(const KesshoProductEvent& event);
-  void clearStepOverride(LaneState& lane, uint32_t step);
+  void clearStepOverride(LaneStepState& lane, uint32_t step);
   void clearPendingRatchets(LaneState& lane);
   void clearPendingArpRatchets(LaneState& lane, uint64_t from_sample = 0u);
   void resetSequencerLaneRuntime(LaneState& lane, bool wait_for_join_boundary = true,
@@ -312,7 +314,7 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
       uint32_t sample_seed) const;
   uint32_t stepU32Value(uint32_t step, uint32_t low, uint32_t high,
       const uint32_t values[64], uint32_t fallback) const;
-  void setStepOverride(LaneState& lane, uint32_t step, bool enabled);
+  void setStepOverride(LaneStepState& lane, uint32_t step, bool enabled);
   void clearLaneStepOverrides(LaneState& lane);
   uint32_t stepFieldId(uint32_t field) const;
   bool validStepFieldId(uint32_t field_id) const;
@@ -408,8 +410,9 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   float resolveHarmonyMidi(const LaneState& lane, uint32_t lane_index,
       uint32_t step_id,
       uint64_t absolute_sample) const;
-  void rebuildHarmonyAuthorityCache();
+  void rebuildHarmonyAuthorityCache(bool load_morph = false);
   void updateHarmonyTelemetry(uint64_t absolute_sample);
+  void setHarmonyTiming(const KesshoProductEvent& event);
   void resetHarmonyClock();
   void advanceHarmonyClock();
   void stageNextHarmonyPreview();
@@ -423,7 +426,7 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
       float max_value) const;
   void generateLaneEvents(LaneState* lanes, uint32_t lane_count, uint32_t frames,
       SequencerBuffer& out);
-  void generateSequencerEvents(uint32_t frames, bool include_inactive_sources = false);
+  void generateSequencerEvents(uint32_t frames);
   void resetArrangementRuntime();
   void resetRandomSlotRuntime(uint32_t lane_index); void armRandomSlot(uint32_t lane_index);
   void requestRandomChordRetrigger(); void applyRandomSlotParamEvent(LaneState& lane, const KesshoProductEvent& event);

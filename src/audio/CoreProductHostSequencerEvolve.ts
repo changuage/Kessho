@@ -1,3 +1,4 @@
+import { DRUM_EUCLIDEAN_LANE_COUNT, SYNTH_EUCLIDEAN_LANE_COUNT } from './sequencerLaneCounts';
 import { CORE_PRODUCT_EVOLVE_FLAGS, createCoreProductSequencerDiceEvent, type CoreProductEvent } from './coreProductEvents';
 import type { CoreProductTelemetrySnapshot } from './coreProductTelemetry';
 import { diceFlagsForEvolveConfig, evolveMethodFlagsForEvolveConfig, type NormalizedSequencerEvolveConfig } from './CoreProductHostSequencerEvolveConfig';
@@ -27,9 +28,9 @@ function evolveSeed(kind: EvolveName, laneIndex: number, bar: number): number {
 function diceWriteOffset(config: NormalizedSequencerEvolveConfig): number { return config.writeOffset === 'auto' ? -1 : typeof config.writeOffset === 'number' && config.writeOffset > 0 ? Math.round(config.writeOffset) : 0; }
 function configAllowsSubLane(config: NormalizedSequencerEvolveConfig, lane: string): boolean { return !config.enabledSubLanes || config.enabledSubLanes.includes(lane); }
 function tickConfigs(name: EvolveName, configs: unknown, lastBars: number[], cycles: LaneCycleState[], input: EvolveTickInput): void {
-  const lanes = (Array.isArray(configs) ? configs : []).slice(0, 4) as NormalizedSequencerEvolveConfig[];
+  const lanes = (Array.isArray(configs) ? configs : []) as NormalizedSequencerEvolveConfig[];
   const currentSteps = name === 'synthEuclidEvolve' ? input.telemetry.synthSequencerCurrentSteps : input.telemetry.drumSequencerCurrentSteps;
-  for (let laneIndex = 0; laneIndex < 4; laneIndex += 1) {
+  for (let laneIndex = 0; laneIndex < cycles.length; laneIndex += 1) {
     const currentStep = currentSteps?.[laneIndex];
     const cycle = cycles[laneIndex] ?? (cycles[laneIndex] = { previousStep: -1, cycle: 0 });
     if (typeof currentStep !== 'number' || !Number.isFinite(currentStep)) { cycle.previousStep = -1; continue; }
@@ -84,9 +85,10 @@ function tickConfigs(name: EvolveName, configs: unknown, lastBars: number[], cyc
   }
 }
 export function createCoreProductSequencerEvolveClock() {
-  const synthLastBars = [0, 0, 0, 0], drumLastBars = [0, 0, 0, 0, 0, 0];
-  const synthCycles = Array.from({ length: 4 }, () => ({ previousStep: -1, cycle: 0 }));
-  const drumCycles = Array.from({ length: 6 }, () => ({ previousStep: -1, cycle: 0 }));
+  const synthLastBars = new Array<number>(SYNTH_EUCLIDEAN_LANE_COUNT).fill(0);
+  const drumLastBars = new Array<number>(DRUM_EUCLIDEAN_LANE_COUNT).fill(0);
+  const synthCycles = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => ({ previousStep: -1, cycle: 0 }));
+  const drumCycles = Array.from({ length: DRUM_EUCLIDEAN_LANE_COUNT }, () => ({ previousStep: -1, cycle: 0 }));
   const reset = () => { synthLastBars.fill(0); drumLastBars.fill(0); for (const cycle of [...synthCycles, ...drumCycles]) { cycle.previousStep = -1; cycle.cycle = 0; } };
   return {
     reset,

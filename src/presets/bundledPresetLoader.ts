@@ -1,3 +1,4 @@
+import { migrateLegacyWavesPreset } from '../audio/natureSlots';
 import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
 import type { ClockDivision } from '../audio/drumSeqTypes';
 import {
@@ -17,7 +18,6 @@ import type {
 } from '../ui/sequencer/useEuclideanSequencer';
 import type { SavedPresetSource } from './savedPresetSource';
 import type { PresetPoolMetadata, PresetVersionMetadata } from './types';
-import type { SerializedSeqScatterState } from '../ui/drums/scatter/scatterTypes';
 import {
   normalizeSynthSequenceVariationBanks,
   type SynthSequenceVariationBanks,
@@ -71,15 +71,20 @@ export interface BundledSavedPreset {
   drumPitchSettings?: PitchSettings[];
   synthPitchSettings?: PitchSettings[];
   synthSequenceVariationBanks?: SynthSequenceVariationBanks;
-  drumScatterState?: SerializedSeqScatterState;
   presetPool?: PresetPoolMetadata;
+}
+
+// In-memory edits can leave sparse config maps. Both file formats pass
+// through sanitizePresetParameterBehaviorMetadata before crossing this boundary.
+interface DecodedBundle extends BundledSavedPreset {
+  dualSliderConfigs?: PresetVersionMetadata['dualSliderConfigs'];
 }
 
 function bundledPresetFromFileData(
   data: Record<string, unknown>,
   fallbackName: string,
   source: SavedPresetSource,
-): BundledSavedPreset {
+): DecodedBundle {
   // The direct-file Point Clouds generator emits the already materialized
   // SavedPreset shape. Keep that shape as the canonical local asset so the
   // regular browser build can use the exact same snapshot without contacting
@@ -94,6 +99,7 @@ function bundledPresetFromFileData(
     && !data.versions
   ) {
     const migratedData = migrateSynthRandomPresetRecord(data);
+    migrateLegacyWavesPreset({ ...migratedData, state: migratedData.state as Record<string, unknown> });
     const metadata = { ...migratedData } as Record<string, unknown>;
     delete metadata.state;
     delete metadata.timestamp;
@@ -130,7 +136,7 @@ function bundledPresetFromFileData(
       timestamp: new Date(data.timestamp).toISOString(),
       state: directState,
       source,
-    } as BundledSavedPreset;
+    } as DecodedBundle;
   }
 
   const rawEntry = data.kesshoPreset === true && data.entry ? data.entry : data;
@@ -182,11 +188,11 @@ function bundledPresetFromFileData(
     variantRank: entry.variantRank,
     versionCount: entry.versions.length,
     currentVersion: entry.currentVersion,
-  } as BundledSavedPreset;
+  } as DecodedBundle;
 }
 
-async function loadBundledPresetFiles(files: readonly string[]): Promise<BundledSavedPreset[]> {
-  const presets: BundledSavedPreset[] = [];
+async function loadBundledPresetFiles(files: readonly string[]): Promise<DecodedBundle[]> {
+  const presets: DecodedBundle[] = [];
   for (const file of files) {
     try {
       const response = await fetch(`/presets/${file}`);
@@ -201,8 +207,8 @@ async function loadBundledPresetFiles(files: readonly string[]): Promise<Bundled
   return presets;
 }
 
-export async function loadPresetsFromFolder(): Promise<BundledSavedPreset[]> {
-  const presets: BundledSavedPreset[] = [];
+export async function loadPresetsFromFolder(): Promise<DecodedBundle[]> {
+  const presets: DecodedBundle[] = [];
   try {
     const manifestResponse = await fetch('/presets/manifest.json');
     if (!manifestResponse.ok) {

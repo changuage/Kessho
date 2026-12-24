@@ -1,0 +1,229 @@
+/* Synth Overview: one compact row per slot, separated by hairlines; no nested boxes or side bars. */
+
+.sov {
+  display: grid;
+  gap: 0;
+}
+
+.sov-row {
+  display: grid;
+  gap: var(--k-sp-3);
+  padding: var(--k-sp-4) 0;
+  border-top: 1px solid var(--k-border);
+  min-width: 0;
+}
+
+.sov-row.off .sov-name,
+.sov-row.dim {
+  opacity: 0.55;
+}
+
+.sov-head,
+.sov-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--k-sp-3);
+  min-width: 0;
+}
+
+.sov-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--k-hit-min);
+  padding: 0 var(--k-sp-3);
+  border: 0;
+  background: transparent;
+  color: var(--sc, var(--k-text));
+  font: inherit;
+  font-size: var(--k-fs-5);
+  font-weight: var(--k-fw-semi);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sov-btn,
+.sov-select {
+  min-height: var(--k-hit-min);
+  padding: 0 var(--k-sp-4);
+  border: 1px solid var(--k-border);
+  border-radius: var(--k-radius-control);
+  background: var(--k-control);
+  color: var(--k-text-soft);
+  font: inherit;
+  font-size: var(--k-fs-4);
+  font-weight: var(--k-fw-medium);
+}
+
+.sov-select {
+  max-width: 100%;
+  padding: 0 var(--k-sp-3);
+}
+
+.sov-btn {
+  cursor: pointer;
+}
+
+.sov-btn:hover:not(:disabled),
+.sov-name:hover {
+  background: var(--k-control-hover);
+  color: var(--k-text);
+}
+
+.sov-btn[aria-pressed="true"] {
+  border-color: var(--k-on-border);
+  background: var(--k-on-bg);
+  color: var(--k-on-text);
+  font-weight: var(--k-fw-bold);
+}
+
+.sov-btn:disabled,
+.sov-select:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.sov-btn:focus-visible,
+.sov-name:focus-visible,
+.sov-select:focus-visible,
+.sov-step:focus-visible {
+  outline: 2px solid var(--k-ring-color);
+  outline-offset: 1px;
+}
+
+.sov-sound {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--k-sp-2);
+}
+
+.sov-extra {
+  color: var(--k-text-soft);
+  font-size: var(--k-fs-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.sov-play {
+  display: grid;
+  gap: var(--k-sp-3);
+  min-width: 0;
+}
+
+/* Up to 16 toggles per line; longer patterns wrap rather than shrink. */
+.sov-steps {
+  display: grid;
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+  gap: 2px;
+}
+
+.sov-step {
+  min-width: 0;
+  min-height: var(--k-hit-min);
+  font-size: var(--k-fs-1);
+  color: var(--k-text);
+  padding: 0;
+  border: 1px solid var(--k-border);
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.sov-step[aria-pressed="true"] {
+  border-color: var(--sc, var(--k-on-border));
+  background: color-mix(in srgb, var(--sc, var(--k-sage)) 70%, transparent);
+}
+
+.sov-step.playing {
+  outline: 1px solid var(--k-text);
+  outline-offset: -1px;
+}
+
+.sov-macro {
+  min-width: 0;
+}
+
+@media (pointer: coarse), (max-width: 680px) {
+  .sov .sov-row :is(.sov-btn, .sov-select, .sov-name) {
+    min-width: var(--k-hit-touch);
+    min-height: var(--k-hit-touch);
+  }
+  .sov .sov-row select.sov-select { height: var(--k-hit-touch); }
+
+  .sov-steps { grid-template-columns: repeat(auto-fit, minmax(var(--k-hit-touch), 1fr)); }
+  .sov-step {
+    min-height: var(--k-hit-touch);
+  }
+}
+
+.sov-recent {
+  min-height: 20px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--k-fs-2);
+  color: var(--k-text-soft);
+}
+
+.sov-recent span {
+  display: grid;
+  place-items: center;
+  border-bottom: 2px solid color-mix(in srgb, var(--sc) 45%, transparent);
+}
+
+.sov-recent span:last-child {
+  color: var(--k-text);
+  border-color: var(--sc);
+}
+
+/* Keep the six synth parts and their chain visible together. A compact
+   row opens its sound, player and Brain controls in place. */
+.sov-row:not([data-layout="kit"]) {
+  gap: 5px;
+  padding: 6px 0;
+}
+.sov-row[data-layout="wide"] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.sov-row[data-layout="wide"] :is(.sov-play, .sov-print) { grid-column: 1 / -1; }
+.sov-row[data-layout="compact"] .sov-head {
+  flex-wrap: nowrap;
+  gap: 3px;
+}
+.sov-row[data-layout="compact"] .sov-head :is(.sov-btn, .sov-select, .sov-name) {
+  padding-inline: 3px;
+  flex-shrink: 0;
+}
+.sov-row[data-layout="compact"] .sov-name { flex: 0 0 45px; }
+.sov-row[data-layout="compact"] .sov-variation { width: 44px; }
+.sov-row[data-layout="compact"] .sov-head .sov-summary {
+  flex: 1 1 0;
+  overflow: hidden;
+  text-align: left;
+}
+.sov-summary span {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.sov-summary span + span { font-size: var(--k-fs-3); color: var(--sc); }
+.sov-summary[aria-expanded=true] { border-color: var(--sc); }
+.sov-row:not([data-layout="kit"]) .sov-steps {
+  display: flex;
+  gap: 2px;
+}
+.sov-row:not([data-layout="kit"]) .sov-step { flex: 1 1 0; }
+.sov-steps .sov-select { width: 76px; }
+.sov-play:has(.sov-recent) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+}
+.sov-row[data-layout="compact"] .sov-recent {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}

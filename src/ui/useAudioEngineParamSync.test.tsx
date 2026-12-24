@@ -3,8 +3,11 @@ import test from 'node:test';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { loadProductEngine } from '../audio/product/ProductEngineProxy';
+import { loadProductEngine, productEngine } from '../audio/product/ProductEngineProxy';
+import { resetProductControlStateForProductEngine } from '../product-control';
 import type { ProductResolvedStateCommit, ProductSnapshotPatchReason } from '../audio/product/ProductEngineTypes';
+import { DEFAULT_GROOVE } from '../audio/groove';
+import { kitAt, updateKit } from './drums/drumKits';
 import { DEFAULT_STATE, type SliderState } from './state';
 import { useAudioEngineParamSync, type AudioEngineParamUpdateOptions } from './useAudioEngineParamSync';
 
@@ -165,7 +168,58 @@ test('audio scheduler flushes current morph targets and drops stale timer values
     assert.notEqual(mixed.applyMode, 'event', 'mixed Freeze/morph patch must apply all parameters');
     assert.equal(mixed.patch.nature1FilterCutoff, 900);
     assert.equal(mixed.patch.spectralFreezeTone, 0.5);
+    const wet: SliderState = {
+      ...armed,
+      granularEnabled: true,
+      granularDelayEnabled: true,
+      reverbEnabled: true,
+      fxRoutingGraph: {
+        version: 1,
+        edges: [{ from: 'granular', to: 'delayB', amount: 0.76 }, { from: 'delayB', to: 'reverb', amount: 0.62 }],
+      },
+    };
+    await getSchedule()(wet, { immediate: true, reason: 'preset-load' });
+    resetProductControlStateForProductEngine(productEngine, DEFAULT_STATE);
+    const next = { ...wet, granularLevel: 0.7 };
+    await getSchedule()(next, { immediate: true, reason: 'journey-morph-change' });
+    const transition = resolvedCommits[resolvedCommits.length - 1]!;
+    assert.equal(transition.reason, 'journey-morph-change');
+    assert.equal(transition.patch.granularEnabled, true, 'unchanged authored FX must not inherit stale off switches');
+    assert.equal(transition.patch.granularDelayEnabled, true);
+    assert.deepEqual(transition.patch.fxRoutingGraph, wet.fxRoutingGraph);
+    assert.notEqual(transition.applyMode, 'full-snapshot', 'Journey must retain the existing change-based path');
+
+    const stoppedDrums = { ...next, drumEuclidMasterEnabled: false, drumEuclid6Enabled: true };
+    await getSchedule()(stoppedDrums, { immediate: true, reason: 'preset-load' });
+    const groove = updateKit(stoppedDrums.drumKits, 5, kit => ({ ...kit, mode: 'groove', groove: DEFAULT_GROOVE }));
+    const triplet = updateKit(groove, 5, kit => ({ ...kit, groove: { ...DEFAULT_GROOVE, rate: 12 } }));
+    const beforeKitEdits = resolvedCommits.length;
+    void getSchedule()({ ...stoppedDrums, drumKits: groove });
+    void getSchedule()({ ...stoppedDrums, drumKits: triplet });
+    assert.equal(timers.size, 1, 'Kit edits still coalesce');
+    await advanceTimers();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(resolvedCommits.length, beforeKitEdits + 1, 'coalesced kit edits must reach the resolved control owner');
+    const kitEdit = resolvedCommits[resolvedCommits.length - 1]!;
+    assert.deepEqual(Object.keys(kitEdit.patch), ['drumKits'], 'coalesced edits never reassert unrelated audio state');
+    assert.equal(kitEdit.triggerCritical, false);
+    assert.equal(kitAt(kitEdit.patch.drumKits as SliderState['drumKits'], 5).groove?.rate, 12);
+    await getSchedule()({ ...stoppedDrums, drumKits: triplet, drumEuclidMasterEnabled: true });
+    const start = resolvedCommits[resolvedCommits.length - 1]!;
+    assert.equal(start.patch.drumEuclidMasterEnabled, true);
+    assert.deepEqual(start.patch.drumKits, triplet, 'starting drums must not clear the coalesced kit program');
+
+    const steps = updateKit(triplet, 5, kit => ({ ...kit, mode: undefined }));
+    // Starting before the coalescing timer fires must carry the latest kit too.
+    const preset = { ...stoppedDrums, drumKits: triplet };
+    await getSchedule()(preset, { immediate: true, reason: 'preset-load' });
+    void getSchedule()({ ...preset, drumKits: steps });
+    await getSchedule()({ ...preset, drumKits: steps, drumEuclidMasterEnabled: true });
+    await advanceTimers();
+    assert.equal(timers.size, 0);
+    assert.deepEqual(resolvedCommits[resolvedCommits.length - 1]!.patch.drumKits, steps, 'return to Steps survives an immediate start');
   } finally {
+    resetProductControlStateForProductEngine(productEngine);
     if (root) await act(async () => root!.unmount());
     for (const [name, descriptor] of originalMethods) {
       if (descriptor) Object.defineProperty(engine, name, descriptor);

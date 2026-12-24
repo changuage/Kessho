@@ -12,6 +12,7 @@ import {
 import { applyCoreProductManualSynthDice, createCoreProductManualSynthDiceState } from './product/host/CoreProductManualSynthDiceBridge';
 import { reconcileCoreProductSequencerUiState } from './product/host/CoreProductSequencerUiAdapter';
 import { CoreProductSequencerEvolveRuntimeBridge } from './product/host/CoreProductSequencerEvolveRuntimeBridge';
+import { createCoreProductSequencerHomeStore } from './CoreProductHostSequencerHome';
 import { CORE_PRODUCT_DICE_FLAGS, CORE_PRODUCT_EVOLVE_FLAGS, CORE_PRODUCT_SEQUENCER_IDS, CORE_PRODUCT_STEP_VALUE_FIELDS, CORE_PRODUCT_SUBLANE_DIRECTIONS, encodeCoreProductSequencerEvolveTension, type CoreProductEvent } from './coreProductEvents';
 import type { CoreProductTelemetrySnapshot } from './coreProductTelemetry';
 import { KESSHO_PRODUCT_EVENT_IDS } from './generated/kesshoProductEvents';
@@ -177,7 +178,24 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
 
   bridge.tick(telemetry(1, 1));
   bridge.tick(telemetry(0, 0));
-  assert.equal(posted.length, 24, 'visible telemetry changes should only synchronize the remaining seven lane configs, not drive evolve cadence');
+  for (const target of [CORE_PRODUCT_SEQUENCER_IDS.synth, CORE_PRODUCT_SEQUENCER_IDS.drum]) {
+    const configs = posted.filter(event => event.targetId === target && event.paramId === KESSHO_PRODUCT_PARAM_IDS.SequencerEvolveRuntimeConfig);
+    assert.deepEqual(configs.map(event => event.index), [0, 1, 2, 3, 4, 5], 'each part should synchronize exactly once');
+  }
+  assert.equal(posted.length, 36, 'each of twelve lanes needs two seed halves and one config, independent of telemetry ticks');
+}
+
+{
+  const homes = createCoreProductSequencerHomeStore();
+  homes.armManualDice('synth', 5);
+  assert.equal(homes.awaitingManualDice('synth', 5), true);
+  homes.markManualDiceReady('synth', 5);
+  assert.equal(homes.awaitingManualDice('synth', 5), false,
+    'later step updates must not replay the dice swing after the receipt');
+  homes.moveSynthParts([0, 1, 2, 3, 5, 4]);
+  assert.equal(homes.consumeManualDiceIfReady('synth', 5), false);
+  assert.equal(homes.consumeManualDiceIfReady('synth', 4), true);
+  assert.equal(homes.consumeManualDiceIfReady('synth', 4), false);
 }
 
 {

@@ -25,11 +25,14 @@ struct ProductJourneyScheduleEntry {
   uint8_t from_node_index = 0u;
   uint8_t to_node_index = 0u;
   uint32_t flags = 0u;
+  int32_t arrival_root = -1;
+  uint32_t arrival_drift = 0u;
   bool hold_set = false;
   bool morph_set = false;
 };
 
 struct ProductJourneyTransitionProgram {
+  uint32_t progression_pair = 0u;
   ProductSceneEntry entries[kProductSceneMaxEntries]{};
   ProductSceneCommand commands[kProductSceneMaxCommands]{};
   uint32_t entry_count = 0u;
@@ -40,6 +43,8 @@ struct ProductJourneyTransitionProgram {
 };
 
 struct ProductJourneyScheduleBuffer {
+  // One prepared progression per node, shared by every edge touching it.
+  SceneProgressionSlot progressions[5]{};
   ProductJourneyScheduleEntry entries[kProductJourneyMaxEntries]{};
   ProductJourneyTransitionProgram programs[kProductJourneyMaxPrograms]{};
   uint32_t entry_count = 0u;
@@ -60,6 +65,10 @@ struct ProductJourneyScheduleRuntimeState {
   uint32_t transition_count = 0u;
   uint64_t phase_start_frame = 0u;
   uint64_t phase_end_frame = 0u;
+  bool paused = false;
+  uint64_t paused_frame = 0u;
+  int32_t departure_root = 0;
+  float departure_position = 0.0f;
   float scene_position = 0.0f;
   float previous_scene_position = 0.0f;
   ProductJourneyPhase phase = ProductJourneyPhase::Off;

@@ -251,6 +251,11 @@ export const behaviorEvidenceByAppVisibleGroup = {
     reason: 'Master range controls must apply before limiter/saturation and report master telemetry.',
     evidence: ['core:product:fx-depth', 'ProductFxRoutingTests.cpp#requireProductParamSampleHoldRangeChangesMaster'],
   },
+  'music.sequencer|harmony-timing': {
+    owner: 'Product Core Harmony clock',
+    reason: 'Changes to chord rate and phrase timing must reach the native clock together and follow the selected apply policy.',
+    evidence: ['core:product:harmony', 'ProductHarmonyTests.cpp#requireLiveHarmonyTiming', 'core:product:snapshot-regression'],
+  },
   'music.sequencer|arrangement-snapshot': {
     owner: 'Product Core arrangement owner',
     reason: 'Arrangement controls must enter snapshot-owned Product Core sample-frame scheduling and materialize as generated musical events.',
@@ -515,7 +520,7 @@ export const productDeferredClassifications = [
     reason:
       'Product host arrangement scheduling feeds Product Core manual/source events today; these policy and UI-state controls need native Product scheduler ownership before they become generated Product params.',
     patterns: [
-      /^(cofCurrentStep|harmonySyncPolicy)$/,
+      /^cofCurrentStep$/,
       /^(lead|drum|pad|reverb|granular|synthEuclid)Tension(Mode|Value)$/,
       /^drumTension(Mode|Value)$/,
     ],
@@ -662,7 +667,6 @@ export const EXPECTED_DEFERRED_KEYS_BY_CLASSIFICATION = {
     'cofCurrentStep',
     'drumTensionMode',
     'drumTensionValue',
-    'harmonySyncPolicy',
     'padTensionMode',
     'padTensionValue',
     'synthEuclidTensionMode',

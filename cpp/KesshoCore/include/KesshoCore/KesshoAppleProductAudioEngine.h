@@ -17,11 +17,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)loadSnapshotData:(NSData*)data;
 - (BOOL)enqueueEventsData:(NSData*)data;
 - (NSData* _Nullable)copyCaptureClockData;
-- (NSDictionary<NSString*, NSNumber*>*)setSynthSequenceVariationBankData:(NSData*)data
-                                                                  laneIndex:(uint32_t)laneIndex;
+- (NSDictionary<NSString*, NSNumber*>*)setSequenceVariationBankData:(NSData*)data
+                                                              sequencerId:(uint32_t)sequencerId
+                                                                laneIndex:(uint32_t)laneIndex;
 - (BOOL)selectSynthSequenceVariation:(uint32_t)variationIndex
                             laneIndex:(uint32_t)laneIndex;
-- (NSData* _Nullable)copySynthSequenceVariationRuntimeDataForLane:(uint32_t)laneIndex;
+- (NSData* _Nullable)copySequenceVariationRuntimeDataForLane:(uint32_t)laneIndex sequencerId:(uint32_t)sequencerId;
 - (BOOL)setRecordedCaptureEnabled:(BOOL)enabled
                  sourceLaneIndex:(uint32_t)sourceLaneIndex
                  targetLaneIndex:(uint32_t)targetLaneIndex

@@ -12,8 +12,11 @@ export type WalkerTriggerMode = 'gestureHold' | 'stepGrid' | 'autoClock';
 export const WALKER_TRIGGER_MODES: readonly WalkerTriggerMode[] = ['gestureHold', 'stepGrid', 'autoClock'];
 export const WALK_RATES: readonly WalkRate[] = ['off', '1/1', '1/2', '1/4', '1/8', '1/16', '1/32'];
 export const WALK_FEELS: readonly WalkFeel[] = ['straight', 'dotted', 'triplet'];
-/** Auto clock with no rate would never move, so choosing Auto starts here. */
+/** Auto rate used when Auto clock is chosen with no rate. */
 export const DEFAULT_WALKER_AUTO_RATE: WalkRate = '1/8';
+/** Overview's Movement macro: how many scale degrees each move of the gesture pattern travels. */
+export const WALKER_MOVEMENT_MIN = 1;
+export const WALKER_MOVEMENT_MAX = 4;
 
 /** `playMode` survives only as the native field derived from the trigger mode. */
 export function walkerPlayModeForTrigger(triggerMode: WalkerTriggerMode): WalkerPlayMode {
@@ -81,6 +84,12 @@ export interface AnchorWalkerConfig {
   pitchWheelWalk: boolean;
   gesturePattern: number[];
   gesturePatternLength: number;
+  /**
+   * Multiplies each move of the gesture pattern when it reaches the engine, so
+   * the authored pattern keeps its shape. Grid and Auto walk the pattern; Hold
+   * walks by the gesture played.
+   */
+  movementStride: number;
   activePadDelta: number;
   layerPreset: string;
   layerTuning: WalkerLayerTuning;
@@ -265,6 +274,7 @@ export function createDefaultAnchorWalkerConfig(slotIndex = 0): AnchorWalkerConf
     pitchWheelWalk: false,
     gesturePattern: [1, -1, 2, -1],
     gesturePatternLength: 4,
+    movementStride: WALKER_MOVEMENT_MIN,
     activePadDelta: 0,
     layerPreset: 'solo',
     layerTuning: 'diatonicOffset',
@@ -347,6 +357,7 @@ export function normalizeAnchorWalkerConfig(value: unknown, slotIndex = 0): Anch
     pitchWheelWalk: false,
     gesturePattern: normalizeGesturePattern(record.gesturePattern, fallback.gesturePattern),
     gesturePatternLength: clamp(Math.round(finiteNumber(record.gesturePatternLength, fallback.gesturePatternLength)), 1, 16),
+    movementStride: clamp(Math.round(finiteNumber(record.movementStride, fallback.movementStride)), WALKER_MOVEMENT_MIN, WALKER_MOVEMENT_MAX),
     activePadDelta: clamp(Math.round(finiteNumber(record.activePadDelta, fallback.activePadDelta)), -7, 7),
     layerPreset: typeof record.layerPreset === 'string' ? record.layerPreset : fallback.layerPreset,
     layerTuning: enumValue(record.layerTuning, ['rawTranspose', 'snapAfterTranspose', 'diatonicOffset'] as const, fallback.layerTuning),

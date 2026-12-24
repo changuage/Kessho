@@ -18,7 +18,8 @@ typedef enum KesshoProductGeneratedSequencerCaptureMode {
   // Random lane modes (ProductArrangementSequencer.cpp): the lane index is the
   // source lane, and the mode says whether the lane plays chords or notes.
   KESSHO_PRODUCT_GENERATED_SEQUENCER_CAPTURE_MODE_RANDOM_CHORDS = 3u,
-  KESSHO_PRODUCT_GENERATED_SEQUENCER_CAPTURE_MODE_RANDOM_NOTES = 4u
+  KESSHO_PRODUCT_GENERATED_SEQUENCER_CAPTURE_MODE_RANDOM_NOTES = 4u,
+  KESSHO_PRODUCT_GENERATED_SEQUENCER_CAPTURE_MODE_GROOVE = 5u
 } KesshoProductGeneratedSequencerCaptureMode;
 
 typedef struct KesshoProductGeneratedSequencerCaptureEvent {
@@ -81,6 +82,12 @@ inline bool shouldCaptureGeneratedSequencerEvent(
 template <size_t Capacity>
 class GeneratedSequencerCaptureRing {
 public:
+  uint32_t writable() const noexcept {
+    const uint32_t write = write_index_.load(std::memory_order_relaxed);
+    const uint32_t read = read_index_.load(std::memory_order_acquire);
+    return (read + Capacity - 1u - write) % Capacity;
+  }
+
   bool push(const KesshoProductGeneratedSequencerCaptureEvent& event) noexcept {
     const uint32_t write = write_index_.load(std::memory_order_relaxed);
     const uint32_t next = (write + 1u) % static_cast<uint32_t>(Capacity);

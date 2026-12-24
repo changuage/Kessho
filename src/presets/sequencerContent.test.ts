@@ -185,6 +185,8 @@ assert.deepStrictEqual(
     synthEuclid1Steps: 8,
     synthEuclid1Source: 'pad2',
     synthEuclid1ResumeQuantization: 'immediate',
+    synthEuclid1ClockSource: 'localBeat',
+    drumEuclid6JoinPolicy: 'grid',
     synthEuclid1NoteMin: 48,
     synthEuclid1NoteMax: 72,
     drumEuclid1Hits: 4,
@@ -194,6 +196,8 @@ assert.deepStrictEqual(
   {
     synthEuclid1Source: 'pad2',
     synthEuclid1ResumeQuantization: 'immediate',
+    synthEuclid1ClockSource: 'localBeat',
+    drumEuclid6JoinPolicy: 'grid',
     synthEuclid1NoteMin: 48,
     synthEuclid1NoteMax: 72,
     drumEuclid1ResumeQuantization: 'nextBar',

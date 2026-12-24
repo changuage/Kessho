@@ -9,7 +9,7 @@ const colors = {
   ending: 'rgba(220, 235, 255, 0.7)',
 };
 
-export function JourneyStatusPill({ state, config, morphPosition }: { state: JourneyState; config: JourneyConfig; morphPosition: number }) {
+export function JourneyStatusPill({ state, config, morphPosition, paused, onTogglePause }: { state: JourneyState; config: JourneyConfig; morphPosition: number; paused?: boolean; onTogglePause?: () => void }) {
   const current = config.nodes.find((node) => node.id === state.currentNodeId);
   const next = config.nodes.find((node) => node.id === state.nextNodeId);
   const morphing = state.phase === 'morphing' && next;
@@ -33,6 +33,10 @@ export function JourneyStatusPill({ state, config, morphPosition }: { state: Jou
       <span style={{ width: 40, height: 3, borderRadius: 2, overflow: 'hidden', background: 'rgba(255,255,255,0.15)' }}>
         <span style={{ display: 'block', width: `${Math.max(0, Math.min(1, progress)) * 100}%`, height: '100%', background: color }} />
       </span>
+      {onTogglePause && !ending && <button type="button" aria-label={paused ? 'Resume Journey' : 'Pause Journey'}
+        onClick={onTogglePause} style={{ pointerEvents: 'auto', border: 0, background: 'transparent', color: colors.morphing, padding: '4px', font: 'inherit', cursor: 'pointer' }}>
+        {paused ? 'Resume' : 'Pause'}
+      </button>}
       {morphing && <span style={{ fontSize: 9, color: colors.muted }}>{Math.round(morphPosition)}%</span>}
     </div>
   );

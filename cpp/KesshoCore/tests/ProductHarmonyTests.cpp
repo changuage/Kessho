@@ -52,22 +52,6 @@ void requireScaleIntervals(uint32_t scale_id, std::initializer_list<int> expecte
   }
 }
 
-void requireSemanticVoicing(
-    const HarmonyState& harmony,
-    const HarmonyIntentRecipe& recipe,
-    float root_midi,
-    std::initializer_list<float> expected,
-    const char* message) {
-  float output[8]{};
-  const uint32_t count = buildSemanticHarmonyVoicing(harmony, recipe, root_midi, output);
-  require(count == expected.size(), message);
-  uint32_t index = 0u;
-  for (const float note : expected) {
-    requireNear(output[index], note, 0.001f, message);
-    ++index;
-  }
-}
-
 KesshoProductSnapshotV2 makeSnapshot(float root_midi, uint32_t scale_id, float tension, uint32_t seed) {
   KesshoProductSnapshotV2 snapshot{};
   snapshot.version = KESSHO_PRODUCT_SNAPSHOT_VERSION;
@@ -686,6 +670,104 @@ __attribute__((noinline)) void requireArrangementScheduling() {
 
 }
 
+// Assignments must change generated notes without a JS telemetry round trip.
+void requireLiveHarmonyTiming() {
+  auto snapshot = std::make_unique<KesshoProductSnapshotV2>(makeSnapshot(60.0f, 1u, 0.4f, 55u));
+  snapshot->harmony.phrase_length_seconds = 4.0f;
+  snapshot->harmony.progression_phrase_seconds = 4.0f;
+  snapshot->harmony.chord_interval_seconds = 2.0f;
+  auto* engine = kessho_product_create(48000.0, 128u, 0u);
+  require(engine && kessho_product_load_snapshot_v2(engine, snapshot.get(), sizeof(*snapshot)) == KESSHO_PRODUCT_OK,
+      "live timing snapshot failed");
+  auto& h = engine->harmony;
+  KesshoProductEvent timing{};
+  timing.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_HARMONY_TIMING;
+  timing.value = timing.value3 = 8.0f;
+  timing.value2 = 1.0f;
+  timing.flags = KESSHO_PRODUCT_TIMING_APPLY_NEXT_PHRASE;
+  require(engine->validateEvent(timing) == KESSHO_PRODUCT_OK, "live timing event rejected");
+  engine->applyControlEvent(timing);
+  engine->transport.sample_frame = 96000u;
+  engine->advanceHarmonyClock();
+  require(h.chord_interval_seconds == 2.0f && h.next_harmony_frame == 192000u &&
+      h.pending_phrase_seconds == 8.0f, "preview or mid-phrase tick consumed staged timing");
+  timing.value2 = 0.5f;
+  timing.value = timing.value3 = 2.0f;
+  engine->applyControlEvent(timing);
+  engine->transport.sample_frame = 192000u;
+  engine->advanceHarmonyClock();
+  require(h.phrase_length_seconds == 2.0f && h.progression_phrase_seconds == 2.0f &&
+      h.next_harmony_frame == 216000u && h.chord_sub_tick == 1u && !h.pending_phrase_seconds,
+      "latest interval must take over at the old phrase boundary");
+  engine->transport.sample_frame = 204000u;
+  timing.flags = 0u;
+  timing.value = timing.value3 = 4.0f;
+  timing.value2 = 1.0f;
+  engine->applyControlEvent(timing);
+  require(h.next_harmony_frame == 228000u && h.chord_sub_tick == 1u,
+      "live tempo change must preserve the elapsed fraction of the phrase");
+  timing.flags = KESSHO_PRODUCT_HARMONY_TIMING_RESTART_NOW;
+  const auto phrases = h.next_phrase_index;
+  engine->applyControlEvent(timing);
+  engine->advanceHarmonyClock();
+  engine->advanceHarmonyClock();
+  require(h.next_phrase_index == phrases + 1u && h.next_harmony_frame == 252000u,
+      "restart must produce one new downbeat, without duplicate ticks");
+  timing.value2 = 0.0f;
+  require(engine->validateEvent(timing) == KESSHO_PRODUCT_ERROR_INVALID_EVENT,
+      "a zero interval must never arm the Harmony clock");
+  kessho_product_destroy(engine);
+}
+
+void requireRandomModulationAtPhraseBoundaries() {
+  auto snapshot = std::make_unique<KesshoProductSnapshotV2>(makeSnapshot(60.0f, 1u, 0.4f, 808u));
+  snapshot->synth_euclid.lane_count = 0u;
+  snapshot->harmony.phrase_length_seconds = 0.25f;
+  snapshot->harmony.chord_interval_seconds = 0.25f;
+  setRandomChordsLane(*snapshot, 4u, KESSHO_PRODUCT_SOURCE_PAD1, 3u, 31u, 0.125f);
+  setRandomNotesLane(*snapshot, 5u, KESSHO_PRODUCT_SOURCE_LEAD1, 32u, 0.25f, 0.5f, 0, 0.4f);
+  auto* engine = kessho_product_create(48000.0, 128u, 0u);
+  require(engine && kessho_product_load_snapshot_v2(engine, snapshot.get(), sizeof(*snapshot)) == KESSHO_PRODUCT_OK,
+      "modulated Random snapshot load failed");
+  const auto set_range = [&](uint32_t lane, uint32_t param, float value, bool active = true) {
+    KesshoProductEvent event{};
+    event.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_MODULATION_RANGE;
+    event.index = param + lane * 10000u;
+    event.param_id = param;
+    event.target_id = kRandomSlotRangeTargetBase + lane;
+    event.value = event.value2 = event.value4 = value;
+    event.value3 = static_cast<float>(KESSHO_PRODUCT_MODULATION_RANGE_RANDOM_WALK);
+    event.flags = active ? KESSHO_PRODUCT_MODULATION_RANGE_ACTIVE : 0u;
+    require(engine->validateEvent(event) == KESSHO_PRODUCT_OK, "per-part modulation event rejected");
+    engine->applyModulationRangeEvent(event);
+    require(engine->telemetry.last_error_code == KESSHO_PRODUCT_OK, "per-part range apply failed");
+  };
+  set_range(4u, KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_WAVE_SPREAD_ID, 0.75f);
+  set_range(4u, KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_OCTAVE_ID, -2.0f);
+  set_range(5u, KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_DENSITY_ID, 6.0f);
+  set_range(5u, KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_NOTES_OCTAVE_ID, 2.0f);
+  set_range(5u, KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_OCTAVE_RANGE_ID, 1.0f);
+  const auto& chord = engine->synth_lanes[4].random;
+  require(chord.wave_spread == 0.125f, "a live range must not rewrite a sounding chord");
+  SequencerBuffer notes{};
+  engine->generateRandomLaneEvents(5u, 12000u, notes);
+  require(notes.count >= 18u && notes.count <= 20u, "modulated density must affect the generated phrase");
+  for (uint32_t i = 0u; i < notes.count; ++i) {
+    require(notes.events[i].midi_note >= 88.0f && notes.events[i].midi_note <= 100.0f,
+        "modulated register and range must bound all generated notes");
+  }
+  require(engine->synth_lanes[5].random.density == 0.5f, "range overwrote saved density");
+  set_range(5u, KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_DENSITY_ID, 0.0f, false);
+  engine->transport.sample_frame += 12000u;
+  engine->advanceHarmonyClock();
+  require(chord.wave_spread == 0.75f && chord.octave == -2, "chord did not sample its own ranges");
+  SequencerBuffer unassigned{};
+  engine->generateRandomLaneEvents(5u, 12000u, unassigned);
+  require(unassigned.count >= 2u && unassigned.count <= 4u, "cleared density must revert on the next phrase");
+  require(chord.wave_spread == 0.75f, "clearing density affected the other part");
+  kessho_product_destroy(engine);
+}
+
 // ---- Acceptance 4: per-slot Random streams -------------------------------
 
 struct LaneNote {
@@ -715,6 +797,10 @@ std::vector<LaneNote> renderLaneNotes(const KesshoProductSnapshotV2& snapshot, u
     for (int32_t index = 0; index < count; ++index) {
       const KesshoSequencerEvent& e = events[index];
       if (e.lane_id != 0xfffeu || e.source_id != source_id) continue;
+      const uint32_t part = (e.flags >> kessho::product::internal::kRandomEventPartShift) & 0xffu;
+      require(part > 0u && part <= snapshot.synth_euclid.lane_count &&
+              snapshot.synth_euclid.lanes[part - 1u].target_source_id == source_id,
+          "a Random note must identify its current slot independently of its sound");
       notes.push_back({start + e.sample_offset, e.midi_note, e.velocity, e.hold_seconds});
     }
   }
@@ -977,6 +1063,8 @@ void requireProgressionChordEvents() {
   require(engine->harmony.note_pool_count == 3u && engine->harmony.note_pool_midi[0] == 55.0f &&
       engine->harmony.note_pool_midi[1] == 59.0f && engine->harmony.note_pool_midi[2] == 62.0f,
       "a Fixed chord event must become the note pool exactly");
+  engine->harmony.setEffectiveRoot(67.0f);
+  require(poolPitchClassMask(*engine) == mask({7u, 11u, 2u}), "a Journey route must preserve Fixed pitches");
   kessho_product_destroy(engine);
 
   // (b) A Follow chord is derived from the key: degree 1 is D-F-A in C major
@@ -986,6 +1074,12 @@ void requireProgressionChordEvents() {
   engine = runChordEvent(0u, follow, {}, {60.0f, 64.0f, 67.0f});
   require(poolPitchClassMask(*engine) == mask({2u, 5u, 9u}), "Follow degree 1 in C major must be D-F-A");
   require(engine->harmony.current_degree == 1, "Follow chord event must set the current degree");
+  const float starting_note = engine->harmony.note_pool_midi[0];
+  for (int step = 1; step <= 12; ++step) {
+    engine->harmony.setEffectiveRoot(static_cast<float>(60 + (step * 7) % 12));
+    if (step == 1) require(poolPitchClassMask(*engine) == mask({9u, 0u, 4u}), "Follow lost the route key");
+  }
+  requireNear(engine->harmony.note_pool_midi[0], starting_note, 0.01f, "circle route changed the register");
   kessho_product_destroy(engine);
   engine = runChordEvent(2u, follow, {}, {62.0f, 66.0f, 69.0f});
   require(poolPitchClassMask(*engine) == mask({4u, 7u, 11u}), "Follow degree 1 must move with the key");
@@ -1016,85 +1110,6 @@ void requireProgressionChordEvents() {
   engine = runChordEvent(0u, fixed, {std::nanf(""), 64.0f}, {60.0f, 64.0f, 67.0f});
   require(engine->harmony.canonical_progression_source[0] == 0u, "non-finite chord note must decode as an auto event");
   kessho_product_destroy(engine);
-}
-
-void requireSemanticRecipeTableParity() {
-  HarmonyState harmony{};
-  harmony.cached_scale_degree_count = 7u;
-  const uint32_t major_scale[7] = {0u, 2u, 4u, 5u, 7u, 9u, 11u};
-  std::copy(std::begin(major_scale), std::end(major_scale), harmony.cached_scale_degree_map);
-  harmony.tension = 0.3f;
-
-  struct QualityCase {
-    uint32_t quality;
-    std::initializer_list<float> expected;
-  };
-  const QualityCase cases[] = {
-      {0u, {60.0f, 64.0f, 67.0f, 72.0f}},
-      {1u, {60.0f, 63.0f, 66.0f}},
-      {2u, {60.0f, 63.0f, 67.0f}},
-      {3u, {60.0f, 64.0f, 67.0f}},
-      {4u, {60.0f, 65.0f, 67.0f}},
-      {5u, {60.0f, 64.0f, 67.0f, 71.0f}},
-      {6u, {60.0f, 63.0f, 67.0f, 70.0f}},
-      {7u, {60.0f, 64.0f, 67.0f, 70.0f}},
-      {8u, {60.0f, 64.0f, 67.0f, 74.0f}},
-      {9u, {60.0f, 64.0f, 67.0f, 69.0f}},
-      {10u, {60.0f, 64.0f, 67.0f, 69.0f, 74.0f}},
-      {11u, {60.0f, 64.0f, 67.0f, 70.0f, 74.0f}},
-      {12u, {60.0f, 65.0f, 70.0f, 75.0f}},
-      {13u, {60.0f, 61.0f, 62.0f, 64.0f}},
-      {14u, {60.0f, 64.0f, 67.0f}},
-  };
-  for (const auto& entry : cases) {
-    HarmonyIntentRecipe recipe{};
-    recipe.present = 1u;
-    recipe.quality = entry.quality;
-    requireSemanticVoicing(harmony, recipe, 60.0f, entry.expected, "semantic quality table mismatch");
-  }
-
-  HarmonyIntentRecipe altered{};
-  altered.present = 1u;
-  altered.quality = 3u;
-  altered.extension_mask = (1u << 3u) | (1u << 4u);
-  altered.alteration_mask = (1u << 0u) | (1u << 4u);
-  requireSemanticVoicing(
-      harmony,
-      altered,
-      60.0f,
-      {60.0f, 64.0f, 66.0f, 74.0f, 78.0f},
-      "semantic extension and alteration mismatch");
-
-  HarmonyIntentRecipe inverted{};
-  inverted.present = 1u;
-  inverted.quality = 3u;
-  inverted.inversion = -1;
-  requireSemanticVoicing(harmony, inverted, 60.0f, {55.0f, 60.0f, 64.0f}, "semantic negative inversion mismatch");
-
-  HarmonyIntentRecipe captured_bass{};
-  captured_bass.present = 1u;
-  captured_bass.quality = 5u;
-  captured_bass.bass_mode = 3u;
-  captured_bass.bass_note = 47.0f;
-  requireSemanticVoicing(
-      harmony,
-      captured_bass,
-      62.0f,
-      {47.0f, 62.0f, 66.0f, 69.0f, 73.0f},
-      "semantic captured bass mismatch");
-
-  harmony.cached_scale_degree_count = 5u;
-  const uint32_t pentatonic_scale[5] = {0u, 2u, 4u, 7u, 9u};
-  std::copy(std::begin(pentatonic_scale), std::end(pentatonic_scale), harmony.cached_scale_degree_map);
-  HarmonyIntentRecipe automatic{};
-  automatic.present = 1u;
-  automatic.quality = 0u;
-  requireSemanticVoicing(
-      harmony,
-      automatic,
-      60.0f,
-      {60.0f, 64.0f, 69.0f, 76.0f},
-      "semantic pentatonic octave wrapping mismatch");
 }
 
 void requireProductHarmonyAuthoritySemanticParity() {
@@ -1157,135 +1172,95 @@ void requireProductHarmonyAuthoritySemanticParity() {
   require(engine->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "morph added-voice target snapshot load failed");
   requireNear(engine->resolveHarmonyMidi(lane, 0u, 0u, 0u), 72.0f, 0.01f, "added morph voice target anchor mismatch");
 
-  snapshot.harmony.takeover_anchor_count = 1u;
-  snapshot.harmony.takeover_anchor_source[0] = 60.0f;
-  snapshot.harmony.takeover_anchor_target[0] = 72.0f;
-  snapshot.harmony.takeover_anchor_weight[0] = 1.0f;
-  snapshot.harmony.takeover_progress = 0.25f;
-  snapshot.harmony.root_midi = 60.0f;
-  require(engine->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "takeover source-anchor snapshot load failed");
-  requireNear(engine->resolveHarmonyMidi(lane, 0u, 0u, 0u), 60.0f, 0.01f, "takeover must not glide through chromatic cents");
-  snapshot.harmony.takeover_progress = 0.0f;
-  snapshot.harmony.live_gesture_scope = kessho::product::generated::KESSHO_PRODUCT_HARMONY_GESTURE_SCOPE_SUGGESTION;
-  snapshot.harmony.live_gesture_target = kessho::product::generated::KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_SEQ1;
-  snapshot.harmony.morph_plan_phase = 0.0f;
-  snapshot.harmony.live_gesture_phase = 0u;
-  snapshot.harmony.live_gesture_note_count = 1u;
-  snapshot.harmony.live_gesture_notes[0] = 74.0f;
-  snapshot.harmony.live_gesture_expires_at_frame_low = 100u;
-  snapshot.harmony.live_gesture_expires_at_frame_high = 0u;
-  require(engine->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "live gesture snapshot load failed");
-  requireNear(engine->resolveHarmonyMidi(lane, 0u, 0u, 50u), 74.0f, 0.01f, "Seq1 gesture target mismatch");
-  require(std::fabs(engine->resolveHarmonyMidi(lane, 1u, 0u, 50u) - 74.0f) > 0.01f, "Seq1 gesture leaked to another lane");
-  require(std::fabs(engine->resolveHarmonyMidi(lane, 0u, 0u, 101u) - 74.0f) > 0.01f, "Expired gesture remained active");
-
+  // A held blend accepts a live gesture but remains read-only for authoring.
+  snapshot.harmony.morph_plan_phase = 0.5f;
+  snapshot.harmony.authoring_available = 0u;
+  require(engine->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "held blend load");
+  const auto apply = [&](const KesshoProductEvent& event) {
+    require(engine->validateEvent(event) == KESSHO_PRODUCT_OK, "invalid live record");
+    engine->applyControlEvent(event);
+  };
+  KesshoProductEvent header{};
+  header.event_kind = KESSHO_PRODUCT_EVENT_KIND_HARMONY_LIVE_CHORD_GESTURE;
+  header.target_id = (1u << 5) | (1u << 2);
+  header.param_id = 1;
+  header.flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER | KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_LATCH;
+  header.value = 2;
   constexpr float kHarmonyLiveEventLatencyBudgetMs = 20.0f;
-  KesshoProductEvent live_header{};
-  live_header.event_kind = KESSHO_PRODUCT_EVENT_KIND_HARMONY_LIVE_CHORD_GESTURE;
-  live_header.target_id = kessho::product::generated::KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_SEQ1;
-  live_header.index = kessho::product::generated::KESSHO_PRODUCT_HARMONY_GESTURE_SCOPE_SEQLIVE;
-  live_header.param_id = 44u;
-  live_header.value = 1.0f;
-  live_header.value3 = 2.0f;
-  live_header.flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER;
-  require(engine->enqueueEvent(live_header) == KESSHO_PRODUCT_OK, "live gesture header event rejected");
-  KesshoProductEvent live_note = live_header;
-  live_note.index = 0u;
-  live_note.value = 69.0f;
-  live_note.value3 = 0.0f;
-  live_note.flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_NOTE;
-  require(engine->enqueueEvent(live_note) == KESSHO_PRODUCT_OK, "live gesture note event rejected");
-  live_note.index = 1u;
-  live_note.value = 76.0f;
-  require(engine->enqueueEvent(live_note) == KESSHO_PRODUCT_OK, "second live gesture note event rejected");
-  float live_left[128]{};
-  float live_right[128]{};
-  engine->render(live_left, live_right, 128u);
-  require(engine->harmony.live_gesture_revision == 44u, "live gesture event revision mismatch");
-  require(engine->harmony.live_gesture_note_count == 2u, "live gesture event note count mismatch");
-  requireNear(engine->harmony.live_gesture_notes[0], 69.0f, 0.01f, "live gesture first note mismatch");
-  requireNear(engine->harmony.live_gesture_notes[1], 76.0f, 0.01f, "live gesture second note mismatch");
-  require(engine->harmony.harmony_play_dispatch_count >= 1u, "live gesture dispatch telemetry did not increment");
-  require(engine->harmony.harmony_play_last_dispatch_latency_ms >= 0.0f, "live gesture dispatch latency was negative");
-  require(engine->harmony.harmony_play_last_dispatch_latency_ms <= kHarmonyLiveEventLatencyBudgetMs, "live gesture dispatch exceeded 20 ms latency budget");
-  live_header.value = 2.0f;
-  live_header.value3 = 0.0f;
-  live_header.flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER | KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_CLEAR;
-  require(engine->enqueueEvent(live_header) == KESSHO_PRODUCT_OK, "live gesture clear event rejected");
-  engine->render(live_left, live_right, 128u);
-  require(engine->harmony.live_gesture_note_count == 0u, "live gesture clear did not clear notes");
+  header.sample_offset = 64;
+  require(engine->enqueueEvent(header) == KESSHO_PRODUCT_OK, "live gesture queue rejected header");
+  float left[128]{}, right[128]{};
+  engine->render(left, right, 128u);
+  header.sample_offset = 0;
+  auto& state = engine->harmony;
+  require(state.harmony_play_dispatch_count >= 1u, "missing live dispatch");
+  require(state.harmony_play_last_dispatch_latency_ms >= 0.0f &&
+          state.harmony_play_last_dispatch_latency_ms <= kHarmonyLiveEventLatencyBudgetMs,
+          "live gesture dispatch exceeded 20 ms latency budget");
+  require(state.live.latched && state.live.root_offset == 2, "held blend lost live state");
+  requireNear(state.livePitch(60, 5, true, 0), 62, 0.01f, "part six follows live key once");
+  requireNear(state.livePitch(60, 1, true, 0), 60, 0.01f, "six must not alias two");
+  requireNear(state.livePitch(60, 4, false, 0), 60, 0.01f, "opted-out print moved");
+  require(engine->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "reloading held blend");
+  requireNear(state.livePitch(60, 2, false, 0), 62, 0.01f, "reload must preserve live offsets");
 
-  // Semantic live gestures carry their recipe and capture context as bounded
-  // metadata records; native voicing must consume those fields rather than a
-  // TypeScript-resolved note pool.
-  snapshot.harmony.morph_plan_phase = 0.0f;
-  require(engine->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "semantic live gesture snapshot reload failed");
-  KesshoProductEvent semantic_header{};
-  semantic_header.event_kind = KESSHO_PRODUCT_EVENT_KIND_HARMONY_LIVE_CHORD_GESTURE;
-  semantic_header.target_id = kessho::product::generated::KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_SEQ1;
-  semantic_header.index = kessho::product::generated::KESSHO_PRODUCT_HARMONY_GESTURE_SCOPE_SEQLIVE;
-  semantic_header.param_id = 91u;
-  semantic_header.value = 0.0f;
-  semantic_header.value3 = 2.0f;
-  semantic_header.flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER;
-  require(engine->enqueueEvent(semantic_header) == KESSHO_PRODUCT_OK, "semantic live header rejected");
-  KesshoProductEvent semantic_intent = semantic_header;
-  semantic_intent.index = 0u;
-  semantic_intent.value = 1.0f;
-  semantic_intent.value2 = 5.0f;
-  semantic_intent.value3 = 1.0f;
-  semantic_intent.value4 = 2.0f;
-  semantic_intent.flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_INTENT;
-  require(engine->enqueueEvent(semantic_intent) == KESSHO_PRODUCT_OK, "semantic live intent row rejected");
-  semantic_intent.index = 1u;
-  semantic_intent.value = 2.0f;
-  semantic_intent.value2 = 0.0f;
-  semantic_intent.value3 = 0.5f;
-  semantic_intent.value4 = 4.0f;
-  require(engine->enqueueEvent(semantic_intent) == KESSHO_PRODUCT_OK, "semantic live voicing row rejected");
-  semantic_intent.index = 2u;
-  semantic_intent.value = 0.0f;
-  semantic_intent.value2 = -1.0f;
-  semantic_intent.value3 = 0.0f;
-  semantic_intent.value4 = 0.0f;
-  require(engine->enqueueEvent(semantic_intent) == KESSHO_PRODUCT_OK, "semantic live extension row rejected");
-  KesshoProductEvent semantic_context = semantic_header;
-  semantic_context.index = 0u;
-  semantic_context.value = 60.0f;
-  semantic_context.value2 = 1.0f;
-  semantic_context.flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_CONTEXT;
-  require(engine->enqueueEvent(semantic_context) == KESSHO_PRODUCT_OK, "semantic live context rejected");
-  engine->render(live_left, live_right, 128u);
-  require(engine->harmony.live_gesture_revision == 91u, "semantic live revision mismatch");
-  require(engine->harmony.live_gesture_intent_present == 1u && engine->harmony.live_gesture_intent_quality == 5u,
-      "semantic live recipe was not applied");
-  require(engine->harmony.live_gesture_intent_root_mode == 1u && engine->harmony.live_gesture_intent_root_note == 2.0f,
-      "semantic live root was not applied");
-  require(engine->harmony.live_gesture_captured_scale_id == 1u, "semantic live capture context was not applied");
+  header.param_id = 2;
+  header.value3 = 2;
+  header.flags |= KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_FIXED;
+  apply(header);
+  auto note = header;
+  note.flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_NOTE;
+  note.value = 60;
+  apply(note);
+  apply(note);
+  require(state.live.revision == 1, "duplicate note must not publish incomplete gesture");
+  note.index = 1;
+  note.value = 67;
+  note.param_id = 1;
+  apply(note);
+  require(state.live.revision == 1, "stale note must not apply");
+  note.param_id = 2;
+  apply(note);
+  require(state.live.revision == 2 && state.live.note_count == 2, "fixed chord lost");
+  note.index = 8;
+  require(engine->validateEvent(note) == KESSHO_PRODUCT_ERROR_INVALID_EVENT, "accepted ninth voice");
 
-  snapshot.harmony.live_gesture_playback_behavior = 1u;
-  snapshot.harmony.live_gesture_intent_present = 1u;
-  snapshot.harmony.live_gesture_intent_quality = 5u; // maj7
-  snapshot.harmony.live_gesture_intent_root_mode = 1u;
-  snapshot.harmony.live_gesture_intent_root_note = 2.0f;
-  snapshot.harmony.live_gesture_intent_octave = 4;
-  snapshot.harmony.live_gesture_expires_at_frame_low = 100u;
-  require(engine->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "semantic live gesture snapshot load failed");
-  requireNear(engine->resolveHarmonyMidi(lane, 0u, 0u, 50u), 62.0f, 0.01f, "semantic live gesture playback mismatch");
+  state.current_degree = 0;
+  state.scale_id = 1;
+  state.root_midi = 60;
+  header.param_id = 3;
+  header.value3 = 0;
+  header.flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER | KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_FOLLOW;
+  apply(header);
+  auto intent = header;
+  intent.flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_INTENT;
+  intent.value = 1;
+  apply(intent);
+  require(state.live.revision == 3 && !state.live.latched, "momentary Follow gesture");
+  requireNear(state.livePitch(60, 5, true, 0), 64, 0.01f, "Follow must resolve in live key");
+  requireNear(state.livePitch(60, 5, false, 0), 64, 0.01f, "printed root must move once");
+  requireNear(state.livePitch(62, 5, false, 0), 66, 0.01f, "melodic contour");
+  header.flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER | KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_CLEAR;
+  apply(header);
+  const auto boundary = state.live_release_frame;
+  require(boundary > 0 && boundary != UINT64_MAX, "Return must quantize");
+  requireNear(state.livePitch(60, 5, true, boundary - 1), 64, 0.01f, "early return");
+  requireNear(state.livePitch(71, 5, true, boundary), 71, 0.01f, "return to then-current frame");
+  header.flags |= KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_IMMEDIATE;
+  apply(header);
+  require(!state.live.part_mask, "Keep must clear immediately");
 }
 
 void requireProductHarmonyWorstCaseCpuBudget() {
   auto snapshot = makeSnapshot(60.0f, 1u, 0.8f, 7711u);
-  snapshot.harmony.takeover_anchor_count = 8u;
-  snapshot.harmony.takeover_progress = 0.5f;
-  for (uint32_t index = 0u; index < 8u; ++index) {
-    snapshot.harmony.takeover_anchor_source[index] = 48.0f + static_cast<float>(index * 3u);
-    snapshot.harmony.takeover_anchor_target[index] = 52.0f + static_cast<float>(index * 3u);
-  }
   auto engine = std::make_unique<KesshoProductEngine>(48000.0, 256u, 0u);
   require(engine->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "harmony CPU budget snapshot load failed");
-  LaneState lanes[4]{};
-  for (uint32_t lane_index = 0u; lane_index < 4u; ++lane_index) {
+  engine->harmony.live.part_mask = 0x3fu;
+  engine->harmony.live.destination = true;
+  engine->harmony.live.chord.degree = 3;
+  engine->harmony.refreshLiveVoicing();
+  LaneState lanes[6]{};
+  for (uint32_t lane_index = 0u; lane_index < 6u; ++lane_index) {
     lanes[lane_index].target_source_id = KESSHO_PRODUCT_SOURCE_PAD1;
     lanes[lane_index].midi_note = 48.0f + static_cast<float>(lane_index * 5u);
     lanes[lane_index].seed = 100u + lane_index;
@@ -1293,12 +1268,13 @@ void requireProductHarmonyWorstCaseCpuBudget() {
   volatile float checksum = 0.0f;
   const auto start = std::chrono::steady_clock::now();
   for (uint32_t batch = 0u; batch < 20000u; ++batch) {
-    for (uint32_t lane_index = 0u; lane_index < 4u; ++lane_index) {
-      checksum += engine->resolveHarmonyMidi(lanes[lane_index], lane_index, batch & 15u, batch * 256u);
+    for (uint32_t lane_index = 0u; lane_index < 6u; ++lane_index) {
+      const auto midi = engine->resolveHarmonyMidi(lanes[lane_index], lane_index, batch & 15u, batch * 256u);
+      checksum += engine->harmony.livePitch(midi, lane_index, true, batch * 256u);
     }
   }
   const double elapsed_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-  require(std::isfinite(checksum) && elapsed_ms < 1000.0, "worst-case four-lane harmony CPU budget exceeded");
+  require(std::isfinite(checksum) && elapsed_ms < 1000.0, "worst-case six-part harmony CPU budget exceeded");
 }
 
 int main() {
@@ -1577,7 +1553,7 @@ int main() {
   pool_snapshot.harmony.active_source = 3u;
   pool_snapshot.harmony.control_mode = 2u;
   pool_snapshot.harmony.control_strength = 1u;
-  pool_snapshot.harmony.manual_control_available = 1u;
+  pool_snapshot.harmony.authoring_available = 1u;
   pool_snapshot.harmony.note_pool_count = 4u;
   pool_snapshot.harmony.note_pool_midi[0] = 60.0f;
   pool_snapshot.harmony.note_pool_midi[1] = 63.0f;
@@ -1798,10 +1774,11 @@ int main() {
 
   requireArrangementScheduling();
   requireArrangementCapture();
+  requireLiveHarmonyTiming();
+  requireRandomModulationAtPhraseBoundaries();
   requireRandomLaneStreams();
   requireLongArrangementSimulation();
   requireTypeScriptHarmonySequenceParity();
-  requireSemanticRecipeTableParity();
   requireProductHarmonyAuthoritySemanticParity();
   requireProductHarmonyWorstCaseCpuBudget();
   requireProgressionChordEvents();

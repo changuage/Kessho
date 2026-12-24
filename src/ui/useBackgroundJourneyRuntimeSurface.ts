@@ -1,3 +1,4 @@
+import { createJourneyMovementEvent } from '../audio/coreProductEvents';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CoreProductTelemetrySnapshot } from '../audio/coreProductTelemetry';
@@ -460,6 +461,12 @@ export function useBackgroundJourneyRuntimeSurface(options: {
     return true;
   }, [clearPresetModulation, config?.name, primeProductRuntimeAudio, setIsJourneyPlaying, startProductPlayback, uiState.status]);
 
+  const togglePause = useCallback(() => {
+    const paused = !journey.paused;
+    if (runtimeProjectionActive) productEngine.enqueueEvents([createJourneyMovementEvent('schedule', !paused)]);
+    journey.setPaused(paused, runtimeProjectionActive);
+  }, [journey.paused, journey.setPaused, runtimeProjectionActive]);
+
   const foregroundOnly = useCallback(() => {
     if (startingPreparedRef.current || journey.isStarting) return;
     generationRef.current += 1;
@@ -499,6 +506,7 @@ export function useBackgroundJourneyRuntimeSurface(options: {
     uiState,
     morphProjection,
     runtimeProjectionActive,
+    togglePause,
     prepare,
     findOptimization,
     confirmOptimization,

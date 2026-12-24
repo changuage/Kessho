@@ -113,12 +113,6 @@ import {
   parameterBehaviorCandidates,
   stripParameterBehaviorsFromV2Metadata,
 } from './parameterBehaviorContent';
-import {
-  buildScatterConfigInstance,
-  hydrateScatterConfigRefs,
-  scatterConfigCandidates,
-  stripScatterConfigFromV2Metadata,
-} from './scatterContent';
 import type {
   PresetEntry,
   PresetLevel,
@@ -1223,14 +1217,12 @@ export class SupabasePresetStore implements IPresetStore {
     const behaviorInstances = type === 'engine' && scope === LEAD4OPFM_PRESET_SCOPE
       ? []
       : buildParameterBehaviorInstances(metadata);
-    const scatterInstance = buildScatterConfigInstance(metadata);
     const candidates = [
       ...groups.flatMap(sequencerContentCandidates),
       ...sharedComponentPoolCandidates(sharedInstances),
       ...harmonyContentCandidates(harmonyInstances),
       ...derivedEndpointCandidates(derivedEndpointInstances),
       ...parameterBehaviorCandidates(behaviorInstances),
-      ...scatterConfigCandidates(scatterInstance),
     ];
     if (candidates.length === 0) return { payloads: [], refs: [] };
     const batch = await preparePresetContentBatch(candidates);
@@ -1268,11 +1260,6 @@ export class SupabasePresetStore implements IPresetStore {
       const candidate = batch.byId.get(instance.id);
       if (!candidate) throw new Error(`Missing prepared parameter behavior ${instance.refSlot}`);
       refs.push({ slot: instance.refSlot, contentHash: candidate.hash, contentType: candidate.envelope.contentType });
-    }
-    if (scatterInstance) {
-      const candidate = batch.byId.get(scatterInstance.id);
-      if (!candidate) throw new Error(`Missing prepared scatter config ${scatterInstance.refSlot}`);
-      refs.push({ slot: scatterInstance.refSlot, contentHash: candidate.hash, contentType: candidate.envelope.contentType });
     }
     return {
       payloads: [...batch.uniqueByHash.values()].map(node => ({
@@ -1791,6 +1778,20 @@ export class SupabasePresetStore implements IPresetStore {
     version?: number,
     preloadedPayloadMap?: Map<string, unknown>,
   ): Promise<PresetEntry | null> {
+    const restored = await this.reconstructDetailBundleV2(bundle, version, preloadedPayloadMap);
+    if (!restored) return null;
+    const entry = decodeCurrentPresetEntry(canonicalizeStoredPresetEntry(restored.raw));
+    if (restored.recoveryWarnings.length > 0) entry.recoveryWarnings = restored.recoveryWarnings;
+    return entry;
+  }
+
+  // Resolve patches and references before applying migrations. Offline backup
+  // audits use this same boundary to compare the authored state with the result.
+  async reconstructDetailBundleV2(
+    bundle: PresetV2DetailBundle,
+    version?: number,
+    preloadedPayloadMap?: Map<string, unknown>,
+  ) {
     const row = bundle.preset;
     const rowScope = canonicalizePresetScope(row.scope);
     const versionRows = bundle.versions;
@@ -1933,11 +1934,6 @@ export class SupabasePresetStore implements IPresetStore {
           payloadMap,
         );
       }
-      reconstructedMetadata = hydrateScatterConfigRefs(
-        reconstructedMetadata,
-        contentRefsByVersionId.get(versionRow.id) ?? [],
-        payloadMap,
-      );
       resolvedData = this.hydrateSharedContentRefsV2(
         resolvedData,
         contentRefsByVersionId.get(versionRow.id) ?? [],
@@ -1954,7 +1950,7 @@ export class SupabasePresetStore implements IPresetStore {
       );
     }
 
-    const entry = decodeCurrentPresetEntry(canonicalizeStoredPresetEntry({
+    const raw = {
       id: row.id,
       remoteId: row.id,
       type: row.type,
@@ -1978,13 +1974,8 @@ export class SupabasePresetStore implements IPresetStore {
       createdAt: postgresTimestampToEpochMilliseconds(row.created_at),
       updatedAt: postgresTimestampToEpochMilliseconds(row.updated_at),
       updatedAtRevision: row.updated_at,
-    }));
-
-    if (recoveryWarnings.length > 0) {
-      entry.recoveryWarnings = recoveryWarnings;
-    }
-
-    return entry;
+    };
+    return { raw, recoveryWarnings };
   }
 
   private async loadResolvedSnapshotByVersionRowV2(
@@ -2422,8 +2413,8 @@ export class SupabasePresetStore implements IPresetStore {
         : muteGroupStoragePlan.metadata;
       const isLead4opFmEngine = normalized.type === 'engine' && scope === LEAD4OPFM_PRESET_SCOPE;
       const contentStrippedMetadata = isLead4opFmEngine
-        ? stripScatterConfigFromV2Metadata(metadataForStorage)
-        : stripScatterConfigFromV2Metadata(stripParameterBehaviorsFromV2Metadata(metadataForStorage));
+        ? metadataForStorage
+        : stripParameterBehaviorsFromV2Metadata(metadataForStorage);
       const preparedMetadata = preparePresetVersionMetadataForV2Storage(
         contentStrippedMetadata,
         normalized.type === 'state',

@@ -57,6 +57,7 @@ type NormalizedEuclideanPatternData = {
 export const EUCLIDEAN_PATTERN_STEP_OVERRIDES_KEY = 'euclideanPatternStepOverrides';
 export const EUCLIDEAN_PATTERN_SEQUENCE_STATE_KEY = 'euclideanPatternSequenceState';
 export const EUCLIDEAN_PATTERN_SOURCE_SEQUENCE_STATE_KEY = 'euclideanPatternSourceSequenceState';
+export const EUCLIDEAN_PATTERN_SYNTH_VARIATION_KEY = 'euclideanPatternSynthVariation';
 
 function coerceBoolean(value: unknown, fallback: boolean): boolean {
   if (typeof value === 'boolean') return value;
@@ -264,7 +265,7 @@ export function extractEuclideanPatternLaneDataFromSynthState(
 function hasSpecificEuclideanData(data: Record<string, unknown>, prefix: 'drum' | 'synth'): boolean {
   const masterKey = prefix === 'drum' ? 'drumEuclidMasterEnabled' : 'synthEuclideanMasterEnabled';
   const structuredKeys = prefix === 'drum'
-    ? new Set(['drumSequencerChain'])
+    ? new Set(['drumSequencerChain', 'drumKits'])
     : new Set(['synthSequencerFaces', 'synthSequencerChain', 'synthSequenceVariationBanks']);
   return masterKey in data
     || Object.keys(data).some((key) => (
@@ -279,6 +280,7 @@ function pickSpecificEuclideanData(data: Record<string, unknown>, prefix: 'drum'
     const isDrumKey = prefix === 'drum' && (
       key.startsWith('drumEuclid')
       || key === 'drumSequencerChain'
+      || key === 'drumKits'
     );
     const isSynthKey = prefix === 'synth' && (
       key.startsWith('synthEuclid')

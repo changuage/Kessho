@@ -10,7 +10,7 @@
 }
 
 .drum-root * { box-sizing: border-box; }
-.drum-root { overflow-x: hidden; max-width: 100%; }
+.drum-root { overflow-x: clip; min-width: 0; max-width: 100%; }
 
 /* Force dark dropdown menus (browser native option elements) */
 .drum-root select { color-scheme: dark; }
@@ -508,8 +508,6 @@
 }
 
 /* ── Mini Overview Strip ── */
-@media (max-width: 600px) {
-}
 
 /* ── View Toggle ── */
 
@@ -621,32 +619,6 @@
   flex: 0 0 auto;
   padding: 6px 8px;
 }
-.drum-root .seq-ov-src-toggle {
-  appearance: none;
-  -webkit-appearance: none;
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: var(--radius-sm);
-  padding: 0;
-  width: 20px;
-  height: 20px;
-  line-height: 20px;
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--k-fs-2);
-  font-weight: var(--k-fw-bold);
-  background: rgba(0,0,0,0.3);
-  color: #666;
-  transition: all 0.1s;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.drum-root .seq-ov-src-toggle.on {
-  background: color-mix(in srgb, var(--vc) 22%, transparent);
-  border-color: color-mix(in srgb, var(--vc) 60%, transparent);
-  color: var(--vc);
-}
-.drum-root .seq-ov-src-toggle[data-voice="click"] { font-size: var(--k-fs-6); }
 /* Overview cells: compact sizing (smaller than detail view) */
 
 /* ══ TOUCH-FRIENDLY OVERRIDES ══ */
@@ -747,7 +719,6 @@
 /* ── Evolve panel ── */
 .drum-root .seq-evolve-panel { padding: 8px 10px; }
 .drum-root .seq-evolve-panel label { font-size: var(--k-fs-2); gap: 5px; }
-.drum-root .seq-evolve-panel input[type=range] { width: 60px; height: 20px; }
 .drum-root .seq-evolve-panel input[type=number] {
   font-size: var(--k-fs-3); padding: 4px 6px; width: 44px;
 }
@@ -815,23 +786,6 @@
 }
 
 /* ── Overview mode ── */
-.drum-root .seq-ov-header { padding: 8px 10px; min-height: 36px; }
-.drum-root .seq-ov-name { font-size: var(--k-fs-3); }
-.drum-root .seq-ov-controls { gap: 8px; flex-wrap: wrap; }
-.drum-root .seq-ov-sources { gap: 4px; }
-.drum-root .seq-ov-src-toggle { width: 22px; height: 22px; line-height: 22px; font-size: var(--k-fs-3); }
-.drum-root .seq-ov-controls label { font-size: var(--k-fs-2); gap: 3px; }
-.drum-root .seq-ov-controls input[type=number] {
-  width: 38px; font-size: var(--k-fs-3); padding: 3px 5px;
-}
-.drum-root .seq-ov-controls select {
-  font-size: var(--k-fs-3); padding: 3px 5px; width: 52px;
-}
-.drum-root .seq-ov-controls button {
-  padding: 4px 8px; font-size: var(--k-fs-2); border-radius: var(--radius-sm);
-}
-.drum-root .seq-ov-grid-wrap { padding: 6px 10px 8px; }
-.drum-root .seq-ov-grid-wrap .seq-step-cell { min-width: 22px; min-height: 22px; }
 
 /* ── Drag-number widget ── */
 
@@ -869,7 +823,7 @@
     overflow: hidden;
     min-width: 0;
   }
-  .drum-root .sequencer-panel { min-width: 0; width: 100%; max-width: 100%; overflow: hidden; }
+  .drum-root .sequencer-panel { min-width: 0; width: 100%; max-width: 100%; overflow: clip; }
 
   /* ── Master strip ── */
   .drum-root .master-strip {
@@ -975,15 +929,7 @@
   /* ── View toggle ── */
 
   /* ── Overview mode ── */
-  .drum-root .seq-ov-controls .seq-ov-src-toggle {
-    min-width: var(--k-hit-min); min-height: var(--k-hit-min); font-size: var(--k-fs-1);
-  }
   /* Overview cells: match detail sizing on mobile */
-  .drum-root .seq-ov-select {
-    font-size: var(--k-fs-1); padding: 2px 3px; min-height: 28px; min-width: 0;
-  }
-  .drum-root .seq-ov-clk { width: 34px; }
-  .drum-root .seq-ov-rot button { width: 20px; height: 20px; font-size: var(--k-fs-1); }
 
   /* ── Drag-number widget ── */
   /* Overview-specific: even more compact drag numbers */
@@ -1001,29 +947,12 @@
   }
 }
 
-@media (pointer: coarse) {
-  .drum-root .seq-ov-controls .seq-ov-src-toggle {
-    min-width: var(--k-hit-touch);
-    min-height: var(--k-hit-touch);
-  }
-}
-
 /* ══ EXTRA-NARROW (≤ 380px) ══ */
 @media (max-width: 380px) {
   .drum-root .master-item { flex: 1 1 100%; }
   .drum-root .seq-tab { padding: 5px 3px; font-size: var(--k-fs-1); }
   .drum-root .seq-source-toggle {
     padding: 4px 6px; font-size: var(--k-fs-1); min-height: 32px;
-  }
-  .drum-root .seq-ov-sources { flex-wrap: wrap; }
-  .drum-root .seq-ov-src-toggle { font-size: var(--k-fs-1); }
-  .drum-root .seq-ov-controls select { max-width: 56px; font-size: var(--k-fs-1); }
-  .drum-root .seq-ov-controls { gap: 2px; }
-  .drum-root .seq-ov-controls .seq-drag-num {
-    min-width: 20px; min-height: 20px; font-size: var(--k-fs-1); padding: 1px 2px;
-  }
-  .drum-root .seq-ov-controls button {
-    padding: 2px 4px; font-size: var(--k-fs-1); min-height: 22px;
   }
   .drum-root .vc-macros { grid-template-columns: 1fr; }
 }

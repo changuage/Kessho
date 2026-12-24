@@ -128,15 +128,16 @@ type KesshoAudioSessionPlugin = {
   resetNativeProductRuntime?: () => Promise<KesshoAudioSessionStatus>;
   startNativeProductRuntime?: () => Promise<KesshoAudioSessionStatus>;
   stopNativeProductRuntime?: () => Promise<KesshoAudioSessionStatus>;
-  getNativeProductTelemetry?: () => Promise<{
+  getNativeProductTelemetry?: (options?: { includeGrooveCapture: boolean }) => Promise<{
+    grooveCaptureBase64?: string;
     telemetryBase64: string;
     interactionBase64: string;
     interactionEventsBase64: string;
     interactionEventOverflowCount: number;
   }>;
   setNativeProductInteractionDemand?: (options: { demandMask: number; sourceMask: number }) => Promise<KesshoAudioSessionStatus>;
-  setNativeSynthSequenceVariationBank?: (options: { laneIndex: number; bankBase64: string }) => Promise<KesshoNativeProductSynthSequenceVariationCommitStatus>;
-  getNativeSynthSequenceVariationRuntime?: (options: { laneIndex: number }) => Promise<{ runtimeBase64: string }>;
+  setNativeSynthSequenceVariationBank?: (options: { laneIndex: number; sequencerId?: 1 | 2; bankBase64: string }) => Promise<KesshoNativeProductSynthSequenceVariationCommitStatus>;
+  getNativeSynthSequenceVariationRuntime?: (options: { laneIndex: number; sequencerId?: 1 | 2 }) => Promise<{ runtimeBase64: string }>;
   setNativeProductCapture?: (options: { requestJson: string }) => Promise<KesshoAudioSessionStatus>;
   getIOSAudioSessionTelemetry?: () => Promise<KesshoIOSAudioSessionTelemetry>;
   setNowPlaying: (options: KesshoNowPlayingPayload) => Promise<void>;

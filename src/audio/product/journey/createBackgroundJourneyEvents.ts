@@ -1,18 +1,11 @@
 import type { CoreProductEvent } from '../../coreProductEvents';
 import { KESSHO_PRODUCT_EVENT_IDS } from '../../generated/kesshoProductEvents';
-import type { ProductSceneInterpolation } from '../scene/compileProductSceneProgram';
+import { appendSceneProgression } from '../scene/compileSceneProgression';
+import { sceneEntryFlags } from '../scene/compileProductSceneProgram';
 import type { BackgroundJourneyPlan } from './compileBackgroundJourneyPlan';
 
 const NO_PROGRAM = 0xffff;
 const MAX_U64 = (1n << 64n) - 1n;
-
-const interpolationIds: Record<ProductSceneInterpolation, number> = {
-  linear: 0,
-  log: 1,
-  'discrete-a': 2,
-  'discrete-b': 3,
-  'enable-gate': 4,
-};
 
 function frameChunks(value: bigint): [number, number, number, number] {
   if (value < 0n || value > MAX_U64) throw new RangeError(`Journey frame value is outside uint64: ${value}`);
@@ -51,13 +44,36 @@ export function createCoreProductJourneyScheduleEvents(plan: BackgroundJourneyPl
     events.push({
       eventKind: KESSHO_PRODUCT_EVENT_IDS.SetJourneyScheduleEntryMorph,
       index,
+      // Zero target preserves schedules without a harmonic destination. Frame
+      // chunks retain all 64 bits, with the arrival policy in the parameter.
+      ...(entry.arrival ? {
+        targetId: 1 + entry.arrival.cofHomeRoot,
+        paramId: Number(entry.arrival.cofEnabled) | (entry.arrival.cofDriftDirection << 1)
+          | (entry.arrival.cofDriftRate << 3) | (entry.arrival.cofDriftRange << 7),
+      } : {}),
       value: morph[0], value2: morph[1], value3: morph[2], value4: morph[3],
     });
   });
+  // Multiple directed edges share a node's chord data. Stage it only once.
+  const sent = new Set<number>();
   plan.transitionPrograms.forEach((program, programIndex) => {
     if (program.unsupportedKeys.length > 0) throw new Error(`Unsupported Journey transition: ${program.unsupportedKeys.join(', ')}`);
+    let progressionPair = 0;
+    if (program.progressions) {
+      const edge = plan.entries.find(e => e.transitionProgramIndex === programIndex);
+      if (!edge) throw new RangeError('Journey progression has no edge');
+      for (const side of [0, 1] as const) {
+        const node = side === 0 ? edge.fromNodeIndex : edge.toNodeIndex;
+        if (!Number.isInteger(node) || node < 0 || node >= 5) throw new RangeError('Invalid Journey progression node');
+        progressionPair |= (node + 1) << (side * 8);
+        if (sent.has(node)) continue;
+        appendSceneProgression(events, program.progressions[side], 3 + node);
+        sent.add(node);
+      }
+    }
     events.push({
       eventKind: KESSHO_PRODUCT_EVENT_IDS.BeginJourneyTransitionProgram,
+      ...(progressionPair && { paramId: progressionPair }),
       index: programIndex,
       value: program.entries.length,
       value2: program.boundaryCommands.length,
@@ -72,7 +88,7 @@ export function createCoreProductJourneyScheduleEvents(plan: BackgroundJourneyPl
       value2: entry.valueB,
       value3: entry.threshold,
       value4: entry.eventKind,
-      flags: interpolationIds[entry.interpolation] | (entry.index << 8),
+      flags: sceneEntryFlags(entry),
     }));
     program.boundaryCommands.forEach((command, slot) => {
       const commandEvent = command.event;

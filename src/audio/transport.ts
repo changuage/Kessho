@@ -2,6 +2,7 @@ import type {
   SliderState,
   PhraseClockSource,
   BeatClockSource,
+  SequencerJoinPolicy,
   ProgressionClockSource,
 } from '../ui/state';
 
@@ -167,6 +168,24 @@ export function getNextBarBoundaryCtxTime(
 ): number {
   const metrics = getTransportMetrics(state);
   return getNextBeatGridCtxTime(source, metrics.barDurationSec, anchors, nowWallSec, nowCtxSec);
+}
+
+/** Web lookahead attacks already handed to a voice cannot be recalled here. */
+export function getNextUnscheduledJoinCtxTime(
+  source: BeatClockSource,
+  join: SequencerJoinPolicy,
+  stepDurationSec: number,
+  state: Partial<SliderState>,
+  anchors: TransportAnchors,
+  nowWallSec: number,
+  nowCtxSec: number,
+  lastScheduledAttack: number,
+  sampleRate: number,
+): number {
+  const offset = Math.max(0, lastScheduledAttack + 1 / sampleRate - nowCtxSec);
+  return join === 'bar'
+    ? getNextBarBoundaryCtxTime(source, state, anchors, nowWallSec + offset, nowCtxSec + offset)
+    : getNextBeatGridCtxTime(source, stepDurationSec, anchors, nowWallSec + offset, nowCtxSec + offset);
 }
 
 function hashStringToUnit(seed: string): number {

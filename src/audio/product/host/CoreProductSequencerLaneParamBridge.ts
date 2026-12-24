@@ -28,12 +28,11 @@ export function applyCoreProductSequencerLaneParamSet(options: {
 }): Record<string, unknown> {
   const prefix = options.sequencer === 'synth' ? 'synthEuclid' : 'drumEuclid';
   const patch: Record<string, unknown> = {};
-  for (let index = 0; index < Math.min(options.values.length, 4); index += 1) {
-    patch[`${prefix}${index + 1}${options.suffix}`] = options.mapValue(options.values[index]);
-  }
-  if (options.runtimeReady) {
-    for (let laneIndex = 0; laneIndex < Math.min(options.values.length, 16); laneIndex += 1) {
-      options.post(createCoreProductSequencerLaneParamEvent(options.sequencer, laneIndex, options.paramId, options.mapValue(options.values[laneIndex])));
+  for (let index = 0; index < Math.min(options.values.length, 16); index += 1) {
+    const value = options.mapValue(options.values[index]);
+    patch[`${prefix}${index + 1}${options.suffix}`] = value;
+    if (options.runtimeReady) {
+      options.post(createCoreProductSequencerLaneParamEvent(options.sequencer, index, options.paramId, value));
     }
   }
   return { ...options.adapterState, ...patch };

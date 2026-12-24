@@ -1,7 +1,7 @@
 /**
  * useEuclideanSequencer — Generic reusable hook for euclidean sequencer state management.
  *
- * Used by drums (4 lanes), and designed to be reused by lead/synth (1-4 lanes).
+ * Shared by the drum and synth sequencers.
  * Parameterized by `prefix` so drums uses 'drum' → drumEuclid1Steps, etc.
  * and lead could use 'lead' → synthEuclid1Steps, etc.
  */
@@ -72,7 +72,7 @@ export type OverrideSubLaneKind = Extract<SubLaneKind, 'probability' | 'ratchet'
 export type ValueSubLaneKind = Exclude<SubLaneKind, OverrideSubLaneKind>;
 export type RangeSubLaneKind = Extract<SubLaneKind, 'expression' | 'morph' | 'distance'>;
 export type SubLaneValueMode = 'sequence' | 'range';
-export type SequencerViewMode = 'part' | 'overview' | 'scatter';
+export type SequencerViewMode = 'part' | 'overview';
 type StepArrayOverrideKey =
   | 'probability'
   | 'ratchet'
@@ -150,7 +150,7 @@ export interface UseEuclideanSequencerOptions {
   onSelectChange: (key: keyof SliderState, value: SliderState[keyof SliderState]) => void;
   /** Prefix for param keys: 'drum' → drumEuclid1Steps, 'lead' → synthEuclid1Steps */
   prefix: string;
-  /** Number of sequencer lanes (4 for drums, 1–4 for lead/synth) */
+  /** Number of parts in this sequencer */
   laneCount: number;
   /** Per-lane visual config */
   lanes: EuclideanLaneConfig[];
@@ -158,10 +158,12 @@ export interface UseEuclideanSequencerOptions {
   playheads: number[];
   /** External hit counts per lane (for sub-lane playheads, Elektron-style) */
   hitCounts?: number[];
+  candidateCounts?: number[];
   /** External evolve flash state (set from audio engine callback) */
   evolveFlashing?: boolean[];
   /** Initial view mode to restore (persisted across tab switches) */
   initialViewMode?: SequencerViewMode;
+  initialPartIndex?: number;
   /** Initial step overrides to restore (persisted across tab switches) */
   initialStepOverrides?: StepOverrides;
   /** Initial sub-lane states to restore (persisted across tab switches) */
@@ -197,6 +199,7 @@ export interface UseEuclideanSequencerResult {
   activeSeq: SequencerState;
   playheads: number[];
   hitCounts: number[];
+  candidateCounts: number[];
 
   // ── Step Overrides ──
   stepOverrides: StepOverrides;
@@ -720,6 +723,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
     lanes,
     playheads,
     hitCounts: hitCountsOpt,
+    candidateCounts,
     evolveFlashing: externalEvolveFlashing,
     initialViewMode,
     initialStepOverrides,
@@ -742,7 +746,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
 
   // ── View State ──
   const [viewMode, setViewMode] = useState<SequencerViewMode>(initialViewMode ?? 'part');
-  const [activeTab, setActiveTab] = useState(0);
+  const [activeTab, setActiveTab] = useState(() => Math.max(0, Math.min(laneCount - 1, opts.initialPartIndex ?? 0)));
   const [openLane, setOpenLane] = useState<LaneKind>('trigger');
 
   // ── Step Overrides ──
@@ -767,7 +771,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
 
   // ── Per-Seq Clock/Swing ──
   const [clockDivs, setClockDivs] = useState<ClockDivision[]>(() =>
-    normalizeSequencerClockDivisions(initialClockDivs, laneCount)
+    normalizeSequencerClockDivisions(initialClockDivs, laneCount, prefix === 'drum' ? 'drum' : 'synth')
   );
   const [swings, setSwings] = useState<number[]>(() =>
     normalizeSequencerSwings(initialSwings, laneCount)
@@ -791,7 +795,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
       prevResetKey.current = resetKey;
       setStepOverrides(normalizeStepOverrides(initialStepOverrides, laneCount));
       setSubLaneStates(normalizeSubLaneStates(initialSubLaneStates, laneCount));
-      setClockDivs(normalizeSequencerClockDivisions(initialClockDivs, laneCount));
+      setClockDivs(normalizeSequencerClockDivisions(initialClockDivs, laneCount, prefix === 'drum' ? 'drum' : 'synth'));
       setSwings(normalizeSequencerSwings(initialSwings, laneCount));
       setLinked(initialLinked ?? Array.from({ length: laneCount }, () => false));
       setPitchSettings(normalizeSequencerPitchSettingsArray(initialPitchSettings, laneCount, defaultPitchSettings) as PitchSettings[]);
@@ -1760,6 +1764,10 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
     []
   );
 
+  // A muted clock can keep phase in the engine. Its display stays unlit.
+  const visiblePlayheads = useMemo(() =>
+    playheads.map((step, index) => sequencerModels[index]?.muted ? -1 : step),
+  [playheads, sequencerModels]);
   const fallbackSeq = sequencerModels[0];
   if (!fallbackSeq) {
     throw new Error('Expected at least one sequencer model');
@@ -1776,8 +1784,9 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
     openLane,
     setOpenLane,
     activeSeq,
-    playheads,
+    playheads: visiblePlayheads,
     hitCounts,
+    candidateCounts: candidateCounts ?? hitCounts,
     stepOverrides,
     setStepOverrides,
     toggleTriggerStep,

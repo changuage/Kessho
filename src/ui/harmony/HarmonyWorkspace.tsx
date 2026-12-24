@@ -1,3 +1,4 @@
+import { PerformanceSwitch } from '../performanceSession';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { HarmonyState } from '../../audio/harmony';
 import { type HarmonyLiveLayerChangeHandler, type HarmonyProjection } from '../../audio/harmony/harmonyProjection';
@@ -11,9 +12,8 @@ import { deriveHarmonyWorkspaceTonalContext, type HarmonyWorkspaceController } f
 import { captureHarmonyAuthoredSnapshot } from './useHarmonyWorkspaceController';
 import { crossedHarmonyProgressionBoundary, createHarmonyAdoptionController, type HarmonyAdoptionController, type HarmonyBoundaryPosition } from './harmonyAdoptionController';
 import type { TonalContextDisplay } from '../../audio/harmony/tonalContextAnalysis';
-import { harmonyWorkspaceActionsLocked, harmonyWorkspaceSurfaceForView } from './harmonyWorkspaceState';
+import { useFrameChordName } from './useFrameChordName';
 import './HarmonyWorkspace.css';
-import './HarmonySimple.css';
 
 export interface HarmonyWorkspaceProps {
   state: SliderState;
@@ -26,30 +26,29 @@ export interface HarmonyWorkspaceProps {
   onAuditionNotes?: (notes: readonly ProductManualSynthNote[]) => Promise<void>;
   onLiveNoteStart?: (event: ProductLiveNoteEvent) => Promise<void>;
   onLiveNoteStop?: (event: ProductLiveNoteEvent) => void;
-  /** Midpoint morph owns Harmony and makes all authored/live actions read-only. */
-  morphReadOnly?: boolean;
   CircleOfFifthsComponent?: React.ComponentType<CircleOfFifthsProps>;
   cofCurrentStep?: number;
   morphCoFViz?: { cofStep: number; startRoot: number; targetRoot: number } | null;
   morphPosition?: number;
-  onResetCofDrift?: () => void;
+  renderSlider: (key: 'cofDriftRate' | 'cofDriftRange' | 'tension', label: string) => React.ReactNode;
   onHarmonyLiveLayerChange?: HarmonyLiveLayerChangeHandler;
   isRunning?: boolean;
   /** Advisory context only; Engine state remains the sole mutation authority. */
   tonalContext?: TonalContextDisplay | null;
 }
 
-function viewDescription(view: 'simple' | 'detail' | 'overview'): string {
-  if (view === 'simple') return 'Root, scale, Circle of Fifths, and automatic Harmony policy';
-  if (view === 'detail') return 'Manual voicing and chord construction';
-  return 'Canonical progression and Harmony takeover';
-}
-
 const HARMONY_NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 
-export function HarmonyWorkspace({ state, harmonyState, harmonyProjection, controller, onStateChange, onAuditionNote, onAuditionNotes, onLiveNoteStart, onLiveNoteStop, morphReadOnly = false, CircleOfFifthsComponent, cofCurrentStep = 0, morphCoFViz = null, morphPosition = 0, onResetCofDrift, onHarmonyLiveLayerChange, isRunning = false, tonalContext = null }: HarmonyWorkspaceProps) {
+export function HarmonyWorkspace({ state, harmonyState, harmonyProjection, controller, onStateChange, onAuditionNote, onAuditionNotes, onLiveNoteStart, onLiveNoteStop, CircleOfFifthsComponent, cofCurrentStep = 0, morphCoFViz = null, morphPosition = 0, renderSlider, onHarmonyLiveLayerChange, isRunning = false, tonalContext = null }: HarmonyWorkspaceProps) {
   const projection = harmonyProjection;
-  const actionsLocked = harmonyWorkspaceActionsLocked(morphReadOnly, projection.engine.morphLocked);
+  const actionsLocked = !projection.authoringAvailable;
+  const liveRoot = ((Math.round(projection.activeFrame.rootMidi) % 12) + 12) % 12;
+  const destination = projection.liveLayer?.destination;
+  const centerChord = useFrameChordName(projection.activeFrame);
+  const selectRoot = (root: number) => onHarmonyLiveLayerChange?.({
+    kind: 'harmony-live', rootOffset: ((root - Math.round(projection.underlyingFrame.rootMidi) % 12 + 18) % 12) - 6,
+    latched: true, destination: destination ?? null,
+  });
   const workspaceTonalContext = useMemo(() => tonalContext ?? deriveHarmonyWorkspaceTonalContext(projection, Date.now(), isRunning), [projection, tonalContext, isRunning]);
   const adoptionControllerRef = useRef<HarmonyAdoptionController | null>(null);
   if (!adoptionControllerRef.current) adoptionControllerRef.current = createHarmonyAdoptionController({ rootNote: state.rootNote, manualScale: state.manualScale, cofCurrentStep: state.cofCurrentStep });
@@ -59,9 +58,7 @@ export function HarmonyWorkspace({ state, harmonyState, harmonyProjection, contr
   const boundaryPosition: HarmonyBoundaryPosition = { eventIndex: projection.position.eventIndex, absoluteBarIndex: projection.position.absoluteBarIndex };
   const boundaryRef = useRef<HarmonyBoundaryPosition>(boundaryPosition);
   const editableStateChange = actionsLocked ? undefined : controller.onStateChange;
-  const transientStateChange = actionsLocked ? undefined : controller.onTransientStateChange;
   const historyLabel = controller.history.past.length > 0 ? controller.history.past[controller.history.past.length - 1]?.label : 'No authored edits';
-  const surface = harmonyWorkspaceSurfaceForView(controller.view);
   useEffect(() => {
     adoptionControllerRef.current?.syncAuthored({ rootNote: state.rootNote, manualScale: state.manualScale, cofCurrentStep: state.cofCurrentStep });
   }, [state.rootNote, state.manualScale, state.cofCurrentStep]);
@@ -109,60 +106,74 @@ export function HarmonyWorkspace({ state, harmonyState, harmonyProjection, contr
   }, [actionsLocked, boundaryPosition.absoluteBarIndex, boundaryPosition.eventIndex, controller, onStateChange, projection.canonicalProgression, state.transportBarsPerPhrase]);
 
   return (
-    <section className={`harmony-workspace harmony-workspace--${controller.view}`} aria-label="Harmony workspace" data-harmony-view={controller.view}>
-      <HarmonyWorkspaceHeader projection={projection} view={controller.view} onViewChange={controller.setView} morphReadOnly={actionsLocked} tonalContext={workspaceTonalContext} adoption={{ targetLabel: adoptionTargetLabel, mode: visibleAdoptionMode, active: adoptionView.isActive, onAdopt: handleAdopt, onCancel: handleCancelAdopt, disabled: actionsLocked || (!adoptionView.isActive && !adoptionTarget) }} />
+    <section className="harmony-workspace harmony-card" aria-label="Harmony">
+      <PerformanceSwitch page="global" chord={centerChord} />
       <div className="harmony-workspace-toolbar">
-        <span>{viewDescription(controller.view)}</span>
-        <div className="harmony-workspace-history" aria-label="Harmony history controls">
-          <button type="button" onClick={controller.undo} disabled={!controller.canUndo || actionsLocked} title={historyLabel}>Undo</button>
-          <button type="button" onClick={controller.redo} disabled={!controller.canRedo || actionsLocked}>Redo</button>
-          <span aria-live="polite">{controller.history.past.length > 0 ? `${controller.history.past.length} authored edit${controller.history.past.length === 1 ? '' : 's'}` : 'History empty'}</span>
+      <HarmonyWorkspaceHeader chord={centerChord} projection={projection} tonalContext={workspaceTonalContext} adoption={{ targetLabel: adoptionTargetLabel, mode: visibleAdoptionMode, active: adoptionView.isActive, onAdopt: handleAdopt, onCancel: handleCancelAdopt, disabled: actionsLocked || (!adoptionView.isActive && !adoptionTarget) }} />
+        <div className="harmony-workspace-history" aria-label="Harmony history">
+          {projection.liveLayer && <>
+            <button type="button" title="Return to Engine on the next beat" onClick={() => onHarmonyLiveLayerChange?.(null, { explicitStop: true })}>Return</button>
+            <button type="button" disabled={actionsLocked} title={actionsLocked ? 'Keep is available at a preset endpoint' : 'Set this key as Home'}
+              onClick={() => {
+                editableStateChange?.(previous => ({ ...previous, rootNote: liveRoot, cofCurrentStep: 0 }));
+                onHarmonyLiveLayerChange?.(null, { explicitStop: true, immediate: true });
+              }}>Keep</button>
+          </>}
+          {controller.canUndo && <button type="button" onClick={controller.undo} disabled={actionsLocked} title={historyLabel}>Undo</button>}
+          {controller.canRedo && <button type="button" onClick={controller.redo} disabled={actionsLocked}>Redo</button>}
         </div>
       </div>
-      <div id={`harmony-view-panel-${controller.view}`} role="tabpanel" aria-labelledby={`harmony-tab-${controller.view}`} tabIndex={0} className="harmony-workspace-body" data-harmony-surface={controller.view} data-harmony-simple-controls={surface.simpleControls} data-harmony-manual-voicing={surface.manualVoicing} data-harmony-progression-editor={surface.progressionEditor} data-harmony-performance-surface={surface.performanceSurface}>
-        {controller.view === 'simple' && (
-          <div className="harmony-simple-controls" aria-label="Simple Harmony controls">
-            <div className="harmony-simple-controls-header"><strong>Simple</strong><span>Root, Scale, Circle of Fifths, and automation</span></div>
-            <div className="harmony-simple-cof-row">
-              {CircleOfFifthsComponent && <CircleOfFifthsComponent
-                homeRoot={state.rootNote}
-                currentStep={morphCoFViz?.cofStep ?? cofCurrentStep}
-                driftRange={state.cofDriftRange}
-                driftDirection={state.cofDriftDirection}
-                enabled={Boolean(state.cofDriftEnabled)}
-                size={120}
-                isMorphing={Boolean(morphCoFViz)}
-                morphStartRoot={morphCoFViz?.startRoot}
-                morphTargetRoot={morphCoFViz?.targetRoot}
-                morphProgress={morphPosition}
-                onSelectRoot={(rootNote) => {
-                  if (actionsLocked || !editableStateChange) return;
-                  editableStateChange((previous) => ({ ...previous, rootNote, cofCurrentStep: 0 }));
-                  onResetCofDrift?.();
-                }}
-              />}
-              <div className="harmony-simple-cof-fields">
-                <label><span>CoF Drift</span><button type="button" disabled={actionsLocked || !editableStateChange} onClick={() => editableStateChange?.((previous) => ({ ...previous, cofDriftEnabled: !previous.cofDriftEnabled }))}>{state.cofDriftEnabled ? 'On' : 'Off'}</button></label>
-                <label><span>Rate</span><input type="range" min={1} max={8} step={1} value={state.cofDriftRate} disabled={actionsLocked || !editableStateChange} onChange={(event) => editableStateChange?.((previous) => ({ ...previous, cofDriftRate: Number(event.target.value) }))} /></label>
-                <label><span>Range</span><input type="range" min={1} max={6} step={1} value={state.cofDriftRange} disabled={actionsLocked || !editableStateChange} onChange={(event) => editableStateChange?.((previous) => ({ ...previous, cofDriftRange: Number(event.target.value) }))} /></label>
-                <label><span>Direction</span><select value={state.cofDriftDirection} disabled={actionsLocked || !editableStateChange} onChange={(event) => editableStateChange?.((previous) => ({ ...previous, cofDriftDirection: event.target.value as SliderState['cofDriftDirection'] }))}><option value="cw">CW</option><option value="ccw">CCW</option><option value="random">Random</option></select></label>
-              </div>
-            </div>
-          </div>
-        )}
+      <div className="harmony-workspace-body">
         <HarmonyEnginePanel
           state={state}
           harmonyState={harmonyState}
           harmonyProjection={projection}
           onStateChange={editableStateChange}
-          onTransientStateChange={transientStateChange}
           onAuditionNote={actionsLocked ? undefined : onAuditionNote}
           onAuditionNotes={actionsLocked ? undefined : onAuditionNotes}
-          onLiveNoteStart={actionsLocked ? undefined : onLiveNoteStart}
-          onLiveNoteStop={actionsLocked ? undefined : onLiveNoteStop}
+          onLiveNoteStart={!projection.liveAvailable ? undefined : onLiveNoteStart}
+          onLiveNoteStop={!projection.liveAvailable ? undefined : onLiveNoteStop}
           onHarmonyLiveLayerChange={onHarmonyLiveLayerChange}
           isRunning={isRunning}
-          workspaceView={controller.view}
+          tensionSlider={renderSlider('tension', 'Tension')}
+          circle={CircleOfFifthsComponent && <CircleOfFifthsComponent
+            homeRoot={state.rootNote}
+            currentStep={morphCoFViz?.cofStep ?? cofCurrentStep}
+            liveRoot={projection.liveLayer ? liveRoot : undefined}
+            onSelectRoot={projection.liveAvailable ? selectRoot : undefined}
+            chordLabel={centerChord}
+            scaleName={projection.engine.scaleName}
+            effectiveRoot={projection.engine.effectiveRootNote}
+            driftRange={state.cofDriftRange}
+            driftDirection={state.cofDriftDirection}
+            enabled={state.cofDriftEnabled}
+            size={216}
+            isMorphing={Boolean(morphCoFViz)}
+            morphStartRoot={morphCoFViz?.startRoot}
+            morphTargetRoot={morphCoFViz?.targetRoot}
+            morphProgress={morphPosition}
+          />}
+          keyMotion={<div className="harmony-key-motion">
+            <div className="harmony-key-toggle" role="group" aria-label="Key motion">
+              {(['Held', 'Drift'] as const).map((label, index) => (
+                <button type="button" key={label} aria-pressed={state.cofDriftEnabled === Boolean(index)}
+                  disabled={!editableStateChange}
+                  onClick={() => editableStateChange?.(previous => ({ ...previous, cofDriftEnabled: index === 1 }))}>{label}</button>
+              ))}
+            </div>
+            <details>
+              <summary aria-label="Drift settings" title="Drift settings">Settings</summary>
+              {projection.owner === 'journey' && state.cofDriftEnabled && <small>Key drift paused</small>}
+              <fieldset disabled={!editableStateChange}>
+                {renderSlider('cofDriftRate', 'Every (phrases)')}
+                {renderSlider('cofDriftRange', 'Range (fifths)')}
+                <label>Direction <select value={state.cofDriftDirection} onChange={event => {
+                  const direction = event.target.value as SliderState['cofDriftDirection'];
+                  editableStateChange?.(previous => ({ ...previous, cofDriftDirection: direction }));
+                }}><option value="cw">Clockwise</option><option value="ccw">Counterclockwise</option><option value="random">Random</option></select></label>
+              </fieldset>
+            </details>
+          </div>}
         />
       </div>
     </section>

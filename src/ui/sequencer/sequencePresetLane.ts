@@ -1,3 +1,4 @@
+import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../../audio/sequencerLaneCounts';
 import type { TrigCondition } from '../../audio/drumSeqTypes';
 import type { ClockDivision } from '../../audio/drumSeqTypes';
 import { normalizeSequencerLaneDirection, normalizeOptionalSequencerLaneDirection } from '../../audio/sequencerLaneDirection';
@@ -186,7 +187,7 @@ export function inferLegacySubLaneStatesFromOverrides(
 
 export function inferLegacySequencerSubLaneStatesFromOverrides(
   serialized: SerializedStepOverrides | undefined,
-  laneCount = 4,
+  laneCount: number = SYNTH_EUCLIDEAN_LANE_COUNT,
 ): Partial<Record<SubLaneKind, SerializedSubLaneState>>[] | undefined {
   const loaded = deserializeStepOverrides(serialized);
   if (!loaded) return undefined;

@@ -262,18 +262,23 @@ function textureDebugSnapshot(
     1,
   );
   const fadeTime = clamp(finiteTelemetryNumber(telemetrySnapshot?.fadeTime, config.fadeTime), 0.1, sliceDuration * 0.45);
-  const level = clamp(numberFromState(state, config.levelKey, 0), 0, 1);
-  const masterLevel = config.masterLevelKey ? clamp(numberFromState(state, config.masterLevelKey, 1), 0, 1) : 1;
-  const stateActive = booleanFromState(state, config.enabledKey) && level * masterLevel > 0.0001;
-  const densityZeroActive = telemetrySnapshot?.inactiveReason === 'density zero';
-  const active = telemetrySnapshot ? (telemetrySnapshot.active === true || densityZeroActive) : stateActive;
-  const seed = Math.trunc(finiteTelemetryNumber(telemetrySnapshot?.seed, numericTextureSeed(config, state))) || 1;
+  const active = telemetrySnapshot
+    ? telemetrySnapshot.active === true || telemetrySnapshot.inactiveReason === 'density zero'
+    : booleanFromState(state, config.enabledKey)
+      && clamp(numberFromState(state, config.levelKey, 0), 0, 1)
+        * (config.masterLevelKey ? clamp(numberFromState(state, config.masterLevelKey, 1), 0, 1) : 1) > 0.0001;
+  // A worklet seed is authoritative. Avoid hashing the wall clock on every
+  // visual update for all four textures when no fallback is needed.
+  const reportedSeed = telemetrySnapshot?.seed;
+  const seed = typeof reportedSeed === 'number' && Number.isFinite(reportedSeed)
+    ? Math.trunc(reportedSeed) || 1 : numericTextureSeed(config, state);
   const lastScheduledSliceId = telemetrySnapshot?.activeSlices[0]?.id ?? 0;
   const scheduledSlices = active
     ? scheduledProductTextureSlices(nowTime, sliceDuration, fadeTime, density, assetDuration, seed, lastScheduledSliceId)
     : [];
-  const slices = readableProductTextureSlices(scheduledSlices, nowTime);
-  const playingSliceCount = scheduledSlices.filter((slice) => slice.isPlaying).length;
+  const slices = scheduledSlices.length ? readableProductTextureSlices(scheduledSlices, nowTime) : scheduledSlices;
+  let playingSliceCount = 0;
+  for (const slice of scheduledSlices) if (slice.isPlaying) playingSliceCount++;
   return {
     fileName: telemetrySnapshot?.fileName ?? asset.path.split('/').pop() ?? asset.path,
     assetId: asset.assetId,

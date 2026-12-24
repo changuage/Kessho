@@ -242,16 +242,16 @@ const projectionState = {
 };
 const firstProjection = resolveHarmonyProjection(projectionState, { barIndex: 0, phraseIndex: 0 });
 const advancedProjection = resolveHarmonyProjection(projectionState, { barIndex: 1, phraseIndex: 0 });
-const takeoverProjection = resolveHarmonyProjection(projectionState, {
+const liveProjection = resolveHarmonyProjection(projectionState, {
   barIndex: 1,
   phraseIndex: 0,
-  liveLayer: { kind: 'harmony-takeover', latched: true },
+  liveLayer: { kind: 'harmony-live', rootOffset: 3, destination: null, latched: true },
 });
 assert.equal(firstProjection.progression[0]?.id, 'stable-a');
 assert.equal(firstProjection.progression[0]?.durationBars, 1);
 assert.equal(firstProjection.progression[1]?.durationBars, 4);
 assert.equal(advancedProjection.position.eventId, 'stable-b', 'canonical position advances at a one-bar boundary');
-assert.equal(takeoverProjection.position.eventId, advancedProjection.position.eventId, 'takeover overlays must not freeze the underlying progression clock');
+assert.equal(liveProjection.position.eventId, advancedProjection.position.eventId, 'live gestures must not freeze the underlying progression clock');
 const loopProjection = resolveHarmonyProjection(projectionState, { barIndex: 9, phraseIndex: 2 });
 assert.equal(loopProjection.position.eventId, 'stable-b', 'later canonical cycles retain the correct event');
 assert.equal(loopProjection.position.barInEvent, 3, 'barInEvent is normalized within the progression cycle');
@@ -286,7 +286,7 @@ const hostSnapshot = createCoreProductHostHarmonySnapshot(hostState, {
 assert.equal(hostSnapshot.harmonyState?.progression.step, 1, 'host telemetry must position canonical progression');
 const hostProjection = resolveHarmonyProjection(hostState, {
   harmonyState: hostSnapshot.harmonyState,
-  liveLayer: { kind: 'harmony-takeover', latched: true },
+  liveLayer: { kind: 'harmony-live', rootOffset: 3, destination: null, latched: true },
 });
 assert.equal(hostProjection.position.eventId, 'stable-b', 'projection uses host progression position without explicit overlay bars');
 console.log('harmony projection progression tests passed');

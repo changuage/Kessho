@@ -1,3 +1,4 @@
+import type { EuclideanSequencerKind } from './sequencerLaneCounts';
 import type { ClockDivision } from './drumSeqTypes';
 
 const CLOCK_DIVISION_NUMERIC_VALUES: Record<ClockDivision, number> = {
@@ -11,6 +12,9 @@ const CLOCK_DIVISION_NUMERIC_VALUES: Record<ClockDivision, number> = {
   '1/32T': 48,
   '1/64': 64,
 };
+
+/** Ordered from the longest to the shortest grid for the editor and printer. */
+export const SEQUENCER_CLOCK_DIVISIONS = Object.freeze(Object.keys(CLOCK_DIVISION_NUMERIC_VALUES) as ClockDivision[]);
 
 const CLOCK_DIVISION_ALIASES: Record<string, ClockDivision> = {
   '1/4': '1/4',
@@ -28,11 +32,18 @@ const CLOCK_DIVISION_ALIASES: Record<string, ClockDivision> = {
   '1/64': '1/64',
 };
 
-export function defaultEuclideanClockDivision(laneIndex: number): ClockDivision {
-  if (laneIndex === 0) return '1/8';
-  if (laneIndex === 1) return '1/16';
-  if (laneIndex === 2) return '1/8T';
-  return '1/4';
+// Preserve the preset restore defaults when a part has no explicit division.
+const DEFAULT_DIVISIONS: Record<EuclideanSequencerKind, readonly ClockDivision[]> = {
+  synth: ['1/8', '1/16', '1/8T', '1/4', '1/4', '1/4'],
+  drum: ['1/8', '1/16', '1/8T', '1/4', '1/16', '1/8'],
+};
+
+export function defaultEuclideanClockDivision(laneIndex: number, kind: EuclideanSequencerKind = 'synth'): ClockDivision {
+  return DEFAULT_DIVISIONS[kind][laneIndex] ?? '1/4';
+}
+
+export function defaultSequencerDivisionValue(laneIndex: number, kind: EuclideanSequencerKind): number {
+  return CLOCK_DIVISION_NUMERIC_VALUES[defaultEuclideanClockDivision(laneIndex, kind)];
 }
 
 export function normalizeSequencerClockDivision(value: unknown, fallback: ClockDivision): ClockDivision {
@@ -43,9 +54,10 @@ export function normalizeSequencerClockDivision(value: unknown, fallback: ClockD
 export function normalizeSequencerClockDivisions(
   values: readonly unknown[] | undefined,
   laneCount: number,
+  kind: EuclideanSequencerKind = 'synth',
 ): ClockDivision[] {
   return Array.from({ length: laneCount }, (_, laneIndex) =>
-    normalizeSequencerClockDivision(values?.[laneIndex], defaultEuclideanClockDivision(laneIndex)),
+    normalizeSequencerClockDivision(values?.[laneIndex], defaultEuclideanClockDivision(laneIndex, kind)),
   );
 }
 

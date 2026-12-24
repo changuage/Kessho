@@ -2,6 +2,7 @@ import { normalizeSynthEuclidSource } from '../../audio/coreProductSourceMapping
 import { MANUAL_SYNTH_SOURCE_ENABLED_KEYS } from '../../audio/product/manualSynthSources';
 import type { ManualSynthSource } from '../../audio/engineSharedTypes';
 import type { SliderState } from '../state';
+import type { SequencerMode } from './sequencerModeTypes';
 
 export { MANUAL_SYNTH_SOURCE_ENABLED_KEYS } from '../../audio/product/manualSynthSources';
 
@@ -84,6 +85,22 @@ function addSynthSourceEnablePatch(
 ): void {
   const enabledKey = MANUAL_SYNTH_SOURCE_ENABLED_KEYS[source];
   if (!Boolean(state[enabledKey])) patch[enabledKey] = true;
+}
+
+// Prepare only the take's sound. A keyboard recording needs no running pattern,
+// and Random runs independently of the Steps master.
+export function planSynthTakePlayback(
+  state: SliderState, lane: number, mode: SequencerMode,
+): Partial<SliderState> {
+  const patch: Partial<SliderState> = {};
+  const source = state[SYNTH_LANE_SOURCE_KEYS[lane]!];
+  for (const sound of manualSynthSourcesForLaneSource(source)) addSynthSourceEnablePatch(patch, state, sound);
+  if (mode !== 'euclid') {
+    const key = SYNTH_LANE_ENABLED_KEYS[lane]!;
+    if (!state[key]) patch[key] = true;
+    if (mode !== 'random' && !state.synthEuclideanMasterEnabled) patch.synthEuclideanMasterEnabled = true;
+  }
+  return patch;
 }
 
 export function planSynthSequencerTransportToggle(

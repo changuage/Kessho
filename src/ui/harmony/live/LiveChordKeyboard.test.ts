@@ -19,6 +19,7 @@ test('shared live keyboard keeps Journey white/black geometry and scoped QWERTY 
   assert.equal(LIVE_CHORD_BLACK_KEYS.length, 5);
   assert.equal(LIVE_CHORD_KEY_MAP.a, 0);
   assert.equal(LIVE_CHORD_KEY_MAP.j, 11);
+  for (const key of 'zxcvbnm') assert.equal(LIVE_CHORD_KEY_MAP[key], undefined, `${key} belongs to Brain`);
   assert.equal(Object.keys(LIVE_CHORD_KEY_MAP).length, LIVE_CHORD_WHITE_KEYS.length + LIVE_CHORD_BLACK_KEYS.length);
   assert.equal(new Set(Object.values(LIVE_CHORD_KEY_MAP)).size, 12);
 });

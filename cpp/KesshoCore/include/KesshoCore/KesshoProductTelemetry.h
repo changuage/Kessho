@@ -262,10 +262,8 @@ typedef struct KesshoProductTelemetry {
   uint32_t auto_stop_enabled;
   uint64_t auto_stop_target_sample_frame;
   float synth_arp_current_midis[KESSHO_PRODUCT_SEQUENCER_UI_STATE_LANES];
-  uint32_t scatter_current_phrase_id;
-  uint32_t scatter_current_voice;
-  uint32_t scatter_current_step;
-  uint32_t scatter_pulse_count;
+  uint16_t groove_bars[6];
+  uint32_t groove_loop_positions;
   uint32_t scene_program_revision;
   float scene_position;
   uint32_t routing_mute_group_revision;
@@ -306,4 +304,10 @@ typedef struct KesshoProductTelemetry {
   uint32_t harmony_next_source;
   int32_t harmony_next_step_index;
   float fx_route_effective_amounts[100];
+  // Gate cursors count trigger candidates through the current grid position.
+  uint32_t synth_sequencer_candidate_counts[KESSHO_PRODUCT_SEQUENCER_UI_STATE_LANES];
+  // Owning trigger step of the most recent attack on each of the six browser
+  // parts. Five bits per part, low to high. Valid only with a nonzero variation
+  // hit count. Uses the last word of padding to preserve existing readers.
+  uint32_t synth_variation_attack_steps;
 } KesshoProductTelemetry;

@@ -1,3 +1,4 @@
+import type { ProductSequencerStepPositionCallback } from '../../audio/product/ProductEngineTypes';
 import {
   ensureAudioEngineLoaded,
   preloadAudioEngine,
@@ -41,7 +42,7 @@ export type ReferenceRuntimeAdapter = {
   setDrumStepPositionCallback: (callback: EngineCallback<'setDrumStepPositionCallback'>) => void;
   setDrumEuclidEvolveTriggerCallback: (callback: EngineCallback<'setDrumEuclidEvolveTriggerCallback'>) => void;
   setDrumTriggerCallback: (callback: ((voice: string, velocity: number) => void) | null) => void;
-  setSynthStepPositionCallback: (callback: ((steps: number[], hitCounts: number[], arpSteps?: number[]) => void) | null) => void;
+  setSynthStepPositionCallback: (callback: ProductSequencerStepPositionCallback | null) => void;
   setSynthEuclidEvolveTriggerCallback: (callback: EngineCallback<'setSynthEuclidEvolveTriggerCallback'>) => void;
   setDrumEvolveOverridesChangedCallback: (callback: EngineCallback<'setDrumEvolveOverridesChangedCallback'>) => void;
   setSynthEvolveOverridesChangedCallback: (callback: EngineCallback<'setSynthEvolveOverridesChangedCallback'>) => void;

@@ -9,6 +9,7 @@
 #include "KesshoCore/KesshoProductCore.h"
 #include "../src/product/KesshoProductEngineInternal.h"
 #include "ProductSnapshotTestHelpers.h"
+#include "ProductGrooveFixture.h"
 
 namespace {
 
@@ -614,32 +615,16 @@ void requireRandomLiveForegroundSuspendedParity() {
       "different seed changed no Random Live decision");
 }
 
-void configureScatterClick(KesshoProductEngine* engine) {
-  ProductScatterVoiceConfig& click = engine->scatter_runtime.staging[DRUM_VOICE_CLICK];
-  click.enabled = true;
-  click.trigger_probability = 1.0f;
-  click.burst_probability = 0.55f;
-  click.feel_x = 0.9f;
-  click.feel_y = 0.75f;
-  click.anchor = 0.65f;
-  click.breath = 0.3f;
-  click.memory = 0.5f;
-  click.motion = 0.9f;
-  click.fracture = 0.7f;
-  click.spread = 0.8f;
-  engine->commitScatterConfig();
-  engine->setScatterEnabled(true);
-}
-
-void requireScatterSuspendedHostFixture() {
+void requireGrooveSuspendedHostFixture() {
   KesshoProductSnapshotV2 snapshot = makeAutonomousSequencerSnapshot(809u);
+  snapshot.sources[KESSHO_PRODUCT_SOURCE_DRUM - 1u].enabled = 1u;
   snapshot.synth_euclid.lane_count = 0u;
   snapshot.drum_euclid.lane_count = 0u;
   snapshot.transport.bpm = 120.0f;
   KesshoProductEngine* engine = kessho_product_create(kLongRunSampleRate, kBlockSize, 0u);
-  require(engine != nullptr, "Scatter autonomy engine creation failed");
-  require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK, "Scatter autonomy snapshot load failed");
-  configureScatterClick(engine);
+  require(engine != nullptr, "Groove autonomy engine creation failed");
+  require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK, "Groove autonomy snapshot load failed");
+  configureGrooveFixture(engine, 1, 809u);
 
   constexpr uint32_t chunk_frames = 4096u;
   KesshoSequencerEvent events[128]{};
@@ -648,28 +633,26 @@ void requireScatterSuspendedHostFixture() {
   while (rendered < kFiveMinuteFrames) {
     const uint32_t frames = static_cast<uint32_t>(std::min<uint64_t>(chunk_frames, kFiveMinuteFrames - rendered));
     const int32_t count = kessho_product_debug_render_events(engine, events, 128u, frames);
-    require(count >= 0, "Scatter autonomy debug render failed");
+    require(count >= 0, "Groove autonomy debug render failed");
     event_count += static_cast<uint32_t>(count);
     rendered += frames;
   }
-  require(engine->transport.sample_frame == kFiveMinuteFrames, "Scatter autonomy clock did not reach five minutes");
-  require(engine->scatter_runtime.voices[DRUM_VOICE_CLICK].phrase_counter >= 8u, "Scatter autonomy stopped generating phrases");
-  require(engine->scatter_runtime.pulse_count >= 8u && event_count >= 8u, "Scatter autonomy stopped emitting hits");
+  require(engine->transport.sample_frame == kFiveMinuteFrames, "Groove autonomy clock did not reach five minutes");
+  require(engine->groove_kits[0].completed >= 8u, "Groove autonomy stopped generating phrases");
+  require(engine->drum_lanes[0].emitted_hit_count >= 8u && event_count >= 8u, "Groove autonomy stopped emitting hits");
   kessho_product_destroy(engine);
 }
 
-struct ScatterParityTrace {
+struct GrooveParityTrace {
   uint64_t pcm_hash = kFnvOffset;
   uint64_t runtime_hash = kFnvOffset;
   double energy = 0.0;
-  uint32_t selector_rng_state = 0u;
-  uint32_t voice_rng_state = 0u;
   uint32_t phrase_counter = 0u;
   uint32_t pulse_count = 0u;
   KesshoProductTelemetry telemetry{};
 };
 
-ScatterParityTrace renderScatterParity(uint32_t seed, bool request_visible_host_telemetry) {
+GrooveParityTrace renderGrooveParity(uint32_t seed, bool request_visible_host_telemetry) {
   constexpr double sample_rate = 8000.0;
   constexpr uint32_t render_frames = 64000u;
   KesshoProductSnapshotV2 snapshot = makeAutonomousSequencerSnapshot(seed);
@@ -679,15 +662,15 @@ ScatterParityTrace renderScatterParity(uint32_t seed, bool request_visible_host_
   for (auto& source : snapshot.sources) source.enabled = 0u;
   snapshot.sources[KESSHO_PRODUCT_SOURCE_DRUM - 1u].enabled = 1u;
   KesshoProductEngine* engine = kessho_product_create(sample_rate, kBlockSize, 0u);
-  require(engine != nullptr, "Scatter parity engine creation failed");
+  require(engine != nullptr, "Groove parity engine creation failed");
   require(
       kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK,
-      "Scatter parity snapshot load failed");
-  configureScatterClick(engine);
+      "Groove parity snapshot load failed");
+  configureGrooveFixture(engine, 1, seed);
 
   std::array<float, kBlockSize> left{};
   std::array<float, kBlockSize> right{};
-  ScatterParityTrace trace{};
+  GrooveParityTrace trace{};
   uint32_t rendered = 0u;
   while (rendered < render_frames) {
     const uint32_t frames = std::min<uint32_t>(kBlockSize, render_frames - rendered);
@@ -698,54 +681,40 @@ ScatterParityTrace renderScatterParity(uint32_t seed, bool request_visible_host_
       trace.energy += static_cast<double>(left[frame]) * left[frame] +
           static_cast<double>(right[frame]) * right[frame];
     }
-    trace.runtime_hash = hashU32(trace.runtime_hash, engine->scatter_runtime.current_phrase_id);
-    trace.runtime_hash = hashU32(trace.runtime_hash, engine->scatter_runtime.current_voice);
-    trace.runtime_hash = hashU32(trace.runtime_hash, engine->scatter_runtime.current_step);
-    trace.runtime_hash = hashU32(trace.runtime_hash, engine->scatter_runtime.pulse_count);
-    trace.runtime_hash = hashU32(trace.runtime_hash, engine->scatter_runtime.selector_rng_state);
-    trace.runtime_hash = hashU32(
-        trace.runtime_hash,
-        engine->scatter_runtime.voices[DRUM_VOICE_CLICK].rng_state);
+    trace.runtime_hash = hashU32(trace.runtime_hash, engine->groove_kits[0].completed);
+    trace.runtime_hash = hashU32(trace.runtime_hash, engine->drum_lanes[0].emitted_hit_count);
     if (request_visible_host_telemetry && (rendered / kBlockSize) % 16u == 0u) {
-      require(kessho_product_refresh_telemetry(engine) == KESSHO_PRODUCT_OK, "Scatter parity telemetry refresh failed");
+      require(kessho_product_refresh_telemetry(engine) == KESSHO_PRODUCT_OK, "Groove parity telemetry refresh failed");
     }
     rendered += frames;
   }
-  require(kessho_product_refresh_telemetry(engine) == KESSHO_PRODUCT_OK, "Scatter final telemetry refresh failed");
-  trace.selector_rng_state = engine->scatter_runtime.selector_rng_state;
-  trace.voice_rng_state = engine->scatter_runtime.voices[DRUM_VOICE_CLICK].rng_state;
-  trace.phrase_counter = engine->scatter_runtime.voices[DRUM_VOICE_CLICK].phrase_counter;
-  trace.pulse_count = engine->scatter_runtime.pulse_count;
+  require(kessho_product_refresh_telemetry(engine) == KESSHO_PRODUCT_OK, "Groove final telemetry refresh failed");
+  trace.phrase_counter = engine->groove_kits[0].completed;
+  trace.pulse_count = engine->drum_lanes[0].emitted_hit_count;
   trace.telemetry = kessho_product_get_telemetry(engine);
   kessho_product_destroy(engine);
   return trace;
 }
 
-void requireScatterForegroundSuspendedParity() {
-  const ScatterParityTrace foreground = renderScatterParity(821u, true);
-  const ScatterParityTrace suspended = renderScatterParity(821u, false);
-  require(foreground.energy > 0.0, "Scatter parity fixture rendered silence");
-  require(foreground.pcm_hash == suspended.pcm_hash, "host suspension changed Scatter PCM");
-  require(foreground.runtime_hash == suspended.runtime_hash, "host suspension changed Scatter runtime trace");
-  require(foreground.selector_rng_state == suspended.selector_rng_state, "host suspension changed Scatter selector RNG");
-  require(foreground.voice_rng_state == suspended.voice_rng_state, "host suspension changed Scatter voice RNG");
-  require(foreground.phrase_counter > 0u && foreground.pulse_count > 0u, "Scatter parity fixture generated no phrases or pulses");
-  require(foreground.phrase_counter == suspended.phrase_counter, "host suspension changed Scatter phrase count");
-  require(foreground.pulse_count == suspended.pulse_count, "host suspension changed Scatter pulse count");
-  require(foreground.telemetry.scatter_current_phrase_id == suspended.telemetry.scatter_current_phrase_id,
-      "host suspension changed Scatter phrase telemetry");
-  require(foreground.telemetry.scatter_current_voice == suspended.telemetry.scatter_current_voice,
-      "host suspension changed Scatter voice telemetry");
-  require(foreground.telemetry.scatter_current_step == suspended.telemetry.scatter_current_step,
-      "host suspension changed Scatter step telemetry");
-  require(foreground.telemetry.scatter_pulse_count == foreground.pulse_count,
-      "Scatter telemetry did not match the audible pulse count");
+void requireGrooveForegroundSuspendedParity() {
+  const GrooveParityTrace foreground = renderGrooveParity(821u, true);
+  const GrooveParityTrace suspended = renderGrooveParity(821u, false);
+  require(foreground.energy > 0.0, "Groove parity fixture rendered silence");
+  require(foreground.pcm_hash == suspended.pcm_hash, "host suspension changed Groove PCM");
+  require(foreground.runtime_hash == suspended.runtime_hash, "host suspension changed Groove runtime trace");
+  require(foreground.phrase_counter > 0u && foreground.pulse_count > 0u, "Groove parity fixture generated no phrases or pulses");
+  require(foreground.phrase_counter == suspended.phrase_counter, "host suspension changed Groove phrase count");
+  require(foreground.pulse_count == suspended.pulse_count, "host suspension changed Groove pulse count");
+  require(foreground.telemetry.groove_bars[0] == suspended.telemetry.groove_bars[0],
+      "host suspension changed Groove bar telemetry");
+  require(foreground.telemetry.drum_sequencer_hit_counts[0] == foreground.pulse_count,
+      "Groove telemetry did not match the audible pulse count");
 
-  const ScatterParityTrace different_seed = renderScatterParity(823u, false);
+  const GrooveParityTrace different_seed = renderGrooveParity(823u, false);
   require(
       different_seed.runtime_hash != suspended.runtime_hash ||
           different_seed.pcm_hash != suspended.pcm_hash,
-      "different seed changed no Scatter decision");
+      "different seed changed no Groove decision");
 }
 
 void requireSceneProgramSuspendedHostFixture() {
@@ -1533,8 +1502,8 @@ int main() {
   requireAutoStopSuspendedHostFixture();
   requireArpHarmonySuspendedHostFixture();
   requireRandomLiveForegroundSuspendedParity();
-  requireScatterSuspendedHostFixture();
-  requireScatterForegroundSuspendedParity();
+  requireGrooveSuspendedHostFixture();
+  requireGrooveForegroundSuspendedParity();
   requireSceneProgramSuspendedHostFixture();
   requireRoutingMuteGroupSuspendedHostFixture();
   requireRoutingMuteGroupConfigAndScenePolicies();

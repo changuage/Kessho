@@ -596,6 +596,11 @@ export const NUMERIC_MORPH_KEYS: (keyof SliderState)[] = [
 ];
 
 export const DISCRETE_MORPH_KEYS: (keyof SliderState)[] = [
+  // The DSP eases the handoff between Clean and Granular playback.
+  'granularV1Mode',
+  'granularV2Mode',
+  'granularV3Mode',
+  'granularV4Mode',
   ...SYNTH_RANDOM_ENUM_KEYS,
   'spectralFreezeMode', 'spectralFreezeDirection', 'spectralFreezeRouting',
   'seedWindow',

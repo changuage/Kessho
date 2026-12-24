@@ -1,5 +1,5 @@
 import React from 'react';
-import type { SliderState } from '../state';
+import type { MidiParameterKey } from '../../native/midi/midiMappableParams';
 import type { MidiRoutingConflict } from '../../native/midi/midiRoutingConflicts';
 import type { KesshoMidiBindingV2, KesshoMidiRoutingProfileV2 } from '../../native/midi/midiRoutingProfile';
 import type { KesshoMidiEndpointInfo, KesshoMidiMessage, KesshoMidiStatus } from '../../native/midi/midiTypes';
@@ -32,8 +32,8 @@ export type MidiLearnContextValue = {
   setProfile: (profile: KesshoMidiRoutingProfileV2) => void;
   refreshInputs: () => Promise<void>;
   toggleInput: (input: KesshoMidiEndpointInfo, enabled: boolean) => Promise<void>;
-  assignCapturedToSlider: (targetKey: keyof SliderState, targetLabel: string) => KesshoMidiBindingV2 | null;
-  notifySliderDrag: (targetKey: keyof SliderState, targetLabel: string) => void;
+  assignCapturedToSlider: (targetKey: MidiParameterKey, targetLabel: string) => KesshoMidiBindingV2 | null;
+  notifySliderDrag: (targetKey: MidiParameterKey, targetLabel: string) => void;
   updateBinding: (bindingID: string, updater: (binding: KesshoMidiBindingV2) => KesshoMidiBindingV2) => void;
   removeBinding: (bindingID: string) => void;
   duplicateBinding: (bindingID: string) => void;

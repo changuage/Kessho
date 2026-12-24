@@ -586,6 +586,48 @@ KesshoProductSnapshotV2 makeSnapshot() {
   return snapshot;
 }
 
+void requireLiveFxGraphSnapshotRamps() {
+  auto engine = std::make_unique<KesshoProductEngine>(48000.0, 128, 0);
+  KesshoProductSnapshotV2 initial = makeSnapshot();
+  initial.transport.running = 1u;
+  initial.routing.fx_graph_version = KESSHO_PRODUCT_FX_GRAPH_VERSION;
+  initial.routing.fx_edge_mask[kFxNodeReverb] = 1u << kFxNodeDegrade;
+  const uint32_t send = kFxNodeReverb * kFxNodeCount + kFxNodeDegrade;
+  initial.routing.fx_route_amount[send] = 0.8f;
+  require(engine->loadSnapshot(initial) == KESSHO_PRODUCT_OK, "initial live-send graph rejected");
+  require(std::fabs(engine->routing.fx_route_effective_amount[kFxNodeReverb][kFxNodeDegrade] - 0.8f) < 0.00001f,
+      "cold load must start at the authored send gain");
+
+  auto retarget = initial;
+  retarget.routing.fx_route_amount[send] = 0.2f;
+  require(engine->loadSnapshot(retarget) == KESSHO_PRODUCT_OK, "running live-send retarget rejected");
+  require(std::fabs(engine->routing.fx_route_effective_amount[kFxNodeReverb][kFxNodeDegrade] - 0.8f) < 0.00001f,
+      "running snapshot discarded the previously rendered send gain");
+  constexpr uint32_t frames = 128u;
+  std::fill_n(engine->fx_node_output_l[kFxNodeReverb], frames, 1.0f);
+  std::fill_n(engine->fx_node_output_r[kFxNodeReverb], frames, 1.0f);
+  std::fill_n(engine->degrade_bus_l, frames, 0.0f);
+  std::fill_n(engine->degrade_bus_r, frames, 0.0f);
+  kessho::product::internal::routeFxGraphNode(*engine, kFxNodeReverb, 0u, frames);
+  const float expected_first = 0.8f + (0.2f - 0.8f) / static_cast<float>(frames);
+  require(std::fabs(engine->degrade_bus_l[0] - expected_first) < 0.00001f &&
+          std::fabs(engine->degrade_bus_r[frames - 1u] - 0.2f) < 0.00001f,
+      "live send did not use the existing render-slice ramp");
+  require(engine->degrade_bus_l[0] > engine->degrade_bus_l[frames / 2u] &&
+          engine->degrade_bus_l[frames / 2u] > engine->degrade_bus_l[frames - 1u],
+      "live send's rendered ramp was not monotone");
+
+  auto add = retarget;
+  add.routing.fx_edge_mask[kFxNodeDegrade] = 1u << kFxNodeDelayA;
+  add.routing.fx_route_amount[kFxNodeDegrade * kFxNodeCount + kFxNodeDelayA] = 0.4f;
+  require(engine->loadSnapshot(add) == KESSHO_PRODUCT_OK, "valid live send chain rejected");
+  require(engine->routing.fx_route_effective_amount[kFxNodeDegrade][kFxNodeDelayA] == 0.0f,
+      "new live send entered at full gain");
+  require(fxOrderIndex(engine->routing, kFxNodeReverb) < fxOrderIndex(engine->routing, kFxNodeDegrade) &&
+      fxOrderIndex(engine->routing, kFxNodeDegrade) < fxOrderIndex(engine->routing, kFxNodeDelayA),
+      "atomic send topology was not validated and sorted");
+}
+
 void requireFxGraphSnapshotAndRuntimeEvents() {
   auto engine = std::make_unique<KesshoProductEngine>(48000.0, 128, 0);
   KesshoProductSnapshotV2 snapshot = makeSnapshot();
@@ -2640,6 +2682,7 @@ int main() {
   requireModularFxMuteRowsGateGraphOutputs();
   requireFxRouteModulationRunsInAudioGraph();
   requireSettledFxRouteBatchFixture();
+  requireLiveFxGraphSnapshotRamps();
   requireFxGraphSnapshotAndRuntimeEvents();
   requireDirectFxCoverage();
   requireReverbTrimAppliedOnce();

@@ -12,7 +12,6 @@ import type { DualSliderConfig } from '../ui/sliderSystem/dualConfigReducer';
 import type { RoutingMuteGroupsState } from '../ui/routing/routingMuteGroups';
 import type { ClockDivision } from '../audio/drumSeqTypes';
 import type { DiamondPosition } from '../audio/journeyTypes';
-import type { SerializedSeqScatterState } from '../ui/drums/scatter/scatterTypes';
 import type { SynthSequenceVariationBanks } from '../ui/sequencer/synthSequenceVariations';
 
 export type PresetLevel = 'engine' | 'kit' | 'source' | 'state' | 'journey';
@@ -116,7 +115,6 @@ export interface PresetVersionMetadata {
   drumPitchSettings?: SerializedPitchSettings[];
   synthPitchSettings?: SerializedPitchSettings[];
   synthSequenceVariationBanks?: SynthSequenceVariationBanks;
-  drumScatterState?: SerializedSeqScatterState;
   journeyPreview?: JourneyPresetPreview;
   presetPool?: PresetPoolMetadata;
   refs?: Record<string, PresetRef>;

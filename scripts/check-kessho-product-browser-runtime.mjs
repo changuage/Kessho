@@ -1,31 +1,32 @@
 #!/usr/bin/env node
-import { spawn, spawnSync } from 'node:child_process';
+import { withQuery, startPreview, buildGraphCapturePreviewBundle, loadPlaywright, lowNoisePatch, capturePreviewOutDir } from './lib/browserProductRuntime.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 
 const root = process.cwd();
 const DEFAULT_PORT = 4185;
 const reportJsonPath = resolve(root, 'docs/reports/kessho-product-browser-runtime-latest.json');
 const reportMarkdownPath = resolve(root, 'docs/reports/kessho-product-browser-runtime-latest.md');
-const capturePreviewOutDir = 'build/kessho-product-browser-runtime-dist';
 
 function parseArgs(argv) {
   const args = {
     url: '',
     port: DEFAULT_PORT,
+    swingPasses: 1,
   };
   for (const arg of argv) {
     if (arg.startsWith('--url=')) args.url = arg.slice('--url='.length);
+    else if (arg.startsWith('--swing-passes=')) args.swingPasses = Number(arg.slice('--swing-passes='.length));
     else if (arg.startsWith('--port=')) args.port = Number(arg.slice('--port='.length));
     else if (arg === '--help' || arg === '-h') {
-      console.log('Usage: node scripts/check-kessho-product-browser-runtime.mjs [--url=http://127.0.0.1:4173/] [--port=4185]');
+      console.log('Usage: node scripts/check-kessho-product-browser-runtime.mjs [--url=http://127.0.0.1:4173/] [--port=4185] [--swing-passes=1]');
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
   if (!Number.isFinite(args.port) || args.port <= 0) throw new Error('--port must be a positive number');
+  if (!Number.isSafeInteger(args.swingPasses) || args.swingPasses < 1) throw new Error('--swing-passes must be a positive integer');
   return args;
 }
 
@@ -33,130 +34,6 @@ function assert(condition, message) {
   if (!condition) {
     throw new Error(message);
   }
-}
-
-function withQuery(baseUrl, query) {
-  const url = new URL(baseUrl);
-  for (const [key, value] of Object.entries(query)) {
-    url.searchParams.set(key, value);
-  }
-  return url.toString();
-}
-
-async function waitForHttp(url, timeoutMs, outputProvider = () => '') {
-  const deadline = Date.now() + timeoutMs;
-  let lastError = null;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(url);
-      if (response.ok) return;
-      lastError = new Error(`HTTP ${response.status}`);
-    } catch (error) {
-      lastError = error;
-    }
-    await delay(250);
-  }
-  const detail = lastError instanceof Error ? lastError.message : String(lastError);
-  throw new Error(`Timed out waiting for ${url}: ${detail}\n${outputProvider()}`);
-}
-
-function graphCaptureBuildEnv() {
-  return {
-    ...process.env,
-    BROWSER: 'none',
-    VITE_KESSHO_ENABLE_GRAPH_CAPTURE: 'true',
-  };
-}
-
-function buildGraphCapturePreviewBundle() {
-  const result = spawnSync(process.execPath, [
-    'node_modules/.bin/vite',
-    'build',
-    '--outDir',
-    capturePreviewOutDir,
-    '--emptyOutDir',
-  ], {
-    cwd: root,
-    env: graphCaptureBuildEnv(),
-    stdio: 'inherit',
-  });
-  if (result.status !== 0) {
-    throw new Error(`Capture-enabled Product browser runtime build failed with exit code ${result.status ?? 'unknown'}`);
-  }
-}
-
-async function startPreview(port, outDir = 'dist') {
-  const url = `http://127.0.0.1:${port}/`;
-  const child = spawn('npm', ['run', 'preview', '--', '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--outDir', outDir], {
-    cwd: root,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: graphCaptureBuildEnv(),
-  });
-  let output = '';
-  const append = (chunk) => {
-    output = `${output}${chunk.toString()}`.slice(-20000);
-  };
-  child.stdout.on('data', append);
-  child.stderr.on('data', append);
-  try {
-    await waitForHttp(url, 120000, () => output);
-  } catch (error) {
-    child.kill();
-    throw error;
-  }
-  return {
-    url,
-    stop: async () => {
-      child.kill();
-      await delay(250);
-    },
-  };
-}
-
-async function loadPlaywright() {
-  try {
-    const mod = await import('playwright');
-    if (!mod.chromium) throw new Error('The playwright package did not expose chromium.');
-    return mod;
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`Playwright is required for Product browser-runtime proof but is not available: ${detail}`);
-  }
-}
-
-function lowNoisePatch() {
-  return {
-    birds2Enabled: false,
-    birdsEnabled: false,
-    driftEnabled: false,
-    delayAEnabled: false,
-    delayAFeedback: 0,
-    delayAGranularSend: 0,
-    delayAMix: 0,
-    delayAToBSend: 0,
-    delayBGranularSend: 0,
-    delayBToASend: 0,
-    drumEnabled: false,
-    drumEuclidMasterEnabled: false,
-    dynamicsEnabled: false,
-    frogsEnabled: false,
-    granularEnabled: false,
-    granularFreeze: false,
-    insects2Enabled: false,
-    insectsEnabled: false,
-    lead2Enabled: false,
-    leadEnabled: false,
-    oceanSampleEnabled: false,
-    oceanWaveSynthEnabled: false,
-    pad2Enabled: false,
-    padEnabled: false,
-    pianoEnabled: false,
-    reverbEnabled: false,
-    sidechainEnabled: false,
-    spectralFreezeEnabled: false,
-    synthEuclideanMasterEnabled: false,
-    waterEnabled: false,
-  };
 }
 
 // String Waves plays through two Random slots: Random Chords on Pad 1 (slot 5) and
@@ -390,7 +267,7 @@ async function captureSampleHoldProbe(page, baseUrl) {
   });
 }
 
-async function captureSynthArpProbe(page, baseUrl) {
+async function captureSynthArpProbe(page, baseUrl, swingPasses) {
   await page.goto(withQuery(baseUrl, { parity: '1' }), { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => Boolean(window.__kesshoProductRuntimeProbe?.configureSynthArpSequencer), null, { timeout: 15000 });
   const capture = await page.evaluate(async () => {
@@ -415,7 +292,8 @@ async function captureSynthArpProbe(page, baseUrl) {
         synthEuclideanTempo: 1,
         synthEuclid1Enabled: true,
         synthEuclid1Preset: 'custom',
-        synthEuclid1Steps: 16,
+        // Match configureSynthArpSequencer's four-step parent across UI commits.
+        synthEuclid1Steps: 4,
         synthEuclid1Hits: 1,
         synthEuclid1Rotation: 0,
         synthEuclid1NoteMin: 60,
@@ -601,33 +479,47 @@ async function captureSynthArpProbe(page, baseUrl) {
   capture.timingSamples.push(...await sampleUiTimingWindow('ui-clock-live', 600));
 
   const swingSlider = page.getByRole('slider', { name: /^Swing/ });
+  await swingSlider.scrollIntoViewIfNeeded();
   const swingBox = await swingSlider.boundingBox();
   assert(swingBox, 'synth Swing slider has no browser layout box');
   const swingY = swingBox.y + swingBox.height / 2;
   const uiSwingDragValues = [];
-  await page.mouse.move(swingBox.x + swingBox.width * 0.05, swingY);
-  await page.mouse.down();
-  for (const fraction of [0.25, 0.55, 0.85]) {
-    await page.mouse.move(swingBox.x + swingBox.width * fraction, swingY, { steps: 4 });
-    uiSwingDragValues.push(Number.parseFloat(await swingSlider.inputValue()));
-    capture.timingSamples.push(...await sampleUiTimingWindow('ui-swing-drag-live', 180, 45));
+  const swingParentHits = [];
+  for (let pass = 0; pass < swingPasses; pass += 1) {
+    const first = capture.timingSamples.length;
+    const reverse = pass % 2 !== 0;
+    const values = [];
+    await page.mouse.move(swingBox.x + swingBox.width * (reverse ? 0.95 : 0.05), swingY);
+    await page.mouse.down();
+    for (const fraction of (reverse ? [0.85, 0.55, 0.25] : [0.25, 0.55, 0.85])) {
+      await page.mouse.move(swingBox.x + swingBox.width * fraction, swingY, { steps: 4 });
+      capture.timingSamples.push(...await sampleUiTimingWindow('ui-swing-drag-live', 180, 45));
+      // The shared slider's position is normalized. Its accessible text gives
+      // the musical amount (0–75%) and updates once per animation frame.
+      values.push(Number.parseFloat(await swingSlider.getAttribute('aria-valuetext')) / 100);
+    }
+    assert(
+      new Set(values).size >= 2 && Math.max(...values) >= 0.5,
+      `visible Swing control did not update before pointer release (${values.join(', ')})`,
+    );
+    uiSwingDragValues.push(...values);
+    await page.mouse.up();
+    capture.timingSamples.push(...await sampleUiTimingWindow(pass ? `ui-swing-release-${pass + 1}` : 'ui-swing-release', 250));
+    const hitCount = sample => sample.telemetry?.synthSequencerHitCounts?.[0];
+    swingParentHits.push(hitCount(capture.timingSamples.at(-1)) - hitCount(capture.timingSamples[first]));
   }
-  assert(
-    new Set(uiSwingDragValues).size >= 2 && Math.max(...uiSwingDragValues) >= 0.5,
-    `visible Swing control did not update before pointer release (${uiSwingDragValues.join(', ')})`,
-  );
-  await page.mouse.up();
-  capture.timingSamples.push(...await sampleUiTimingWindow('ui-swing-release', 250));
+  capture.swingParentHits = swingParentHits;
   capture.uiSwingDragValues = uiSwingDragValues;
   return capture;
 }
 
-function observedSequencerStepAdvance(samples, label, stepCount = 16) {
+function observedSequencerStepAdvance(samples, label, stepCount) {
   const steps = samples
     .filter((sample) => sample.label === label)
     .map((sample) => sample.telemetry?.synthSequencerCurrentSteps?.[0])
     .filter((step) => Number.isInteger(step));
   let advance = 0;
+  assert(steps.every(step => step >= 0 && step < stepCount), `${label}: step outside ${stepCount}-step fixture`);
   for (let index = 1; index < steps.length; index += 1) {
     advance += (steps[index] - steps[index - 1] + stepCount) % stepCount;
   }
@@ -835,8 +727,9 @@ function assertSynthArpProbe(capture) {
     new Set(timingArpSteps).size >= 4,
     `synth ARP did not keep advancing through live timing and page changes (${timingArpSteps.join(', ')})`,
   );
-  const uiClockBaseline = observedSequencerStepAdvance(timingSamples, 'ui-clock-baseline');
-  const uiClockLive = observedSequencerStepAdvance(timingSamples, 'ui-clock-live');
+  // The probe configures a four-step lane. A wrap from 3 to 0 advances one step.
+  const uiClockBaseline = observedSequencerStepAdvance(timingSamples, 'ui-clock-baseline', 4);
+  const uiClockLive = observedSequencerStepAdvance(timingSamples, 'ui-clock-live', 4);
   assert(
     uiClockBaseline.advance >= 2,
     `visible Clock baseline did not advance enough to measure (${uiClockBaseline.steps.join(', ')})`,
@@ -856,10 +749,22 @@ function assertSynthArpProbe(capture) {
     silentRun = active ? 0 : silentRun + 1;
     longestSilentRun = Math.max(longestSilentRun, silentRun);
   }
-  assert(
-    longestSilentRun <= 5,
-    `synth ARP audio became inactive for more than 250 ms during live timing (${liveSignal.map((active) => active ? 1 : 0).join('')})`,
-  );
+  if (longestSilentRun > 5) {
+    const trace = timingTelemetry.map((t, i) => ({
+      window: timingSamples[i].label, active: liveSignal[i], frame: t.absoluteSampleTime,
+      parent: t.synthSequencerCurrentSteps?.[0], hits: t.synthSequencerHitCounts?.[0],
+      arp: t.synthArpCurrentSteps?.[0], midi: t.synthArpCurrentMidis?.[0],
+      running: t.transportRunning, error: t.lastErrorCode,
+      revision: timingSamples[i].diagnostics?.lastCommittedRevision,
+    }));
+    const path = resolve(root, 'build/synth-arp-timing-failure.json');
+    mkdirSync(resolve(root, 'build'), { recursive: true });
+    writeFileSync(path, JSON.stringify(trace, null, 2));
+    throw new Error(`synth ARP audio became inactive for ${longestSilentRun} consecutive samples during live timing, see ${path}`);
+  }
+  assert(capture.swingParentHits.every(count => count > 0),
+    `Swing moved the clock without triggering new parent notes (${capture.swingParentHits.join(', ')})`);
+  const releases = [...new Set(timingSamples.map(s => s.label).filter(label => label.startsWith('ui-swing-release-')))];
   for (const label of [
     'phrase-seconds-live',
     'lane-clock-swing-live',
@@ -869,15 +774,19 @@ function assertSynthArpProbe(capture) {
     'repeated-live-drag',
     'ui-clock-live',
     'ui-swing-drag-live',
-    'ui-swing-release',
+    'ui-swing-release', ...releases,
   ]) {
-    assert(
-      timingSamples.some((sample) => sample.label === label && (
-        (sample.telemetry?.activeVoices ?? 0) > 0 ||
-        (sample.telemetry?.workletLeadStemPeak ?? 0) > 0.000001
-      )),
-      `synth ARP produced no audio evidence during ${label}`,
-    );
+    const windowSamples = timingSamples.filter((sample) => sample.label === label);
+    if (!windowSamples.some(({ telemetry }) =>
+      (telemetry?.activeVoices ?? 0) > 0 || (telemetry?.workletLeadStemPeak ?? 0) > 0.000001
+    )) {
+      const evidence = windowSamples.map(({ elapsedMs, telemetry }) => ({
+        elapsedMs, frame: telemetry?.absoluteSampleTime, hits: telemetry?.synthSequencerHitCounts?.[0],
+        midi: telemetry?.synthArpCurrentMidis?.[0], voices: telemetry?.activeVoices, leadPeak: telemetry?.workletLeadStemPeak,
+        outputRms: telemetry?.masterOutputRms,
+      }));
+      throw new Error(`synth ARP produced no audio evidence during ${label}: ${JSON.stringify(evidence)}`);
+    }
   }
   assertCleanProbeDiagnostics(timingSamples.at(-1), 'synth ARP live-timing probe');
   return {
@@ -892,6 +801,8 @@ function assertSynthArpProbe(capture) {
     liveTimingLongestSilentMs: longestSilentRun * 50,
     uiClockBaselineAdvance: uiClockBaseline.advance,
     uiClockLiveAdvance: uiClockLive.advance,
+    swingReleaseWindows: 1 + releases.length,
+    swingParentHits: capture.swingParentHits,
     uiSwingDragValues: capture.uiSwingDragValues,
   };
 }
@@ -1050,7 +961,7 @@ try {
   report.runtimeWalkProbe = assertRuntimeWalkProbe(runtimeWalkSamples);
   const sampleHoldSamples = await captureSampleHoldProbe(page, vite.url);
   report.sampleHoldProbe = assertSampleHoldProbe(sampleHoldSamples);
-  const synthArpSamples = await captureSynthArpProbe(page, vite.url);
+  const synthArpSamples = await captureSynthArpProbe(page, vite.url, args.swingPasses);
   report.synthArpProbe = assertSynthArpProbe(synthArpSamples);
   await page.close();
   report.status = 'pass';

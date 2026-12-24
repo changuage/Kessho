@@ -28,9 +28,13 @@ constexpr uint32_t kPadVoiceMaskSeedMask = 0x00ff0000u;
 constexpr uint32_t kPadVoiceMaskSeedShift = 16u;
 constexpr uint32_t kPadVoiceMaskSeedPayloadMask = 0x0000ffffu;
 constexpr uint32_t kPadVoiceNoPreference = 0xffffffffu;
+constexpr uint32_t kSequencerEventHarmonyVoiceFlag = 0x40000000u;
 constexpr uint32_t kSequencerEventPadVoiceFlag = 0x80000000u;
 constexpr uint32_t kSequencerEventPadVoiceMask = 0x0f000000u;
 constexpr uint32_t kSequencerEventPadVoiceShift = 24u;
+// Only for Random events, which use a common arrangement lane sentinel.
+// Bits 16..23 are separate from pad voice selection and audition flags.
+constexpr uint32_t kRandomEventPartShift = 16u;
 constexpr uint32_t kSequencerEventTransientAuditionFlag = 0x20000000u;
 constexpr uint32_t kProductMidiEventTransientAuditionFlag = 0x80000000u;
 constexpr uint32_t kProductManualNoteTransientAuditionFlag = 0x20000000u;

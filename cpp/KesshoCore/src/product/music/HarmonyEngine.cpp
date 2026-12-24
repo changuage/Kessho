@@ -319,18 +319,64 @@ int32_t driftedRoot(int32_t home_root, int32_t step) {
   return cof[((home_index + step) % 12 + 12) % 12];
 }
 
+uint32_t harmonyTicksPerPhrase(const HarmonyState& harmony) {
+  return std::max<uint32_t>(1u, static_cast<uint32_t>(std::llround(
+      static_cast<double>(harmony.phrase_length_seconds) /
+      std::max(0.001, static_cast<double>(harmony.chord_interval_seconds)))));
+}
+
+void commitHarmonyTiming(HarmonyState& harmony) {
+  if (harmony.pending_phrase_seconds <= 0.0f) return;
+  harmony.phrase_length_seconds = harmony.pending_phrase_seconds;
+  harmony.chord_interval_seconds = harmony.pending_chord_interval_seconds;
+  harmony.progression_phrase_seconds = harmony.pending_progression_seconds;
+  harmony.pending_phrase_seconds = 0.0f;
+}
+
 } // namespace
 
+void KesshoProductEngine::setHarmonyTiming(const KesshoProductEvent& event) {
+  harmony.pending_phrase_seconds = event.value;
+  harmony.pending_chord_interval_seconds = event.value2;
+  harmony.pending_progression_seconds = event.value3;
+  const bool active = transport.running && harmony.control_mode == 0u && harmony.next_harmony_frame != UINT64_MAX;
+  if (active && event.flags == KESSHO_PRODUCT_TIMING_APPLY_NEXT_PHRASE) return;
+
+  const uint64_t old_interval = harmonyIntervalFrames(sample_rate, harmony.chord_interval_seconds);
+  const uint32_t old_ticks = harmonyTicksPerPhrase(harmony);
+  commitHarmonyTiming(harmony);
+  if (!active || old_interval == 0u) {
+    resetHarmonyClock();
+    return;
+  }
+  if (event.flags == KESSHO_PRODUCT_HARMONY_TIMING_RESTART_NOW) {
+    harmony.chord_sub_tick = 0u;
+    harmony.next_harmony_frame = transport.sample_frame;
+    return;
+  }
+
+  // Immediate edits preserve the fraction of this phrase already played.
+  // Leave a due tick at this frame so it is neither skipped nor played twice.
+  const uint32_t ticks = harmonyTicksPerPhrase(harmony);
+  const uint32_t next_tick = harmony.chord_sub_tick == 0u ? old_ticks : harmony.chord_sub_tick;
+  const uint64_t now = transport.sample_frame;
+  const double left = harmony.next_harmony_frame > now
+      ? std::min(1.0, static_cast<double>(harmony.next_harmony_frame - now) / old_interval) : 0.0;
+  const double position = (next_tick - left) * ticks / old_ticks;
+  const uint32_t next = left == 0.0 ? static_cast<uint32_t>(std::ceil(position))
+                                    : static_cast<uint32_t>(std::floor(position)) + 1u;
+  harmony.chord_sub_tick = next % ticks;
+  harmony.next_harmony_frame = now + static_cast<uint64_t>(std::llround(
+      (next - position) * harmonyIntervalFrames(sample_rate, harmony.chord_interval_seconds)));
+}
+
 void KesshoProductEngine::resetHarmonyClock() {
+  commitHarmonyTiming(harmony);
   harmony.harmony_tick_index = 0u;
   harmony.progression_phrase_index = harmony.next_progression_phrase_index;
   harmony.harmony_rng_state = rng_seed == 0u ? 1u : rng_seed;
   const uint64_t interval = harmonyIntervalFrames(sample_rate, harmony.chord_interval_seconds);
-  const uint32_t chords_per_phrase = interval == 0u ? 1u : std::max<uint32_t>(
-      1u,
-      static_cast<uint32_t>(std::llround(
-          static_cast<double>(harmony.phrase_length_seconds) /
-          std::max(0.001, static_cast<double>(harmony.chord_interval_seconds)))));
+  const uint32_t chords_per_phrase = interval == 0u ? 1u : harmonyTicksPerPhrase(harmony);
   // The snapshot/current chord is tick zero of the phrase. The next clock tick
   // is therefore tick one; starting again at zero mislabeled an in-phrase
   // chord change as a phrase boundary.
@@ -343,26 +389,32 @@ void KesshoProductEngine::resetHarmonyClock() {
 void KesshoProductEngine::advanceHarmonyClock() {
   if (!transport.running || harmony.next_harmony_frame == UINT64_MAX ||
       transport.sample_frame < harmony.next_harmony_frame) return;
-  const uint64_t interval = harmonyIntervalFrames(sample_rate, harmony.chord_interval_seconds);
-  if (interval == 0u) {
-    harmony.next_harmony_frame = UINT64_MAX;
-    return;
-  }
-  const uint32_t chords_per_phrase = std::max<uint32_t>(
-      1u,
-      static_cast<uint32_t>(std::llround(
-          static_cast<double>(harmony.phrase_length_seconds) /
-          std::max(0.001, static_cast<double>(harmony.chord_interval_seconds)))));
   while (transport.sample_frame >= harmony.next_harmony_frame) {
-    ++harmony.harmony_tick_index;
     const bool phrase_boundary = harmony.chord_sub_tick == 0u;
+    if (phrase_boundary) commitHarmonyTiming(harmony);
+    const uint64_t interval = harmonyIntervalFrames(sample_rate, harmony.chord_interval_seconds);
+    if (interval == 0u) {
+      harmony.next_harmony_frame = UINT64_MAX;
+      return;
+    }
+    const uint32_t chords_per_phrase = harmonyTicksPerPhrase(harmony);
+    ++harmony.harmony_tick_index;
     bool staged_voicing_change = false;
     if (phrase_boundary) {
       staged_voicing_change = harmony.voicing_spread != harmony.requested_voicing_spread;
       for (uint32_t lane_index = 0u; lane_index < kMaxRandomSlotLanes; ++lane_index) {
-        RandomSlotState& random = synth_lanes[lane_index].random;
+        auto& lane = synth_lanes[lane_index];
+        auto& random = lane.random;
         random.octave = random.requested_octave;
         random.wave_spread = random.requested_wave_spread;
+        if (harmony_preview_active || !lane.enabled || lane.sequencer_mode != kSequencerModeRandom ||
+            random.mode != kRandomSlotModeChords || active_modulation_range_count == 0u) continue;
+        const uint32_t target = kRandomSlotRangeTargetBase + lane_index;
+        const uint32_t seed = random.part_id ^ static_cast<uint32_t>(harmony.next_phrase_index);
+        random.octave = roundedInt(clampFloat(resolveModulatedValue(target,
+            KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_OCTAVE_ID, static_cast<float>(random.octave), seed), -4.0f, 4.0f));
+        random.wave_spread = clampFloat(resolveModulatedValue(target,
+            KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_WAVE_SPREAD_ID, random.wave_spread, seed), 0.0f, 1.0f);
       }
       harmony.voicing_spread = harmony.requested_voicing_spread;
     }
@@ -381,7 +433,7 @@ void KesshoProductEngine::advanceHarmonyClock() {
     const float chord_tension = std::fmod(harmony.tension, 0.5f) * 2.0f;
     bool force_new_chord = staged_voicing_change;
 
-    if (phrase_boundary && harmony.cof_enabled) {
+    if (phrase_boundary && harmony.cof_enabled && !harmony.journey_moving) {
       ++harmony.cof_phrase_counter;
       if (harmony.cof_phrase_counter >= harmony.cof_drift_rate) {
         harmony.cof_phrase_counter = 0u;
@@ -395,7 +447,9 @@ void KesshoProductEngine::advanceHarmonyClock() {
         harmony.cof_current_step = next;
       }
     }
-    const int32_t root_note = harmony.cof_enabled
+    const int32_t root_note = harmony.journey_moving
+        ? static_cast<int32_t>(std::lround(harmony.root_midi)) % 12
+        : harmony.cof_enabled
         ? driftedRoot(harmony.cof_home_root, harmony.cof_current_step)
         : harmony.cof_home_root;
     harmony.root_midi = static_cast<float>(60 + root_note);
@@ -408,10 +462,9 @@ void KesshoProductEngine::advanceHarmonyClock() {
           std::max(0.001, static_cast<double>(harmony.progression_phrase_seconds)));
       const bool changed = next_step != harmony.progression_step;
       harmony.progression_step = next_step;
-      if (changed || harmony.harmony_tick_index <= 1u) {
-        force_new_chord = true;
-        if (harmony.canonical_progression_source[next_step] == 1u) chord_event = static_cast<int32_t>(next_step);
-      }
+      if (changed || harmony.harmony_tick_index <= 1u) force_new_chord = true;
+      // A long event keeps its authored chord across every internal tick.
+      if (harmony.canonical_progression_source[next_step] == 1u) chord_event = static_cast<int32_t>(next_step);
     }
 
     if (phrase_boundary) {
@@ -476,6 +529,7 @@ void KesshoProductEngine::advanceHarmonyClock() {
       if (!from_event) count = buildChord(random, scale_id, harmony.tension, harmony.voicing_spread, harmony.detune_cents, root_note, degree, chord);
       if (!from_event) preserveCanonicalCommonTones(harmony, chord, count);
       harmony.scale_id = scale_id;
+      harmony.pool_fixed = from_event && harmony.fixedEvent(harmony.progression_step);
       harmony.note_pool_count = count;
       for (uint32_t index = 0u; index < 8u; ++index) {
         const float note = chord[index];
@@ -511,6 +565,7 @@ void KesshoProductEngine::stageNextHarmonyPreview() {
   if (harmony_preview_active || !transport.running || harmony.control_mode != 0u ||
       harmony.next_harmony_frame == UINT64_MAX || harmony.chord_interval_seconds <= 0.0f) {
     if (harmony.control_mode != 0u || harmony.next_harmony_frame == UINT64_MAX) {
+      harmony.next_pool_fixed = false;
       harmony.next_note_pool_count = 0u;
       harmony.next_source = 0u;
       harmony.next_step_index = -1;
@@ -537,9 +592,11 @@ void KesshoProductEngine::stageNextHarmonyPreview() {
   const uint32_t preview_count = std::min<uint32_t>(harmony.note_pool_count, 8u);
   float preview_notes[8]{};
   for (uint32_t index = 0u; index < preview_count; ++index) preview_notes[index] = harmony.note_pool_midi[index];
+  const bool preview_fixed = harmony.pool_fixed;
   const uint32_t preview_source = harmony.active_source;
   const int32_t preview_step = harmony.active_step_index;
   harmony = saved_harmony;
+  harmony.next_pool_fixed = preview_fixed;
   harmony.next_note_pool_count = preview_count;
   for (uint32_t index = 0u; index < 8u; ++index) harmony.next_note_pool_midi[index] = preview_notes[index];
   harmony.next_source = preview_source;

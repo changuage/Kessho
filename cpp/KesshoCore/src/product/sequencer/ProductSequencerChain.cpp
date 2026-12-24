@@ -84,10 +84,27 @@ bool finiteInRange(float value, float low, float high) {
   return std::isfinite(value) && value >= low && value <= high;
 }
 
-bool normalizeVariationBank(
-    const KesshoProductSequencerVariationBank& source,
-    KesshoProductSequencerVariationBank& destination) {
-  if (source.revision == UINT64_MAX) return false;
+bool validDrumPrint(const KesshoProductSequencerVariationBank& bank) {
+  const uint32_t length = bank.drum_program_bytes;
+  const auto* data = bank.drum_program;
+  if (length < 8u || length > sizeof(bank.drum_program) || bank.enabled || bank.chain_length ||
+      bank.part_id || bank.revision == UINT64_MAX ||
+      bank.schema_version != KESSHO_PRODUCT_SEQUENCER_VARIATION_SCHEMA_VERSION ||
+      bank.play_variation >= KESSHO_PRODUCT_SEQUENCER_VARIATION_COUNT ||
+      data[0] != 2 || (data[1] != 8 && data[1] != 12 && data[1] != 16)) return false;
+  const uint32_t bar = (data[1] == 12 ? 12u : 16u) * 32u;
+  if (length != 8u + bar && length != 8u + 2u * bar && length != 8u + 4u * bar) return false;
+  for (uint32_t i = 8; i < length; i += 8) {
+    const auto* cell = data + i;
+    if (!cell[0]) continue;
+    if (cell[0] > 127 || (cell[3] != 1 && cell[3] != 2) || cell[4] > 254 ||
+        (cell[7] != 0 && cell[7] != 2 && cell[7] != 4 && cell[7] != 8)) return false;
+  }
+  return true;
+}
+
+bool validVariationBank(const KesshoProductSequencerVariationBank& source) {
+  if (source.drum_program_bytes || source.revision == UINT64_MAX) return false;
   if (source.schema_version != 0u &&
       source.schema_version != KESSHO_PRODUCT_SEQUENCER_VARIATION_SCHEMA_VERSION) {
     return false;
@@ -96,14 +113,26 @@ bool normalizeVariationBank(
       source.play_variation >= KESSHO_PRODUCT_SEQUENCER_VARIATION_COUNT) {
     return false;
   }
-  destination = source;
-  destination.schema_version = KESSHO_PRODUCT_SEQUENCER_VARIATION_SCHEMA_VERSION;
-  if (destination.enabled != 0u && destination.chain_length == 0u) return false;
+  if (source.enabled != 0u && source.chain_length == 0u) return false;
 
   for (uint32_t variation = 0u;
        variation < KESSHO_PRODUCT_SEQUENCER_VARIATION_COUNT;
        ++variation) {
-    auto& snapshot = destination.variations[variation];
+    const auto& snapshot = source.variations[variation];
+    const auto& evolve = source.evolve[variation];
+    constexpr uint32_t allowed_flags = KESSHO_PRODUCT_DICE_FIELD_ALL |
+        KESSHO_PRODUCT_EVOLVE_METHOD_SWING_DRIFT | KESSHO_PRODUCT_EVOLVE_METHOD_PROB_DRIFT |
+        KESSHO_PRODUCT_EVOLVE_METHOD_RATCHET_SPRAY | KESSHO_PRODUCT_EVOLVE_METHOD_PITCH_WALK |
+        KESSHO_PRODUCT_EVOLVE_METHOD_VALUE_DRIFT | KESSHO_PRODUCT_EVOLVE_METHOD_VALUE_SCRAMBLE |
+        KESSHO_PRODUCT_EVOLVE_METHOD_VALUE_WIDEN | KESSHO_PRODUCT_EVOLVE_METHOD_SUBLANE_LENGTH_DRIFT |
+        KESSHO_PRODUCT_EVOLVE_METHOD_SUBLANE_DIRECTION_FLIP | KESSHO_PRODUCT_EVOLVE_METHOD_TRIGGER_TOGGLE |
+        KESSHO_PRODUCT_EVOLVE_MUTATION_STRICT;
+    if ((evolve.flags & ~allowed_flags) != 0u ||
+        !finiteInRange(evolve.intensity, 0.0f, 1.0f) || evolve.every_cycles > 32u ||
+        evolve.write_offset < -1 || evolve.write_offset > 31 ||
+        (evolve.flags && (!snapshot.step_count || !evolve.every_cycles || evolve.intensity <= 0.0f))) {
+      return false;
+    }
     if (snapshot.step_count == 0u) continue;
     if (!variationPopulated(snapshot) || snapshot.clock_division == 0u || snapshot.clock_division > 64u ||
         !finiteInRange(snapshot.swing, 0.0f, 1.0f) ||
@@ -192,14 +221,14 @@ bool normalizeVariationBank(
   }
 
   uint32_t total_steps = 0u;
-  for (uint32_t entry = 0u; entry < destination.chain_length; ++entry) {
-    const uint32_t variation = destination.chain[entry];
+  for (uint32_t entry = 0u; entry < source.chain_length; ++entry) {
+    const uint32_t variation = source.chain[entry];
     if (variation >= KESSHO_PRODUCT_SEQUENCER_VARIATION_COUNT ||
-        (destination.enabled != 0u && !variationPopulated(destination.variations[variation]))) return false;
-    total_steps += destination.variations[variation].step_count;
+        (source.enabled != 0u && !variationPopulated(source.variations[variation]))) return false;
+    total_steps += source.variations[variation].step_count;
   }
-  if (destination.enabled != 0u &&
-      (!variationPopulated(destination.variations[destination.play_variation]) ||
+  if (source.enabled != 0u &&
+      (!variationPopulated(source.variations[source.play_variation]) ||
        total_steps > KESSHO_PRODUCT_SEQUENCER_VARIATION_MAX_CHAIN_STEPS)) return false;
   return true;
 }
@@ -242,8 +271,8 @@ namespace kessho::product::internal {
 
 bool validateSequencerVariationBank(
     const KesshoProductSequencerVariationBank& bank) {
-  KesshoProductSequencerVariationBank normalized{};
-  return normalizeVariationBank(bank, normalized);
+  if (bank.drum_program_bytes) return validDrumPrint(bank);
+  return validVariationBank(bank);
 }
 
 } // namespace kessho::product::internal
@@ -344,9 +373,57 @@ uint64_t KesshoProductEngine::nextSequencerChainBoundaryFrame() const {
   return next;
 }
 
+void KesshoProductEngine::swapSynthParts(uint32_t first, uint32_t second) {
+  using namespace kessho::product::internal;
+  if (first == second || first >= synth_lane_count || second >= synth_lane_count ||
+      first >= kMaxRandomSlotLanes || second >= kMaxRandomSlotLanes) return;
+  const auto moved = [=](uint32_t lane) {
+    return lane == first ? second : lane == second ? first : lane;
+  };
+  const auto move_participation = [=](uint32_t& mask) {
+    if (((mask >> first) ^ (mask >> second)) & 1u) mask ^= (1u << first) | (1u << second);
+  };
+  move_participation(harmony.live.part_mask);
+  move_participation(harmony.pending_live.part_mask);
+  std::swap(synth_lanes[first], synth_lanes[second]);
+  std::swap(synth_lanes[first].variation_runtime.active_revision,
+            synth_lanes[second].variation_runtime.active_revision);
+  const auto retarget = [&](uint32_t index) {
+    auto& lane = synth_lanes[index];
+    for (uint32_t i = 0; i < lane.pending_ratchet_count; ++i) {
+      auto& pending = lane.pending_ratchets[i];
+      pending.lane_index = index;
+      pending.event.lane_id = static_cast<uint16_t>(index);
+    }
+    if (!random_slot_pending_storage) return;
+    auto* pending = random_slot_pending_storage->events[lane.variation_runtime.storage_index];
+    for (uint32_t i = 0; i < lane.random.pending_count; ++i) {
+      auto& flags = pending[i].event.flags;
+      flags = (flags & ~(0xffu << kRandomEventPartShift)) | ((index + 1u) << kRandomEventPartShift);
+    }
+  };
+  retarget(first);
+  retarget(second);
+  for (uint32_t i = 0; i < pending_phrase_timing_event_count; ++i) {
+    auto& event = pending_phrase_timing_events[i];
+    if (event.target_id == KESSHO_PRODUCT_SEQUENCER_SYNTH) event.index = moved(event.index);
+  }
+  for (uint32_t i = 0; i < synth_sequencer_chain.entry_count; ++i) {
+    auto& lane = synth_sequencer_chain.entry_lane_indices[i];
+    lane = moved(lane);
+  }
+  for (uint32_t i = 0; i < active_modulation_range_count; ++i) {
+    auto& range = modulation_ranges[active_modulation_range_indices[i]];
+    if (isRandomSlotRangeTarget(range.target_id)) {
+      range.target_id = kRandomSlotRangeTargetBase + moved(range.target_id - kRandomSlotRangeTargetBase);
+    }
+  }
+}
+
 void KesshoProductEngine::bindSequencerVariationRuntimes() {
   if (!sequencer_variation_storage) return;
   for (uint32_t lane = 0u; lane < kMaxLaneCount; ++lane) {
+    synth_lanes[lane].variation_runtime.storage_index = lane;
     kessho::product::internal::bindSequencerVariationRuntime(
         synth_lanes[lane].variation_runtime,
         &sequencer_variation_storage->active_synth[lane],
@@ -367,27 +444,46 @@ int32_t KesshoProductEngine::setSequencerVariationBank(
   if (lanes == nullptr || lane_index >= lane_count) {
     return KESSHO_PRODUCT_ERROR_INVALID_SEQUENCER_LANE;
   }
-  KesshoProductSequencerVariationBank normalized{};
-  if (!normalizeVariationBank(bank, normalized)) {
+  if (bank.drum_program_bytes) {
+    if (lanes != drum_lanes || lane_index >= kGrooveKitCount || !validDrumPrint(bank)) {
+      return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
+    }
+    auto& runtime = lanes[lane_index].variation_runtime;
+    if (!runtime.pending || !runtime.active) bindSequencerVariationRuntimes();
+    if (runtime.pending_valid || runtime.active_revision == UINT64_MAX)
+      return KESSHO_PRODUCT_ERROR_EVENT_QUEUE_FULL;
+    auto& pending = *runtime.pending;
+    pending.revision = std::max(runtime.active_revision + 1u, bank.revision);
+    pending.play_variation = bank.play_variation;
+    pending.drum_program_bytes = bank.drum_program_bytes;
+    std::copy_n(bank.drum_program, bank.drum_program_bytes, pending.drum_program);
+    runtime.pending_valid = true;
+    return KESSHO_PRODUCT_OK;
+  }
+  // Native mailboxes and web messages can deliver a bank immediately before
+  // a queued move is processed. Resolve its owner in the current audio order.
+  const uint32_t receipt_lane = lane_index;
+  if (lanes == synth_lanes && bank.part_id != 0u && lanes[lane_index].random.part_id != bank.part_id) {
+    lane_index = 0u;
+    while (lane_index < lane_count && lanes[lane_index].random.part_id != bank.part_id) ++lane_index;
+    if (lane_index == lane_count) return KESSHO_PRODUCT_ERROR_INVALID_SEQUENCER_LANE;
+  }
+  if (!validVariationBank(bank)) {
     telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_PARAM;
     return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
   }
   auto& runtime = lanes[lane_index].variation_runtime;
   if (runtime.active == nullptr || runtime.pending == nullptr) bindSequencerVariationRuntimes();
   const uint64_t revision_floor = std::max(
-      runtime.active_revision,
-      runtime.pending != nullptr ? runtime.pending->revision : 0u);
-  // Callers may reserve a monotonic revision before the boundary so the
-  // receipt can identify the exact transaction.  Legacy callers submit zero
-  // (or a stale value), which still gets the next local revision.
-  if (normalized.revision > revision_floor) {
-    // Keep the caller's reserved revision.
-  } else {
-    if (revision_floor == UINT64_MAX) return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
-    normalized.revision = revision_floor + 1u;
-  }
-  if (runtime.pending == nullptr) return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
-  *runtime.pending = normalized;
+      lanes[receipt_lane].variation_runtime.active_revision,
+      runtime.pending_valid && runtime.pending_receipt_lane == receipt_lane ? runtime.pending->revision : 0u);
+  // Validate before touching a queued edit. Copy directly into its reserved
+  // storage so the audio thread never needs a full bank on the WASM stack.
+  if (!runtime.pending || revision_floor == UINT64_MAX) return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
+  *runtime.pending = bank;
+  runtime.pending->schema_version = KESSHO_PRODUCT_SEQUENCER_VARIATION_SCHEMA_VERSION;
+  runtime.pending->revision = std::max(bank.revision, revision_floor + 1u);
+  runtime.pending_receipt_lane = receipt_lane;
   runtime.pending_valid = true;
   telemetry.last_error_code = KESSHO_PRODUCT_OK;
   return KESSHO_PRODUCT_OK;
@@ -436,6 +532,28 @@ void KesshoProductEngine::applyPendingSequencerVariationBanks() {
       auto& lane = lanes[lane_index];
       auto& runtime = lane.variation_runtime;
       if (!runtime.pending_valid || runtime.pending == nullptr || runtime.active == nullptr) continue;
+      if (lanes == drum_lanes && runtime.pending->drum_program_bytes) {
+        // Install routing, clock, voice rows and producer in one quantum.
+        // Leave the kit clock and already scheduled onsets in phase.
+        auto& kit = groove_kits[lane_index];
+        const auto& bank = *runtime.pending;
+        const uint32_t length = bank.drum_program_bytes;
+        static_assert(sizeof(kit.program) == sizeof(bank.drum_program));
+        std::copy_n(bank.drum_program, length, kit.program);
+        std::fill(kit.program + length, kit.program + sizeof(kit.program), uint8_t{0});
+        kit.clearHistory();
+        std::fill_n(lane.kit_steps, 64u, uint8_t{0});
+        lane.step_count = lane.fill_count = (length - 8u) / 32u;
+        lane.clock_division = kit.program[1];
+        lane.rotation = 0;
+        lane.swing = 0.f;
+        runtime.active_valid = runtime.pending_valid = runtime.pending_variation_valid = false;
+        runtime.active_variation = bank.play_variation;
+        runtime.chain_position = 0u;
+        runtime.next_boundary_frame = UINT64_MAX;
+        runtime.active_revision = bank.revision;
+        continue;
+      }
       if (runtime.active_valid && transport.running &&
           runtime.next_boundary_frame != UINT64_MAX &&
           transport.sample_frame < pendingVariationBoundary(lane, transport.sample_frame)) {
@@ -446,10 +564,17 @@ void KesshoProductEngine::applyPendingSequencerVariationBanks() {
       const uint32_t previous_play_variation = runtime.active->play_variation;
       const bool explicit_play_variation_change =
           previous_play_variation != runtime.pending->play_variation;
-      *runtime.active = *runtime.pending;
+      // Both buffers are audio-owned. No dense Notes payload copy at the boundary.
+      std::swap(runtime.active, runtime.pending);
+      if (lanes == synth_lanes) {
+        for (auto& state : sequencer_variation_storage->synth_evolve[runtime.storage_index]) {
+          state.cycles = 0u;
+          state.home.captured = false;
+        }
+      }
       runtime.active_valid = true;
       runtime.pending_valid = false;
-      runtime.active_revision = runtime.active->revision;
+      lanes[runtime.pending_receipt_lane].variation_runtime.active_revision = runtime.active->revision;
       runtime.chain_position = 0u;
       runtime.active_variation = runtime.active->chain_length > 1u
           ? (runtime.active->chain[0] < KESSHO_PRODUCT_SEQUENCER_VARIATION_COUNT
@@ -530,6 +655,7 @@ void KesshoProductEngine::advanceSequencerVariationBanks(uint32_t /*frames*/) {
         if (transport.sample_frame < activation_frame) break;
 
         const bool preactivated = transport.sample_frame < boundary_frame;
+        if (lanes == synth_lanes) evolveCompletedSynthVariation(lane_index);
         runtime.chain_position = next_position;
         runtime.active_variation = next_variation;
         const uint64_t duration_frames = variationDurationFrames(

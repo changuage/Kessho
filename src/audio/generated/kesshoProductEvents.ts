@@ -49,9 +49,6 @@ export const KESSHO_PRODUCT_EVENT_IDS = Object.freeze({
   SetSynthArpStep: 49,
   CommitSynthArpPattern: 50,
   SetAutoStop: 51,
-  SetScatterVoiceParam: 52,
-  CommitScatterConfig: 53,
-  SetScatterEnabled: 54,
   BeginSceneProgram: 55,
   SetSceneEntry: 56,
   SetSceneCommandHeader: 57,
@@ -74,7 +71,14 @@ export const KESSHO_PRODUCT_EVENT_IDS = Object.freeze({
   CommitJourneyTransitionProgram: 74,
   CommitJourneySchedule: 75,
   SetJourneyScheduleEnabled: 76,
-  HarmonyLiveChordGesture: 77
+  HarmonyLiveChordGesture: 77,
+  SetHarmonyTiming: 78,
+  SwapSynthParts: 79,
+  SetHarmonyKeyMotion: 80,
+  SetDrumKitSteps: 81,
+  SetGrooveProgram: 82,
+  GrooveControl: 83,
+  SetSceneProgression: 84
 } as const);
 
 export const KESSHO_PRODUCT_EVENTS = Object.freeze([
@@ -271,18 +275,6 @@ export const KESSHO_PRODUCT_EVENTS = Object.freeze([
     "id": 51
   },
   {
-    "name": "SetScatterVoiceParam",
-    "id": 52
-  },
-  {
-    "name": "CommitScatterConfig",
-    "id": 53
-  },
-  {
-    "name": "SetScatterEnabled",
-    "id": 54
-  },
-  {
     "name": "BeginSceneProgram",
     "id": 55
   },
@@ -373,6 +365,34 @@ export const KESSHO_PRODUCT_EVENTS = Object.freeze([
   {
     "name": "HarmonyLiveChordGesture",
     "id": 77
+  },
+  {
+    "name": "SetHarmonyTiming",
+    "id": 78
+  },
+  {
+    "name": "SwapSynthParts",
+    "id": 79
+  },
+  {
+    "name": "SetHarmonyKeyMotion",
+    "id": 80
+  },
+  {
+    "name": "SetDrumKitSteps",
+    "id": 81
+  },
+  {
+    "name": "SetGrooveProgram",
+    "id": 82
+  },
+  {
+    "name": "GrooveControl",
+    "id": 83
+  },
+  {
+    "name": "SetSceneProgression",
+    "id": 84
   }
 ] as const);
 export type KesshoProductEventName = keyof typeof KESSHO_PRODUCT_EVENT_IDS;

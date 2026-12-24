@@ -27,7 +27,7 @@ export function MidiLearnButton() {
       type="button"
       className={`midi-learn-global-button midi-learn-global-button--${learnState.mode}`}
       onClick={toggleLearn}
-      aria-pressed={learnState.mode !== 'off'}
+      aria-pressed={learnState.mode !== 'off' && learnState.mode !== 'error'}
       title="MIDI Learn"
     >
       {label}

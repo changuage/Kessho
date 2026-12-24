@@ -78,10 +78,17 @@ requireTokens('src/audio/coreProductEvents.ts', [
   "'detune'",
   // Random settings are per slot (synthEuclid<N>Random<Param>) since M3.
   'resolveCoreProductRandomSlotRangeTargets',
-  'controlOnlyRangeTarget(KESSHO_PRODUCT_PARAM_IDS[paramName], key)',
+  'targetId: CORE_PRODUCT_RANDOM_SLOT_RANGE_TARGET_BASE + random.laneNumber - 1',
   'controlOnlyRangeTarget(KESSHO_PRODUCT_PARAM_IDS.SequencerLaneClockDivision, key)',
   'controlOnlyRangeTarget(KESSHO_PRODUCT_PARAM_IDS.SequencerLaneVelocity, key)',
 ]);
+
+for (const file of ['music/HarmonyEngine.cpp', 'sequencer/ProductArrangementSequencer.cpp']) {
+  requireTokens(`cpp/KesshoCore/src/product/${file}`, [
+    'kRandomSlotRangeTargetBase + lane_index',
+    'resolveModulatedValue(target,',
+  ]);
+}
 
 requireTokens('src/audio/product/host/CoreProductModulationRangeBridge.ts', [
   'isCoreProductRuntimeWalkStatePatchKey',

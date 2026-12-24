@@ -21,7 +21,7 @@ export function encodeCoreProductHarmonySnapshot(
   u32(harmony.controlStrength);
   u32(harmony.activeSource);
   i32(harmony.activeStepIndex);
-  u32(harmony.manualControlAvailable ? 1 : 0);
+  u32(harmony.authoringAvailable ? 1 : 0);
   u32(harmony.notePoolCount);
   for (let index = 0; index < 8; index += 1) f32(harmony.notePoolMidi[index] ?? 0);
   f32(harmony.bassMidi);
@@ -80,18 +80,8 @@ export function encodeCoreProductHarmonySnapshot(
   }
   for (let index = 0; index < 64; index += 1) u32(harmony.canonicalProgressionDurationUnit?.[index] ?? 1);
   for (let index = 0; index < 64; index += 1) u32(harmony.canonicalProgressionDurationValue?.[index] ?? 1);
-  u32(harmony.liveGestureRevision ?? 0); u32(harmony.liveGestureScope ?? 0); u32(harmony.liveGestureTarget ?? 0); u32(harmony.liveGesturePhase ?? 0);
-  u32(harmony.liveGesturePlaybackBehavior ?? 0); u32(harmony.liveGestureIntentPresent ?? 0); u32(harmony.liveGestureIntentQuality ?? 0); u32(harmony.liveGestureIntentRootMode ?? 0); i32(harmony.liveGestureIntentDegree ?? 0);
-  f32(harmony.liveGestureIntentRootNote ?? 0); i32(harmony.liveGestureIntentInversion ?? 0); f32(harmony.liveGestureIntentSpread ?? 0.5); i32(harmony.liveGestureIntentOctave ?? 4);
-  u32(harmony.liveGestureIntentBassMode ?? 0); f32(harmony.liveGestureIntentBassNote ?? -1); u32(harmony.liveGestureIntentExtensionMask ?? 0); u32(harmony.liveGestureIntentAlterationMask ?? 0);
-  f32(harmony.liveGestureCapturedRootMidi ?? 60); u32(harmony.liveGestureCapturedScaleId ?? 1); u32(harmony.liveGestureNoteCount ?? 0);
-  for (let index = 0; index < 8; index += 1) f32(harmony.liveGestureNotes?.[index] ?? 0);
-  const liveExpires = Math.max(0, Math.floor(harmony.liveGestureExpiresAtFrame ?? 0)); u32(liveExpires); u32(Math.floor(liveExpires / 0x1_0000_0000));
-  u32(harmony.takeoverAnchorCount ?? 0);
-  for (let index = 0; index < 12; index += 1) f32(harmony.takeoverAnchorSource?.[index] ?? 0);
-  for (let index = 0; index < 12; index += 1) f32(harmony.takeoverAnchorTarget?.[index] ?? 0);
-  for (let index = 0; index < 12; index += 1) f32(harmony.takeoverAnchorWeight?.[index] ?? 0);
-  f32(harmony.takeoverTargetRootMidi ?? 60); u32(harmony.takeoverTargetScaleId ?? 1); f32(harmony.takeoverProgress ?? 0);
+  // Reserved words retain the native Harmony snapshot layout.
+  for (let i = 0; i < 70; ++i) u32(0);
   u32(harmony.morphEndpointCount ?? 0);
   for (let index = 0; index < 2; index += 1) f32(harmony.morphEndpointRootMidi?.[index] ?? 60);
   for (let index = 0; index < 2; index += 1) u32(harmony.morphEndpointScaleId?.[index] ?? 1);

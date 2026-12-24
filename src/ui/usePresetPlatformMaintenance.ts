@@ -99,7 +99,7 @@ export function usePresetPlatformMaintenance({
 
     void (async () => {
       if (isPointCloudsEmbeddedEngineMode()) return;
-      if (SHARED_PRESET_TEST_MODE && cloudEnabled) {
+      if (SHARED_PRESET_TEST_MODE && cloudEnabled && !localPresetStoreOverride) {
         await cloudPresetStoreReadyPromiseRef.current;
         if (!cancelled) {
           console.log('Skipping bundled factory preset seeding; shared cloud presets are the source of truth.');
@@ -120,5 +120,5 @@ export function usePresetPlatformMaintenance({
     return () => {
       cancelled = true;
     };
-  }, [cloudEnabled, cloudPresetStoreReadyPromiseRef]);
+  }, [cloudEnabled, cloudPresetStoreReadyPromiseRef, localPresetStoreOverride]);
 }

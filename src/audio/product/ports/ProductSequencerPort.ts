@@ -28,6 +28,7 @@ export type ProductEngineSequencerPort = {
   subscribeRecordedNoteCapture(listener: (batch: ProductRecordedNoteCaptureBatch) => void): ReturnType<ProductRecordedNoteCaptureSubscription>;
   setRecordedNoteCapture(request: ProductRecordedNoteCaptureRequest): void;
   getRecordedNoteCaptureClockBeat(): number | null;
+  commitDrumPrint(laneIndex: number, destination: number, program: Uint8Array): Promise<boolean>;
   commitSynthSequenceVariationBank(laneIndex: number, bank: SynthSequenceVariationBank | null): Promise<boolean>;
   getActiveSynthSequenceVariationIndices(): readonly (number | null)[];
   subscribeSynthSequenceVariationRuntime(listener: (indices: readonly (number | null)[]) => void): () => void;

@@ -48,6 +48,7 @@ const requiredPrerequisiteSteps = [
   'core:product:background-audio',
   'core:product:background-audio-docs',
   'core:product:no-temporary-runtime-compat',
+  'core:product:page-cpu-comparison',
   'core:product:page-cpu-before-after',
 ];
 const configuredSteps = new Set(productCiReport.expectedSteps ?? productCiReport.prerequisiteSteps ?? []);

@@ -22,7 +22,7 @@ function createMobileStyleOverrides(): AppMobileStyleOverrides {
     container: {
       padding: '4px',
       maxWidth: '100%',
-      overflowX: 'hidden',
+      overflowX: 'clip',
     },
     controls: {
       gap: '4px',

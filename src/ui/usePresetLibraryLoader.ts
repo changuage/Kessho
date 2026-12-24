@@ -1,4 +1,5 @@
 import { useEffect, type MutableRefObject } from 'react';
+import { isLocalPresetStoreOverride } from '../presets/sharedMode';
 
 export type CloudSharedPresetPayload = {
   name: string;
@@ -22,7 +23,7 @@ type UsePresetLibraryLoaderOptions<TSavedPreset> = {
   onCloudSharedPresetLoaded: (preset: TSavedPreset, metadata: { name: string; author: string }) => void;
 };
 
-export function usePresetLibraryLoader<TSavedPreset>({
+export function usePresetLibraryLoader<TSavedPreset extends { name: string }>({
   cloudEnabled,
   cloudPresetAllowed,
   usesCapacitorLocalPresetLibrary,
@@ -47,6 +48,11 @@ export function usePresetLibraryLoader<TSavedPreset>({
       }
       if (usesCapacitorLocalPresetLibrary) {
         return loadCapacitorLocalPresets();
+      }
+      if (isLocalPresetStoreOverride()) {
+        const [local, bundled] = await Promise.all([loadCapacitorLocalPresets(), loadBundledPresets()]);
+        const localNames = new Set(local.map(preset => preset.name));
+        return [...local, ...bundled.filter(preset => !localNames.has(preset.name))];
       }
       return loadBundledPresets();
     };

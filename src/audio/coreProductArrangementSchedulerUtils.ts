@@ -72,16 +72,20 @@ export function progressionPhraseSeconds(state: SliderState): number {
   return getPhraseDurationForClockSource(state, source);
 }
 
-export function createSchedulerHarmonyState(state: SliderState): HarmonyState {
+export function createSchedulerHarmonyState(
+  state: SliderState,
+  rootNote = state.rootNote ?? 4,
+  tension = state.tension ?? 0.3,
+): HarmonyState {
   return createHarmonyState(
     harmonySeedMaterialFromState(state),
-    state.tension ?? 0.3,
+    tension,
     harmonyChordIntervalSeconds(state),
     state.voicingSpread ?? 0.5,
     state.detune ?? 8,
     state.scaleMode === 'manual' ? 'manual' : 'auto',
     typeof state.manualScale === 'string' ? state.manualScale : 'Major (Ionian)',
-    state.rootNote ?? 4,
+    rootNote,
     harmonyPhraseSeconds(state),
     harmonyParamsFromState(state),
   );

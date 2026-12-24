@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { appendRecentNotes } from './sequencerActivity';
+import type { ProductInteractionEvent } from '../../audio/productInteractionVocabulary';
+import { productCaptureModeFromId } from '../../audio/coreProductGeneratedSequencerCaptureTypes';
 import { createCoreProductGeneratedSequencerCaptureEvent } from '../../audio/coreProductEvents';
 import type { CoreProductTelemetrySnapshot } from '../../audio/coreProductTelemetry';
 import { CoreProductGeneratedSequencerCaptureTelemetryHistory } from '../../audio/product/host/CoreProductGeneratedSequencerCaptureTelemetryHistory';
@@ -86,3 +89,21 @@ function testGeneratedCaptureHiddenForegroundUsesAuthoritativePosition(): void {
 
 testGeneratedCaptureHistorySurvivesDisable();
 testGeneratedCaptureHiddenForegroundUsesAuthoritativePosition();
+
+// Two generators can share a sound. Only their part numbers distinguish them.
+const voices = Array.from({ length: 10 }, (_, index): ProductInteractionEvent => ({
+  type: 6, parent: 1, child: 1, origin: 3, tap: 2, sampleFrame: index * 480,
+  flags: 6, value: 60 + index, strength: 0.8,
+}));
+const both = (1 << 4) | (1 << 5);
+const recent = appendRecentNotes({}, [...voices, { ...voices[0]!, flags: 5, origin: 1, type: 8 }], both);
+assert.deepEqual(recent[5], [62, 63, 64, 65, 66, 67, 68, 69]);
+assert.deepEqual(recent[4], [60]);
+assert.equal(appendRecentNotes(recent, [
+  { ...voices[0]!, flags: 0 }, { ...voices[0]!, flags: 4 }, { ...voices[0]!, origin: 4 },
+  { ...voices[0]!, type: 7 },
+], both), recent);
+for (const sourceMode of ['randomChords', 'randomNotes'] as const) {
+  const event = createCoreProductGeneratedSequencerCaptureEvent({ enabled: true, sourceLaneIndex: 5, targetLaneIndex: 5, sourceMode });
+  assert.equal(productCaptureModeFromId(event.value2!), sourceMode);
+}

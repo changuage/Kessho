@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include "KesshoProductChord.h"
+#include "KesshoProductSchemaHash.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,8 +14,8 @@ extern "C" {
 // sequencer boundary.  Four variations * four 32-step snapshots is the whole
 // bank; the chain only names those snapshots.
 enum {
-  KESSHO_PRODUCT_SEQUENCER_VARIATION_SCHEMA_VERSION = 2u,
-  KESSHO_PRODUCT_SEQUENCER_VARIATION_COUNT = 4u,
+  KESSHO_PRODUCT_SEQUENCER_VARIATION_SCHEMA_VERSION = KESSHO_PRODUCT_GENERATED_VARIATION_VERSION,
+  KESSHO_PRODUCT_SEQUENCER_VARIATION_COUNT = KESSHO_PRODUCT_GENERATED_VARIATION_COUNT,
   KESSHO_PRODUCT_SEQUENCER_VARIATION_MAX_STEPS = 32u,
   KESSHO_PRODUCT_SEQUENCER_VARIATION_MAX_CHAIN_ENTRIES = 4u,
   KESSHO_PRODUCT_SEQUENCER_VARIATION_MAX_CHAIN_STEPS = 128u,
@@ -96,6 +97,13 @@ typedef struct KesshoProductSequencerVariationSnapshot {
   KesshoProductSequencerNotesCell cells[KESSHO_PRODUCT_SEQUENCER_VARIATION_MAX_STEPS];
 } KesshoProductSequencerVariationSnapshot;
 
+typedef struct KesshoProductSequencerVariationEvolve {
+  uint32_t flags;
+  float intensity;
+  uint32_t every_cycles;
+  int32_t write_offset;
+} KesshoProductSequencerVariationEvolve;
+
 typedef struct KesshoProductSequencerVariationBank {
   uint32_t schema_version;
   uint32_t enabled;
@@ -105,7 +113,17 @@ typedef struct KesshoProductSequencerVariationBank {
   // intentionally absent from this audio payload.
   uint32_t play_variation;
   uint64_t revision;
-  KesshoProductSequencerVariationSnapshot variations[KESSHO_PRODUCT_SEQUENCER_VARIATION_COUNT];
+  // A nonzero drum_program_bytes selects one printed destination in the
+  // same pending mailbox. The other kit variations remain in preset state.
+  union {
+    KesshoProductSequencerVariationSnapshot variations[KESSHO_PRODUCT_SEQUENCER_VARIATION_COUNT];
+    uint8_t drum_program[KESSHO_PRODUCT_GENERATED_VARIATION_DRUM_PROGRAM_BYTES];
+  };
+  // Appended so the musical payload and every Notes cell keep their wire offsets.
+  KesshoProductSequencerVariationEvolve evolve[KESSHO_PRODUCT_SEQUENCER_VARIATION_COUNT];
+  // The target may be moving in this quantum. Zero retains positional addressing.
+  uint32_t part_id;
+  uint32_t drum_program_bytes;
 } KesshoProductSequencerVariationBank;
 
 typedef struct KesshoProductSequencerVariationRuntime {
@@ -124,9 +142,12 @@ static_assert(
     sizeof(KesshoProductSequencerNotesCell) == 792u,
     "sequencer notes cell ABI changed");
 static_assert(
-    sizeof(KesshoProductSequencerVariationSnapshot) == 27028u,
+    sizeof(KesshoProductSequencerVariationSnapshot) == KESSHO_PRODUCT_GENERATED_VARIATION_SNAPSHOT_BYTES,
     "sequencer variation snapshot ABI changed");
 static_assert(
-    sizeof(KesshoProductSequencerVariationBank) == 108152u,
+    sizeof(KesshoProductSequencerVariationEvolve) == KESSHO_PRODUCT_GENERATED_VARIATION_EVOLVE_BYTES,
+    "sequencer variation Evolve ABI changed");
+static_assert(
+    sizeof(KesshoProductSequencerVariationBank) == KESSHO_PRODUCT_GENERATED_VARIATION_BANK_BYTES,
     "sequencer variation bank ABI changed");
 #endif

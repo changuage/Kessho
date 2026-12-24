@@ -1,6 +1,7 @@
 #pragma once
 
 #include "KesshoCore/KesshoProductSequencerVariations.h"
+#include "ProductSequencerEvolveState.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -8,7 +9,7 @@
 namespace kessho::product::internal {
 
 struct SequencerVariationRuntime {
-  // Banks live in engine-owned heap storage.  Keeping the 79 KiB wire bank
+  // Banks live in engine-owned heap storage. Keeping the wire bank
   // out of LaneState is required because native tests and callers may place a
   // product engine on the stack, while the audio thread still gets a stable
   // active/pending handoff.
@@ -20,8 +21,18 @@ struct SequencerVariationRuntime {
   uint32_t pending_variation = 0u;
   bool pending_variation_valid = false;
   uint32_t chain_position = 0u;
+  // The part takes its audio buffers with it. Receipts belong to the port
+  // that submitted the transaction, even if the part has since moved.
+  uint32_t storage_index = 0u;
+  uint32_t pending_receipt_lane = 0u;
   uint64_t active_revision = 0u;
   uint64_t next_boundary_frame = UINT64_MAX;
+};
+
+struct VariationEvolveState {
+  LaneEvolveHomeState home{};
+  uint32_t cycles = 0u;
+  uint32_t rng = 0u;
 };
 
 struct SequencerVariationStorage {
@@ -29,6 +40,7 @@ struct SequencerVariationStorage {
   KesshoProductSequencerVariationBank pending_synth[kMaxLaneCount]{};
   KesshoProductSequencerVariationBank active_drum[kMaxLaneCount]{};
   KesshoProductSequencerVariationBank pending_drum[kMaxLaneCount]{};
+  VariationEvolveState synth_evolve[kMaxLaneCount][KESSHO_PRODUCT_SEQUENCER_VARIATION_COUNT]{};
 };
 
 inline void bindSequencerVariationRuntime(

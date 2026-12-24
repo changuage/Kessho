@@ -75,8 +75,6 @@ type PresetSequencerRestoreOptions = {
   synthSwingsRef: MutableRefObject<number[] | undefined>;
 };
 
-const DEFAULT_SYNTH_EUCLIDEAN_CLOCK_DIVS: ClockDivision[] = ['1/8', '1/16', '1/8T', '1/4'];
-const DEFAULT_DRUM_EUCLIDEAN_CLOCK_DIVS: ClockDivision[] = ['1/8', '1/16', '1/8T', '1/4', '1/16', '1/8'];
 const DEFAULT_SYNTH_EUCLIDEAN_SWINGS = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => 0);
 const DEFAULT_DRUM_EUCLIDEAN_SWINGS = Array.from({ length: DRUM_EUCLIDEAN_LANE_COUNT }, () => 0);
 const DEFAULT_SYNTH_EUCLIDEAN_LINKED = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => false);
@@ -326,10 +324,10 @@ export function usePresetSequencerRestore({
       synthEvolveConfigsRef.current = synthConfigs;
       setProductSynthEuclidEvolveConfigs(synthConfigs);
 
-      const drumClockDivs = normalizeSequencerClockDivisions(preset.drumClockDivs ?? DEFAULT_DRUM_EUCLIDEAN_CLOCK_DIVS, DRUM_EUCLIDEAN_LANE_COUNT);
+      const drumClockDivs = normalizeSequencerClockDivisions(preset.drumClockDivs, DRUM_EUCLIDEAN_LANE_COUNT, 'drum');
       drumClockDivsRef.current = drumClockDivs;
       setProductDrumEuclidClockDivs(drumClockDivs);
-      const synthClockDivs = normalizeSequencerClockDivisions(preset.synthClockDivs ?? DEFAULT_SYNTH_EUCLIDEAN_CLOCK_DIVS, SYNTH_EUCLIDEAN_LANE_COUNT);
+      const synthClockDivs = normalizeSequencerClockDivisions(preset.synthClockDivs, SYNTH_EUCLIDEAN_LANE_COUNT, 'synth');
       synthClockDivsRef.current = synthClockDivs;
       setProductSynthEuclidClockDivs(synthClockDivs);
 

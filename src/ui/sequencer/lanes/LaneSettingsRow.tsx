@@ -1,5 +1,5 @@
 import React from 'react';
-import DragNumber from '../../drums/DragNumber';
+import NumberStepper from '../../sliderSystem/NumberStepper';
 import { ChordSegment } from '../../harmony/chord/ChordEditor';
 import type { LaneDirection } from '../../../audio/drumSeqTypes';
 import './lanes.css';
@@ -34,13 +34,13 @@ export interface LaneSettingsRowProps {
 
 /**
  * The three settings every lane has: length, direction and Advance
- * (Steps: every trigger step moves it; Hits: only audible triggers move it).
+ * Steps follows the grid. Hits follows candidates for gates and emitted triggers for other lanes.
  */
 export const LaneSettingsRow: React.FC<LaneSettingsRowProps> = ({
   lane, length, maxLength, direction, advance, disabled, onLength, onDirection, onAdvance, children,
 }) => (
   <div className="lane-settings-row" role="group" aria-label={`${lane} lane settings`}>
-    <DragNumber value={length} min={1} max={maxLength} label="Length" disabled={disabled} onChange={onLength} />
+    <NumberStepper value={length} min={1} max={maxLength} label="Length" disabled={disabled} onChange={onLength} />
     <ChordSegment
       label={`${lane} direction`}
       value={direction}

@@ -17,6 +17,7 @@ import {
 import { formatPitchClassName } from './anchorWalkerMath';
 import AnchorWalkerKeyboardVisualizer from './AnchorWalkerKeyboardVisualizer';
 import { useAnchorWalkerSequencer } from './useAnchorWalkerSequencer';
+import { SequencerSlider } from './SequencerSlider';
 import './AnchorWalkerSequencer.css';
 
 interface AnchorWalkerSequencerBodyProps {
@@ -407,18 +408,8 @@ export function AnchorWalkerSequencerBody({
               ))}
             </select>
           </label>
-          <label className="anchor-walker-label">
-            Spread {Math.round(walker.config.spreadMs)}ms
-            <input
-              className="anchor-walker-range"
-              type="range"
-              min={0}
-              max={140}
-              step={5}
-              value={walker.config.spreadMs}
-              onChange={(event) => walker.setSpreadMs(Number(event.target.value))}
-            />
-          </label>
+          <SequencerSlider label="Spread" min={0} max={140} step={5} hero={color}
+            value={walker.config.spreadMs} format={ms => ms + ' ms'} onChange={walker.setSpreadMs} />
         </div>
         <div className="anchor-walker-layer-stack">
           {walker.config.layers.map((layer, index) => (

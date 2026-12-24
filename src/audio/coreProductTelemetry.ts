@@ -235,15 +235,16 @@ export type CoreProductTelemetrySnapshot = {
   pad2FilterFreq?: number;
   pad2Lfo1Value?: number;
   synthSequencerHitCounts?: number[];
+  synthSequencerCandidateCounts?: number[];
+  /** Six 5-bit variation trigger indices, valid after the first attack. */
+  synthVariationAttackSteps?: number;
   drumSequencerHitCounts?: number[];
   synthSequencerCurrentSteps?: number[];
   drumSequencerCurrentSteps?: number[];
   synthArpCurrentSteps?: number[];
   synthArpCurrentMidis?: number[];
-  scatterCurrentPhraseId?: number;
-  scatterCurrentVoice?: number;
-  scatterCurrentStep?: number;
-  scatterPulseCount?: number;
+  grooveBars?: number[];
+  grooveLoopPositions?: number;
   sceneProgramRevision?: number;
   scenePosition?: number;
   routingMuteGroupRevision?: number;
@@ -345,15 +346,15 @@ export type CoreProductVisualTelemetrySnapshot = Pick<
   | 'pad2FilterFreq'
   | 'pad2Lfo1Value'
   | 'synthSequencerHitCounts'
+  | 'synthSequencerCandidateCounts'
+  | 'synthVariationAttackSteps'
   | 'drumSequencerHitCounts'
   | 'synthSequencerCurrentSteps'
   | 'drumSequencerCurrentSteps'
   | 'synthArpCurrentSteps'
   | 'synthArpCurrentMidis'
-  | 'scatterCurrentPhraseId'
-  | 'scatterCurrentVoice'
-  | 'scatterCurrentStep'
-  | 'scatterPulseCount'
+  | 'grooveBars'
+  | 'grooveLoopPositions'
   | 'sceneProgramRevision'
   | 'scenePosition'
   | 'routingMuteGroupRevision'

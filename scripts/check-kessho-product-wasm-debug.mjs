@@ -77,7 +77,9 @@ assert(
 );
 for (const [name, id] of [
   ['SetAutoStop', 51],
-  ['SetScatterEnabled', 54],
+  ['SetDrumKitSteps', 81],
+  ['SetGrooveProgram', 82],
+  ['GrooveControl', 83],
   ['CommitSceneProgram', 59],
   ['SetRoutingMuteGroupsEnabled', 65],
   ['ConfigureGlobalAutoCycle', 66],
@@ -136,7 +138,7 @@ const SEQUENCER_UI_LANE_BASE_OFFSET = 36;
 const SEQUENCER_UI_LANE_SIZE = 3296;
 const LANE_EXPRESSION_OVERRIDE_SET_LOW_OFFSET = 76;
 const LANE_EXPRESSION_OVERRIDES_OFFSET = 1448;
-const TELEMETRY_BYTES = 14912;
+const TELEMETRY_BYTES = 14976;
 const TELEMETRY_SYNTH_ARP_CURRENT_STEPS_OFFSET = 1296;
 const TELEMETRY_TRANSPORT_BPM_OFFSET = 14076;
 const TELEMETRY_TRANSPORT_PHRASE_SECONDS_OFFSET = 14088;
@@ -438,6 +440,7 @@ function fakeWebAssemblyWithTelemetryHash(schemaHash, hooks = {}) {
     kessho_product_set_sequencer_variation_bank: () => 1,
     kessho_product_select_sequencer_variation: () => 1,
     kessho_product_copy_sequencer_variation_runtime: () => 1,
+    kessho_product_synth_variation_indices: () => 0,
     kessho_product_set_meter_demand: () => 1,
     kessho_product_drain_generated_sequencer_capture_events: () => 0,
     kessho_product_copy_granular_waveform: () => 1,

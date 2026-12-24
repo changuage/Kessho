@@ -2,7 +2,7 @@ import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../../audio/sequencerLaneCounts';
 import type { ProductArpConfig } from '../../audio/productArpeggiator';
 import type { ClockDivision } from '../../audio/drumSeqTypes';
 import { CHORD_MAX_NOTES_PER_CELL, createFixedChord, normalizeChord, normalizeChordNote, type Chord, type ChordNote } from '../../audio/harmony/chord';
-import { sequencerClockDivisionToNumericValue } from '../../audio/sequencerClockDivisions';
+import { SEQUENCER_CLOCK_DIVISIONS, sequencerClockDivisionToNumericValue } from '../../audio/sequencerClockDivisions';
 import type { SerializedStepOverrides } from '../state';
 import type { SerializedSequenceLanePresetState } from './sequencePresetLane';
 import { migrateLegacyLaneStates } from '../../presets/legacyLaneModel';
@@ -105,8 +105,9 @@ export function selectSynthSequenceVariationInBank(
 ): SynthSequenceVariationBank {
   if (bank.chainEnabled) return bank;
   const index = SYNTH_SEQUENCE_VARIATION_IDS.indexOf(variationId);
-  if (index < 0 || bank.playVariation === index) return bank;
-  return { ...bank, playVariation: index as SynthSequenceVariationIndex };
+  if (index < 0 || !bank.variations[variationId]) return bank;
+  return withVariationPlaybackTiming(bank.playVariation === index ? bank
+    : { ...bank, playVariation: index as SynthSequenceVariationIndex });
 }
 
 export interface SynthVariationLane {
@@ -308,9 +309,6 @@ export class SynthSequenceVariationValidationError extends Error {
   }
 }
 
-const SUPPORTED_CLOCK_DIVISIONS: readonly ClockDivision[] = [
-  '1/4', '1/4T', '1/8', '1/8T', '1/16', '1/16T', '1/32', '1/32T', '1/64',
-];
 const NUDGE_TOLERANCE = 1e-6;
 const NOTE_EPSILON = 1e-5;
 const MIN_VARIATION_STEPS = 2;
@@ -514,23 +512,38 @@ function printCandidate(input: SynthVariationPrintInput, clockDiv: ClockDivision
   };
 }
 
-/** Replace one variation, leaving the others byte-for-byte as they were. */
-function mergePrintedVariation(
-  input: SynthVariationPrintInput,
-  printed: SynthSequenceVariation,
-  clockDiv: ClockDivision,
+/** A chain spans its ordered members. Solo playback spans the selected variation. */
+export function withVariationPlaybackTiming(bank: SynthSequenceVariationBank): SynthSequenceVariationBank {
+  const phraseBeats = bank.chainEnabled
+    ? bank.chainOrder.reduce((sum, id) => sum + (bank.variations[id]?.spanBeats ?? 0), 0)
+    : bank.variations[SYNTH_SEQUENCE_VARIATION_IDS[bank.playVariation]]?.spanBeats ?? bank.phraseBeats;
+  return phraseBeats === bank.phraseBeats ? bank : { ...bank, phraseBeats };
+}
+
+export function editVariationTiming(
+  bank: SynthSequenceVariationBank, variation: SynthSequenceVariation,
 ): SynthSequenceVariationBank {
-  const current = input.bank;
-  const target = input.targetVariation;
+  return withVariationPlaybackTiming({ ...bank, variations: { ...bank.variations, [variation.id]: variation } });
+}
+
+export function writeSynthSequenceVariation(
+  current: SynthSequenceVariationBank | null | undefined,
+  variation: SynthSequenceVariation,
+  clockDiv: ClockDivision,
+  phraseBeats = variation.spanBeats,
+): SynthSequenceVariationBank {
+  const target = variation.id;
   const targetIndex = SYNTH_SEQUENCE_VARIATION_IDS.indexOf(target) as SynthSequenceVariationIndex;
-  const variations = { ...(current?.variations ?? {}), [target]: printed };
+  const variations = { ...(current?.variations ?? {}), [target]: variation };
   const bank: SynthSequenceVariationBank = {
     schemaVersion: SYNTH_SEQUENCE_VARIATION_SCHEMA_VERSION,
-    phraseBeats: input.phraseBeats,
+    phraseBeats,
     clockDiv: current?.clockDiv ?? clockDiv,
     chainEnabled: false,
     playVariation: targetIndex,
-    chainOrder: current && current.chainOrder.length > 0 ? current.chainOrder : [target],
+    chainOrder: current && current.chainOrder.length > 0
+      ? current.chainEnabled || current.chainOrder.includes(target) ? current.chainOrder : [...current.chainOrder, target]
+      : [target],
     variations,
   };
   if (current?.chainEnabled) {
@@ -543,7 +556,7 @@ function mergePrintedVariation(
 
 /**
  * Print a take into `targetVariation` and merge it into the current bank.
- * Picks the coarsest supported grid of at most 32 steps that holds every attack.
+ * Try the preferred grid, then the coarsest grid of at most 32 steps that holds every attack.
  */
 export function autoPrintSynthSequenceVariation(input: SynthVariationPrintInput): SynthVariationPrintResult {
   if (!finite(input.phraseBeats) || input.phraseBeats <= 0) {
@@ -557,11 +570,18 @@ export function autoPrintSynthSequenceVariation(input: SynthVariationPrintInput)
   }
   let sawCapacity = false;
   let sawCollision = false;
-  for (const clockDiv of SUPPORTED_CLOCK_DIVISIONS) {
+  // Preserve the target's grid where possible. The encoder and engine
+  // carry a division per variation, so a denser take can still fit in B
+  // without retiming A or changing the bank's default for empty slots.
+  const preferred = input.clockDiv ?? input.bank?.variations[input.targetVariation]?.lane.state.clockDiv ?? input.bank?.clockDiv;
+  const clocks = preferred && SEQUENCER_CLOCK_DIVISIONS.includes(preferred)
+    ? [preferred, ...SEQUENCER_CLOCK_DIVISIONS.filter(clock => clock !== preferred)]
+    : SEQUENCER_CLOCK_DIVISIONS;
+  for (const clockDiv of clocks) {
     const candidate = printCandidate(input, clockDiv);
     if (candidate === 'capacity') sawCapacity = true;
     else if (candidate === 'collision') sawCollision = true;
-    else if (candidate !== 'unsupported') return { accepted: true, bank: mergePrintedVariation(input, candidate, clockDiv) };
+    else if (candidate !== 'unsupported') return { accepted: true, bank: writeSynthSequenceVariation(input.bank, candidate, clockDiv, input.phraseBeats) };
   }
   return {
     accepted: false,
@@ -753,7 +773,7 @@ function normalizeVariation(
   }
   // A variation may run its own grid; the bank clock is the default.
   const clockDiv = lane.state.clockDiv ?? bankClockDiv;
-  if (!SUPPORTED_CLOCK_DIVISIONS.includes(clockDiv)) invalid(`variation ${id} lane clockDiv is unsupported`);
+  if (!SEQUENCER_CLOCK_DIVISIONS.includes(clockDiv)) invalid(`variation ${id} lane clockDiv is unsupported`);
   const steps = finite(source.steps) && Number.isInteger(source.steps) ? source.steps : 0;
   const spanBeats = finite(source.spanBeats) ? source.spanBeats : 0;
   const expectedSpanBeats = steps * 4 / sequencerClockDivisionToNumericValue(clockDiv, 0);
@@ -803,7 +823,7 @@ export function normalizeSynthSequenceVariationBank(value: unknown): SynthSequen
   const schemaVersion = source.schemaVersion;
   if (schemaVersion !== 1 && schemaVersion !== SYNTH_SEQUENCE_VARIATION_SCHEMA_VERSION) invalid('unsupported variation bank schemaVersion');
   if (!finite(source.phraseBeats) || source.phraseBeats <= 0) invalid('variation bank phraseBeats must be positive');
-  if (!SUPPORTED_CLOCK_DIVISIONS.includes(source.clockDiv as ClockDivision)) invalid('variation bank clockDiv is unsupported');
+  if (!SEQUENCER_CLOCK_DIVISIONS.includes(source.clockDiv as ClockDivision)) invalid('variation bank clockDiv is unsupported');
   const clockDiv = source.clockDiv as ClockDivision;
   if (!Array.isArray(source.chainOrder) || source.chainOrder.length > MAX_VARIATIONS) invalid('variation bank chainOrder is invalid');
   const chainOrder: SynthSequenceVariationId[] = [];
@@ -839,6 +859,16 @@ export function normalizeSynthSequenceVariationBank(value: unknown): SynthSequen
     chainOrder,
     variations,
   };
+}
+
+/** The lane preset contains one variation, independent of arrangement/chain selection. */
+export function decodeSynthSequencePresetVariation(value: unknown): { variation: SynthSequenceVariation; clockDiv: ClockDivision } {
+  const bank = normalizeSynthSequenceVariationBank(value);
+  const variation = bank && bank.variations[SYNTH_SEQUENCE_VARIATION_IDS[bank.playVariation]];
+  if (!bank || bank.chainEnabled || Object.keys(bank.variations).length !== 1 || !variation) {
+    return invalid('printed sequence preset requires one playable variation');
+  }
+  return { variation, clockDiv: bank.clockDiv };
 }
 
 /** True while the bank has not been edited: used to commit an async print only against the bank it was armed on. */

@@ -1,3 +1,5 @@
+import { NATURE_SLOT_KEYS } from '../audio/natureSlots';
+
 type PresetData = Record<string, unknown>;
 
 type DiffMuteRule = {
@@ -43,7 +45,9 @@ const SOURCE_ACTIVE_DIFF_RULES: readonly DiffMuteRule[] = [
     keys: ['waterLevel', 'waterReverbSend', 'waterDelayASend', 'waterDelayBSend', 'granularWaterSend'],
   },
   {
-    isActive: (data) => bool(data, 'birdsEnabled') || bool(data, 'birds2Enabled') || bool(data, 'frogsEnabled'),
+    isActive: (data) => typeof data.natureMasterEnabled === 'boolean'
+      ? bool(data, 'natureMasterEnabled') && NATURE_SLOT_KEYS.some(({ enabledKey }) => bool(data, enabledKey))
+      : bool(data, 'oceanSampleEnabled') || bool(data, 'birdsEnabled') || bool(data, 'birds2Enabled') || bool(data, 'frogsEnabled'),
     keys: ['natureLevel', 'natureReverbSend', 'natureDelayASend', 'natureDelayBSend', 'granularNatureSend'],
   },
   {

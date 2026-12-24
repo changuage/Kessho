@@ -1,6 +1,7 @@
+import { HARMONY_SCALE_INTERVALS } from './harmonyScaleIntervals';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateHarmonySuggestionBank, HARMONY_SUGGESTION_POSITION_CATEGORIES, freezeSuggestionBank, createHarmonySuggestionEngine, createSuggestionBankLatch, sharedHarmonyPitchAxis } from './chordSuggestionEngine';
+import { rankHarmonyDestinations, generateHarmonySuggestionBank, HARMONY_SUGGESTION_POSITION_CATEGORIES, freezeSuggestionBank, createHarmonySuggestionEngine, createSuggestionBankLatch, sharedHarmonyPitchAxis } from './chordSuggestionEngine';
 import { analyzeVoiceLeading } from './voiceLeadingScore';
 
 test('suggestion bank uses fixed physical positions and allows empty color pads', () => {
@@ -78,4 +79,13 @@ test('shared pitch axis covers suggestions and nearby progression notes', () => 
 test('phrase endings favor a tension release after a high-color event', () => {
   const bank = generateHarmonySuggestionBank({ tension: 0.8, phrasePosition: 'ending', recentTensions: [0.9] });
   assert.ok((bank[0]?.color ?? 1) <= (bank[4]?.color ?? 0));
+});
+
+test('Brain ranks every scale degree once, with no off-scale pads', () => {
+  for (const scaleId of [1, 2, 6, 11]) {
+    const chords = rankHarmonyDestinations({ rootMidi: 65, scaleId, previousChord: [53, 57, 60] });
+    assert.equal(chords.length, HARMONY_SCALE_INTERVALS[scaleId]!.length);
+    assert.deepEqual(chords.map(chord => chord.degree).sort((a, b) => a - b), chords.map((_, i) => i));
+    assert.ok(chords.every(chord => chord.behavior === 'follow'));
+  }
 });

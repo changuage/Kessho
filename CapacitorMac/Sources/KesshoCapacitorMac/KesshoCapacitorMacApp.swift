@@ -216,7 +216,7 @@ final class KesshoMacRuntime: ObservableObject {
         case "stopNativeProductRuntime":
             return audioSessionHost.stopNativeProductRuntime()
         case "getNativeProductTelemetry":
-            return try audioSessionHost.nativeProductTelemetry()
+            return try audioSessionHost.nativeProductTelemetry(includeGrooveCapture: options["includeGrooveCapture"] as? Bool == true)
         case "setNativeProductInteractionDemand":
             try audioSessionHost.setNativeProductInteractionDemand(options)
             return audioSessionHost.statusPayload()
@@ -683,7 +683,7 @@ struct KesshoWebView: NSViewRepresentable {
         resetNativeProductRuntime: () => call('KesshoAudioSession', 'resetNativeProductRuntime'),
         startNativeProductRuntime: () => call('KesshoAudioSession', 'startNativeProductRuntime'),
         stopNativeProductRuntime: () => call('KesshoAudioSession', 'stopNativeProductRuntime'),
-        getNativeProductTelemetry: () => call('KesshoAudioSession', 'getNativeProductTelemetry'),
+        getNativeProductTelemetry: (options) => call('KesshoAudioSession', 'getNativeProductTelemetry', options),
         setNativeProductInteractionDemand: (options) => call('KesshoAudioSession', 'setNativeProductInteractionDemand', options),
         setNativeSynthSequenceVariationBank: (options) => call('KesshoAudioSession', 'setNativeSynthSequenceVariationBank', options),
         selectNativeSynthSequenceVariation: (options) => call('KesshoAudioSession', 'selectNativeSynthSequenceVariation', options),
@@ -895,13 +895,13 @@ final class KesshoMacAudioSessionHost {
         var pollsUntilBatch = 0
         var emptyFinishingPolls = 0
         var captureWasActive = false
-        var cancelled = false
     }
 
     private var nativeProductEngine: KesshoAppleProductAudioEngine?
     private var notificationObservers: [NSObjectProtocol] = []
     private var nativeCaptureSession: CaptureSession?
     private var nativeCaptureTimer: Timer?
+    private var pendingGrooveEvents = Data()
     private let nativeProductSampleRate = 48_000.0
 
     private(set) var isPlaying = false
@@ -1026,6 +1026,7 @@ final class KesshoMacAudioSessionHost {
             throw BridgeError.runtime("native Product Core reset failed")
         }
         nativeCaptureSession = nil
+        pendingGrooveEvents.removeAll()
         stopNativeCaptureTimer()
         try mutateNativeProductEngine(engine) { engine.resetRenderer() }
     }
@@ -1052,14 +1053,27 @@ final class KesshoMacAudioSessionHost {
         return statusPayload()
     }
 
-    func nativeProductTelemetry() throws -> [String: Any] {
+    func nativeProductTelemetry(includeGrooveCapture: Bool) throws -> [String: Any] {
         guard let data = nativeProductEngine?.copyTelemetryData(),
               let interaction = nativeProductEngine?.copyInteractionSignalsData(),
               let engine = nativeProductEngine else {
             throw BridgeError.runtime("native Product Core telemetry unavailable")
         }
         let interactionEvents = engine.copyInteractionEventsData()
+        // The active note recorder owns the drain until it stops. Its kit
+        // records wait here for the next telemetry poll, outside the audio thread.
+        var groove = Data()
+        if includeGrooveCapture {
+            swap(&groove, &pendingGrooveEvents)
+            if nativeCaptureSession == nil {
+                var overflow: UInt32 = 0
+                if let batch = engine.copyRecordedCaptureEventsData(withOverflowCount: &overflow) {
+                    groove.append(batch)
+                }
+            }
+        }
         return [
+            "grooveCaptureBase64": groove.base64EncodedString(),
             "telemetryBase64": data.base64EncodedString(),
             "interactionBase64": interaction.base64EncodedString(),
             "interactionEventsBase64": interactionEvents.base64EncodedString(),
@@ -1077,7 +1091,7 @@ final class KesshoMacAudioSessionHost {
         }
         var result: [String: NSNumber] = ["result": NSNumber(value: -1), "nativeRevision": NSNumber(value: 0)]
         try mutateNativeProductEngine(engine) {
-            result = engine.setSynthSequenceVariationBankData(data, laneIndex: laneIndex) as? [String: NSNumber] ?? result
+            result = engine.setSequenceVariationBankData(data, sequencerId: Self.uint32(options["sequencerId"]) ?? 1, laneIndex: laneIndex)
             return result["result"]?.intValue == 1
         }
         return result.mapValues { $0 }
@@ -1105,7 +1119,7 @@ final class KesshoMacAudioSessionHost {
     func nativeSynthSequenceVariationRuntime(_ options: [String: Any]) throws -> [String: Any] {
         prepareNativeProductRenderer()
         guard let laneIndex = Self.uint32(options["laneIndex"]),
-              let data = nativeProductEngine?.copySynthSequenceVariationRuntimeData(forLane: laneIndex),
+              let data = nativeProductEngine?.copySequenceVariationRuntimeData(forLane: laneIndex, sequencerId: Self.uint32(options["sequencerId"]) ?? 1),
               data.count == MemoryLayout<KesshoProductSequencerVariationRuntime>.size else {
             throw BridgeError.runtime("native synth variation runtime unavailable")
         }
@@ -1126,7 +1140,7 @@ final class KesshoMacAudioSessionHost {
               targetLaneIndex < 8,
               let source = request["source"] as? String,
               Self.captureSourceModes[source] != nil,
-              sourceLaneIndex < 8 || sourceLaneIndex == Self.captureArrangementLane(source),
+              sourceLaneIndex < 8,
               let durationBeats = Self.double(request["durationBeats"]),
               durationBeats > 0.0,
               durationBeats <= 4096.0,
@@ -1177,7 +1191,6 @@ final class KesshoMacAudioSessionHost {
             guard session.token == token else {
                 throw BridgeError.runtime("native recorded capture session token mismatch")
             }
-            session.cancelled = action == "cancel"
             if action != "finish" {
                 session.phase = "finishing"
             }
@@ -1193,6 +1206,12 @@ final class KesshoMacAudioSessionHost {
                     throw BridgeError.runtime("native recorded capture stop failed")
                 }
             }
+            if action == "cancel" {
+                // A discarded take has no final batch. Free the session before a rapid re-arm.
+                nativeCaptureSession = nil
+                stopNativeCaptureTimer()
+                return
+            }
             startNativeCaptureTimer()
         default:
             throw BridgeError.runtime("invalid native recorded capture action")
@@ -1202,7 +1221,7 @@ final class KesshoMacAudioSessionHost {
     private func startNativeCaptureTimer() {
         guard nativeCaptureTimer == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            self?.pollNativeCapture()
+            MainActor.assumeIsolated { self?.pollNativeCapture() }
         }
         nativeCaptureTimer = timer
         RunLoop.main.add(timer, forMode: .common)
@@ -1322,6 +1341,12 @@ final class KesshoMacAudioSessionHost {
                         fromByteOffset: offset,
                         as: KesshoProductGeneratedSequencerCaptureEvent.self
                     )
+                    if captured.source_mode == KESSHO_PRODUCT_GENERATED_SEQUENCER_CAPTURE_MODE_GROOVE.rawValue {
+                        if pendingGrooveEvents.count < eventSize * 2048 {
+                            pendingGrooveEvents.append(rawBuffer.bindMemory(to: UInt8.self).baseAddress! + offset, count: eventSize)
+                        }
+                        continue
+                    }
                     if session.fixedWindow, let windowSample = session.originSample,
                        captured.absolute_sample < windowSample {
                         continue
@@ -1381,7 +1406,7 @@ final class KesshoMacAudioSessionHost {
             } else {
                 session.emptyFinishingPolls += 1
             }
-            if !session.cancelled && !engine.isRecordedCaptureActive() &&
+            if !engine.isRecordedCaptureActive() &&
                 (session.captureWasActive || session.emptyFinishingPolls >= 2) && events.isEmpty {
                 postNativeCaptureBatch(
                     session: session,
@@ -1392,7 +1417,7 @@ final class KesshoMacAudioSessionHost {
                 )
             }
             if !engine.isRecordedCaptureActive() &&
-                (session.cancelled || session.captureWasActive || session.emptyFinishingPolls >= 2) && events.isEmpty {
+                (session.captureWasActive || session.emptyFinishingPolls >= 2) && events.isEmpty {
                 nativeCaptureSession = nil
                 stopNativeCaptureTimer()
             } else {
@@ -1469,15 +1494,6 @@ final class KesshoMacAudioSessionHost {
         "randomChords": 3,
         "randomNotes": 4
     ]
-
-    /// Arrangement producers have no Euclid lane; their events use a fixed sentinel lane.
-    private static func captureArrangementLane(_ source: String) -> UInt32? {
-        switch source {
-        case "randomChords": return 0x100
-        case "randomNotes": return 0x101
-        default: return nil
-        }
-    }
 
     private static func uint32(_ value: Any?) -> UInt32? {
         guard let number = value as? NSNumber else { return nil }

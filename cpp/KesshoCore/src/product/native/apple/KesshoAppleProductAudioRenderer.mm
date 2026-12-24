@@ -357,7 +357,8 @@ OSStatus renderProductCoreToAudioBufferList(
     if (overflowCount != nullptr) *overflowCount = 0u;
     return nil;
   }
-  std::array<KesshoProductGeneratedSequencerCaptureEvent, 4096> events{};
+  // The drain initializes exactly the records returned below.
+  std::array<KesshoProductGeneratedSequencerCaptureEvent, 4096> events;
   const uint32_t count = _runtime->drainRecordedCaptureEvents(
       events.data(), static_cast<uint32_t>(events.size()), overflowCount);
   return [NSData dataWithBytes:events.data()

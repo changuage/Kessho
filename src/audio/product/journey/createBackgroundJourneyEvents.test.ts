@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { KESSHO_PRODUCT_EVENT_IDS } from '../../generated/kesshoProductEvents';
+import { createCoreProductSnapshot } from '../../coreProductSnapshot';
+import { compileProductSceneProgram } from '../scene/compileProductSceneProgram';
 import type { BackgroundJourneyPlan } from './compileBackgroundJourneyPlan';
 import { createCoreProductJourneyScheduleEnabledEvent, createCoreProductJourneyScheduleEvents } from './createBackgroundJourneyEvents';
 
@@ -27,4 +29,38 @@ test('encodes uint64 Journey frame deadlines losslessly into four chunks', () =>
   assert.deepEqual(createCoreProductJourneyScheduleEnabledEvent(true), {
     eventKind: KESSHO_PRODUCT_EVENT_IDS.SetJourneyScheduleEnabled, value: 1,
   });
+});
+
+test('Journey encodes the destination key and drift policy independently of timing', () => {
+  const events = createCoreProductJourneyScheduleEvents({
+    entries: [{
+      fromNodeIndex: 0, toNodeIndex: 1, transitionProgramIndex: 0xffff, flags: 0,
+      holdFrames: 100n, morphFrames: 500n,
+      arrival: { cofHomeRoot: 9, cofEnabled: true, cofDriftDirection: 1, cofDriftRate: 4, cofDriftRange: 3 },
+    }],
+    transitionPrograms: [], loopStartIndex: null, totalFrames: 600n,
+    rngStateAfterPlan: 42, referencedNodeMask: 3, revision: 1,
+  });
+  const morph = events.find(event => event.eventKind === KESSHO_PRODUCT_EVENT_IDS.SetJourneyScheduleEntryMorph);
+  assert.equal(morph?.value, 500);
+  assert.equal(morph?.targetId, 10);
+  assert.equal(morph?.paramId, 1 | (1 << 1) | (4 << 3) | (3 << 7));
+});
+
+test('return journeys upload each node progression only once and reverse the references', () => {
+  const a = createCoreProductSnapshot({});
+  const b = structuredClone(a);
+  b.harmony.canonicalProgressionEnabled = true;
+  b.harmony.canonicalProgressionEventCount = 1;
+  b.harmony.canonicalProgressionCurrentEvent = 0;
+  const events = createCoreProductJourneyScheduleEvents({
+    entries: [0, 1].map(i => ({ fromNodeIndex: i, toNodeIndex: 1 - i, transitionProgramIndex: i,
+      holdFrames: 100n, morphFrames: 500n, flags: 0 })),
+    transitionPrograms: [compileProductSceneProgram(a, b), compileProductSceneProgram(b, a)],
+    loopStartIndex: 0, totalFrames: 1200n, rngStateAfterPlan: 42, referencedNodeMask: 3, revision: 1,
+  });
+  assert.deepEqual(events.filter(e => e.eventKind === KESSHO_PRODUCT_EVENT_IDS.SetSceneProgression && e.index === 0)
+    .map(e => e.targetId), [3, 4]);
+  assert.deepEqual(events.filter(e => e.eventKind === KESSHO_PRODUCT_EVENT_IDS.BeginJourneyTransitionProgram)
+    .map(e => e.paramId), [0x0201, 0x0102]);
 });

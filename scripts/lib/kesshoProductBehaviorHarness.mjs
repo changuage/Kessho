@@ -1065,12 +1065,23 @@ Object.assign(globalThis, {
   coreProductSequencerHomePayload,
 });`, context, { filename: homePath });
 
+  const interactionPath = 'src/audio/productInteractionEventStore.ts';
+  const interactionJs = transpileForVm(stripImportsAndExports(readProjectFile(interactionPath)), resolve(root, interactionPath));
+  vm.runInNewContext(`(() => { ${interactionJs}
+    Object.assign(globalThis, { publishProductInteractionEvents, subscribeProductInteractionEvents });
+  })();`, context, { filename: interactionPath });
+
+  const partTimingPath = 'src/audio/sequencerPartTiming.ts';
+  const timingJs = transpileForVm(stripImportsAndExports(readProjectFile(partTimingPath)), resolve(root, partTimingPath));
+  vm.runInNewContext(timingJs, context, { filename: partTimingPath });
+
   const clockPath = 'src/audio/CoreProductHostSequencerClock.ts';
   const clockSource = stripImportsAndExports(readProjectFile(clockPath));
   const clockJs = transpileForVm(clockSource, resolve(root, clockPath));
   vm.runInNewContext(`${clockJs}
 Object.assign(globalThis, {
   shouldRejoinCoreProductSequencerClocks,
+  coreProductSequencerClockRejoinMask,
   withCoreProductClockStartDelayState,
 });`, context, { filename: clockPath });
 
@@ -1507,6 +1518,7 @@ Object.assign(globalThis, {
   vm.runInNewContext(`${telemetryAdapterJs}
 Object.assign(globalThis, {
   enrichCoreProductHostTelemetry,
+  enrichCoreProductHostTelemetrySnapshot,
   createCoreProductPerfSnapshot,
   mergeCoreProductVisualTelemetry,
 });`, context, { filename: telemetryAdapterPath });
@@ -1605,8 +1617,12 @@ Object.assign(globalThis, {
   CoreProductBackgroundJourneyCoordinator,
 });`, context, { filename: backgroundJourneyCoordinatorPath });
 
+  context.maps = JSON.parse(readProjectFile('src/audio/grooveMaps.json'));
   for (const [helperPath, exports] of [
     ['src/ui/sequencer/synthSequenceVariations.ts', 'normalizeSynthSequenceVariationBank'],
+    ['src/audio/groove.ts', 'stepsInBar'],
+    ['src/audio/grooveCapture.ts', 'receiveGrooveCapture'],
+    ['src/audio/product/host/synthPartMove.ts', 'synthPartOrder, moveSynthAdapterState, moveSynthPartCaches'],
     ['src/audio/product/host/CoreProductSynthSequenceVariationSynchronizer.ts', 'CoreProductSynthSequenceVariationSynchronizer'],
     ['src/audio/product/host/CoreProductHostStateApplyCoordinator.ts', 'CoreProductHostStateApplyCoordinator'],
   ]) {
@@ -1717,6 +1733,8 @@ globalThis.__generatedProductParams = KESSHO_PRODUCT_PARAMS;`, generatedParamsCo
     coreProductPadRuntimeParamId: (padIndex, paramIndex) => `Pad${padIndex + 1}Runtime${paramIndex}`,
     createCoreProductJourneyStateEvent: (enabled, morphPhase, morphRateBars) =>
       event('journey-state', { enabled, morphPhase, morphRateBars }),
+    createCoreProductTransportTransitionEvent: (args) => event('transport-transition', { ...args }),
+    createCoreProductHarmonyTimingEvent: (args) => event('harmony-timing', { ...args }),
     createCoreProductHarmonyControlSetManualIntentEvent: (args) =>
       event('harmony-manual-intent', { ...args }),
     createCoreProductHarmonyControlClearManualIntentEvent: () =>
@@ -1749,11 +1767,21 @@ globalThis.__generatedProductParams = KESSHO_PRODUCT_PARAMS;`, generatedParamsCo
   const sourcePresetJs = transpileForVm(sourcePresetSource, resolve(root, sourcePresetPath));
   vm.runInNewContext(sourcePresetJs, context, { filename: sourcePresetPath });
 
+  const modePath = 'src/audio/coreProductSequencerFaceSnapshot.ts';
+  const modeJs = transpileForVm(stripImportsAndExports(readProjectFile(modePath)), resolve(root, modePath));
+  vm.runInNewContext(modeJs, context, { filename: modePath });
+
   const sequencerFacesPath = 'src/audio/CoreProductRuntimeAdapterSequencerFaces.ts';
   const sequencerFacesSource = stripImportsAndExports(readProjectFile(sequencerFacesPath));
   const sequencerFacesJs = transpileForVm(sequencerFacesSource, resolve(root, sequencerFacesPath));
   vm.runInNewContext(sequencerFacesJs, context, { filename: sequencerFacesPath });
 
+  context.SYNTH_EUCLIDEAN_LANE_COUNT = numericExport('src/audio/sequencerLaneCounts.ts', 'SYNTH_EUCLIDEAN_LANE_COUNT');
+  const eventPath = 'src/audio/generated/kesshoProductEvents.ts';
+  const eventSource = stripImportsAndExports(readProjectFile(eventPath));
+  context.KESSHO_PRODUCT_EVENT_IDS = vm.runInNewContext(
+    transpileForVm(eventSource, resolve(root, eventPath)) + '\nKESSHO_PRODUCT_EVENT_IDS', {}, { filename: eventPath },
+  );
   const path = 'src/audio/CoreProductRuntimeAdapter.ts';
   const source = stripImportsAndExports(readProjectFile(path));
   const js = transpileForVm(source, resolve(root, path));

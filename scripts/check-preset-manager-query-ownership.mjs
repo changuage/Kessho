@@ -28,7 +28,7 @@ const sharedFiles = [
   'src/presets/PresetManagerController.tsx',
   'src/ui/synth/SynthPresetManager.tsx',
   'src/ui/drums/DrumPresetManager.tsx',
-  'src/ui/drums/MorphSlider.tsx',
+  'src/ui/drums/VoicePresetPair.tsx',
 ];
 for (const relativePath of sharedFiles) {
   const count = callCount(source(relativePath), 'usePresets');

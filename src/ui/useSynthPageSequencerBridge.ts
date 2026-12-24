@@ -1,3 +1,4 @@
+import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
 import { useCallback, useMemo, useRef, type MutableRefObject } from 'react';
 import type { ClockDivision } from '../audio/drumSeqTypes';
 import type { StepOverrides, SubLaneKind, SubLaneState, PitchSettings, EvolveConfig } from './sequencer/useEuclideanSequencer';
@@ -31,7 +32,7 @@ type SynthPageSequencerBridgeOptions = {
 function subLaneEnabledFlags(
   states: Record<SubLaneKind, SubLaneState>[] | undefined,
 ): Record<string, boolean>[] {
-  return Array.from({ length: 4 }, (_, laneIndex) => {
+  return Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, (_, laneIndex) => {
     const state = states?.[laneIndex];
     const out: Record<string, boolean> = {};
     for (const [key, value] of Object.entries(state ?? {})) {

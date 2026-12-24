@@ -236,6 +236,8 @@ void armAnchorWalkerGesture(
       break;
     }
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_INITIAL_START_DELAY_SECONDS_ID:
+      if ((event.flags & KESSHO_PRODUCT_SEQUENCER_JOIN_BAR) != 0u) lane.bar_reset = true;
+      if ((event.flags & KESSHO_PRODUCT_SEQUENCER_JOIN_GRID) != 0u) lane.bar_reset = false;
       lane.initial_start_delay_seconds =
           std::isfinite(event.value) && event.value >= 0.0f
               ? clampFloat(event.value, 0.0f, 64.0f)

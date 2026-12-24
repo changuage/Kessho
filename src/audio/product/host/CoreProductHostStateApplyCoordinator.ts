@@ -41,7 +41,33 @@ export class CoreProductHostStateApplyCoordinator {
   constructor(private readonly context: HostStateApplyContext) {}
 
   setVariationTargetsFromState(state: Record<string, unknown>): void {
-    this.variations.setTargetsFromState(state.synthSequenceVariationBanks);
+    this.variations.setTargetsFromState(state.synthSequenceVariationBanks, state);
+  }
+
+  moveAppliedVariations(order: readonly number[]): void {
+    this.variations.moveApplied(order);
+  }
+
+  async commitDrumPrint(
+    lane: number, destination: number, program: Uint8Array, currentSnapshot: () => CoreProductSnapshot | null,
+  ): Promise<boolean> {
+    // Match the synth printer when stopped. The next start loads the saved kit.
+    const runtime = this.variationRuntime();
+    if (!runtime) return !this.context.running();
+    const before = currentSnapshot()?.drumLanes[lane]?.grooveProgram;
+    if (before?.[0] !== 1 || before[1] !== program[1]) return false;
+    const accepted = await runtime.commitDrumPrint(lane, destination, program);
+    const snapshot = currentSnapshot();
+    const current = snapshot?.drumLanes[lane];
+    if (!accepted || !snapshot || !current || current.grooveProgram !== before) return false;
+    // The receipt already installed these bytes. Do not send another 257
+    // events when React publishes the accepted variation.
+    const drumLanes = snapshot.drumLanes.slice();
+    const stepCount = (program.length - 8) / 32;
+    drumLanes[lane] = { ...current, grooveProgram: program, kitSteps: undefined,
+      stepCount, fillCount: stepCount, rotation: 0, swing: 0, clockDivision: program[1]! };
+    this.context.setLatestProductSnapshot({ ...snapshot, drumLanes });
+    return true;
   }
 
   commitVariationBank(laneIndex: number, bank: SynthSequenceVariationBank | null): Promise<boolean> {

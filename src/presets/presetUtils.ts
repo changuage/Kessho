@@ -42,7 +42,6 @@ export const PRESET_VERSION_METADATA_FIELDS = [
   'drumPitchSettings',
   'synthPitchSettings',
   'synthSequenceVariationBanks',
-  'drumScatterState',
   'journeyPreview',
   'presetPool',
 ] as const;
@@ -210,6 +209,7 @@ function migrateLegacyDelayAKeys(record: Record<string, unknown>): void {
 function normalizePresetData(value: unknown): Record<string, unknown> {
   const data = isPlainObject(value) ? cloneJson(value) : {};
   migrateLegacyDelayAKeys(data);
+  delete data.drumScatterState;
   return data;
 }
 

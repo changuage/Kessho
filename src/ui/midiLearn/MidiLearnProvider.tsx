@@ -30,7 +30,7 @@ import {
 } from '../../native/midi/midiTypes';
 import { midiLiveNoteInputId, midiMessageToProductLiveNoteEvent } from '../../native/midi/midiLiveNoteAdapter';
 import type { ProductLiveNoteEvent } from '../../audio/product/liveNoteEvents';
-import type { SliderState } from '../state';
+import type { MidiParameterKey } from '../../native/midi/midiMappableParams';
 import { MidiLearnContext, type MidiActivityEntry } from './useMidiLearn';
 import { publishHarmonyMidiCaptureFromMessage } from './midiHarmonyCapture';
 import { midiLearnReducer, type MidiLearnGlobalState } from './midiLearnStateMachine';
@@ -44,7 +44,7 @@ const GLOBAL_BUTTON_VISIBILITY_KEY = 'kessho.midiLearn.globalButtonVisible.v1';
 
 export interface MidiLearnProviderProps {
   children: React.ReactNode;
-  onParamChange: (key: keyof SliderState, value: number) => void;
+  onParamChange: (key: MidiParameterKey, value: number) => void;
   onMidiMessage?: (message: KesshoMidiMessage) => void;
   onLiveNoteEvent?: (event: ProductLiveNoteEvent, inputId: string) => boolean;
   onOpenMidiPage?: () => void;
@@ -118,7 +118,7 @@ export function MidiLearnProvider({
   const startService = React.useCallback(async () => {
     if (!isCapacitorMidiRoutingAvailable()) {
       dispatchLearn({ type: 'ERROR', message: 'MIDI not available' });
-      return;
+      return false;
     }
     const nextStatus = await startCapacitorMidiRouting();
     setStatus(nextStatus);
@@ -127,6 +127,7 @@ export function MidiLearnProvider({
       ? await setCapacitorMidiConnectedInputs(storedIDs)
       : await refreshCapacitorMidiInputs();
     applyInputSnapshot(snapshot);
+    return true;
   }, [applyInputSnapshot]);
 
   const refreshInputs = React.useCallback(async () => {
@@ -221,8 +222,7 @@ export function MidiLearnProvider({
   }, []);
 
   const enableLearn = React.useCallback(async () => {
-    await startService();
-    dispatchLearn({ type: 'ENABLE_LEARN' });
+    if (await startService()) dispatchLearn({ type: 'ENABLE_LEARN' });
   }, [startService]);
 
   const toggleLearn = React.useCallback(() => {
@@ -233,7 +233,7 @@ export function MidiLearnProvider({
     }
   }, [enableLearn]);
 
-  const assignCapturedToSlider = React.useCallback((targetKey: keyof SliderState, targetLabel: string) => {
+  const assignCapturedToSlider = React.useCallback((targetKey: MidiParameterKey, targetLabel: string) => {
     const currentLearn = learnStateRef.current;
     if (currentLearn.mode !== 'captured') return null;
     dispatchLearn({ type: 'SLIDER_DRAGGED', targetKey, targetLabel });
@@ -253,7 +253,7 @@ export function MidiLearnProvider({
     return result.binding;
   }, [setProfile]);
 
-  const notifySliderDrag = React.useCallback((targetKey: keyof SliderState, targetLabel: string) => {
+  const notifySliderDrag = React.useCallback((targetKey: MidiParameterKey, targetLabel: string) => {
     assignCapturedToSlider(targetKey, targetLabel);
   }, [assignCapturedToSlider]);
 

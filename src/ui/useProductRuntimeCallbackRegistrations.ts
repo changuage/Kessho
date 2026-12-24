@@ -1,3 +1,4 @@
+import type { ProductSequencerStepPositionCallback } from '../audio/product/ProductEngineTypes';
 import {
   useLiveTriggerUiCallbacks,
   type LiveTriggerUiCallbacksOptions,
@@ -24,7 +25,7 @@ type ProductRuntimeCallbackRegistrationsOptions = {
   setProductSample1DistanceTriggerCallback?: LiveTriggerUiCallbacksOptions['setSample1DistanceTriggerCallback'];
   setProductSample2DistanceTriggerCallback?: LiveTriggerUiCallbacksOptions['setSample2DistanceTriggerCallback'];
   setProductSynthEvolveTriggerCallback: (callback: ((laneIndex: number) => void) | null) => void;
-  setProductSynthStepPositionCallback: (callback: ((steps: number[], hitCounts: number[], arpSteps?: number[]) => void) | null) => void;
+  setProductSynthStepPositionCallback: (callback: ProductSequencerStepPositionCallback | null) => void;
 } & Pick<LiveTriggerUiCallbacksOptions, 'activeTab' | 'stateRef' | 'uiMode'>;
 
 export function useProductRuntimeCallbackRegistrations({

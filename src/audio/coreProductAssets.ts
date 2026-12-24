@@ -202,10 +202,22 @@ let useCompatibleAudioAssets = false;
 
 async function fetchDecodedAudio(context: BaseAudioContext, url: string): Promise<AudioBuffer> {
   const response = await fetch(url);
-  if (!response.ok) {
+  // Capacitor iOS serves bundled media as URLResponse, which WebKit exposes with status 0.
+  const localMediaUrl = response.status === 0
+    && !response.redirected
+    && typeof window !== 'undefined'
+    && window.location.protocol === 'capacitor:'
+    && window.location.host === 'localhost'
+    && url.startsWith('capacitor://localhost/') ? new URL(url) : null;
+  const isBundledCapacitorMedia = localMediaUrl?.pathname.startsWith(`/${CORE_PRODUCT_ASSET_BASE_PATH}/`);
+  if (!response.ok && !isBundledCapacitorMedia) {
     throw new Error(`Failed to fetch Kessho Product asset ${url}: ${response.status}`);
   }
-  return context.decodeAudioData(await response.arrayBuffer());
+  const bytes = await response.arrayBuffer();
+  if (isBundledCapacitorMedia && bytes.byteLength === 0) {
+    throw new Error(`Failed to fetch Kessho Product asset ${url}: empty local response`);
+  }
+  return context.decodeAudioData(bytes);
 }
 
 export async function decodeCoreProductAsset(

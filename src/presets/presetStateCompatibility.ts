@@ -1,3 +1,5 @@
+import { migrateLegacyWavesPreset } from '../audio/natureSlots';
+import { normalizeDrumKits } from '../ui/drums/drumKits';
 import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
 import { deriveMissingWaterLayerEnabledFlags } from '../audio/waterLayerActivation';
 import { DEFAULT_STATE, type SliderState } from '../ui/state';
@@ -30,6 +32,7 @@ export function completeCanonicalPresetState(
   const completed = { ...state } as Record<string, unknown>;
   // Presets from before the Random slots carry the singleton generator keys.
   migrateSynthRandomSlots({ state: completed });
+  migrateLegacyWavesPreset({ state: completed });
   completed.modulationSourceA = normalizeModulationSourceConfig(
     completed.modulationSourceA as never,
     {
@@ -68,6 +71,7 @@ export function completeCanonicalPresetState(
       completed.synthSequenceVariationBanks = DEFAULT_STATE.synthSequenceVariationBanks;
     }
   }
+  completed.drumKits = normalizeDrumKits(completed.drumKits);
   for (const key of TRANSIENT_PRESET_STATE_KEYS) completed[key] = DEFAULT_STATE[key];
   return completed as unknown as SliderState;
 }

@@ -28,6 +28,7 @@ import { createSequencer, resolveDrumEuclidPatternParams, seqEuclidean, seqLaneI
 import { defaultDrumEuclidPattern } from './euclideanPatterns';
 import { sequencerClockDivisionToSeconds } from './sequencerClockDivisions';
 import { resolveSequencerLaneAudibility } from './sequencerAudibility';
+import { partTimingKeys, resolvePartTiming, type SequencerPartTiming } from './sequencerPartTiming';
 import type { SequencerPitchSettings } from './sequencerPitchSettings';
 import { normalizeSequencerSwing } from './sequencerSwing';
 import { captureHomeSnapshot, evolveSequencer, resetSequencerToHome } from './drumSeqEvolve';
@@ -38,6 +39,7 @@ import {
   getEffectiveSequencerBpm,
   getNextBarBoundaryCtxTime,
   getNextBeatGridCtxTime,
+  getNextUnscheduledJoinCtxTime,
 } from './transport';
 import { SEQUENCER_VISUAL_SYNC_OFFSET_MS } from './sequencerVisualSync';
 import { sequencerResumeQuantizationForLane } from './sequencerResumeQuantization';
@@ -51,6 +53,7 @@ import {
 const EUCLIDEAN_STEP_MAX = 32;
 const DRUM_EUCLID_LANE_COUNT = 6;
 const DRUM_EUCLID_LANE_INDICES = [0, 1, 2, 3, 4, 5] as const;
+const DRUM_EUCLID_TIMING_KEYS = DRUM_EUCLID_LANE_INDICES.map(index => partTimingKeys('drum', index + 1));
 const DRUM_EUCLID_CLOCK_DIV_DEFAULTS: ClockDivision[] = ['1/8', '1/16', '1/8T', '1/4', '1/16', '1/8'];
 
 function makeDrumEuclidLaneArray<T>(factory: (laneIndex: number) => T): T[] {
@@ -192,7 +195,7 @@ export class DrumSynth {
   private euclidScheduleTimer: number | null = null;
   private euclidCurrentStep: number[] = makeDrumEuclidLaneArray(() => 0); // Step position per lane
   private euclidVisualHitCounts: number[] = makeDrumEuclidLaneArray(() => 0);
-  private euclidVisualTimers = new Set<number>();
+  private euclidVisualTimers = new Map<number, number>();
   private euclidGlobalStepCount = 0;
   private euclidSequencers: SequencerState[] = [];
   private prevLaneEnabled: boolean[] = makeDrumEuclidLaneArray(() => false);
@@ -201,6 +204,9 @@ export class DrumSynth {
   private euclidClockDivs: ClockDivision[] = [...DRUM_EUCLID_CLOCK_DIV_DEFAULTS];
   /** Persistent storage for per-lane swing (survives sequencer recreation). */
   private euclidSwings: number[] = makeDrumEuclidLaneArray(() => 0);
+  /** Same fixed six-lane indices as the Euclidean scheduler. */
+  private euclidPartTiming: SequencerPartTiming[];
+  private euclidLastScheduledAttack = makeDrumEuclidLaneArray(() => -Infinity);
   // Per-lane, per-step visit counters for Elektron-style trig conditions [n:N]
   private trigConditionCounters: number[][] = makeDrumEuclidLaneArray(() => []);
   private euclidEvolveConfigs: DrumEuclidEvolveConfig[] = [
@@ -379,6 +385,7 @@ export class DrumSynth {
   ) {
     this.ctx = ctx;
     this.params = params;
+    this.euclidPartTiming = makeDrumEuclidLaneArray(index => resolvePartTiming(params, 'drum', index + 1));
     this.rng = rng;
     
     // Create master output chain
@@ -776,11 +783,12 @@ export class DrumSynth {
     return [...this.euclidCurrentStep];
   }
 
-  private clearEuclidVisualTimers(resetVisualState = false): void {
-    for (const timerId of this.euclidVisualTimers) {
+  private clearEuclidVisualTimers(resetVisualState = false, laneMask = (1 << DRUM_EUCLID_LANE_COUNT) - 1): void {
+    for (const [timerId, laneIndex] of this.euclidVisualTimers) {
+      if ((laneMask & (1 << laneIndex)) === 0) continue;
       window.clearTimeout(timerId);
+      this.euclidVisualTimers.delete(timerId);
     }
-    this.euclidVisualTimers.clear();
     if (resetVisualState) {
       this.euclidCurrentStep = makeDrumEuclidLaneArray(() => 0);
       this.euclidVisualHitCounts = makeDrumEuclidLaneArray(() => 0);
@@ -815,7 +823,7 @@ export class DrumSynth {
     }
 
     timerId = window.setTimeout(publish, visualDelayMs);
-    this.euclidVisualTimers.add(timerId);
+    this.euclidVisualTimers.set(timerId, laneIndex);
   }
 
   private ensureVoiceAnalyser(voice: DrumVoiceType): AnalyserNode {
@@ -887,6 +895,20 @@ export class DrumSynth {
   updateParams(params: SliderState): void {
     const prevParams = this.params;
     this.params = params;
+    const sharedTimingChanged = prevParams.drumEuclidClockSource !== params.drumEuclidClockSource ||
+      prevParams.drumEuclidJoinPolicy !== params.drumEuclidJoinPolicy;
+    let timingMask = 0;
+    for (const [index, keys] of DRUM_EUCLID_TIMING_KEYS.entries()) {
+      if (sharedTimingChanged || prevParams[keys.source] !== params[keys.source] ||
+          prevParams[keys.join] !== params[keys.join]) {
+        const previous = this.euclidPartTiming[index]!;
+        const timing = resolvePartTiming(params, 'drum', index + 1);
+        if (previous.source !== timing.source || previous.join !== timing.join) {
+          this.euclidPartTiming[index] = timing;
+          timingMask |= 1 << index;
+        }
+      }
+    }
     
     const now = this.ctx.currentTime;
     const smoothTime = 0.05;
@@ -922,13 +944,34 @@ export class DrumSynth {
       prevParams.phraseLength !== params.phraseLength ||
       prevParams.sequencerMasterBPM !== params.sequencerMasterBPM ||
       prevParams.transportBarsPerPhrase !== params.transportBarsPerPhrase ||
-      prevParams.transportBeatsPerBar !== params.transportBeatsPerBar ||
-      prevParams.drumEuclidClockSource !== params.drumEuclidClockSource ||
-      prevParams.drumEuclidJoinPolicy !== params.drumEuclidJoinPolicy
+      prevParams.transportBeatsPerBar !== params.transportBeatsPerBar
     );
     if (this.euclidScheduleTimer && beatTransportChanged) {
       invalidatePendingSequencerResumeBoundaries(this.resumeRuntime);
       this.resetTransportAlignment((params.drumEuclidJoinPolicy ?? 'bar') === 'bar');
+    } else if (this.euclidScheduleTimer && timingMask) {
+      this.rejoinEuclidParts(timingMask);
+    }
+  }
+
+  private rejoinEuclidParts(mask: number): void {
+    const now = this.ctx.currentTime;
+    const wall = Date.now() / 1000;
+    const anchors = this.getTransportAnchors();
+    const beat = 60 / (getSharedSequencerBpm(this.params) * this.params.drumEuclidTempo);
+    invalidatePendingSequencerResumeBoundaries(this.resumeRuntime, mask);
+    for (const [index, sequencer] of this.euclidSequencers.entries()) {
+      if ((mask & (1 << index)) === 0 || !this.prevLaneEnabled[index]) continue;
+      const { source, join } = this.euclidPartTiming[index]!;
+      sequencer.stepIndex = 0;
+      sequencer.hitCount = 0;
+      sequencer.totalStepCount = 0;
+      sequencer.evolve.lastEvolveBar = 0;
+      this.trigConditionCounters[index] = [];
+      sequencer.nextTime = getNextUnscheduledJoinCtxTime(
+        source, join, sequencerClockDivisionToSeconds(sequencer.clockDiv, beat),
+        this.params, anchors, wall, now, this.euclidLastScheduledAttack[index]!, this.ctx.sampleRate,
+      );
     }
   }
 
@@ -1102,32 +1145,32 @@ export class DrumSynth {
 
   /** Update per-lane clock divisions from the UI. */
   setEuclidClockDivs(divs: ClockDivision[]): void {
-    let changed = false;
+    let changedLanes = 0;
     divs.forEach((div, i) => {
-      if (this.euclidClockDivs[i] !== div) changed = true;
+      if (this.euclidClockDivs[i] !== div) changedLanes |= 1 << i;
       this.euclidClockDivs[i] = div;
       if (i < this.euclidSequencers.length && this.euclidSequencers[i]) {
         this.euclidSequencers[i].clockDiv = div;
       }
     });
-    if (changed && this.euclidScheduleTimer) {
-      this.rejoinEuclidClockDivisions();
+    if (changedLanes && this.euclidScheduleTimer) {
+      this.rejoinEuclidClockDivisions(changedLanes);
     }
   }
 
-  private rejoinEuclidClockDivisions(): void {
+  private rejoinEuclidClockDivisions(laneMask: number): void {
     const now = this.ctx.currentTime;
     const nowWallSec = Date.now() / 1000;
     const anchors = this.getTransportAnchors();
     const baseBPM = getSharedSequencerBpm(this.params);
     const tempo = this.params.drumEuclidTempo;
     const beatDuration = 60 / (baseBPM * tempo);
-    const laneClockSource = this.params.drumEuclidClockSource ?? 'localBeat';
-    this.clearEuclidVisualTimers();
-    for (const sequencer of this.euclidSequencers) {
+    this.clearEuclidVisualTimers(false, laneMask);
+    for (const [laneIndex, sequencer] of this.euclidSequencers.entries()) {
+      if ((laneMask & (1 << laneIndex)) === 0) continue;
       const laneStepDuration = sequencerClockDivisionToSeconds(sequencer.clockDiv, beatDuration);
       sequencer.nextTime = getNextBeatGridCtxTime(
-        laneClockSource,
+        this.euclidPartTiming[laneIndex]!.source,
         laneStepDuration,
         anchors,
         nowWallSec,
@@ -3331,6 +3374,7 @@ export class DrumSynth {
     this.prevLaneEnabled = makeDrumEuclidLaneArray(() => false);
     resetSequencerResumeRuntimeState(this.resumeRuntime);
 
+    this.euclidLastScheduledAttack.fill(-Infinity);
     this.euclidSequencers = DRUM_EUCLID_LANE_INDICES.map((id) => {
       const sequencer = createSequencer(id, `drum-euclid-${id}`);
       sequencer.nextTime = 0; // Align to shared transport grid on first scheduler tick
@@ -3435,8 +3479,7 @@ export class DrumSynth {
         // Per-sequencer step duration from its own clock division
         const laneStepDuration = clockDivToSec(sequencer.clockDiv);
         const laneSwing = normalizeSequencerSwing(sequencer.swing);
-        const laneClockSource = this.params.drumEuclidClockSource ?? 'localBeat';
-        const joinPolicy = this.params.drumEuclidJoinPolicy ?? 'bar';
+        const { source: laneClockSource, join: joinPolicy } = this.euclidPartTiming[laneIndex]!;
         const isMutedAt = updateSequencerResumeRuntimeLane({
           state: this.resumeRuntime,
           laneIndex,
@@ -3613,6 +3656,7 @@ export class DrumSynth {
                 this.triggerRatchetDecayCap = ratchet > 1 ? ratchetWindow * 0.8 : Infinity;
                 this.triggerRatchetAttackCap = ratchet > 1 ? ratchetWindow * 0.15 : Infinity;
                 this.triggerVoice(selectedVoice, velocity, rTime);
+                this.euclidLastScheduledAttack[laneIndex] = Math.max(this.euclidLastScheduledAttack[laneIndex]!, rTime);
                 this.triggerRatchetDecayCap = Infinity;
                 this.triggerRatchetAttackCap = Infinity;
               }

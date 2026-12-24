@@ -27,12 +27,24 @@ const DEFAULT_PORT = 4197;
 const RENDER_BLOCK_FRAMES = 128;
 const CPU_SUMMARY_STORAGE_KEY = 'kessho:audio-engine-cpu-summary:v1';
 const ENGINE_STATE_STORAGE_PREFIX = 'kessho:audio-engine-switch-state:v1:';
-const reportJsonPath = resolve(root, 'docs/reports/kessho-product-page-cpu-comparison-latest.json');
-const reportMarkdownPath = resolve(root, 'docs/reports/kessho-product-page-cpu-comparison-latest.md');
+// Pin the hourly harmony seed without replacing the scheduler, timers or audio clock.
+const benchmarkEpoch = Date.UTC(2026, 11, 18, 12, 0, 0);
+function setBenchmarkEpoch(epoch) {
+  const RealDate = Date;
+  const offset = epoch - RealDate.now();
+  const now = () => RealDate.now() + offset;
+  window.Date = new Proxy(RealDate, {
+    get: (target, key) => key === 'now' ? now : Reflect.get(target, key),
+    apply: () => new RealDate(now()).toString(),
+    construct: (target, values, constructor) =>
+      Reflect.construct(target, values.length ? values : [now()], constructor),
+  });
+}
 
 function parseArgs(argv) {
   const args = {
     url: '',
+    steady: false,
     port: DEFAULT_PORT,
     durationMs: 8000,
     settleMs: 800,
@@ -41,7 +53,10 @@ function parseArgs(argv) {
     profile: PAGE_CPU_DEFAULT_BROWSER_PROFILE,
   };
   for (const arg of argv) {
-    if (arg.startsWith('--url=')) args.url = arg.slice('--url='.length);
+    if (arg === '--steady') args.steady = true;
+    else if (arg === '--trace-main') args.traceMain = true;
+    else if (arg === '--paired-run') args.pairedRun = true;
+    else if (arg.startsWith('--url=')) args.url = arg.slice('--url='.length);
     else if (arg.startsWith('--port=')) args.port = Number(arg.slice('--port='.length));
     else if (arg.startsWith('--duration-ms=')) args.durationMs = Number(arg.slice('--duration-ms='.length));
     else if (arg.startsWith('--settle-ms=')) args.settleMs = Number(arg.slice('--settle-ms='.length));
@@ -49,7 +64,7 @@ function parseArgs(argv) {
     else if (arg.startsWith('--scenario=')) args.scenarios.push(arg.slice('--scenario='.length));
     else if (arg.startsWith('--profile=')) args.profile = parsePageCpuBrowserProfile(arg.slice('--profile='.length));
     else if (arg === '--help' || arg === '-h') {
-      console.log('Usage: node scripts/check-kessho-product-page-cpu-comparison.mjs [--url=http://127.0.0.1:4173/] [--duration-ms=8000] [--settle-ms=800] [--warmup-ms=1500] [--scenario=synth] [--profile=desktop|phone|tablet]');
+      console.log('Usage: node scripts/check-kessho-product-page-cpu-comparison.mjs [--url=http://127.0.0.1:4173/] [--duration-ms=8000] [--settle-ms=800] [--warmup-ms=1500] [--scenario=synth] [--steady] [--trace-main] [--profile=desktop|phone|tablet]');
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
@@ -917,8 +932,17 @@ const SCENARIOS = [
 function selectScenarios(args) {
   if (args.scenarios.length === 0) return SCENARIOS;
   const requested = new Set(args.scenarios);
-  const selected = SCENARIOS.filter((scenario) => requested.has(scenario.id));
-  const known = new Set(SCENARIOS.map((scenario) => scenario.id));
+  const synth = SCENARIOS.find(scenario => scenario.id === 'synth');
+  const available = [...SCENARIOS, {
+    ...synth,
+    id: 'synth-walk',
+    label: 'Synth with continuous Lead 1 level modulation',
+    activeModules: [...synth.activeModules, 'Lead 1 level walk'],
+    state: { ...synth.state, randomWalkMode: 'globalWalk', randomWalkSpeed: 4.5 },
+    runtimeWalkRanges: { lead1Level: { min: 0.18, max: 0.54 } },
+  }];
+  const selected = available.filter((scenario) => requested.has(scenario.id));
+  const known = new Set(available.map((scenario) => scenario.id));
   const unknown = [...requested].filter((id) => !known.has(id));
   if (unknown.length > 0) {
     throw new Error(`Unknown scenario(s): ${unknown.join(', ')}. Known: ${[...known].join(', ')}`);
@@ -929,8 +953,23 @@ function selectScenarios(args) {
 async function captureScenario(page, scenario, durationMs, settleMs) {
   return page.evaluate(
     async (options) => {
+      if (window.measurePageCpuBoundary) options.onPlaybackBoundary = window.measurePageCpuBoundary;
+      const walk = [];
+      if (options.runtimeWalkRanges) {
+        options.onTelemetry = debug => {
+          // All other ranges are cleared by the harness. Product keys are numeric.
+          const values = Object.values(debug?.latestTelemetry?.runtimeWalkValues ?? {});
+          const level = debug?.runtimeWalkPositions?.lead1Level ?? (values.length === 1 ? values[0] : null);
+          if (Number.isFinite(level)) walk.push([performance.now(), level]);
+        };
+      }
       const capture = await window.__kesshoSonicParity.capture(options);
+      const changes = walk.filter(([, value], i) => i && value !== walk[i - 1][1]);
       return {
+        ...(options.runtimeWalkRanges ? { walk: {
+          samples: walk.length, changes: changes.length,
+          spanMs: changes.length > 1 ? changes.at(-1)[0] - changes[0][0] : 0,
+        } } : {}),
         engine: capture.engine,
         sampleRate: capture.sampleRate,
         frames: capture.frames,
@@ -945,6 +984,7 @@ async function captureScenario(page, scenario, durationMs, settleMs) {
       settleMs,
       telemetrySampleIntervalMs: 100,
       statePatch: scenario.state,
+      runtimeWalkRanges: scenario.runtimeWalkRanges,
       manualNotes: scenario.manualNotes,
       manualDrumTriggers: scenario.manualDrumTriggers,
       manualWarmup: false,
@@ -964,6 +1004,7 @@ function summarizeCapture(capture) {
   const telemetry = capture.debug?.latestTelemetry ?? {};
   return {
     engine: capture.engine,
+    ...(capture.walk ? { walk: capture.walk } : {}),
     sampleRate: capture.sampleRate ?? null,
     frames: capture.frames ?? null,
     durationMs: capture.durationMs ?? null,
@@ -989,6 +1030,7 @@ async function measureEngineScenarioAttempt({ browser, baseUrl, mode, args, scen
     parity: '1',
     engineAB: '1',
     pageCpu: '1',
+    ...(args.steady ? { parityPassive: '1' } : {}),
     engine: mode,
     engineState: stateKey,
   });
@@ -1000,6 +1042,7 @@ async function measureEngineScenarioAttempt({ browser, baseUrl, mode, args, scen
       },
       { storageKey, cpuSummaryKey: CPU_SUMMARY_STORAGE_KEY, scenarioState: scenario.state },
     );
+    if (args.steady) await context.addInitScript(setBenchmarkEpoch, benchmarkEpoch);
     cdp = await browser.newBrowserCDPSession();
     page = await context.newPage();
     await page.goto(url, { waitUntil: 'domcontentloaded' });
@@ -1010,24 +1053,47 @@ async function measureEngineScenarioAttempt({ browser, baseUrl, mode, args, scen
       await delay(300);
     }
 
-    const before = await cdp.send('SystemInfo.getProcessInfo');
-    const wallStartMs = performance.now();
+    const snapshots = {};
+    // Trace only on request. Profiling adds overhead, so these captures are
+    // stored separately from the measurements used for regression checks.
+    const profiler = args.traceMain ? await context.newCDPSession(page) : null;
+    if (profiler) await profiler.send('Profiler.enable');
+    async function snapshot(boundary, audioTime) {
+      if (profiler && boundary === 'start') await profiler.send('Profiler.start');
+      const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
+      snapshots[boundary] = { processInfo, audioTime, wallMs: performance.now() };
+      if (profiler && boundary === 'end') {
+        const { profile: cpu } = await profiler.send('Profiler.stop');
+        writeJsonReport(resolve(root, 'build', scenario.id + '-' + mode + '.cpuprofile'), cpu);
+      }
+    }
+    if (args.steady) await page.exposeFunction('measurePageCpuBoundary', snapshot);
+    else await snapshot('start');
     const capture = await captureScenario(page, scenario, args.durationMs, args.settleMs);
-    const wallEndMs = performance.now();
-    const after = await cdp.send('SystemInfo.getProcessInfo');
+    if (!args.steady) await snapshot('end');
+    const { start: before, end: after } = snapshots;
+    assert(before && after, 'Missing CPU measurement boundaries. Use a build with playback boundary support.');
+    const audioMs = args.steady ? (after.audioTime - before.audioTime) * 1000 : null;
+    if (args.steady) assert(Math.abs(audioMs - args.durationMs) <= Math.max(100, args.durationMs * 0.05),
+      'Unexpected playback duration in CPU measurement: ' + audioMs + ' ms');
     const overlayRaw = await page.evaluate((key) => window.sessionStorage.getItem(key), CPU_SUMMARY_STORAGE_KEY);
     await page.evaluate(() => window.__kesshoSonicParity?.teardown());
 
     assert(capture?.engine === mode, `${scenario.id}/${mode}: capture engine was ${capture?.engine}`);
+    if (scenario.runtimeWalkRanges) {
+      assert(capture.walk?.changes >= 2 && capture.walk.spanMs >= args.durationMs * 0.65,
+        `${scenario.id}/${mode}: modulation did not span playback ${JSON.stringify(capture.walk)}`);
+    }
     assert(capture?.stats?.rms > scenario.minRms, `${scenario.id}/${mode}: capture RMS stayed silent (${capture?.stats?.rms})`);
     assert(capture?.stats?.peak > scenario.minRms, `${scenario.id}/${mode}: capture peak stayed silent (${capture?.stats?.peak})`);
 
-    const wallSeconds = Math.max(0.001, (wallEndMs - wallStartMs) / 1000);
+    const wallSeconds = Math.max(0.001, (after.wallMs - before.wallMs) / 1000);
     const cpuDelta = processCpuDelta(before.processInfo, after.processInfo);
     return {
       mode,
       url,
       wallSeconds,
+      ...(args.steady ? { audioMs, benchmarkEpoch } : {}),
       processCpuSeconds: cpuDelta.totalCpuSeconds,
       browserProcessCpuPercent: (cpuDelta.totalCpuSeconds / wallSeconds) * 100,
       browserProcessCpuSecondsByType: cpuDelta.byType,
@@ -1194,6 +1260,7 @@ function writeReport(report) {
     '',
     '## Notes',
     '',
+    ...(args.steady ? ['- Steady playback only. The UTC seed clock starts at ' + new Date(benchmarkEpoch).toISOString() + '. Setup and capture flushing are excluded.'] : []),
     '- Browser-process CPU uses Chrome process CPU deltas around each page scenario. This includes renderer/audio-thread/browser process work while the matching app tab is visible.',
     '- Each scenario preloads the page state through the app engine-state loader, then the sonic parity harness captures the same state for Product Core and Web TS.',
     '- The pageCpu query keeps runtime selection available while parking the development runtime-comparison panel and perf monitor so the measurement does not benchmark its own debug instrumentation.',
@@ -1206,6 +1273,11 @@ function writeReport(report) {
 }
 
 const args = parseArgs(process.argv.slice(2));
+const reportStem = args.steady ? 'kessho-product-page-cpu-steady' : 'kessho-product-page-cpu-comparison';
+const outputBase = args.traceMain ? 'build/page-cpu-profile'
+  : args.pairedRun ? 'build/page-cpu-paired-run' : 'docs/reports/' + reportStem + '-latest';
+const reportJsonPath = resolve(root, outputBase + '.json');
+const reportMarkdownPath = resolve(root, outputBase + '.md');
 const selectedScenarios = selectScenarios(args);
 const browserProfile = PAGE_CPU_BROWSER_PROFILES[args.profile];
 const server = args.url ? { url: args.url, stop: async () => {} } : await startPreview(args.port);

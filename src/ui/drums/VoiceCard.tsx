@@ -3,7 +3,7 @@ import type { SliderMode, SliderState } from '../state';
 import type { SliderRendererProps, SliderRuntimeRendererProps } from '../sliderSystem';
 import type { DrumVoiceType } from '../../audio/drumSynth';
 import type { DrumVoiceConfig } from '../../audio/drumVoiceConfig';
-import MorphSlider from './MorphSlider';
+import VoicePresetPair from './VoicePresetPair';
 import VoiceCardAdvanced from './VoiceCardAdvanced';
 import DrumPresetManager from './DrumPresetManager';
 import { useSliderHelp } from '../SliderHelpOverlay';
@@ -163,7 +163,7 @@ const VoiceCard: React.FC<VoiceCardProps> = ({
         {/* Right side: morph row + macro sliders */}
         <div className="vc-sliders">
           {/* Morph row: preset A/B + morph slider */}
-          <MorphSlider
+          <VoicePresetPair
             voice={voice}
             state={state}
             getPresetNames={getPresetNames}

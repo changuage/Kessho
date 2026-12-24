@@ -110,6 +110,10 @@ export const coreProductRuntimeHostPort = {
     return callCoreProductHost<number | null>('getRecordedNoteCaptureClockBeat');
   },
 
+  commitDrumPrint(laneIndex: number, destination: number, program: Uint8Array): Promise<boolean> {
+    return callCoreProductHost<Promise<boolean>>('commitDrumPrint', laneIndex, destination, program);
+  },
+
   commitSynthSequenceVariationBank(laneIndex: number, bank: SynthSequenceVariationBank | null): Promise<boolean> {
     return callCoreProductHost<Promise<boolean>>('commitSynthSequenceVariationBank', laneIndex, bank);
   },

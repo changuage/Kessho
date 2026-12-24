@@ -10,6 +10,7 @@ import {
   type SliderState,
 } from '../ui/state';
 import { normalizeDegradeReverbCrossfeed, normalizeDegradeReverbCrossfeedRanges } from '../ui/routing';
+import { alignSynthParts } from '../ui/sequencer/synthPartOrder';
 import { normalizePresetForWeb } from '../presets/statePresetRuntime';
 import { normalizeDualSliderConfig, type DualSliderConfig } from '../ui/sliderSystem/dualConfigReducer';
 import { normalizeSliderMode } from '../ui/sliderSystem/sliderCapabilities';
@@ -80,10 +81,11 @@ export function prepareMorphPair(
     ...DEFAULT_STATE,
     ...normalizePresetForWeb(presetA.state),
   };
-  const stateB = {
-    ...DEFAULT_STATE,
-    ...normalizePresetForWeb(presetB.state),
-  };
+  const alignedB = alignSynthParts(stateA, {
+    ...presetB,
+    state: { ...DEFAULT_STATE, ...normalizePresetForWeb(presetB.state) },
+  });
+  const stateB = alignedB.state;
 
   const routerZeroSide = new Map<keyof SliderState, 'A' | 'B'>();
   for (const entry of ROUTER_MATRIX_BY_ENGINE) {
@@ -105,11 +107,11 @@ export function prepareMorphPair(
   }
 
   const dualRangesA = presetA.dualRanges || {};
-  const dualRangesB = presetB.dualRanges || {};
+  const dualRangesB = alignedB.dualRanges || {};
   const rawModesA = presetA.sliderModes || {};
-  const rawModesB = presetB.sliderModes || {};
+  const rawModesB = alignedB.sliderModes || {};
   const rawConfigsA = presetA.dualSliderConfigs || {};
-  const rawConfigsB = presetB.dualSliderConfigs || {};
+  const rawConfigsB = alignedB.dualSliderConfigs || {};
   const allDualKeys = new Set([
     ...Object.keys(dualRangesA),
     ...Object.keys(dualRangesB),
@@ -272,6 +274,19 @@ function interpolateFxGraph(prepared: PreparedMorphPair, t: number): FxRoutingGr
   };
 }
 
+// Ease only the outer four percent of the audible blend. The center stays
+// linear, and zero/one still adopt the complete authored endpoint.
+function easeMorphEdgeMix(position: number): number {
+  const edge = 0.04;
+  const easedEnd = (distance: number) => {
+    const x = distance / edge;
+    return edge * x * x * (2 - x);
+  };
+  if (position < edge) return easedEnd(position);
+  if (position > 1 - edge) return 1 - easedEnd(1 - position);
+  return position;
+}
+
 export function evaluatePreparedMorphPair(
   prepared: PreparedMorphPair,
   t: number,
@@ -291,6 +306,7 @@ export function evaluatePreparedMorphPair(
   const result = { ...stateA };
   const morphPosition = clampMorphPosition(t, true);
   const tNorm = morphPosition / 100;
+  const mix = easeMorphEdgeMix(tNorm);
 
   let fromRoot: number;
   let toRoot: number;
@@ -348,14 +364,14 @@ export function evaluatePreparedMorphPair(
     let morphedMin: number;
     let morphedMax: number;
     if (rangeA && rangeB) {
-      morphedMin = rangeA.min + (rangeB.min - rangeA.min) * tNorm;
-      morphedMax = rangeA.max + (rangeB.max - rangeA.max) * tNorm;
+      morphedMin = rangeA.min + (rangeB.min - rangeA.min) * mix;
+      morphedMax = rangeA.max + (rangeB.max - rangeA.max) * mix;
     } else if (rangeA && !rangeB) {
-      morphedMin = rangeA.min + (valB - rangeA.min) * tNorm;
-      morphedMax = rangeA.max + (valB - rangeA.max) * tNorm;
+      morphedMin = rangeA.min + (valB - rangeA.min) * mix;
+      morphedMax = rangeA.max + (valB - rangeA.max) * mix;
     } else if (!rangeA && rangeB) {
-      morphedMin = valA + (rangeB.min - valA) * tNorm;
-      morphedMax = valA + (rangeB.max - valA) * tNorm;
+      morphedMin = valA + (rangeB.min - valA) * mix;
+      morphedMax = valA + (rangeB.max - valA) * mix;
     } else {
       continue;
     }
@@ -387,13 +403,13 @@ export function evaluatePreparedMorphPair(
     if (typeof valA !== 'number' || typeof valB !== 'number') continue;
     const offSide = routerZeroSide.get(key) ?? dynamicsZeroSide.get(key);
     if (offSide === 'A') {
-      (result as Record<string, unknown>)[key] = valB * tNorm;
+      (result as Record<string, unknown>)[key] = valB * mix;
     } else if (offSide === 'B') {
-      (result as Record<string, unknown>)[key] = valA * (1 - tNorm);
+      (result as Record<string, unknown>)[key] = valA * (1 - mix);
     } else if (keysToSnap.has(key)) {
       (result as Record<string, unknown>)[key] = tNorm < 0.5 ? valA : valB;
     } else {
-      (result as Record<string, unknown>)[key] = valA + (valB - valA) * tNorm;
+      (result as Record<string, unknown>)[key] = valA + (valB - valA) * mix;
     }
   }
 
@@ -440,7 +456,7 @@ export function evaluatePreparedMorphPair(
     (stateA.spectralFreezeEnabled && stateA.spectralFreezeActive) ||
     (stateB.spectralFreezeEnabled && stateB.spectralFreezeActive)
   );
-  result.fxRoutingGraph = interpolateFxGraph(prepared, tNorm);
+  result.fxRoutingGraph = interpolateFxGraph(prepared, mix);
   if (atEndpointA) Object.assign(result, stateA);
   else if (atEndpointB) Object.assign(result, stateB);
 

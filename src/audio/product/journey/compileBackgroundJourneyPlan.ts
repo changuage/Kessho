@@ -1,3 +1,5 @@
+import { KESSHO_PRODUCT_EVENT_IDS } from '../../generated/kesshoProductEvents';
+import { KESSHO_PRODUCT_PARAM_IDS } from '../../generated/kesshoProductParams';
 import type { JourneyConfig, JourneyConnection, JourneyNode } from '../../journeyTypes';
 import type { CoreProductSnapshot } from '../../coreProductSnapshot';
 import {
@@ -56,6 +58,7 @@ export type BackgroundJourneyScheduleEntry = {
   holdFrames: bigint;
   morphFrames: bigint;
   flags: number;
+  arrival?: Pick<CoreProductSnapshot['harmony'], 'cofHomeRoot' | 'cofEnabled' | 'cofDriftRate' | 'cofDriftRange' | 'cofDriftDirection'>;
 };
 
 export type BackgroundJourneyPlan = {
@@ -353,10 +356,24 @@ export function compileBackgroundJourneyPlan(options: CompileBackgroundJourneyPl
         }
         transitionProgramIndex = programs.length;
         programByEdge.set(key, transitionProgramIndex);
-        programs.push(program);
+        // The schedule owns the fifths path and arrival policy, so generic
+        // linear interpolation cannot move the same key a second time.
+        programs.push({
+          ...program,
+          entries: program.entries.filter(e => e.eventKind !== KESSHO_PRODUCT_EVENT_IDS.SetParam ||
+            e.paramId !== KESSHO_PRODUCT_PARAM_IDS.HarmonyRootMidi),
+          boundaryCommands: program.boundaryCommands.filter(({ event }) =>
+            event.eventKind !== KESSHO_PRODUCT_EVENT_IDS.SetHarmonyKeyMotion),
+        });
       }
     }
+    const arrival = resolvedNodes.get(entry.to.id)?.snapshot.harmony;
     entries.push({
+      ...(arrival && entry.from.id !== entry.to.id && !isCenter(entry.to) ? { arrival: {
+        cofHomeRoot: arrival.cofHomeRoot, cofEnabled: arrival.cofEnabled,
+        cofDriftRate: arrival.cofDriftRate, cofDriftRange: arrival.cofDriftRange,
+        cofDriftDirection: arrival.cofDriftDirection,
+      } } : {}),
       fromNodeIndex,
       toNodeIndex,
       transitionProgramIndex,

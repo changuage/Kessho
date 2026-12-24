@@ -33,7 +33,7 @@ typedef struct KesshoProductHarmonySnapshot {
   uint32_t control_strength;
   uint32_t active_source;
   int32_t active_step_index;
-  uint32_t manual_control_available;
+  uint32_t authoring_available;
   uint32_t note_pool_count;
   float note_pool_midi[8];
   float bass_midi;
@@ -75,36 +75,8 @@ typedef struct KesshoProductHarmonySnapshot {
   KesshoProductChordNote canonical_progression_notes[64 * KESSHO_PRODUCT_CHORD_MAX_NOTES];
   uint32_t canonical_progression_duration_unit[64];
   uint32_t canonical_progression_duration_value[64];
-  uint32_t live_gesture_revision;
-  uint32_t live_gesture_scope;
-  uint32_t live_gesture_target;
-  uint32_t live_gesture_phase;
-  uint32_t live_gesture_playback_behavior;
-  uint32_t live_gesture_intent_present;
-  uint32_t live_gesture_intent_quality;
-  uint32_t live_gesture_intent_root_mode;
-  int32_t live_gesture_intent_degree;
-  float live_gesture_intent_root_note;
-  int32_t live_gesture_intent_inversion;
-  float live_gesture_intent_spread;
-  int32_t live_gesture_intent_octave;
-  uint32_t live_gesture_intent_bass_mode;
-  float live_gesture_intent_bass_note;
-  uint32_t live_gesture_intent_extension_mask;
-  uint32_t live_gesture_intent_alteration_mask;
-  float live_gesture_captured_root_midi;
-  uint32_t live_gesture_captured_scale_id;
-  uint32_t live_gesture_note_count;
-  float live_gesture_notes[8];
-  uint32_t live_gesture_expires_at_frame_low;
-  uint32_t live_gesture_expires_at_frame_high;
-  uint32_t takeover_anchor_count;
-  float takeover_anchor_source[12];
-  float takeover_anchor_target[12];
-  float takeover_anchor_weight[12];
-  float takeover_target_root_midi;
-  uint32_t takeover_target_scale_id;
-  float takeover_progress;
+  // Reserved for snapshot ABI compatibility. Live state belongs to the event stream.
+  uint32_t reserved_harmony[70];
   uint32_t morph_endpoint_count;
   float morph_endpoint_root_midi[2];
   uint32_t morph_endpoint_scale_id[2];
@@ -342,10 +314,26 @@ typedef struct KesshoProductRandomSlotSnapshot {
   float initial_delay_seconds;
 } KesshoProductRandomSlotSnapshot;
 
+// Drum kits occupy the same payload as a Synth Random player. Each byte
+// holds an explicit-bit and seven voice bits, with zero meaning inherit.
+typedef struct KesshoProductDrumKitSnapshot {
+  uint8_t steps[64];
+  uint32_t program_bytes;
+  uint32_t reserved;
+} KesshoProductDrumKitSnapshot;
+
 typedef struct KesshoProductSequencerLaneModeSnapshot {
   KesshoProductAnchorWalkerSnapshot anchor_walker;
-  KesshoProductOrbitSequencerSnapshot orbit;
-  KesshoProductRandomSlotSnapshot random;
+  // Drum Steps and Groove never use the Orbit player. A nonzero
+  // kit.program_bytes selects the drum program in this region.
+  union {
+    KesshoProductOrbitSequencerSnapshot orbit;
+    uint8_t groove_program[8 + 64 * 32];
+  };
+  union {
+    KesshoProductRandomSlotSnapshot random;
+    KesshoProductDrumKitSnapshot kit;
+  };
 } KesshoProductSequencerLaneModeSnapshot;
 
 typedef struct KesshoProductSequencerSnapshot {

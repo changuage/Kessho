@@ -2,7 +2,8 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
-  mkdirSync,
+  mkdtempSync,
+  rmSync,
   readFileSync,
   symlinkSync,
   unlinkSync,
@@ -33,9 +34,6 @@ import {
 } from './lib/kesshoProductPageCpuBeforeAfter.mjs';
 
 const root = process.cwd();
-const reportJsonPath = resolve(root, 'docs/reports/kessho-product-page-cpu-before-after-latest.json');
-const reportMarkdownPath = resolve(root, 'docs/reports/kessho-product-page-cpu-before-after-latest.md');
-const pageCpuReportPath = 'docs/reports/kessho-product-page-cpu-comparison-latest.json';
 const pageCpuComparisonScriptPath = resolve(root, 'scripts/check-kessho-product-page-cpu-comparison.mjs');
 const RUN_COUNT = PAGE_CPU_RUN_COUNT;
 const MAX_REGRESSION_PERCENT = PAGE_CPU_MAX_REGRESSION_PERCENT;
@@ -54,6 +52,8 @@ function parseArgs(argv) {
     warmupMs: 5000,
     port: BASE_PORT,
     reuseReport: false,
+    steady: false,
+    scenarios: [],
     baselineRef: process.env.KESSHO_PRODUCT_PAGE_CPU_BASELINE_REF ?? null,
   };
   for (const arg of argv) {
@@ -62,9 +62,11 @@ function parseArgs(argv) {
     else if (arg.startsWith('--warmup-ms=')) args.warmupMs = Number(arg.slice('--warmup-ms='.length));
     else if (arg.startsWith('--port=')) args.port = Number(arg.slice('--port='.length));
     else if (arg.startsWith('--baseline-ref=')) args.baselineRef = arg.slice('--baseline-ref='.length);
+    else if (arg === '--steady') args.steady = true;
+    else if (arg.startsWith('--scenario=')) args.scenarios.push(arg.slice('--scenario='.length));
     else if (arg === '--reuse-report') args.reuseReport = true;
     else if (arg === '--help' || arg === '-h') {
-      console.log('Usage: node scripts/check-kessho-product-page-cpu-before-after.mjs [--duration-ms=12000] [--settle-ms=1000] [--warmup-ms=5000] [--port=4300] [--baseline-ref=REF]');
+      console.log('Usage: node scripts/check-kessho-product-page-cpu-before-after.mjs [--duration-ms=12000] [--settle-ms=1000] [--warmup-ms=5000] [--port=4300] [--baseline-ref=REF] [--steady] [--scenario=global]');
       process.exit(0);
     } else {
       throw new Error(`Unknown argument: ${arg}`);
@@ -149,8 +151,14 @@ function summarizeRun(report) {
         label: scenario.label,
         productBrowserProcessCpuPercent: product.browserProcessCpuPercent,
         productProcessCpuSeconds: product.processCpuSeconds,
+        ...(args.steady ? {
+          audioMs: product.audioMs, benchmarkEpoch: product.benchmarkEpoch,
+          frames: product.capture.frames, activeVoices: product.capture.activeVoices,
+          missedQuantumCount: product.capture.missedQuantumCount,
+        } : {}),
         webBrowserProcessCpuPercent: web.browserProcessCpuPercent,
         webProcessCpuSeconds: web.processCpuSeconds,
+        ...(product.capture.walk ? { productWalk: product.capture.walk, webWalk: web.capture.walk } : {}),
         productInternalOverlayCpu: product.internalOverlayCpu?.avgPercent ?? null,
         webInternalOverlayCpu: web.internalOverlayCpu?.avgPercent ?? null,
       };
@@ -168,6 +176,9 @@ function runPageCpuComparison(cwd, phase, runIndex, args, port) {
   console.log(`\n[${phase} ${runIndex}/${RUN_COUNT}] page CPU comparison on ${readGitCommit(cwd)} (port ${port})`);
   const result = spawnSync(process.execPath, [
     pageCpuComparisonScriptPath,
+    '--paired-run',
+    ...(args.steady ? ['--steady'] : []),
+    ...args.scenarios.map(id => '--scenario=' + id),
     `--duration-ms=${args.durationMs}`,
     `--settle-ms=${args.settleMs}`,
     `--warmup-ms=${args.warmupMs}`,
@@ -193,24 +204,63 @@ function collectPairedPageCpuRuns({ baselineCwd, currentCwd, args, basePort, lab
   return runs;
 }
 
-function createBaselineWorktree(ref) {
-  const tempRoot = resolve(tmpdir(), `kessho-product-page-cpu-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
-  mkdirSync(tempRoot, { recursive: true });
-  const worktree = join(tempRoot, 'baseline');
-  const resolvedRef = execFileSync('git', ['rev-parse', '--verify', `${ref}^{commit}`], {
-    cwd: root,
-    encoding: 'utf8',
-  }).trim();
-  execFileSync('git', ['worktree', 'add', '--detach', worktree, resolvedRef], { cwd: root, stdio: 'inherit' });
-  const nodeModules = join(root, 'node_modules');
-  assert(existsSync(nodeModules), 'current worktree node_modules is required for baseline measurement');
-  symlinkSync(nodeModules, join(worktree, 'node_modules'), 'dir');
-  return {
-    path: worktree,
-    dispose() {
-      execFileSync('git', ['worktree', 'remove', '--force', worktree], { cwd: root, stdio: 'inherit' });
-    },
+// Earlier revisions have the same capture loop but no timing callbacks.
+// Insert only the measurement boundaries into the disposable baseline copy.
+function addPlaybackBoundaries(directory) {
+  const path = join(directory, 'src/audio/sonicParityHarness.ts');
+  const source = readFileSync(path, 'utf8');
+  if (source.includes("options.onPlaybackBoundary('start'")) return;
+  const start = "        scheduleStateEvents();";
+  const wait = "        await delay(durationMs);";
+  const marker = start + '\n' + wait;
+  assert(source.split(marker).length === 2, 'Baseline capture loop is incompatible with --steady');
+  const instrumented = [
+    start,
+    "        if (options.onPlaybackBoundary) await options.onPlaybackBoundary('start', ctx.currentTime);",
+    wait,
+    "        if (options.onPlaybackBoundary) await options.onPlaybackBoundary('end', ctx.currentTime);",
+  ].join('\n');
+  writeFileSync(path, source.replace(marker, instrumented));
+}
+
+// Supply the same optional measurement hooks to older checkouts without
+// replacing their engines, clocks, modulation paths or capture logic.
+function addWalkProbe(directory) {
+  const insert = (file, marker, extra) => {
+    const path = join(directory, 'src/audio', file);
+    const source = readFileSync(path, 'utf8');
+    if (source.includes(extra)) return;
+    assert(source.split(marker).length === 2, 'Incompatible walk probe in ' + file);
+    writeFileSync(path, source.replace(marker, marker + '\n' + extra));
   };
+  insert('reference/webTs/engine.ts', "      engineMode: 'web-ts',", '      runtimeWalkPositions: this.runtimeWalkPositions,');
+  insert('sonicParityHarness.ts', '      await engine.start(state);',
+    '      if (options.runtimeWalkRanges) engine.setRuntimeWalkRanges?.(options.runtimeWalkRanges);');
+  insert('sonicParityHarness.ts', '        latestDebugState = getDebugState();',
+    '        options.onTelemetry?.(latestDebugState);');
+  insert('sonicParityHarness.ts', '        if (options.captureStems) engine.setVisualTelemetryActive?.(false);',
+    '        if (options.runtimeWalkRanges) engine.setRuntimeWalkRanges?.({});');
+}
+
+function createBaselineCheckout(ref) {
+  const resolvedRef = execFileSync('git', ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], {
+    cwd: root, encoding: 'utf8',
+  }).trim();
+  const nodeModules = join(root, 'node_modules');
+  assert(existsSync(nodeModules), 'current node_modules is required for baseline measurement');
+  const path = mkdtempSync(join(tmpdir(), 'kessho-page-cpu-'));
+  const dispose = () => rmSync(path, { recursive: true, force: true });
+  try {
+    execFileSync('git', ['clone', '--local', '--no-checkout', '--quiet', root, path]);
+    execFileSync('git', ['checkout', '--quiet', '--detach', resolvedRef], { cwd: path });
+    symlinkSync(nodeModules, join(path, 'node_modules'), 'dir');
+    if (args.steady) addPlaybackBoundaries(path);
+    if (args.scenarios.includes('synth-walk')) addWalkProbe(path);
+    return { path, dispose };
+  } catch (error) {
+    dispose();
+    throw error;
+  }
 }
 
 function aggregatePhase(runs) {
@@ -317,7 +367,7 @@ function writeReport(report) {
     '',
     '## Method',
     '',
-    '- Each phase runs the same nine page scenarios three times with matching duration, warmup, settle, and browser settings.',
+    '- Both revisions run the selected scenarios three times with matching duration, warmup, settle and browser settings.',
     '- Baseline and current runs are paired and interleaved, with the order alternating per pair to reduce drift from host load and thermal state.',
     '- A process-info outlier causes one paired retry of both phases; rejected runs are discarded and the report retains exactly three accepted runs per phase rather than allowing a dropped Chrome process to distort the median.',
     '- Browser-process CPU percent is measured around the same Product/Web TS page capture used by the focused comparison.',
@@ -331,6 +381,12 @@ function writeReport(report) {
 }
 
 const args = parseArgs(process.argv.slice(2));
+const scope = args.scenarios.length ? '-' + args.scenarios.join('-') : '';
+assert(/^[a-z0-9-]*$/i.test(scope), 'Invalid scenario name');
+const reportStem = 'kessho-product-page-cpu-before-after' + (args.steady ? '-steady' : '') + scope;
+const reportJsonPath = resolve(root, 'docs/reports/' + reportStem + '-latest.json');
+const reportMarkdownPath = resolve(root, 'docs/reports/' + reportStem + '-latest.md');
+const pageCpuReportPath = 'build/page-cpu-paired-run.json';
 const generatedAt = new Date().toISOString();
 const report = {
   schemaVersion: 1,
@@ -370,10 +426,11 @@ const report = {
   },
 };
 
-let baselineWorktree = null;
+let baselineCheckout = null;
 try {
   if (args.reuseReport) {
     const savedReport = readJson(reportJsonPath);
+    assert(Boolean(savedReport.args?.steady) === args.steady, 'saved report uses a different measurement window');
     assert(savedReport.baseline?.runs?.length === RUN_COUNT, `saved baseline report must contain ${RUN_COUNT} runs`);
     assert(savedReport.current?.runs?.length === RUN_COUNT, `saved current report must contain ${RUN_COUNT} runs`);
     report.baseline = savedReport.baseline;
@@ -392,12 +449,12 @@ try {
     report.measurementQuality.status = 'valid-reused';
   } else {
     const baselineRef = resolveBaselineRef(args);
-    baselineWorktree = createBaselineWorktree(baselineRef);
+    baselineCheckout = createBaselineCheckout(baselineRef);
     report.baseline.ref = baselineRef;
-    report.baseline.commit = readGitCommit(baselineWorktree.path);
+    report.baseline.commit = readGitCommit(baselineCheckout.path);
     report.current.commit = readGitCommit(root);
     const initialRuns = collectPairedPageCpuRuns({
-      baselineCwd: baselineWorktree.path,
+      baselineCwd: baselineCheckout.path,
       currentCwd: root,
       args,
       basePort: args.port,
@@ -432,7 +489,7 @@ try {
       report.baseline.runs = [];
       report.current.runs = [];
       const replacementRuns = collectPairedPageCpuRuns({
-        baselineCwd: baselineWorktree.path,
+        baselineCwd: baselineCheckout.path,
         currentCwd: root,
         args,
         basePort: retryPort,
@@ -521,5 +578,5 @@ try {
     throw error;
   }
 } finally {
-  if (baselineWorktree) baselineWorktree.dispose();
+  if (baselineCheckout) baselineCheckout.dispose();
 }

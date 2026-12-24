@@ -8,6 +8,7 @@
 
 #include "KesshoCore/KesshoProductCore.h"
 #include "ProductSnapshotTestHelpers.h"
+#include "ProductGrooveFixture.h"
 
 namespace {
 
@@ -217,44 +218,12 @@ void enableMusicalArpRuntime(KesshoProductEngine* engine) {
   }
 }
 
-void enableScatterRuntime(KesshoProductEngine* engine) {
-  constexpr uint32_t param_ids[] = {
-      KESSHO_PRODUCT_SCATTER_PARAM_ENABLED,
-      KESSHO_PRODUCT_SCATTER_PARAM_TRIGGER_PROBABILITY,
-      KESSHO_PRODUCT_SCATTER_PARAM_BURST_PROBABILITY,
-      KESSHO_PRODUCT_SCATTER_PARAM_RANDOM_WALK,
-      KESSHO_PRODUCT_SCATTER_PARAM_RANDOM_WALK_ENABLED,
-      KESSHO_PRODUCT_SCATTER_PARAM_FEEL_X,
-      KESSHO_PRODUCT_SCATTER_PARAM_FEEL_Y,
-      KESSHO_PRODUCT_SCATTER_PARAM_ANCHOR,
-      KESSHO_PRODUCT_SCATTER_PARAM_BREATH,
-      KESSHO_PRODUCT_SCATTER_PARAM_MEMORY,
-      KESSHO_PRODUCT_SCATTER_PARAM_MOTION,
-      KESSHO_PRODUCT_SCATTER_PARAM_FRACTURE,
-      KESSHO_PRODUCT_SCATTER_PARAM_SPREAD,
-  };
-  constexpr float values[] = {
-      1.0f, 1.0f, 0.72f, 0.8f, 1.0f, 0.85f, 0.9f,
-      0.35f, 0.2f, 0.7f, 0.9f, 0.85f, 0.8f,
-  };
-  static_assert(std::size(param_ids) == std::size(values));
-  for (uint32_t voice = 0u; voice < 7u; ++voice) {
-    for (uint32_t param = 0u; param < std::size(param_ids); ++param) {
-      KesshoProductEvent event{};
-      event.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_SCATTER_VOICE_PARAM;
-      event.index = voice;
-      event.param_id = param_ids[param];
-      event.value = values[param];
-      require(kessho_product_enqueue_event(engine, &event) == KESSHO_PRODUCT_OK, "Scatter CPU config enqueue failed");
-    }
-  }
-  KesshoProductEvent commit{};
-  commit.event_kind = KESSHO_PRODUCT_EVENT_KIND_COMMIT_SCATTER_CONFIG;
-  require(kessho_product_enqueue_event(engine, &commit) == KESSHO_PRODUCT_OK, "Scatter CPU commit enqueue failed");
-  KesshoProductEvent enabled{};
-  enabled.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_SCATTER_ENABLED;
-  enabled.value = 1.0f;
-  require(kessho_product_enqueue_event(engine, &enabled) == KESSHO_PRODUCT_OK, "Scatter CPU enable enqueue failed");
+void enableGrooveRuntime(KesshoProductEngine* engine) {
+  configureGrooveFixture(engine, 6, 831);
+}
+
+void enableMutedGrooves(KesshoProductEngine* engine) {
+  configureGrooveFixture(engine, 6, 831, true);
 }
 
 void enableMaximumSceneRuntime(KesshoProductEngine* engine) {
@@ -481,26 +450,23 @@ int main() {
       arp_stats.missed_quantum_count <= max_allowed_missed_quantums,
       "musical ARP runtime render missed too many simulated quantums");
 
-  const RenderCpuStats scatter_stats = renderCpuStats(disabled_snapshot, blocks, enableScatterRuntime);
-  printCpuStats("Kessho Product CPU measured: active Scatter runtime", scatter_stats);
-  require(scatter_stats.average_percent < max_non_fx_average_percent,
-      "active Scatter runtime average CPU budget exceeded");
-  require(scatter_stats.p99_ms < quantum_ms, "active Scatter runtime render p99 budget exceeded");
+  const RenderCpuStats groove_stats = renderCpuStats(disabled_snapshot, blocks, enableGrooveRuntime);
+  printCpuStats("Kessho Product CPU measured: active Groove runtime", groove_stats);
+  require(groove_stats.average_percent < max_non_fx_average_percent,
+      "active Groove runtime average CPU budget exceeded");
+  require(groove_stats.p99_ms < quantum_ms, "active Groove runtime render p99 budget exceeded");
   require(
-      scatter_stats.missed_quantum_count <= max_allowed_missed_quantums,
-      "active Scatter runtime render missed too many simulated quantums");
+      groove_stats.missed_quantum_count <= max_allowed_missed_quantums,
+      "active Groove runtime render missed too many simulated quantums");
 
-  KesshoProductSnapshotV2 scatter_scheduler_snapshot = disabled_snapshot;
-  scatter_scheduler_snapshot.sources[KESSHO_PRODUCT_SOURCE_DRUM - 1u].enabled = 0u;
-  const RenderCpuStats scatter_scheduler_stats = renderCpuStats(
-      scatter_scheduler_snapshot, blocks, enableScatterRuntime);
-  printCpuStats("Kessho Product CPU measured: Scatter scheduler only", scatter_scheduler_stats);
-  require(scatter_scheduler_stats.average_percent < max_non_fx_average_percent,
-      "Scatter scheduler average CPU budget exceeded");
-  require(scatter_scheduler_stats.p99_ms < quantum_ms, "Scatter scheduler render p99 budget exceeded");
+  const RenderCpuStats groove_scheduler_stats = renderCpuStats(disabled_snapshot, blocks, enableMutedGrooves);
+  printCpuStats("Kessho Product CPU measured: Groove scheduler only", groove_scheduler_stats);
+  require(groove_scheduler_stats.average_percent < max_non_fx_average_percent,
+      "Groove scheduler average CPU budget exceeded");
+  require(groove_scheduler_stats.p99_ms < quantum_ms, "Groove scheduler render p99 budget exceeded");
   require(
-      scatter_scheduler_stats.missed_quantum_count <= max_allowed_missed_quantums,
-      "Scatter scheduler render missed too many simulated quantums");
+      groove_scheduler_stats.missed_quantum_count <= max_allowed_missed_quantums,
+      "Groove scheduler render missed too many simulated quantums");
 
   const RenderCpuStats scene_stats = renderCpuStats(
       disabled_snapshot, blocks, enableMaximumSceneRuntime, advanceMaximumSceneRuntime);

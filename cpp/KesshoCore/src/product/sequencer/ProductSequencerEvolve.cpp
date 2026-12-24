@@ -129,7 +129,7 @@ bool fieldEnabled(uint32_t flags, uint32_t field) {
   return hasFlag(flags, fieldDiceFlag(field));
 }
 
-uint32_t fieldStepCount(const LaneState& lane, uint32_t field) {
+uint32_t fieldStepCount(const LaneStepState& lane, uint32_t field) {
   const uint32_t id = fieldId(field);
   if (id < 9u) {
     const StepValueSubLaneConfig& config = lane.step_value_configs[id];
@@ -192,7 +192,7 @@ float homeValue(const LaneEvolveHomeState& home, uint32_t field, uint32_t step, 
   }
 }
 
-float laneValue(const LaneState& lane, uint32_t field, uint32_t step) {
+float laneValue(const LaneStepState& lane, uint32_t field, uint32_t step) {
   switch (field) {
     case KESSHO_PRODUCT_STEP_FIELD_PROBABILITY:
       return maskHas(lane.probability_override_set_low, lane.probability_override_set_high, step)
@@ -227,7 +227,7 @@ float laneValue(const LaneState& lane, uint32_t field, uint32_t step) {
   }
 }
 
-void setLaneValue(LaneState& lane, uint32_t field, uint32_t step, float value) {
+void setLaneValue(LaneStepState& lane, uint32_t field, uint32_t step, float value) {
   if (step >= 64u) {
     return;
   }
@@ -268,7 +268,7 @@ void setLaneValue(LaneState& lane, uint32_t field, uint32_t step, float value) {
   }
 }
 
-void clearLaneValue(LaneState& lane, uint32_t field, uint32_t step) {
+void clearLaneValue(LaneStepState& lane, uint32_t field, uint32_t step) {
   if (step >= 64u) {
     return;
   }
@@ -302,7 +302,7 @@ void clearLaneValue(LaneState& lane, uint32_t field, uint32_t step) {
   }
 }
 
-bool originalHasFieldValue(const LaneState& lane, uint32_t field, uint32_t step) {
+bool originalHasFieldValue(const LaneStepState& lane, uint32_t field, uint32_t step) {
   switch (field) {
     case KESSHO_PRODUCT_STEP_FIELD_PROBABILITY:
       return maskHas(lane.probability_override_set_low, lane.probability_override_set_high, step);
@@ -323,7 +323,7 @@ bool originalHasFieldValue(const LaneState& lane, uint32_t field, uint32_t step)
   }
 }
 
-void restoreMaskedValues(const LaneState& original, LaneState& lane, uint32_t field, int32_t write_offset, uint32_t bar_index) {
+void restoreMaskedValues(const LaneStepState& original, LaneStepState& lane, uint32_t field, int32_t write_offset, uint32_t bar_index) {
   if (write_offset == 0) {
     return;
   }
@@ -352,7 +352,7 @@ uint32_t collectActiveFields(uint32_t flags, const uint32_t* fields, uint32_t fi
   return count;
 }
 
-bool laneFieldValuesDiffer(const LaneState& left, const LaneState& right, uint32_t field) {
+bool laneFieldValuesDiffer(const LaneStepState& left, const LaneStepState& right, uint32_t field) {
   const uint32_t steps = std::max(fieldStepCount(left, field), fieldStepCount(right, field));
   for (uint32_t step = 0u; step < steps; ++step) {
     if (std::fabs(laneValue(left, field, step) - laneValue(right, field, step)) > 0.0001f) {
@@ -369,7 +369,7 @@ float committedManualValue(float current, uint32_t field, EvolveRandom& rng) {
   return kessho::product::internal::clampFloat(target, min_value, 1.0f);
 }
 
-void commitManualValueMutation(const LaneState& original, LaneState& lane, uint32_t flags, int32_t write_offset, uint32_t bar_index, EvolveRandom& rng) {
+void commitManualValueMutation(const LaneStepState& original, LaneStepState& lane, uint32_t flags, int32_t write_offset, uint32_t bar_index, EvolveRandom& rng) {
   uint32_t active_fields[8]{};
   const uint32_t count = collectActiveFields(flags, kValueFields, 3u, active_fields);
   if (count == 0u) {
@@ -503,7 +503,7 @@ float semitoneForScaleDegree(int32_t degree, const int* intervals, uint32_t inte
   return static_cast<float>(octave * 12 + intervals[index]);
 }
 
-float gravityPullLaneValue(const LaneState& lane, bool drum_lane, uint32_t field, float current, float target) {
+float gravityPullLaneValue(const LaneStepState& lane, bool drum_lane, uint32_t field, float current, float target) {
   if (field != KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE) {
     return current + (target - current) * 0.2f;
   }
@@ -530,7 +530,7 @@ float gravityPullLaneValue(const LaneState& lane, bool drum_lane, uint32_t field
       127.0f);
 }
 
-void applySynthNoteRangeBounds(LaneState& lane, float min_note, float max_note) {
+void applySynthNoteRangeBounds(LaneStepState& lane, float min_note, float max_note) {
   float next_min = min_note;
   float next_max = max_note;
   if (next_max - next_min < 2.0f) {
@@ -545,7 +545,7 @@ void applySynthNoteRangeBounds(LaneState& lane, float min_note, float max_note) 
   lane.midi_note = (next_min + next_max) * 0.5f;
 }
 
-bool evolveSynthNoteRangeWalk(LaneState& lane, const LaneEvolveHomeState& home, float intensity, EvolveRandom& rng) {
+bool evolveSynthNoteRangeWalk(LaneStepState& lane, const LaneEvolveHomeState& home, float intensity, EvolveRandom& rng) {
   if (lane.pitch_mode != kSequencerPitchModeNoteRange || !chance(rng, 0.6f * intensity)) {
     return false;
   }
@@ -587,7 +587,7 @@ bool evolveSynthNoteRangeWalk(LaneState& lane, const LaneEvolveHomeState& home, 
       std::fabs(lane.note_range_max - previous_max) > 0.001f;
 }
 
-void copyLaneHome(LaneEvolveHomeState& home, const LaneState& lane) {
+void copyLaneHome(LaneEvolveHomeState& home, const LaneStepState& lane) {
   home.captured = true;
   home.step_count = lane.step_count;
   home.fill_count = lane.fill_count;
@@ -691,8 +691,15 @@ void KesshoProductEngine::applyParityEvolveSequencerLaneEvent(const KesshoProduc
   }
 
   captureSequencerEvolveHome(lane);
-  const LaneState original = lane;
-  const LaneEvolveHomeState& home = lane.evolve_home;
+  evolveSequencerValues(lane, lane.evolve_home, event, nullptr);
+  markSequencerUiStateChanged(event.target_id, event.index, KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_DICE);
+  telemetry.last_error_code = KESSHO_PRODUCT_OK;
+}
+
+void KesshoProductEngine::evolveSequencerValues(
+    LaneStepState& lane, const LaneEvolveHomeState& home,
+    const KesshoProductEvent& event, uint32_t* independent_rng) {
+  const LaneStepState original = lane;
   const uint32_t flags = event.flags;
   const bool drum_lane = event.target_id == KESSHO_PRODUCT_SEQUENCER_DRUM;
   const float intensity = clampFloat(event.value <= 0.0f ? 1.0f : event.value, 0.0f, 1.0f);
@@ -706,7 +713,9 @@ void KesshoProductEngine::applyParityEvolveSequencerLaneEvent(const KesshoProduc
       : static_cast<uint32_t>(std::lround(std::max(0.0f, event.value2)));
   EvolveRandom rng{};
   rng.stream = rng_stream;
-  if (rng_stream) {
+  if (independent_rng) {
+    rng.state = *independent_rng;
+  } else if (rng_stream) {
     if (!sequencer_evolve_rng_stream_initialized || sequencer_evolve_rng_stream_seed != event_seed) {
       sequencer_evolve_rng_stream_seed = event_seed;
       sequencer_evolve_rng_stream_state = event_seed;
@@ -747,7 +756,7 @@ void KesshoProductEngine::applyParityEvolveSequencerLaneEvent(const KesshoProduc
       if (!writeAllows(steps, step, write_offset, bar_index)) {
         continue;
       }
-      if (drum_lane && !manualMaskHit(lane, step % std::max(1u, lane.step_count))) {
+      if (drum_lane && !manualMaskHit(drum_lanes[event.index], step % std::max(1u, lane.step_count))) {
         continue;
       }
       setLaneValue(lane, KESSHO_PRODUCT_STEP_FIELD_PROBABILITY, step, clampFloat(drift(laneValue(lane, KESSHO_PRODUCT_STEP_FIELD_PROBABILITY, step), 0.15f * intensity, rng), 0.2f, 1.0f));
@@ -763,7 +772,7 @@ void KesshoProductEngine::applyParityEvolveSequencerLaneEvent(const KesshoProduc
     uint32_t inactive_count = 0u;
     const uint32_t steps = clampU32(lane.step_count, 1u, 64u);
     for (uint32_t step = 0u; step < steps; ++step) {
-      if (!manualMaskHit(lane, step) && !maskHas(lane.step_override_set_low, lane.step_override_set_high, step)) {
+      if (!manualMaskHit(drum_lanes[event.index], step) && !maskHas(lane.step_override_set_low, lane.step_override_set_high, step)) {
         inactive[inactive_count++] = step;
       }
     }
@@ -790,7 +799,7 @@ void KesshoProductEngine::applyParityEvolveSequencerLaneEvent(const KesshoProduc
       uint32_t active[64]{};
       uint32_t active_count = 0u;
       for (uint32_t i = 0u; i < std::min(steps, lane.step_count); ++i) {
-        if (manualMaskHit(lane, i)) {
+        if (manualMaskHit(drum_lanes[event.index], i)) {
           active[active_count++] = i;
         }
       }
@@ -1034,6 +1043,10 @@ void KesshoProductEngine::applyParityEvolveSequencerLaneEvent(const KesshoProduc
     }
   }
 
+  if (independent_rng) {
+    *independent_rng = rng.state;
+    return;
+  }
   if (rng.stream) {
     sequencer_evolve_rng_stream_state = rng.state;
   }
@@ -1041,6 +1054,85 @@ void KesshoProductEngine::applyParityEvolveSequencerLaneEvent(const KesshoProduc
   if (rng_state == 0u) {
     rng_state = rng_seed == 0u ? 1u : rng_seed;
   }
-  markSequencerUiStateChanged(event.target_id, event.index, KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_DICE);
-  telemetry.last_error_code = KESSHO_PRODUCT_OK;
+}
+
+// Evolve the outgoing variation only after its cell values have been scheduled.
+// Returning through a chain resumes this variation's own stream and home.
+void KesshoProductEngine::evolveCompletedSynthVariation(uint32_t lane_index) {
+  auto& lane = synth_lanes[lane_index];
+  auto& runtime = lane.variation_runtime;
+  const uint32_t index = runtime.active_variation;
+  const auto& config = runtime.active->evolve[index];
+  if (!config.flags || lane.muted || lane.chain_muted || !lane.enabled ||
+      lane.sequencer_mode != kSequencerModeEuclid) return;
+  auto& state = sequencer_variation_storage->synth_evolve[lane.variation_runtime.storage_index][index];
+  if (++state.cycles % config.every_cycles != 0u) return;
+
+  auto& phrase = runtime.active->variations[index];
+  LaneStepState steps{};
+  steps.step_count = phrase.step_count;
+  steps.swing = phrase.swing;
+  steps.probability = lane.probability;
+  steps.ratchet = lane.ratchet;
+  steps.expression = lane.expression;
+  steps.morph = lane.morph;
+  steps.distance = lane.distance;
+  // Translate signed offsets for the shared MIDI pitch walk. Fixed note
+  // pitches, offsets, velocities, destinations and gates stay in the cells.
+  constexpr float center = 60.0f;
+  steps.midi_note = center;
+  steps.step_override_set_low = phrase.step_count == 32u ? UINT32_MAX : (1u << phrase.step_count) - 1u;
+  steps.step_override_value_low = phrase.trigger_mask;
+  for (uint32_t id = 1u; id < 9u; ++id) {
+    steps.step_value_configs[id] = {variationFieldEnabled(phrase, id), phrase.sublane_steps[id],
+        phrase.sublane_directions[id], (phrase.sublane_follow_trigger_hits_mask & (1u << id)) != 0u};
+  }
+
+  // Only project the requested fields, once per due pass. The trigger grid
+  // and each value lane have independent lengths.
+  const auto project = [&](bool write) {
+    const auto field = [&](uint32_t kind, uint32_t& mask, auto& values, float offset = 0.0f) {
+      if (!fieldEnabled(config.flags, kind)) return;
+      const uint32_t id = fieldId(kind);
+      const auto& sub = steps.step_value_configs[id];
+      if (write && sub.enabled) {
+        phrase.sublane_enabled_mask |= 1u << id;
+        phrase.sublane_steps[id] = sub.steps;
+        phrase.sublane_directions[id] = sub.direction;
+      }
+      for (uint32_t i = 0u; i < KESSHO_PRODUCT_SEQUENCER_VARIATION_MAX_STEPS; ++i) {
+        if (!write) {
+          if (variationMaskHas(mask, i)) setLaneValue(steps, kind, i, static_cast<float>(values[i]) + offset);
+        } else if (originalHasFieldValue(steps, kind, i)) {
+          mask |= 1u << i;
+          const float value = laneValue(steps, kind, i) - offset;
+          values[i] = kind == KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE ? clampFloat(value, -48.0f, 48.0f) : value;
+        }
+      }
+    };
+    field(KESSHO_PRODUCT_STEP_FIELD_PROBABILITY, phrase.probability_mask, phrase.probability);
+    field(KESSHO_PRODUCT_STEP_FIELD_RATCHET, phrase.ratchet_mask, phrase.ratchet);
+    field(KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE, phrase.midi_note_mask, phrase.midi_notes, center);
+    field(KESSHO_PRODUCT_STEP_FIELD_EXPRESSION, phrase.expression_mask, phrase.expression);
+    field(KESSHO_PRODUCT_STEP_FIELD_MORPH, phrase.morph_mask, phrase.morph);
+    field(KESSHO_PRODUCT_STEP_FIELD_DISTANCE, phrase.distance_mask, phrase.distance);
+  };
+  project(false);
+  if (!state.home.captured) {
+    copyLaneHome(state.home, steps);
+    const uint32_t owner = lane.random.part_id ? lane.random.part_id : lane.seed;
+    state.rng = hashU32(rng_seed ^ hashU32(owner) ^ hashU32(index + 1u));
+  }
+  KesshoProductEvent event{};
+  event.target_id = KESSHO_PRODUCT_SEQUENCER_SYNTH;
+  event.index = static_cast<uint16_t>(lane_index);
+  event.flags = config.flags;
+  event.value = config.intensity;
+  event.value3 = static_cast<float>(config.write_offset);
+  event.value4 = static_cast<float>(state.cycles);
+  evolveSequencerValues(steps, state.home, event, &state.rng);
+  phrase.swing = steps.swing;
+  phrase.trigger_mask = (steps.step_override_value_low & steps.step_override_set_low) |
+      (state.home.step_override_value_low & ~steps.step_override_set_low);
+  project(true);
 }

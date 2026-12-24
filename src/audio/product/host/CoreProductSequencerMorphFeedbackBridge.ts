@@ -1,3 +1,4 @@
+import { DRUM_EUCLIDEAN_LANE_COUNT, SYNTH_EUCLIDEAN_LANE_COUNT } from '../../sequencerLaneCounts';
 import {
   CORE_PRODUCT_SOURCE_IDS,
   CORE_PRODUCT_STEP_VALUE_FIELDS,
@@ -31,7 +32,6 @@ type CoreProductSequencerMorphFeedbackOptions = {
 };
 
 const MORPH_FIELD = CORE_PRODUCT_STEP_VALUE_FIELDS.morph;
-const MAX_FEEDBACK_LANES = 4;
 const DRUM_VOICE_NAMES = ['sub', 'kick', 'click', 'beepHi', 'beepLo', 'noise', 'membrane'] as const;
 const DRUM_VOICE_MASK_SEED_FLAG = 0x80000000;
 const DRUM_VOICE_MASK_SEED_MASK = 0x7f000000;
@@ -40,8 +40,8 @@ const DRUM_VOICE_MASK_SEED_PAYLOAD_MASK = 0x00ffffff;
 const INACTIVE_MORPH_VALUE = -2;
 
 export class CoreProductSequencerMorphFeedbackBridge {
-  private readonly lastSynthHitCounts = new Array<number>(MAX_FEEDBACK_LANES).fill(0);
-  private readonly lastDrumHitCounts = new Array<number>(MAX_FEEDBACK_LANES).fill(0);
+  private readonly lastSynthHitCounts = new Array<number>(SYNTH_EUCLIDEAN_LANE_COUNT).fill(0);
+  private readonly lastDrumHitCounts = new Array<number>(DRUM_EUCLIDEAN_LANE_COUNT).fill(0);
 
   clear(options: Pick<CoreProductSequencerMorphFeedbackOptions, 'hasCallback' | 'publish'>): void {
     publishInactiveMorphFeedback(
@@ -85,7 +85,7 @@ export class CoreProductSequencerMorphFeedbackBridge {
     hitCounts: number[] | undefined,
   ): void {
     const cache = selectCoreProductSequencerCache(options.cache, 'synth');
-    for (let laneIndex = 0; laneIndex < MAX_FEEDBACK_LANES; laneIndex += 1) {
+    for (let laneIndex = 0; laneIndex < this.lastSynthHitCounts.length; laneIndex += 1) {
       const hitCount = normalizedHitCount(hitCounts?.[laneIndex]);
       const previous = this.lastSynthHitCounts[laneIndex] ?? 0;
       this.lastSynthHitCounts[laneIndex] = hitCount;
@@ -115,7 +115,7 @@ export class CoreProductSequencerMorphFeedbackBridge {
     hitCounts: number[] | undefined,
   ): void {
     const cache = selectCoreProductSequencerCache(options.cache, 'drum');
-    for (let laneIndex = 0; laneIndex < MAX_FEEDBACK_LANES; laneIndex += 1) {
+    for (let laneIndex = 0; laneIndex < this.lastDrumHitCounts.length; laneIndex += 1) {
       const hitCount = normalizedHitCount(hitCounts?.[laneIndex]);
       const previous = this.lastDrumHitCounts[laneIndex] ?? 0;
       this.lastDrumHitCounts[laneIndex] = hitCount;
@@ -329,7 +329,7 @@ function normalizedHitCount(value: unknown): number {
 }
 
 function copyHitCounts(target: number[], source: number[] | undefined): void {
-  for (let index = 0; index < MAX_FEEDBACK_LANES; index += 1) {
+  for (let index = 0; index < target.length; index += 1) {
     target[index] = normalizedHitCount(source?.[index]);
   }
 }

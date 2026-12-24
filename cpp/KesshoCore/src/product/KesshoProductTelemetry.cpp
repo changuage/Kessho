@@ -89,10 +89,13 @@ constexpr uint32_t kAnchorWalkerVisualFlagWalking = 1u << 4u;
   telemetry.transport_running = transport.running ? 1u : 0u;
   telemetry.absolute_sample_time = transport.sample_frame;
   telemetry.sequencer_event_count = sequencer_events.count;
-  telemetry.scatter_current_phrase_id = scatter_runtime.current_phrase_id;
-  telemetry.scatter_current_voice = scatter_runtime.current_voice;
-  telemetry.scatter_current_step = scatter_runtime.current_step;
-  telemetry.scatter_pulse_count = scatter_runtime.pulse_count;
+  telemetry.groove_loop_positions = 0;
+  for (uint32_t lane = 0; lane < kGrooveKitCount; ++lane) {
+    const auto& kit = groove_kits[lane];
+    telemetry.groove_bars[lane] = static_cast<uint16_t>(kit.current_bar);
+    if (kit.loop_bars)
+      telemetry.groove_loop_positions |= (1u + (kit.completed - kit.loop_start) % kit.loop_bars) << (lane * 4);
+  }
   telemetry.scene_program_revision = scene_program_runtime.active
       ? scene_program_runtime.buffers[scene_program_runtime.active_buffer].revision
       : 0u;
@@ -336,8 +339,10 @@ constexpr uint32_t kAnchorWalkerVisualFlagWalking = 1u << 4u;
   telemetry.pad1_lfo1_value = pad_module == nullptr ? 0.0f : pad_module->currentPadLfoValue(0);
   telemetry.pad2_filter_freq = pad_module == nullptr ? 0.0f : pad_module->currentPadFilterFrequency(1);
   telemetry.pad2_lfo1_value = pad_module == nullptr ? 0.0f : pad_module->currentPadLfoValue(1);
+  telemetry.synth_variation_attack_steps = 0u;
   for (uint32_t i = 0; i < KESSHO_PRODUCT_SEQUENCER_UI_STATE_LANES; ++i) {
     telemetry.synth_sequencer_hit_counts[i] = 0u;
+    telemetry.synth_sequencer_candidate_counts[i] = 0u;
     telemetry.drum_sequencer_hit_counts[i] = 0u;
     telemetry.synth_sequencer_current_steps[i] = 0u;
     telemetry.drum_sequencer_current_steps[i] = 0u;
@@ -413,10 +418,20 @@ constexpr uint32_t kAnchorWalkerVisualFlagWalking = 1u << 4u;
             ? variationClockDivision(lane.variation_runtime, lane.clock_division) : lane.clock_division) /
         static_cast<double>(clampFloat(lane.tempo_multiplier, 0.25f, 12.0f));
     telemetry.synth_sequencer_current_steps[i] = sequencerCurrentRelativeStep(lane, transport.sample_frame, samples_per_step);
+    const bool playing_variation = lane.sequencer_mode == kSequencerModeEuclid &&
+        activeVariationSnapshot(lane.variation_runtime) != nullptr;
+    static_assert(KESSHO_PRODUCT_SEQUENCER_VARIATION_MAX_STEPS <= 32u);
+    if (playing_variation && i < 6u) {
+      telemetry.synth_variation_attack_steps |= (lane.audible_trigger_step & 31u) << (5u * i);
+    }
+    // Variation lookahead evaluates at most one future cell. A rejected
+    // candidate has no pending voice, so the grid owns its display time.
+    const bool ahead = playing_variation && lane.candidate_hit_count > 0u &&
+        lane.last_candidate_grid_frame > transport.sample_frame;
+    telemetry.synth_sequencer_candidate_counts[i] = static_cast<uint32_t>(
+        std::min<uint64_t>(lane.candidate_hit_count - (ahead ? 1u : 0u), 0xffffffffull));
     telemetry.synth_sequencer_hit_counts[i] = static_cast<uint32_t>(
-        std::min<uint64_t>(lane.sequencer_mode == kSequencerModeEuclid &&
-            activeVariationSnapshot(lane.variation_runtime) != nullptr
-                ? lane.audible_hit_count : lane.emitted_hit_count, 0xffffffffull));
+        std::min<uint64_t>(playing_variation ? lane.audible_hit_count : lane.emitted_hit_count, 0xffffffffull));
     telemetry.synth_arp_current_steps[i] = lane.arp.enabled
         ? lane.arp.current_step % std::max(1u, lane.arp.length)
         : 0u;
@@ -461,7 +476,7 @@ constexpr uint32_t kAnchorWalkerVisualFlagWalking = 1u << 4u;
           ? runtime.phase_end_frame - runtime.phase_start_frame
           : 0u;
       const float progress = duration > 0u && runtime.phase_end_frame != UINT64_MAX
-          ? std::clamp(static_cast<float>(static_cast<double>(transport.sample_frame - runtime.phase_start_frame) /
+          ? std::clamp(static_cast<float>(static_cast<double>((runtime.paused ? runtime.paused_frame : transport.sample_frame) - runtime.phase_start_frame) /
               static_cast<double>(duration)), 0.0f, 1.0f)
           : 0.0f;
       if (runtime.phase == ProductJourneyPhase::Hold) telemetry.journey_hold_progress = progress;

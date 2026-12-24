@@ -43,7 +43,7 @@ export function liveOverdubTargetStep(
   stepCount: number,
 ): number {
   const safeStepCount = Math.max(1, Math.round(stepCount));
-  const source = typeof playheadStep === 'number' && Number.isFinite(playheadStep)
+  const source = typeof playheadStep === 'number' && Number.isFinite(playheadStep) && playheadStep >= 0
     ? playheadStep
     : fallbackStep;
   return modulo(Math.round(source), safeStepCount);

@@ -124,7 +124,8 @@ void KesshoProductEngine::emitVoiceInteractionEvent(
     uint32_t origin,
     uint64_t sample_frame,
     float midi_note,
-    float strength) {
+    float strength,
+    uint32_t part_number) {
   uint32_t type = KESSHO_PRODUCT_INTERACTION_EVENT_VOICE_TRIGGERED;
   uint32_t parent = KESSHO_PRODUCT_INTERACTION_PARENT_SYNTHS;
   if (source_id == KESSHO_PRODUCT_SOURCE_DRUM) {
@@ -145,7 +146,8 @@ void KesshoProductEngine::emitVoiceInteractionEvent(
       KESSHO_PRODUCT_INTERACTION_TAP_POST_SOURCE,
       sample_frame,
       midi_note,
-      strength);
+      strength,
+      part_number);
 }
 
 void KesshoProductEngine::emitTransportClockInteractionEvents() {
@@ -194,7 +196,8 @@ void KesshoProductEngine::emitInteractionEvent(
     uint32_t tap,
     uint64_t sample_frame,
     float value,
-    float strength) {
+    float strength,
+    uint32_t part_number) {
   if ((interaction_demand_mask & KESSHO_PRODUCT_INTERACTION_DEMAND_EVENTS) == 0u) return;
   if (interaction_event_count >= KESSHO_PRODUCT_INTERACTION_EVENT_CAPACITY) {
     if (interaction_event_overflow_count != 0xffffffffu) ++interaction_event_overflow_count;
@@ -206,7 +209,8 @@ void KesshoProductEngine::emitInteractionEvent(
   event.child = child;
   event.origin = origin;
   event.tap = tap;
-  event.flags = 0u;
+  // The low byte identifies the 1-based synth part. Zero means no part.
+  event.flags = part_number & 0xffu;
   event.sample_frame = sample_frame;
   event.value = std::isfinite(value) ? value : 0.0f;
   event.strength = std::isfinite(strength) ? strength : 0.0f;
@@ -1107,6 +1111,7 @@ void KesshoProductEngine::render(float* out_l, float* out_r, uint32_t frames) {
       renderSegment(out_l, out_r, cursor + local_cursor, segment_frames);
       if (transport.running) {
         transport.sample_frame += segment_frames;
+        if (transport.sample_frame >= harmony.live_release_frame) harmony.clearLive();
       }
       audio_render_sample_frame += segment_frames;
       local_cursor = next_event_offset;

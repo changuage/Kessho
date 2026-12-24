@@ -214,25 +214,25 @@ export function useRuntimeEvolveOverrideCallbacks({
         synthPitchSettingsRef.current = nextPitchSettings;
       }
       if (payload.triggerToggles != null) {
-        const arr = [new Map<number, boolean>(), new Map<number, boolean>(), new Map<number, boolean>(), new Map<number, boolean>()];
+        const arr = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => new Map<number, boolean>());
         arr[laneIndex] = new Map(payload.triggerToggles);
         data.triggerToggles = arr;
       }
       const keys = ['expression', 'morph', 'distance', 'nudge', 'probability', 'ratchet'] as const;
       for (const key of keys) {
         if (payload[key] != null) {
-          const arr: (number[] | null)[] = [null, null, null, null];
+          const arr: (number[] | null)[] = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => null);
           arr[laneIndex] = payload[key]!;
           data[key] = arr;
         }
       }
       if (payload.trigCondition != null) {
-        const arr = [null, null, null, null] as StepOverrides['trigCondition'];
+        const arr = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => null) as StepOverrides['trigCondition'];
         arr[laneIndex] = payload.trigCondition;
         data.trigCondition = arr;
       }
       if (payload.pitch != null) {
-        const arr: (number[] | null)[] = [null, null, null, null];
+        const arr: (number[] | null)[] = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => null);
         arr[laneIndex] = payload.pitch;
         data.pitch = arr;
       }
@@ -247,7 +247,7 @@ export function useRuntimeEvolveOverrideCallbacks({
       const directionKeys = ['expressionDirection', 'pitchDirection', 'morphDirection', 'distanceDirection', 'nudgeDirection'] as const;
       for (const key of directionKeys) {
         if (payload[key] != null) {
-          const arr = [null, null, null, null] as StepOverrides[typeof key];
+          const arr = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => null) as StepOverrides[typeof key];
           arr[laneIndex] = payload[key]!;
           data[key] = arr;
         }

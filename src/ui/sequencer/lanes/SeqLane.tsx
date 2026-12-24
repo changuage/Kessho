@@ -1,7 +1,8 @@
+import { probabilityKey, stepBarProps, trackStepPointer } from './stepGestures';
 import React, { useState } from 'react';
 import type { SequencerState, LaneDirection, ScaleName, PitchMode, TrigCondition } from '../../../audio/drumSeqTypes';
 import type { SubLaneValueMode } from '../useEuclideanSequencer';
-import { seqLaneIndex } from '../../../audio/drumSequencer';
+import { lanePlayhead } from './lanePlayhead';
 import {
   clampMidiNote,
   NOTE_DEGREE_OFFSET_MIN,
@@ -10,7 +11,7 @@ import {
   normalizeNoteDegreeOffset,
   scaleDegreeToSemitone,
 } from '../../../audio/drumSeqTypes';
-import DragNumber from '../../drums/DragNumber';
+import NumberStepper from '../../sliderSystem/NumberStepper';
 import { SliderPrimitive } from '../../sliderSystem';
 import { SEQUENCER_SUB_LANE_COLORS } from '../../../designSystem/colors';
 import { DRUM_PITCH_OFFSET_LIMIT } from '../drumPitchSequencer';
@@ -28,7 +29,7 @@ import {
   type SeqLaneRange,
 } from './seqLaneRange';
 
-type LaneKind = 'trigger' | 'chord' | 'pitch' | 'expression' | 'morph' | 'distance' | 'nudge' | 'slice' | 'reverse';
+type LaneKind = 'trigger' | 'pitch' | 'expression' | 'morph' | 'distance' | 'nudge' | 'slice' | 'reverse';
 
 const DIRECTION_LABELS: Record<LaneDirection, string> = {
   forward: '→ Forward',
@@ -36,12 +37,9 @@ const DIRECTION_LABELS: Record<LaneDirection, string> = {
   pingpong: '↔ PingPong',
 };
 
-const SEQ_BIPOLAR_DRAG_DISTANCE_FACTOR = 3.6;
-const SEQ_SUBSEQ_DRAG_DISTANCE_FACTOR = 1.8;
 
 const FALLBACK_LANE_COLORS: Record<LaneKind, string> = {
   trigger: SEQUENCER_SUB_LANE_COLORS.pitch,
-  chord: SEQUENCER_SUB_LANE_COLORS.pitch,
   pitch: SEQUENCER_SUB_LANE_COLORS.pitch,
   expression: SEQUENCER_SUB_LANE_COLORS.expression,
   morph: SEQUENCER_SUB_LANE_COLORS.morph,
@@ -325,8 +323,6 @@ const SeqLane: React.FC<SeqLaneProps> = ({
   const showPitchRootControl = sequencer.pitch.scale !== 'Harmony';
   const laneSteps = stepCountOverride ?? (lane === 'trigger'
     ? sequencer.trigger.steps
-    : lane === 'chord'
-      ? sequencer.slice.steps
     : lane === 'pitch'
       ? sequencer.pitch.steps
       : lane === 'expression'
@@ -340,11 +336,13 @@ const SeqLane: React.FC<SeqLaneProps> = ({
               : lane === 'slice'
                 ? sequencer.slice.steps
                 : sequencer.reverse.steps);
+  const playingStep = lane === 'trigger'
+    ? (playhead < 0 || laneSteps <= 0 ? -1 : playhead % laneSteps)
+    : lanePlayhead(laneSteps, direction, playheadModeOverride ?? 'hit', playhead, hitCount);
 
   const getValue = (step: number): number => {
     if (valueOverride) return valueOverride[step] ?? 0;
     if (lane === 'pitch') return sequencer.pitch.offsets[step % sequencer.pitch.offsets.length] ?? 0;
-    if (lane === 'chord') return sequencer.slice.values[step % sequencer.slice.values.length] ?? 1;
     if (lane === 'expression') return sequencer.expression.velocities[step % sequencer.expression.velocities.length] ?? 0;
     if (lane === 'morph') return sequencer.morph.values[step % sequencer.morph.values.length] ?? 0.5;
     if (lane === 'distance') return sequencer.distance.values[step % sequencer.distance.values.length] ?? 0;
@@ -359,7 +357,6 @@ const SeqLane: React.FC<SeqLaneProps> = ({
 
   const laneClassMap: Record<LaneKind, string> = {
     trigger: 'seq-lane-trigger',
-    chord: 'seq-lane-chord',
     pitch: 'seq-lane-pitch',
     expression: 'seq-lane-expr',
     morph: 'seq-lane-morph',
@@ -371,7 +368,6 @@ const SeqLane: React.FC<SeqLaneProps> = ({
 
   const laneTitle: Record<LaneKind, string> = {
     trigger: '● TRIGGER (Euclidean)',
-    chord: '● CHORD',
     pitch: '● PITCH',
     expression: '● EXPRESSION',
     morph: '● MORPH',
@@ -410,7 +406,7 @@ const SeqLane: React.FC<SeqLaneProps> = ({
             >
               {enabled ? 'On' : 'Off'}
             </button>
-            <DragNumber
+            <NumberStepper
               value={laneSteps}
               min={1}
               max={maxSubLaneSteps}
@@ -451,7 +447,7 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                 {pitchMode !== 'notes' && (
                   <>
                     {showPitchRootControl && (
-                      <DragNumber
+                      <NumberStepper
                         value={sequencer.pitch.root}
                         min={0}
                         max={127}
@@ -538,21 +534,7 @@ const SeqLane: React.FC<SeqLaneProps> = ({
             const value = inRange ? getValue(step) : 0;
             const isSelected = selectedStep === step && (lane === 'pitch' || inRange);
             const isKeyboardSelected = isSelected && selectedStepKeyboardFocus;
-            // Trigger lane: playhead tracks the trigger step.
-            // Sub-lanes: playhead derived from hitCount (Elektron-style, advance on trigger only).
-            let isPlayhead: boolean;
-            if (playhead < 0) {
-              isPlayhead = false;
-            } else if (lane === 'trigger') {
-              isPlayhead = inRange && playhead % laneSteps === step;
-            } else {
-              const playheadMode = playheadModeOverride ?? 'hit';
-              const basis = playheadMode === 'step' ? Math.max(0, playhead) : Math.max(0, hitCount - 1);
-              const idx = laneSteps > 0
-                ? seqLaneIndex({ enabled: true, steps: laneSteps, direction, _ppForward: true }, basis)
-                : -1;
-              isPlayhead = inRange && idx === step && (playheadMode === 'step' || hitCount > 0);
-            }
+            const isPlayhead = inRange && playingStep === step;
             const isBeatHead = step % 4 === 0;
 
             if (lane === 'trigger') {
@@ -598,10 +580,12 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                     aria-label={`Trigger step ${step + 1}`}
                     aria-pressed={inRange ? active : undefined}
                     disabled={!inRange}
+                    onKeyDown={event => {
+                      if (active && onSetProbability) probabilityKey(event, prob, next => onSetProbability(step, next));
+                    }}
                     onPointerDown={(e) => {
+                      if (!e.isPrimary || e.button !== 0) return;
                       e.preventDefault();
-                      const el = e.currentTarget;
-                      el.setPointerCapture(e.pointerId);
                       const startX = e.clientX;
                       const startY = e.clientY;
                       const startProb = prob;
@@ -633,11 +617,9 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                         onSetProbability?.(step, snapped);
                         setDragPopup({ x: ev.clientX, y: ev.clientY, text: `${Math.round(snapped * 100)}%` });
                       };
-                      const onUp = () => {
-                        el.removeEventListener('pointermove', onMove);
-                        el.removeEventListener('pointerup', onUp);
+                      trackStepPointer(e, onMove, released => {
                         setDragPopup(null);
-                        if (!dragged && inRange) {
+                        if (released && !dragged && inRange) {
                           onSelectStep?.(step);
                           if (cycleHold && active && onCycleTriggerHold) {
                             onCycleTriggerHold(step);
@@ -645,9 +627,7 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                             onToggleTriggerStep?.(step);
                           }
                         }
-                      };
-                      el.addEventListener('pointermove', onMove);
-                      el.addEventListener('pointerup', onUp);
+                      });
                     }}
                     onClick={(event) => {
                       if (event.detail !== 0 || !inRange) return;
@@ -695,66 +675,6 @@ const SeqLane: React.FC<SeqLaneProps> = ({
               );
             }
 
-            if (lane === 'chord') {
-              const slot = Math.max(1, Math.min(8, Math.round(value)));
-              const norm = (slot - 1) / 7;
-              const heightPct = 12.5 + norm * 87.5;
-
-              return (
-                <div key={step} className="seq-step">
-                  <span className="seq-step-num" style={{ color: laneAccent }}>{isBeatHead ? step + 1 : ''}</span>
-                  <div
-                    className={`seq-vel-bar-wrap${isPlayhead ? ' playing' : ''}${isSelected ? ' selected' : ''}${!inRange ? ' inactive' : ''}`}
-                    style={{ touchAction: 'none' } as React.CSSProperties}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      const wrap = e.currentTarget;
-                      wrap.setPointerCapture(e.pointerId);
-                      const startY = e.clientY;
-                      const startNorm = norm;
-                      let dragged = false;
-                      const onMove = (ev: PointerEvent) => {
-                        if (Math.abs(ev.clientY - startY) > 5) dragged = true;
-                        const rect = wrap.getBoundingClientRect();
-                        const dragRange = rect.height * SEQ_SUBSEQ_DRAG_DISTANCE_FACTOR;
-                        const raw = Math.max(0, Math.min(1, startNorm + (startY - ev.clientY) / dragRange));
-                        const nextSlot = Math.max(1, Math.min(8, Math.round(raw * 7) + 1));
-                        onChangeValue?.(step, nextSlot);
-                        setDragPopup({ x: ev.clientX, y: ev.clientY, text: `Chord ${nextSlot}` });
-                      };
-                      const onUp = () => {
-                        wrap.removeEventListener('pointermove', onMove);
-                        wrap.removeEventListener('pointerup', onUp);
-                        setDragPopup(null);
-                        if (!dragged && inRange) {
-                          onSelectStep?.(step);
-                        }
-                      };
-                      wrap.addEventListener('pointermove', onMove);
-                      wrap.addEventListener('pointerup', onUp);
-                    }}
-                    onDoubleClick={() => onChangeValue?.(step, 1)}
-                  >
-                    {isSelected && (
-                      <span className="seq-step-cursor" style={cursorMarkerStyle} aria-hidden="true">
-                        {selectedStepLabel}
-                      </span>
-                    )}
-                    <div
-                      className="seq-vel-bar"
-                      style={{
-                        height: `${heightPct}%`,
-                        background: laneAccent,
-                        opacity: 0.28 + norm * 0.62,
-                      }}
-                    />
-                    <div className="seq-vel-label">{slot}</div>
-                    <div className="seq-chord-slot-name">Slot</div>
-                  </div>
-                </div>
-              );
-            }
-
             if (lane === 'pitch') {
               /* ── Pitch bar: bipolar drum offsets or tonal scale degrees ── */
               const isScaleDegrees = pitchValuesAreScaleDegrees || pitchMode === 'semitones';
@@ -793,47 +713,13 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                   <div
                     className={`seq-pitch-bar-wrap${isPlayhead ? ' playing' : ''}${isSelected ? ' selected' : ''}${!inRange ? ' inactive' : ''}`}
                     style={{ touchAction: 'none' } as React.CSSProperties}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      const wrap = e.currentTarget;
-                      wrap.setPointerCapture(e.pointerId);
-                      const startY = e.clientY;
-                      const startNorm = isScaleDegrees
-                        ? normalizeNoteDegreeOffset(off)
-                        : isFixedNotes
-                          ? clampMidiNote(off) / 127
-                          : Math.max(0, Math.min(1, (off + DRUM_PITCH_OFFSET_LIMIT) / (DRUM_PITCH_OFFSET_LIMIT * 2)));
-                      let dragged = false;
-                      const onMove = (ev: PointerEvent) => {
-                        if (Math.abs(ev.clientY - startY) > 5) dragged = true;
-                        const rect = wrap.getBoundingClientRect();
-                        const dragRange = rect.height * SEQ_BIPOLAR_DRAG_DISTANCE_FACTOR;
-                        const pct = Math.max(0, Math.min(1, startNorm + (startY - ev.clientY) / dragRange));
-                        const val = isScaleDegrees
-                          ? Math.round(NOTE_DEGREE_OFFSET_MIN + pct * NOTE_DEGREE_OFFSET_RANGE)
-                          : isFixedNotes
-                            ? clampMidiNote(pct * 127)
-                          : Math.round((pct - 0.5) * DRUM_PITCH_OFFSET_LIMIT * 2);
-                        onChangeValue?.(step, val);
-                        const label = isScaleDegrees
-                          ? `deg ${val}`
-                          : isFixedNotes
-                            ? midiToName(val)
-                            : `${val >= 0 ? '+' : ''}${val} st`;
-                        setDragPopup({ x: ev.clientX, y: ev.clientY, text: label });
-                      };
-                      const onUp = () => {
-                        wrap.removeEventListener('pointermove', onMove);
-                        wrap.removeEventListener('pointerup', onUp);
-                        setDragPopup(null);
-                        if (!dragged && inRange) {
-                          onSelectStep?.(step);
-                        }
-                      };
-                      wrap.addEventListener('pointermove', onMove);
-                      wrap.addEventListener('pointerup', onUp);
-                    }}
-                    onDoubleClick={() => onChangeValue?.(step, isFixedNotes ? 60 : 0)}
+                    {...stepBarProps({
+                      step, inRange, change: onChangeValue, select: onSelectStep, popup: setDragPopup,
+                      label: 'Pitch', value: off, increment: 1, reset: isFixedNotes ? 60 : 0,
+                      min: isScaleDegrees ? NOTE_DEGREE_OFFSET_MIN : isFixedNotes ? 0 : -DRUM_PITCH_OFFSET_LIMIT,
+                      max: isScaleDegrees ? NOTE_DEGREE_OFFSET_MIN + NOTE_DEGREE_OFFSET_RANGE : isFixedNotes ? 127 : DRUM_PITCH_OFFSET_LIMIT,
+                      format: v => isScaleDegrees ? 'deg ' + v : isFixedNotes ? midiToName(v) : (v >= 0 ? '+' : '') + v + ' st',
+                    })}
                   >
                     {!isScaleDegrees && !isFixedNotes && <div className="pitch-center" />}
                     {isSelected && (
@@ -862,34 +748,11 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                   <div
                     className={`seq-vel-bar-wrap${isPlayhead ? ' playing' : ''}${isSelected ? ' selected' : ''}${!inRange ? ' inactive' : ''}`}
                     style={{ touchAction: 'none' } as React.CSSProperties}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      const wrap = e.currentTarget;
-                      wrap.setPointerCapture(e.pointerId);
-                      const startY = e.clientY;
-                      const startVal = Math.max(0, Math.min(1, vel));
-                      let dragged = false;
-                      const onMove = (ev: PointerEvent) => {
-                        if (Math.abs(ev.clientY - startY) > 5) dragged = true;
-                        const rect = wrap.getBoundingClientRect();
-                        const dragRange = rect.height * SEQ_BIPOLAR_DRAG_DISTANCE_FACTOR;
-                        const raw = Math.max(0, Math.min(1, startVal + (startY - ev.clientY) / dragRange));
-                        const val = Math.round(raw * 20) / 20;
-                        onChangeValue?.(step, val);
-                        setDragPopup({ x: ev.clientX, y: ev.clientY, text: `${Math.round(val * 100)}%` });
-                      };
-                      const onUp = () => {
-                        wrap.removeEventListener('pointermove', onMove);
-                        wrap.removeEventListener('pointerup', onUp);
-                        setDragPopup(null);
-                        if (!dragged && inRange) {
-                          onSelectStep?.(step);
-                        }
-                      };
-                      wrap.addEventListener('pointermove', onMove);
-                      wrap.addEventListener('pointerup', onUp);
-                    }}
-                    onDoubleClick={() => onChangeValue?.(step, 1.0)}
+                    {...stepBarProps({
+                      step, inRange, change: onChangeValue, select: onSelectStep, popup: setDragPopup,
+                      label: 'Expression', value: vel, min: 0, max: 1, increment: .05, reset: 1,
+                      format: v => Math.round(v * 100) + '%',
+                    })}
                   >
                     {isSelected && (
                       <span className="seq-step-cursor" style={cursorMarkerStyle} aria-hidden="true">
@@ -938,37 +801,11 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                   <div
                     className={`seq-morph-bar-wrap${isPlayhead ? ' playing' : ''}${isSelected ? ' selected' : ''}${!inRange ? ' inactive' : ''}`}
                     style={{ touchAction: 'none' } as React.CSSProperties}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      const wrap = e.currentTarget;
-                      wrap.setPointerCapture(e.pointerId);
-                      const startY = e.clientY;
-                      const startVal = Math.max(0, Math.min(1, val));
-                      let dragged = false;
-                      const onMove = (ev: PointerEvent) => {
-                        if (Math.abs(ev.clientY - startY) > 5) dragged = true;
-                        const rect = wrap.getBoundingClientRect();
-                        const dragRange = rect.height * SEQ_BIPOLAR_DRAG_DISTANCE_FACTOR;
-                        const raw = Math.max(0, Math.min(1, startVal + (startY - ev.clientY) / dragRange));
-                        const snapVal = Math.round(raw * 40) / 40;
-                        onChangeValue?.(step, snapVal);
-                        const lt = snapVal >= 0.5
-                          ? `${Math.round((snapVal - 0.5) * 200)}% B`
-                          : `${Math.round((0.5 - snapVal) * 200)}% A`;
-                        setDragPopup({ x: ev.clientX, y: ev.clientY, text: lt });
-                      };
-                      const onUp = () => {
-                        wrap.removeEventListener('pointermove', onMove);
-                        wrap.removeEventListener('pointerup', onUp);
-                        setDragPopup(null);
-                        if (!dragged && inRange) {
-                          onSelectStep?.(step);
-                        }
-                      };
-                      wrap.addEventListener('pointermove', onMove);
-                      wrap.addEventListener('pointerup', onUp);
-                    }}
-                    onDoubleClick={() => onChangeValue?.(step, 0)}
+                    {...stepBarProps({
+                      step, inRange, change: onChangeValue, select: onSelectStep, popup: setDragPopup,
+                      label: 'Morph', value: val, min: 0, max: 1, increment: .025,
+                      format: v => Math.round(Math.abs(v - .5) * 200) + (v >= .5 ? '% B' : '% A'),
+                    })}
                   >
                     {isSelected && (
                       <span className="seq-step-cursor" style={cursorMarkerStyle} aria-hidden="true">
@@ -1000,34 +837,10 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                   <div
                     className={`seq-morph-bar-wrap${isPlayhead ? ' playing' : ''}${isSelected ? ' selected' : ''}${!inRange ? ' inactive' : ''}`}
                     style={{ touchAction: 'none' } as React.CSSProperties}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      const wrap = e.currentTarget;
-                      wrap.setPointerCapture(e.pointerId);
-                      const startY = e.clientY;
-                      const startVal = val;
-                      let dragged = false;
-                      const onMove = (ev: PointerEvent) => {
-                        if (Math.abs(ev.clientY - startY) > 5) dragged = true;
-                        const rect = wrap.getBoundingClientRect();
-                        const dragRange = rect.height * SEQ_BIPOLAR_DRAG_DISTANCE_FACTOR;
-                        const raw = clampNudge(startVal + ((startY - ev.clientY) / dragRange) * 2);
-                        const snapVal = Math.round(raw * 20) / 20;
-                        onChangeValue?.(step, snapVal);
-                        setDragPopup({ x: ev.clientX, y: ev.clientY, text: nudgeLabel(snapVal) });
-                      };
-                      const onUp = () => {
-                        wrap.removeEventListener('pointermove', onMove);
-                        wrap.removeEventListener('pointerup', onUp);
-                        setDragPopup(null);
-                        if (!dragged && inRange) {
-                          onSelectStep?.(step);
-                        }
-                      };
-                      wrap.addEventListener('pointermove', onMove);
-                      wrap.addEventListener('pointerup', onUp);
-                    }}
-                    onDoubleClick={() => onChangeValue?.(step, 0)}
+                    {...stepBarProps({
+                      step, inRange, change: onChangeValue, select: onSelectStep, popup: setDragPopup,
+                      label: 'Nudge', value: val, min: -1, max: 1, increment: .05, format: nudgeLabel,
+                    })}
                   >
                     {isSelected && (
                       <span className="seq-step-cursor" style={cursorMarkerStyle} aria-hidden="true">
@@ -1055,29 +868,11 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                   <div
                     className={`seq-vel-bar-wrap${isPlayhead ? ' playing' : ''}${!inRange ? ' inactive' : ''}`}
                     style={{ touchAction: 'none' } as React.CSSProperties}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      const wrap = e.currentTarget;
-                      wrap.setPointerCapture(e.pointerId);
-                      const startY = e.clientY;
-                      const startNorm = Math.max(0, Math.min(1, sliceVal / 15));
-                      const onMove = (ev: PointerEvent) => {
-                        const rect = wrap.getBoundingClientRect();
-                        const dragRange = rect.height * SEQ_SUBSEQ_DRAG_DISTANCE_FACTOR;
-                        const raw = Math.max(0, Math.min(1, startNorm + (startY - ev.clientY) / dragRange));
-                        const newSlice = Math.round(raw * 15);
-                        onChangeValue?.(step, newSlice);
-                        setDragPopup({ x: ev.clientX, y: ev.clientY, text: `S${newSlice}` });
-                      };
-                      const onUp = () => {
-                        wrap.removeEventListener('pointermove', onMove);
-                        wrap.removeEventListener('pointerup', onUp);
-                        setDragPopup(null);
-                      };
-                      wrap.addEventListener('pointermove', onMove);
-                      wrap.addEventListener('pointerup', onUp);
-                    }}
-                    onDoubleClick={() => onChangeValue?.(step, 0)}
+                    {...stepBarProps({
+                      step, inRange, change: onChangeValue, select: onSelectStep, popup: setDragPopup,
+                      label: 'Slice', value: sliceVal, min: 0, max: 15, increment: 1, dragScale: 1.8,
+                      format: v => 'S' + v,
+                    })}
                   >
                     <div
                       className="seq-vel-bar"
@@ -1125,34 +920,11 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                   <div
                     className={`seq-vel-bar-wrap${isPlayhead ? ' playing' : ''}${isSelected ? ' selected' : ''}${!inRange ? ' inactive' : ''}`}
                     style={{ touchAction: 'none' } as React.CSSProperties}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      const wrap = e.currentTarget;
-                      wrap.setPointerCapture(e.pointerId);
-                      const startY = e.clientY;
-                      const startVal = Math.max(0, Math.min(1, val));
-                      let dragged = false;
-                      const onMove = (ev: PointerEvent) => {
-                        if (Math.abs(ev.clientY - startY) > 5) dragged = true;
-                        const rect = wrap.getBoundingClientRect();
-                        const dragRange = rect.height * SEQ_BIPOLAR_DRAG_DISTANCE_FACTOR;
-                        const raw = Math.max(0, Math.min(1, startVal + (startY - ev.clientY) / dragRange));
-                        const snapVal = Math.round(raw * 20) / 20;
-                        onChangeValue?.(step, snapVal);
-                        setDragPopup({ x: ev.clientX, y: ev.clientY, text: `${Math.round(snapVal * 100)}%` });
-                      };
-                      const onUp = () => {
-                        wrap.removeEventListener('pointermove', onMove);
-                        wrap.removeEventListener('pointerup', onUp);
-                        setDragPopup(null);
-                        if (!dragged && inRange) {
-                          onSelectStep?.(step);
-                        }
-                      };
-                      wrap.addEventListener('pointermove', onMove);
-                      wrap.addEventListener('pointerup', onUp);
-                    }}
-                    onDoubleClick={() => onChangeValue?.(step, 0)}
+                    {...stepBarProps({
+                      step, inRange, change: onChangeValue, select: onSelectStep, popup: setDragPopup,
+                      label: 'Distance', value: val, min: 0, max: 1, increment: .05,
+                      format: v => Math.round(v * 100) + '%',
+                    })}
                   >
                     {isSelected && (
                       <span className="seq-step-cursor" style={cursorMarkerStyle} aria-hidden="true">

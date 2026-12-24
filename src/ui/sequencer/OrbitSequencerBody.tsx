@@ -2,7 +2,7 @@ import React from 'react';
 import type { HarmonyState } from '../../audio/harmony';
 import { TEXT_SYMBOLS } from '../../designSystem/textSymbols';
 import { formatMidiNoteName } from './anchorWalkerMath';
-import { OrbitRange } from './OrbitRange';
+import { SequencerSlider } from './SequencerSlider';
 import { OrbitSequencerCanvas } from './OrbitSequencerCanvas';
 import { orbitClockedLoopBeats } from './orbitSequencerMath';
 import type { OrbitConstellationMode, OrbitDirection, OrbitNoteConfig, OrbitPitchMode, OrbitRuntimeVisualState, OrbitSequencerConfig, OrbitSpeedMode, OrbitTriggerLineCount } from './orbitSequencerTypes';
@@ -171,18 +171,12 @@ export function OrbitSequencerBody({
             </optgroup>
           </select>
         </label>
-        <label className="orbit-bars-control">
-          <span>Bars</span>
-          <strong>{orbit.config.triggerLineCount}</strong>
-          <input
-            type="range"
-            min={1}
-            max={8}
-            step={1}
-            value={orbit.config.triggerLineCount}
-            onChange={(event) => orbit.setTriggerLineCount(updateNumeric(event.target.value, orbit.config.triggerLineCount) as OrbitTriggerLineCount)}
-          />
-        </label>
+        <SequencerSlider
+          className="orbit-bars-control"
+          label="Bars" min={1} max={8} step={1} hero={color}
+          value={orbit.config.triggerLineCount}
+          onChange={value => orbit.setTriggerLineCount(value as OrbitTriggerLineCount)}
+        />
         <button
           type="button"
           className={`orbit-toggle${orbit.config.quantizeToHarmony ? ' on' : ''}`}
@@ -264,7 +258,7 @@ export function OrbitSequencerBody({
         >
           Snap Nodes
         </button>
-        <OrbitRange
+        <SequencerSlider hero={color}
           label="Speed Offset"
           min={-1}
           max={1}
@@ -272,7 +266,7 @@ export function OrbitSequencerBody({
           value={orbit.config.speedOffset}
           onChange={orbit.setSpeedOffset}
         />
-        <OrbitRange
+        <SequencerSlider hero={color}
           label="Even Offset"
           min={-1}
           max={1}
@@ -280,7 +274,7 @@ export function OrbitSequencerBody({
           value={orbit.config.evenOffset}
           onChange={orbit.setEvenOffset}
         />
-        <OrbitRange
+        <SequencerSlider hero={color}
           label="Free Offset"
           min={-1}
           max={1}
@@ -388,7 +382,7 @@ export function OrbitSequencerBody({
                   />
                 </label>
                 <div className="orbit-field">
-                  <OrbitRange
+                  <SequencerSlider hero={color}
                     label="Velocity"
                     min={0}
                     max={1}
@@ -409,7 +403,7 @@ export function OrbitSequencerBody({
                   />
                 </label>
                 <div className="orbit-field">
-                  <OrbitRange
+                  <SequencerSlider hero={color}
                     label="Prob"
                     min={0}
                     max={1}
@@ -419,7 +413,7 @@ export function OrbitSequencerBody({
                   />
                 </div>
                 <div className="orbit-field">
-                  <OrbitRange
+                  <SequencerSlider hero={color}
                     label="Radius"
                     min={0.06}
                     max={1}

@@ -1,3 +1,6 @@
+import type { CoreProductAssetRegistrar } from './CoreProductAssetRegistrar';
+import type { CoreProductModulationRangeBridge } from './CoreProductModulationRangeBridge';
+import { createCoreProductEarthTextureDebugState } from './CoreProductEarthTextureDebug';
 import { CORE_PRODUCT_MEMORY_BUDGETS } from '../../coreProductAssets';
 import type { CoreProductTelemetrySnapshot, CoreProductVisualTelemetrySnapshot } from '../../coreProductTelemetry';
 import type { ProductPerfSnapshot } from '../ProductEngineTypes';
@@ -92,5 +95,35 @@ export function createCoreProductPerfSnapshot(
     snapshotReloadCpuMs: telemetry.snapshotReloadCpuMs ?? diagnostics.snapshotReloadCpuMs,
     lastSnapshotReloadReason: telemetry.lastSnapshotReloadReason ?? diagnostics.lastSnapshotReloadReason,
     snapshotReloadReasons: telemetry.snapshotReloadReasons ?? diagnostics.snapshotReloadReasons,
+  };
+}
+
+export function enrichCoreProductHostTelemetrySnapshot(
+  telemetry: CoreProductTelemetrySnapshot,
+  diagnostics: ProductRuntimeDiagnostics,
+  assetRegistrar: CoreProductAssetRegistrar,
+  modulationRangeBridge: CoreProductModulationRangeBridge,
+  sonicAutonomyTracker: CoreProductSonicAutonomyTracker,
+  latestSliderState: Record<string, unknown> | null,
+  contextTime: number,
+): CoreProductTelemetrySnapshot {
+  const telemetrySampleRate = telemetry.sampleRate;
+  const nowTime = (telemetry.absoluteSampleTime ?? 0) > 0 &&
+    typeof telemetrySampleRate === 'number' && Number.isFinite(telemetrySampleRate) && telemetrySampleRate > 0
+    ? (telemetry.absoluteSampleTime ?? 0) / telemetrySampleRate
+    : contextTime;
+  return {
+    ...modulationRangeBridge.enrichModulationDebug(enrichCoreProductHostTelemetry(
+      telemetry,
+      diagnostics,
+      assetRegistrar.registeredDecodedAssetByteLength(),
+      assetRegistrar.hostDecodedBytes(), assetRegistrar.inFlightDecodedByteLength(), sonicAutonomyTracker,
+    )),
+    earthTextureDebugState: createCoreProductEarthTextureDebugState(
+      latestSliderState,
+      nowTime,
+      telemetry.earthTextureDebugState,
+    ),
+    runtimeWalkDebug: modulationRangeBridge.getRuntimeWalkDebugState(),
   };
 }

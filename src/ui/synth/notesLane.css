@@ -13,12 +13,14 @@
 }
 
 .notes-lane-title {
+  margin-right: auto;
   font-size: var(--k-fs-3);
   font-weight: var(--k-fw-semi);
 }
 
 .notes-lane-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--k-sp-3);
   padding: var(--k-sp-4) 10px;
   background: rgba(0, 0, 0, 0.15);
@@ -31,9 +33,6 @@
 
 .notes-lane-settings-btn {
   min-height: var(--k-hit-min);
-}
-
-.notes-lane-settings-btn {
   padding: 0 var(--k-sp-5);
   border: 1px solid var(--k-border);
   border-radius: var(--k-radius-control);
@@ -44,7 +43,8 @@
   cursor: pointer;
 }
 
-.notes-lane-settings-btn[aria-expanded="true"] {
+.notes-lane-settings-btn[aria-expanded="true"],
+.notes-lane-settings-btn[aria-pressed="true"] {
   border-color: var(--k-on-border);
   background: var(--k-on-bg);
   color: var(--k-on-text);
@@ -65,6 +65,8 @@
 }
 
 .notes-cell {
+  position: relative;
+  min-width: 0;
   display: grid;
   min-height: 40px;
   place-items: center;
@@ -92,6 +94,42 @@
   font-weight: var(--k-fw-bold);
 }
 
+.notes-cell[data-trigger-off] {
+  border-style: dashed;
+  border-color: var(--k-border-strong);
+}
+
+.notes-cell[data-copyable],
+.notes-lane-cells[data-multi] .notes-cell {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.notes-cell[data-copyable]:active { cursor: copy; }
+
+.notes-lane-cells .notes-cell[data-preview] {
+  background: color-mix(in srgb, var(--k-icy) 20%, var(--k-control));
+  box-shadow: inset 0 0 0 2px var(--k-icy);
+  color: var(--k-text);
+}
+
+.notes-editor .notes-enable-steps {
+  color: var(--k-icy);
+  border-color: currentColor;
+  margin-left: auto;
+}
+
+.notes-cell[aria-current="step"]::before {
+  content: "";
+  position: absolute;
+  inset: 1px 15% auto;
+  height: 3px;
+  background: var(--k-icy);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
 .notes-cell:focus-visible,
 .notes-lane-settings-btn:focus-visible {
   outline: 2px solid var(--k-ring-color);
@@ -99,7 +137,11 @@
 }
 
 .notes-cell-mark {
-  display: flex;
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
   min-height: 1.1em;
   align-items: center;
   justify-content: center;
@@ -137,14 +179,24 @@
 
 .notes-editor {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--k-sp-4);
   padding-top: var(--k-sp-4);
   border-top: var(--k-card-head-rule);
   min-width: 0;
 }
 
+.notes-editor .chord-editor-keyboard { order: -2; }
+.notes-editor .chord-shapes { order: -1; }
+.notes-lane-settings-btn[aria-pressed=true] {
+  background: var(--k-on-bg);
+  border-color: var(--k-on-border);
+  color: var(--k-on-text);
+}
+
 .notes-editor-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--k-sp-4);
@@ -188,13 +240,27 @@
   gap: var(--k-sp-3);
 }
 
-@media (max-width: 680px) {
-  .notes-cell {
-    min-height: var(--k-hit-touch);
-  }
-
+@media (pointer: coarse), (max-width: 680px) {
+  .notes-lane-cells { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
+  .notes-cell,
   .notes-lane-settings-btn,
   .notes-editor-gate input {
     min-height: var(--k-hit-touch);
+  }
+}
+
+/* Keep the action and note-kind rows together on narrow phones. The piano
+   should stay put when the first key reveals the step action. */
+@media (max-width: 365px) {
+  .notes-editor .notes-editor-actions,
+  .notes-editor .notes-editor-line,
+  .notes-editor .chord-editor-head {
+    gap: var(--k-sp-2);
+  }
+  .notes-editor .chord-editor-action,
+  .notes-editor .chord-segment:not(.chord-shapes) button {
+    padding-inline: var(--k-sp-2);
+    min-width: var(--k-hit-touch);
+    font-size: var(--k-fs-3);
   }
 }

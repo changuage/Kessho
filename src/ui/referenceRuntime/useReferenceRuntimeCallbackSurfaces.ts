@@ -1,4 +1,5 @@
 import type {
+  ProductSequencerStepPositionCallback,
   ProductSynthAnchorWalkerVisualStateCallback,
   ProductSynthOrbitVisualStateCallback,
 } from '../../audio/product/ProductEngineTypes';
@@ -47,7 +48,7 @@ export function createReferenceRuntimeCallbackSurfaces(active = true) {
     setProductDrumStepPositionCallback: (callback: ((steps: number[], hitCounts: number[]) => void) | null) => register(active, referenceRuntimeAdapter.setDrumStepPositionCallback, callback),
     setProductDrumEvolveTriggerCallback: (callback: ((laneIndex: number) => void) | null) => register(active, referenceRuntimeAdapter.setDrumEuclidEvolveTriggerCallback, callback),
     setProductDrumTriggerCallback: (callback: ((voice: string, velocity: number) => void) | null) => register(active, referenceRuntimeAdapter.setDrumTriggerCallback, callback),
-    setProductSynthStepPositionCallback: (callback: ((steps: number[], hitCounts: number[], arpSteps?: number[]) => void) | null) => register(active, referenceRuntimeAdapter.setSynthStepPositionCallback, callback),
+    setProductSynthStepPositionCallback: (callback: ProductSequencerStepPositionCallback | null) => register(active, referenceRuntimeAdapter.setSynthStepPositionCallback, callback),
     setProductSynthEvolveTriggerCallback: (callback: ((laneIndex: number) => void) | null) => register(active, referenceRuntimeAdapter.setSynthEuclidEvolveTriggerCallback, callback),
     setProductDrumEvolveOverridesChangedCallback: (callback: ((laneIndex: number, overrides: unknown) => void) | null) => register(active, referenceRuntimeAdapter.setDrumEvolveOverridesChangedCallback, callback),
     setProductSynthEvolveOverridesChangedCallback: (callback: ((laneIndex: number, overrides: unknown) => void) | null) => register(active, referenceRuntimeAdapter.setSynthEvolveOverridesChangedCallback, callback),

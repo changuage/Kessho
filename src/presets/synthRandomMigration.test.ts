@@ -14,6 +14,8 @@ import {
   migrationSequencerPartId,
   normalizeSynthSequencerFaceState,
 } from '../ui/sequencer/sequencerModeTypes';
+import { applyTake, initialVariations, type TakeChange } from '../ui/sequencer/synthPartEditing';
+import { autoPrintSynthSequenceVariation } from '../ui/sequencer/synthSequenceVariations';
 import { createCoreProductSnapshot } from '../audio/coreProductSnapshot';
 import { completeCanonicalPresetState } from './presetStateCompatibility';
 import { canonicalizeStoredPresetEntry } from './storedPresetCompatibility';
@@ -247,4 +249,68 @@ test('retired generator keys are ignored on load and never saved', () => {
   noRetiredKeys(url as unknown as Rec);
   const encoded = encodeStateToUrl(url!);
   for (const key of RETIRED_ARRANGEMENT_STATE_KEYS) assert.equal(encoded.includes(`${key}=`), false, `${key} is never saved`);
+});
+
+test('String Waves keeps both printed parts, B selection and their sounds through a full save and reload', () => {
+  const original = migratePreset(stringWaves()).state;
+  let state = original;
+  for (const laneIndex of [4, 5]) {
+    const slot = state.synthSequencerFaces.slots[laneIndex]!;
+    assert.equal(slot.mode, 'random');
+    const printed = autoPrintSynthSequenceVariation({
+      baseLane: { overrides: {}, state: {} }, phraseBeats: 4, targetVariation: 'B', bank: null,
+      notes: [{ onsetBeats: 1, durationBeats: 0.5, velocity: 0.7, pitch: 60 + laneIndex }],
+    });
+    assert.ok(printed.bank);
+    const change: TakeChange = { laneIndex, partId: slot.partId, mode: slot.mode, selected: 'A', target: 'B',
+      before: null, after: printed.bank };
+    state = applyTake(state, change, false);
+    assert.equal(state.synthSequencerFaces.slots[laneIndex]?.mode, 'euclid');
+  }
+  const reloaded = migratePreset({ name: 'Two takes', timestamp: 'x', state: JSON.parse(serializeState(state)) }).state;
+  const fromUrl = decodeStateFromUrl('?' + encodeStateToUrl(state));
+  assert.ok(fromUrl);
+  for (const saved of [reloaded, fromUrl]) {
+    assert.deepEqual(initialVariations(saved.synthSequenceVariationBanks), ['A', 'A', 'A', 'A', 'B', 'B']);
+    for (const index of [4, 5]) {
+      assert.equal(saved.synthSequencerFaces.slots[index]?.partId, original.synthSequencerFaces.slots[index]?.partId);
+      assert.equal(saved.synthSequencerFaces.slots[index]?.mode, 'euclid');
+      assert.equal(saved.synthSequenceVariationBanks?.[index]?.variations.B?.cells[1]?.chord?.notes[0]?.midi, 60 + index);
+    }
+    assert.equal(saved.synthEuclid5Source, original.synthEuclid5Source);
+    assert.equal(saved.synthEuclid6Source, original.synthEuclid6Source);
+    assert.equal(saved.synthEuclid5RandomWaveSpread, original.synthEuclid5RandomWaveSpread);
+    assert.equal(saved.synthEuclid6RandomDensity, original.synthEuclid6RandomDensity);
+  }
+});
+
+test('shared links preserve Pad 1 and Pad 2 and canonicalize legacy destinations', () => {
+  const decoded = decodeStateFromUrl('?synthEuclid1Source=pad&synthEuclid2Source=piano&synthEuclid3Source=lead'
+    + '&synthEuclid4Source=sample2&synthEuclid5Source=pad1&synthEuclid6Source=pad2');
+  assert.ok(decoded);
+  assert.deepEqual([decoded.synthEuclid1Source, decoded.synthEuclid2Source, decoded.synthEuclid3Source,
+    decoded.synthEuclid4Source, decoded.synthEuclid5Source, decoded.synthEuclid6Source],
+  ['pad1', 'sample1', 'lead1', 'sample2', 'pad1', 'pad2']);
+});
+
+test('stored shared pad sends split before strict decoding without overwriting authored sends', () => {
+  const raw = {
+    type: 'state', versions: [{
+      data: { synthReverbSend: 0.4, pad1ReverbSend: 0.1, padDelayASend: 0.6, padDelayBSend: 0.7 },
+      dualRanges: { synthReverbSend: { min: 0.2, max: 0.8 } },
+      sliderModes: { padDelayASend: 'walk' },
+      dualSliderConfigs: { padDelayBSend: { source: 'b', range: [0.2, 0.8] } },
+    }],
+  };
+  const migrated = canonicalizeStoredPresetEntry(raw) as { versions: Array<Record<string, Rec>> };
+  const { data, dualRanges, sliderModes, dualSliderConfigs } = migrated.versions[0]!;
+  assert.equal(data!.pad1ReverbSend, 0.1);
+  assert.equal(data!.pad2ReverbSend, 0.4);
+  assert.equal(data!.pad1DelayASend, 0.6);
+  assert.equal(data!.pad2DelayBSend, 0.7);
+  assert.equal('synthReverbSend' in data!, false);
+  assert.deepEqual(dualRanges!.pad1ReverbSend, raw.versions[0]!.dualRanges.synthReverbSend);
+  assert.notEqual(dualRanges!.pad1ReverbSend, dualRanges!.pad2ReverbSend);
+  assert.equal(sliderModes!.pad2DelayASend, 'walk');
+  assert.deepEqual(dualSliderConfigs!.pad1DelayBSend, { source: 'b', range: [0.2, 0.8] });
 });

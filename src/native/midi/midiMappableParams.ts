@@ -1,3 +1,5 @@
+import { DEFAULT_GROOVE, ROLE_NAMES } from '../../audio/groove';
+import { DRUM_EUCLIDEAN_LANE_COUNT } from '../../audio/sequencerLaneCounts';
 import {
   DEFAULT_STATE,
   getParamInfo,
@@ -27,8 +29,13 @@ export type MidiMappableParamGroup =
   | 'visualizer'
   | 'debug';
 
+export type GrooveAxisKey = `groove.${number}.${number}.${'x' | 'y'}`;
+export type MidiParameterKey = keyof SliderState | GrooveAxisKey;
+export function isGrooveAxis(key: MidiParameterKey): key is GrooveAxisKey {
+  return key.startsWith('groove.');
+}
 export type MidiMappableParam = {
-  key: keyof SliderState;
+  key: MidiParameterKey;
   label: string;
   group: MidiMappableParamGroup;
   kind: MidiMappableParamKind;
@@ -128,7 +135,7 @@ function isExcludedKey(key: keyof SliderState): boolean {
 }
 
 export function getMidiMappableParams(): MidiMappableParam[] {
-  return (Object.keys(DEFAULT_STATE) as Array<keyof SliderState>)
+  const params: MidiMappableParam[] = (Object.keys(DEFAULT_STATE) as Array<keyof SliderState>)
     .flatMap((key) => {
       if (isExcludedKey(key)) return [];
       const info = getParamInfo(key);
@@ -159,18 +166,33 @@ export function getMidiMappableParams(): MidiMappableParam[] {
         isPerformanceSafe: !/seed|buffer|asset|sample|record|export|debug/i.test(String(key)),
         isStructural: false,
       }];
-    })
-    .sort((left, right) => left.group === right.group
+    });
+  for (let kit = 0; kit < DRUM_EUCLIDEAN_LANE_COUNT; kit++) {
+    ROLE_NAMES.forEach((name, role) => {
+      for (const axis of ['x', 'y'] as const) {
+        params.push({
+          key: 'groove.' + kit + '.' + role + '.' + axis as GrooveAxisKey,
+          label: 'Kit ' + (kit + 1) + ' · ' + name + ' Style ' + axis.toUpperCase(),
+          group: 'drum', kind: 'continuous', min: 0, max: 1, step: 1 / 127,
+          defaultValue: DEFAULT_GROOVE.roles[role]![axis], defaultCurve: 'linear',
+          isBipolar: false, isPerformanceSafe: true, isStructural: false,
+        });
+      }
+    });
+  }
+  return params.sort((left, right) => left.group === right.group
       ? left.label.localeCompare(right.label)
       : left.group.localeCompare(right.group));
 }
 
 export const MIDI_MAPPABLE_PARAMS: readonly MidiMappableParam[] = getMidiMappableParams();
 
-export function getMidiMappableParam(key: keyof SliderState): MidiMappableParam | null {
-  return MIDI_MAPPABLE_PARAMS.find((param) => param.key === key) ?? null;
+const byKey = new Map<string, MidiMappableParam>(MIDI_MAPPABLE_PARAMS.map(param => [param.key, param]));
+
+export function getMidiMappableParam(key: string): MidiMappableParam | null {
+  return byKey.get(key) ?? null;
 }
 
-export function isMidiMappableParamKey(key: keyof SliderState | string): key is keyof SliderState {
-  return MIDI_MAPPABLE_PARAMS.some((param) => param.key === key);
+export function isMidiMappableParamKey(key: string): key is MidiParameterKey {
+  return byKey.has(key);
 }

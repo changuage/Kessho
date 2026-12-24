@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 import {
-  CORE_PRODUCT_CONTROL_ONLY_MODULATION_TARGET_ID,
+  CORE_PRODUCT_RANDOM_SLOT_RANGE_TARGET_BASE,
   CORE_PRODUCT_DRUM_RANGE_TARGET_BASE,
   CORE_PRODUCT_DRUM_RUNTIME_PARAM_ID_BASE,
   CORE_PRODUCT_MODULATION_RANGE_MODE,
@@ -513,10 +513,24 @@ function assertStateBackedEnumValue<K extends keyof SliderState>(key: K, stateVa
     ['delayBGranularSend', [{ targetId: 0, paramId: KESSHO_PRODUCT_PARAM_IDS.RoutingDelayBToGranular }]],
     ['granularReverbSend', [{ targetId: 0, paramId: KESSHO_PRODUCT_PARAM_IDS.RoutingGranularToReverb }]],
     ['degradeReverbSend', [{ targetId: 0, paramId: KESSHO_PRODUCT_PARAM_IDS.RoutingDegradeToReverb }]],
-    ['synthEuclid6RandomDensity', [{ targetId: CORE_PRODUCT_CONTROL_ONLY_MODULATION_TARGET_ID, paramId: KESSHO_PRODUCT_PARAM_IDS.SequencerRandomDensity }]],
-    ['synthEuclid5RandomWaveSpread', [{ targetId: CORE_PRODUCT_CONTROL_ONLY_MODULATION_TARGET_ID, paramId: KESSHO_PRODUCT_PARAM_IDS.SequencerRandomWaveSpread }]],
   ];
   for (const [key, expected] of fxCases) assertResolvedTargets(key, expected);
+
+  // The audio engine samples each slot's ranges independently at phrase boundaries.
+  const randomTargets = {
+    Density: KESSHO_PRODUCT_PARAM_IDS.SequencerRandomDensity,
+    WaveSpread: KESSHO_PRODUCT_PARAM_IDS.SequencerRandomWaveSpread,
+    Octave: KESSHO_PRODUCT_PARAM_IDS.SequencerRandomOctave,
+    NotesOctave: KESSHO_PRODUCT_PARAM_IDS.SequencerRandomNotesOctave,
+    OctaveRange: KESSHO_PRODUCT_PARAM_IDS.SequencerRandomOctaveRange,
+  };
+  for (let lane = 0; lane < 6; lane++) {
+    for (const [key, paramId] of Object.entries(randomTargets)) {
+      assertResolvedTargets(`synthEuclid${lane + 1}Random${key}`, [
+        { targetId: CORE_PRODUCT_RANDOM_SLOT_RANGE_TARGET_BASE + lane, paramId },
+      ]);
+    }
+  }
 }
 
 {

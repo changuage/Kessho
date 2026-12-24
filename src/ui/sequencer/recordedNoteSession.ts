@@ -665,7 +665,8 @@ export class RecordedNoteSession {
       revision: this.revision,
       durationBeats: this.durationBeats,
       grid: { steps: this.gridSteps },
-      notes: this.notes.map((note) => ({ ...note })),
+      // The clip validator already detaches every note before sorting.
+      notes: this.notes,
     });
   }
 }

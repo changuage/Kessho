@@ -92,7 +92,8 @@ void uploadEntry(
     uint32_t program,
     uint32_t hold,
     uint32_t morph,
-    uint32_t flags = 0u) {
+    uint32_t flags = 0u,
+    uint32_t destination = 0u) {
   KesshoProductEvent hold_event{};
   hold_event.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_JOURNEY_SCHEDULE_ENTRY_HOLD;
   hold_event.target_id = from | (to << 8u);
@@ -105,6 +106,8 @@ void uploadEntry(
   KesshoProductEvent morph_event{};
   morph_event.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_JOURNEY_SCHEDULE_ENTRY_MORPH;
   morph_event.index = index;
+  morph_event.target_id = destination;
+  morph_event.param_id = 1u | (1u << 1) | (4u << 3) | (3u << 7);
   morph_event.value = static_cast<float>(morph);
   enqueue(engine, morph_event);
 }
@@ -151,7 +154,7 @@ void uploadFiniteJourney(KesshoProductEngine* engine) {
   enqueue(engine, start);
 }
 
-void uploadContinuousJourney(KesshoProductEngine* engine) {
+void uploadContinuousJourney(KesshoProductEngine* engine, uint32_t destination = 0u) {
   KesshoProductEvent begin{};
   begin.event_kind = KESSHO_PRODUCT_EVENT_KIND_BEGIN_JOURNEY_SCHEDULE;
   begin.target_id = 0xf1234567u;
@@ -160,7 +163,7 @@ void uploadContinuousJourney(KesshoProductEngine* engine) {
   begin.value3 = 0.0f;
   begin.flags = 81u;
   enqueue(engine, begin);
-  uploadEntry(engine, 0u, 0u, 1u, 0u, 128u, 1000u);
+  uploadEntry(engine, 0u, 0u, 1u, 0u, 128u, 1000u, 0u, destination);
   uploadProgram(engine, 0u, 0.2f, 0.8f);
   KesshoProductEvent commit{};
   commit.event_kind = KESSHO_PRODUCT_EVENT_KIND_COMMIT_JOURNEY_SCHEDULE;
@@ -204,7 +207,7 @@ void requireJourneyUsesSampleFramePosition() {
   begin.value = 1.0f;
   begin.value2 = 1.0f;
   enqueue(engine, begin);
-  uploadEntry(engine, 0u, 0u, 1u, 0u, 128u, 1000u);
+  uploadEntry(engine, 0u, 0u, 1u, 0u, 128u, 1000u, 0u);
   uploadProgram(engine, 0u, 0.2f, 0.8f);
   KesshoProductEvent commit{};
   commit.event_kind = KESSHO_PRODUCT_EVENT_KIND_COMMIT_JOURNEY_SCHEDULE;
@@ -306,6 +309,74 @@ void requireJourneyMorphUsesSampleFrameProgress() {
       "Journey morph did not use sample-frame progress");
   requireNear(engine->sources[KESSHO_PRODUCT_SOURCE_PAD1 - 1u].level, 0.2768f,
       "Journey morph did not apply intermediate source level");
+  kessho_product_destroy(engine);
+}
+
+void requireJourneyHarmonyHandoff() {
+  auto* engine = createEngine();
+  auto& harmony = engine->harmony;
+  auto& journey = engine->journey_schedule_runtime;
+  harmony.root_midi = 60;
+  harmony.cof_enabled = true;
+  harmony.cof_home_root = 0;
+  harmony.cof_drift_rate = 2;
+  uploadContinuousJourney(engine, 10u); // A
+  KesshoProductEvent pad{};
+  pad.event_kind = KESSHO_PRODUCT_EVENT_KIND_HARMONY_LIVE_CHORD_GESTURE;
+  pad.param_id = 11;
+  pad.target_id = 32;
+  pad.value = 2;
+  pad.flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER | KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_LATCH;
+  enqueue(engine, pad);
+  render(engine);
+  require(harmony.live.part_mask == 32, "Brain unavailable during Journey dwell");
+  render(engine);
+  require(harmony.journey_moving && !harmony.live.part_mask, "Journey did not release Brain at transition");
+  enqueue(engine, pad);
+  render(engine);
+  require(!harmony.live.part_mask && harmony.cof_enabled, "stale live gesture or drift policy changed");
+
+  KesshoProductEvent pause{};
+  pause.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_JOURNEY_SCHEDULE_ENABLED;
+  pause.flags = KESSHO_PRODUCT_JOURNEY_PAUSE_CONTROL;
+  enqueue(engine, pause);
+  enqueue(engine, pad);
+  render(engine);
+  const float position = journey.scene_position;
+  const auto remaining = journey.phase_end_frame - journey.paused_frame;
+  require(position > 0 && position < 1 && journey.paused && !harmony.journey_moving, "pause lost held blend");
+  require(harmony.live.part_mask == 32, "Brain unavailable while paused");
+  const auto heldFrame = engine->transport.sample_frame;
+  for (int i = 0; i < 10; ++i) render(engine);
+  require(journey.scene_position == position && engine->transport.sample_frame > heldFrame, "pause stopped audio or moved Journey");
+
+  // Drive the real chord clock through two held phrase boundaries. The
+  // schedule must pick up that single fifth and preserve the blend weight.
+  const int held_root = static_cast<int>(harmony.root_midi) % 12;
+  const float drifted_root = static_cast<float>(60 + (held_root + 7) % 12);
+  harmony.chord_interval_seconds = harmony.phrase_length_seconds = 0.25f;
+  harmony.chord_sub_tick = 0;
+  harmony.next_harmony_frame = engine->transport.sample_frame;
+  render(engine);
+  require(harmony.cof_phrase_counter == 1 && harmony.cof_current_step == 0, "drift ran early");
+  harmony.next_harmony_frame = engine->transport.sample_frame;
+  render(engine);
+  requireNear(harmony.root_midi, drifted_root, "paused drift did not move one fifth");
+  require(journey.scene_position == position && harmony.live.part_mask == 32, "drift released the held blend or pad");
+  pause.value = 1;
+  enqueue(engine, pause);
+  render(engine);
+  require(!journey.paused && harmony.journey_moving && !harmony.live.part_mask, "resume did not transfer ownership");
+  requireNear(journey.scene_position, position, "resume reset the blend");
+  requireNear(harmony.root_midi, drifted_root, "resume jumped to old key");
+  require(journey.phase_end_frame - engine->transport.sample_frame == remaining - 128, "resume changed duration");
+  for (int i = 0; i < 8; ++i) render(engine);
+  require(!harmony.journey_moving && harmony.cof_enabled && harmony.cof_drift_rate == 4 &&
+      harmony.cof_drift_direction == 1 && harmony.cof_drift_range == 3, "arrival drift configuration lost");
+  requireNear(harmony.root_midi, 69, "Journey missed arrival key");
+  enqueue(engine, pad);
+  render(engine);
+  require(harmony.live.part_mask == 32, "arrival should accept a fresh pad");
   kessho_product_destroy(engine);
 }
 
@@ -417,6 +488,7 @@ int main() {
   requireSelfLoopSkipsMorph();
   requireFiniteJourneyCompletesWithoutStoppingAudio();
   requireJourneyMorphUsesSampleFrameProgress();
+  requireJourneyHarmonyHandoff();
   requireMalformedCommitIsAtomic();
   requireNonFiniteUploadValuesAreRejected();
   requireJourneyScheduleSuspendedHostFixture();

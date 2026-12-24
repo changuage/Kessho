@@ -1,3 +1,4 @@
+import { probabilityKey, trackStepPointer } from './stepGestures';
 import React from 'react';
 import type { TrigCondition } from '../../../audio/drumSeqTypes';
 
@@ -71,9 +72,8 @@ export const ProbabilityStepCell: React.FC<{
       aria-label={`Probability step ${step + 1}, ${pct}%`}
       disabled={!inRange}
       onPointerDown={(e) => {
+        if (!e.isPrimary || e.button !== 0) return;
         e.preventDefault();
-        const el = e.currentTarget;
-        el.setPointerCapture(e.pointerId);
         const startY = e.clientY;
         let dragged = false;
         const onMove = (ev: PointerEvent) => {
@@ -81,14 +81,11 @@ export const ProbabilityStepCell: React.FC<{
           dragged = true;
           onSet?.(step, probabilityFromDrag(value, startY - ev.clientY));
         };
-        const onUp = () => {
-          el.removeEventListener('pointermove', onMove);
-          el.removeEventListener('pointerup', onUp);
-          if (!dragged) onSelect?.(step);
-        };
-        el.addEventListener('pointermove', onMove);
-        el.addEventListener('pointerup', onUp);
+        trackStepPointer(e, onMove, released => {
+          if (released && !dragged) onSelect?.(step);
+        });
       }}
+      onKeyDown={event => probabilityKey(event, value, next => onSet?.(step, next))}
       onClick={(event) => {
         // Keyboard activation: step the value down 25%, wrapping back to 100%.
         if (event.detail !== 0) return;

@@ -1,6 +1,6 @@
 #include "../KesshoProductEngineInternal.h"
 
-  void KesshoProductEngine::clearStepOverride(LaneState& lane, uint32_t step) {
+  void KesshoProductEngine::clearStepOverride(LaneStepState& lane, uint32_t step) {
   if (step < 32u) {
     const uint32_t bit = 1u << step;
     lane.step_override_set_low &= ~bit;
@@ -30,8 +30,11 @@
       LaneState& lane,
       bool wait_for_join_boundary,
       bool preserve_pending_non_arp) {
+  lane.candidate_hit_count = 0u;
+  lane.last_candidate_grid_frame = 0u;
   lane.emitted_hit_count = 0u;
   lane.audible_hit_count = 0u;
+  lane.audible_trigger_step = 0u;
   lane.last_emitted_morph_valid = false;
   lane.last_emitted_morph = 0.0f;
   lane.last_emitted_distance_valid = false;
@@ -50,7 +53,13 @@
   lane.sequencer_join_pending = wait_for_join_boundary;
   lane.sequencer_variation_preactivated = false;
   lane.evolve_runtime.initialized = false;
-  lane.pending_unmute_quantization = 0u;
+  // Output gating is independent of cursor initialization and variation changes.
+  // On Stop the UI's requested unmute becomes the state for the next Start.
+  if (!transport.running && lane.pending_unmute_quantization != 0u) {
+    lane.pending_unmute_quantization = 0u;
+    lane.muted = false;
+  }
+  if (wait_for_join_boundary) lane.variation_runtime.next_boundary_frame = UINT64_MAX;
   lane.anchor_walker.cursor_degree = 0;
   lane.anchor_walker.cursor_midi = lane.anchor_walker.manual_anchor_midi;
   lane.anchor_walker.cursor_valid = false;
@@ -148,7 +157,7 @@
   return stepMaskHas(low, high, step) ? values[step] : fallback;
 }
 
-  void KesshoProductEngine::setStepOverride(LaneState& lane, uint32_t step, bool enabled) {
+  void KesshoProductEngine::setStepOverride(LaneStepState& lane, uint32_t step, bool enabled) {
   if (step < 32u) {
     const uint32_t bit = 1u << step;
     lane.step_override_set_low |= bit;
@@ -375,6 +384,30 @@ void KesshoProductEngine::setStepFieldOverride(LaneState& lane, uint32_t field, 
   }
 
   LaneState& lane = lanes[event.index];
+  if (event.flags == KESSHO_PRODUCT_STEP_PATTERN_MASK) {
+    // Restore the authored trigger pattern atomically without resetting the
+    // running lane, touching its overrides or dropping scheduled ratchets.
+    const auto valid_half = [](float x) {
+      return x >= 0.0f && x <= 65535.0f && std::floor(x) == x;
+    };
+    if (!valid_half(event.value) || !valid_half(event.value2) ||
+        !valid_half(event.value3) || !valid_half(event.value4)) {
+      telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+      return;
+    }
+    // The full 32-bit part identity travels in the integer parameter, never
+    // through a float. Reseed only if this scene actually replaces the part.
+    if (lanes == synth_lanes && lane.random.part_id != event.param_id) {
+      lane.random.part_id = event.param_id;
+      resetRandomSlotRuntime(event.index);
+      armRandomSlot(event.index);
+    }
+    lane.manual_step_mask_low = static_cast<uint32_t>(event.value) | (static_cast<uint32_t>(event.value2) << 16u);
+    lane.manual_step_mask_high = static_cast<uint32_t>(event.value3) | (static_cast<uint32_t>(event.value4) << 16u);
+    markSequencerUiStateChanged(event.target_id, event.index, KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_STEP);
+    telemetry.last_error_code = KESSHO_PRODUCT_OK;
+    return;
+  }
   const uint32_t field = event.flags & KESSHO_PRODUCT_STEP_FIELD_MASK;
   if ((event.flags & KESSHO_PRODUCT_STEP_TOGGLE_CLEAR_LANE) != 0u) {
     clearLaneStepOverrides(lane);

@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { productEngine } from '../audio/product/ProductEngineProxy';
 import type {
+  ProductSequencerStepPositionCallback,
   ProductSynthAnchorWalkerVisualStateCallback,
   ProductSynthOrbitVisualStateCallback,
 } from '../audio/product/ProductEngineTypes';
@@ -18,7 +19,7 @@ export function useRuntimeSequencerProjectionCallbacks() {
     productEngine.setDrumTriggerCallback(callback ? (voice, velocity) => callback(String(voice), velocity) : null);
   }, []);
 
-  const setSynthStepPositionCallback = useCallback((callback: ((steps: number[], hitCounts: number[], arpSteps?: number[]) => void) | null): void => {
+  const setSynthStepPositionCallback = useCallback((callback: ProductSequencerStepPositionCallback | null): void => {
     productEngine.setSynthStepPositionCallback(callback);
   }, []);
 

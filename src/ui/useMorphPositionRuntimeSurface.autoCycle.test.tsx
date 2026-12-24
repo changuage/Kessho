@@ -231,7 +231,7 @@ test('Product auto owner keeps lifecycle stable and refreshes metadata only afte
       setMorphCountdown,
       lerpPresets,
       resetCofDrift: () => undefined,
-      resetRuntimeWalkPositionsForModes: () => {
+      syncRuntimeWalkPositionsForModes: () => {
         walkResets += 1;
       },
       scheduleProductRuntimeParamUpdate: () => undefined,

@@ -3,20 +3,9 @@
  *
  * The Global page owns the complete SliderState, but Harmony commands keep a
  * bounded, isolated snapshot history so Undo never rewinds an unrelated page
- * control. Runtime gestures (held notes, previews, focus, and view selection)
+ * control. Runtime gestures (held notes, previews, and focus)
  * are deliberately represented as non-authored commands and are no-ops here.
  */
-
-export type HarmonyWorkspaceView = 'simple' | 'detail' | 'overview';
-
-export function harmonyWorkspaceSurfaceForView(view: HarmonyWorkspaceView) {
-  return {
-    simpleControls: view === 'simple',
-    manualVoicing: view === 'detail',
-    progressionEditor: view === 'overview',
-    performanceSurface: view === 'overview',
-  } as const;
-}
 
 export type HarmonyAuthoredSnapshot = Readonly<Record<string, unknown>>;
 
@@ -27,11 +16,11 @@ export type HarmonyAuthoredCommand =
   | { type: 'print'; before: HarmonyAuthoredSnapshot; after: HarmonyAuthoredSnapshot; label?: string }
   | { type: 'adopt'; before: HarmonyAuthoredSnapshot; after: HarmonyAuthoredSnapshot; label?: string }
   | { type: 'authored'; before: HarmonyAuthoredSnapshot; after: HarmonyAuthoredSnapshot; label: string }
-  | { type: 'held-notes' | 'preview' | 'focus' | 'view/select'; view?: HarmonyWorkspaceView };
+  | { type: 'held-notes' | 'preview' | 'focus' };
 
 export interface HarmonyHistoryEntry {
   id: number;
-  command: Exclude<HarmonyAuthoredCommand, { type: 'held-notes' | 'preview' | 'focus' | 'view/select' }>;
+  command: Exclude<HarmonyAuthoredCommand, { type: 'held-notes' | 'preview' | 'focus' }>;
   label: string;
 }
 
@@ -46,7 +35,6 @@ const TRANSIENT_COMMANDS = new Set<HarmonyAuthoredCommand['type']>([
   'held-notes',
   'preview',
   'focus',
-  'view/select',
 ]);
 
 function authoredCommand(command: HarmonyAuthoredCommand): command is HarmonyHistoryEntry['command'] {
@@ -129,18 +117,10 @@ export function harmonyHistoryCanRedo(state: HarmonyWorkspaceHistoryState): bool
   return state.future.length > 0;
 }
 
-export function harmonyWorkspaceActionsEnabled(morphReadOnly: boolean): boolean {
-  return !morphReadOnly;
-}
-
-export function harmonyWorkspaceActionsLocked(morphReadOnly: boolean, projectionMorphLocked: boolean): boolean {
-  return morphReadOnly || projectionMorphLocked;
-}
-
 /** Convenience helper for callers that already have a before/after snapshot. */
 export function recordHarmonyAuthoredCommand(
   state: HarmonyWorkspaceHistoryState,
-  type: Exclude<HarmonyAuthoredCommand['type'], 'held-notes' | 'preview' | 'focus' | 'view/select'>,
+  type: Exclude<HarmonyAuthoredCommand['type'], 'held-notes' | 'preview' | 'focus'>,
   before: HarmonyAuthoredSnapshot,
   after: HarmonyAuthoredSnapshot,
   label?: string,

@@ -45,9 +45,10 @@ function patchLane(
   key: string,
   enabled: boolean,
 ): Record<string, boolean>[] {
-  const laneCount = Math.max(4, Math.min(16, Math.max(states.length, laneIndex + 1)));
-  const next = Array.from({ length: laneCount }, (_, index) => ({ ...(states[index] ?? {}) }));
-  next[laneIndex] = { ...(next[laneIndex] ?? {}), [key]: enabled };
+  if (laneIndex < 0 || laneIndex >= 16 || states[laneIndex]?.[key] === enabled) return states;
+  const next = states.slice();
+  while (next.length <= laneIndex) next.push({});
+  next[laneIndex] = { ...next[laneIndex], [key]: enabled };
   return next;
 }
 

@@ -48,9 +48,6 @@
     { "name": "SetSynthArpStep", "id": 49 },
     { "name": "CommitSynthArpPattern", "id": 50 },
     { "name": "SetAutoStop", "id": 51 },
-    { "name": "SetScatterVoiceParam", "id": 52 },
-    { "name": "CommitScatterConfig", "id": 53 },
-    { "name": "SetScatterEnabled", "id": 54 },
     { "name": "BeginSceneProgram", "id": 55 },
     { "name": "SetSceneEntry", "id": 56 },
     { "name": "SetSceneCommandHeader", "id": 57 },
@@ -72,7 +69,14 @@
     { "name": "SetJourneyTransitionCommandValues", "id": 73 },
     { "name": "CommitJourneyTransitionProgram", "id": 74 },
     { "name": "CommitJourneySchedule", "id": 75 },
-    { "name": "SetJourneyScheduleEnabled", "id": 76 }
-    ,{ "name": "HarmonyLiveChordGesture", "id": 77 }
+    { "name": "SetJourneyScheduleEnabled", "id": 76 },
+    { "name": "HarmonyLiveChordGesture", "id": 77 },
+    { "name": "SetHarmonyTiming", "id": 78 },
+    { "name": "SwapSynthParts", "id": 79 },
+    { "name": "SetHarmonyKeyMotion", "id": 80 },
+    { "name": "SetDrumKitSteps", "id": 81 },
+    { "name": "SetGrooveProgram", "id": 82 },
+    { "name": "GrooveControl", "id": 83 },
+    { "name": "SetSceneProgression", "id": 84 }
   ]
 }

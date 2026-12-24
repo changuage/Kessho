@@ -1,19 +1,15 @@
 import type { CoreProductSnapshot } from './coreProductSnapshot';
+import type { ProductSequencerStepPositionCallback } from './product/ProductEngineTypes';
+import { SYNTH_EUCLIDEAN_LANE_COUNT } from './sequencerLaneCounts';
 import type { CoreProductAnchorWalkerVisualLaneState, CoreProductOrbitVisualLaneState, CoreProductTelemetrySnapshot } from './coreProductTelemetry';
-import type { SequencerStepToggleOverride } from './CoreProductHostSequencerAdapter';
 
 type SequencerVisualKind = 'synth' | 'drum';
-
-type SequencerVisualLane = {
-  enabled: boolean;
-};
 
 type PublishSequencerVisualsInput = {
   telemetry: CoreProductTelemetrySnapshot | null;
   snapshot: CoreProductSnapshot | null;
   state: Record<string, unknown> | null;
-  synthToggles: SequencerStepToggleOverride[][];
-  drumToggles: SequencerStepToggleOverride[][];
+  overrides?: Record<string, unknown>;
   synthVisibleLaneCount: number;
   drumVisibleLaneCount: number;
   sampleRate: number;
@@ -21,7 +17,7 @@ type PublishSequencerVisualsInput = {
     derivedVisualFallbackCount: number;
   };
   hasCallback?: (name: 'synthStepPosition' | 'drumStepPosition') => boolean;
-  publish: (name: 'synthStepPosition' | 'drumStepPosition', steps: number[], hitCounts: number[], arpSteps?: number[]) => void;
+  publish: (name: 'synthStepPosition' | 'drumStepPosition', ...values: Parameters<ProductSequencerStepPositionCallback>) => void;
 };
 
 type PublishSynthVisualStateInput<Name extends string, Lane> = {
@@ -40,40 +36,27 @@ function zeroLaneValues(laneCount: number): number[] {
   return values;
 }
 
-function booleanFromState(state: Record<string, unknown> | null, key: string, fallback: boolean): boolean { const value = state?.[key]; return typeof value === 'boolean' ? value : fallback; }
-
-function visualLaneFromState(
-  kind: SequencerVisualKind,
-  state: Record<string, unknown> | null,
-  laneIndex: number,
-  _toggles: SequencerStepToggleOverride[][],
-): SequencerVisualLane {
-  const laneNumber = laneIndex + 1;
-  const prefix = kind === 'synth' ? `synthEuclid${laneNumber}` : `drumEuclid${laneNumber}`;
-  const enabled = kind === 'synth'
-    ? booleanFromState(state, 'synthEuclideanMasterEnabled', false) && booleanFromState(state, `${prefix}Enabled`, laneNumber === 1)
-    : booleanFromState(state, 'drumEnabled', false) && booleanFromState(state, 'drumEuclidMasterEnabled', false) && booleanFromState(state, `${prefix}Enabled`, false);
-  return {
-    enabled,
-  };
+function visualFlag(input: PublishSequencerVisualsInput, key: string, fallback = false): boolean {
+  const value = input.overrides && Object.prototype.hasOwnProperty.call(input.overrides, key)
+    ? input.overrides[key] : input.state?.[key];
+  return typeof value === 'boolean' ? value : fallback;
 }
 
 function visualPositionsFor(
   kind: SequencerVisualKind,
   input: PublishSequencerVisualsInput,
-): { steps: number[]; hitCounts: number[] } {
+): { steps: number[]; hitCounts: number[]; candidateCounts?: number[] } {
   const bpm = input.snapshot?.transport.bpm ?? 120;
   const visibleLaneCount = kind === 'synth' ? input.synthVisibleLaneCount : input.drumVisibleLaneCount;
-  const toggles = kind === 'synth' ? input.synthToggles : input.drumToggles;
-  const lanes = new Array<SequencerVisualLane>(visibleLaneCount);
-  for (let laneIndex = 0; laneIndex < visibleLaneCount; laneIndex += 1) {
-    lanes[laneIndex] = visualLaneFromState(kind, input.state, laneIndex, toggles);
-  }
+  const synth = kind === 'synth';
+  const enabled = bpm > 0 && input.sampleRate > 0 && (synth
+    ? visualFlag(input, 'synthEuclideanMasterEnabled')
+    : visualFlag(input, 'drumEnabled') && visualFlag(input, 'drumEuclidMasterEnabled'));
   const steps = new Array<number>(visibleLaneCount);
   const hitCounts = new Array<number>(visibleLaneCount);
+  const candidateCounts = kind === 'synth' ? zeroLaneValues(visibleLaneCount) : undefined;
   for (let laneIndex = 0; laneIndex < visibleLaneCount; laneIndex += 1) {
-    const lane = lanes[laneIndex];
-    if (!lane || !lane.enabled || bpm <= 0 || input.sampleRate <= 0) {
+    if (!enabled || !visualFlag(input, `${kind}Euclid${laneIndex + 1}Enabled`, synth && laneIndex === 0)) {
       steps[laneIndex] = 0;
       hitCounts[laneIndex] = 0;
       continue;
@@ -87,6 +70,10 @@ function visualPositionsFor(
       input.diagnostics && (input.diagnostics.derivedVisualFallbackCount += 1);
       steps[laneIndex] = 0;
     }
+    const candidates = input.telemetry?.synthSequencerCandidateCounts?.[laneIndex];
+    if (candidateCounts && typeof candidates === 'number' && Number.isFinite(candidates)) {
+      candidateCounts[laneIndex] = Math.max(0, Math.floor(candidates));
+    }
     const nativeHitCount = kind === 'synth'
       ? input.telemetry?.synthSequencerHitCounts?.[laneIndex]
       : input.telemetry?.drumSequencerHitCounts?.[laneIndex];
@@ -97,7 +84,7 @@ function visualPositionsFor(
     input.diagnostics && (input.diagnostics.derivedVisualFallbackCount += 1);
     hitCounts[laneIndex] = 0;
   }
-  return { steps, hitCounts };
+  return { steps, hitCounts, candidateCounts };
 }
 
 export function publishCoreProductSequencerVisuals(input: PublishSequencerVisualsInput): void {
@@ -105,13 +92,18 @@ export function publishCoreProductSequencerVisuals(input: PublishSequencerVisual
   const publishDrum = input.hasCallback?.('drumStepPosition') ?? true;
   if (!publishSynth && !publishDrum) return;
   if (!input.telemetry?.transportRunning) {
-    if (publishSynth) input.publish('synthStepPosition', zeroLaneValues(input.synthVisibleLaneCount), zeroLaneValues(input.synthVisibleLaneCount), zeroLaneValues(input.synthVisibleLaneCount));
+    if (publishSynth) input.publish('synthStepPosition',
+      zeroLaneValues(input.synthVisibleLaneCount), zeroLaneValues(input.synthVisibleLaneCount),
+      zeroLaneValues(input.synthVisibleLaneCount), zeroLaneValues(input.synthVisibleLaneCount));
     if (publishDrum) input.publish('drumStepPosition', zeroLaneValues(input.drumVisibleLaneCount), zeroLaneValues(input.drumVisibleLaneCount));
     return;
   }
   if (publishSynth) {
     const synth = visualPositionsFor('synth', input);
-    input.publish('synthStepPosition', synth.steps, synth.hitCounts, input.telemetry?.synthArpCurrentSteps);
+    const packed = input.telemetry.synthVariationAttackSteps;
+    const attacks = packed == null ? undefined : synth.hitCounts.map((hits, lane) =>
+      hits > 0 && lane < SYNTH_EUCLIDEAN_LANE_COUNT ? (packed >>> (5 * lane)) & 31 : -1);
+    input.publish('synthStepPosition', synth.steps, synth.hitCounts, input.telemetry.synthArpCurrentSteps, synth.candidateCounts, attacks);
   }
   if (publishDrum) {
     const drum = visualPositionsFor('drum', input);
