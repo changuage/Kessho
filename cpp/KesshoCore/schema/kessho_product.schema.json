@@ -1,6 +1,11 @@
 {
   "name": "kessho-product",
-  "version": 34,
+  "version": 35,
+  "sequencerUiState": {
+    "laneBytes": 3300,
+    "laneChangeBytes": 12,
+    "stateBytes": 106020
+  },
   "sequencerVariation": {
     "version": 4,
     "drumProgramBytes": 2056,

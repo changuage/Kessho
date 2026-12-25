@@ -284,7 +284,7 @@ requireTokens('cpp/KesshoCore/src/product/fx/ProductGranularRuntime.cpp', [
   'updateGranularControlSmoothCoeff',
   'std::isfinite(target)',
   'granularSendGainForFrame',
-  'advanceGranularReturnGains',
+  'advanceGranularReturnGain',
 ]);
 
 requireTokens('cpp/KesshoCore/src/product/fx/ProductGranularPhraseRuntime.cpp', [
@@ -300,8 +300,8 @@ requireTokens('cpp/KesshoCore/src/product/fx/ProductGranular.cpp', [
   'updateGranularReverbCompressorCoeffs',
   'granular_reverb_comp_attack_coeff',
   'granular_reverb_comp_release_coeff',
-  'advanceGranularReturnGains(transport.sample_frame + i)',
-  'routeTerminalSample(routing.dynamics_routes[kDynamicsRouteGranular]',
+  'advanceGranularReturnGain()',
+  'fx_node_output_l[kFxNodeGranular][frame] = output_lpf_l[i] * granular_mix_gain',
 ]);
 
 requireTokens('cpp/KesshoCore/src/product/KesshoProductRender.cpp', [

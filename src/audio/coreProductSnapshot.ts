@@ -1,15 +1,14 @@
 import { encodeGroove, stepsInBar } from './groove';
 import { kitVoiceBytes } from '../ui/drums/drumKits';
-import { KESSHO_PRODUCT_DEFAULT_SOURCE_ATTACK_SECONDS, KESSHO_PRODUCT_DEFAULT_SOURCE_DECAY_SECONDS, KESSHO_PRODUCT_DEFAULT_SOURCE_HOLD_SECONDS, KESSHO_PRODUCT_DEFAULT_SOURCE_POST_LPF_HZ, KESSHO_PRODUCT_DEFAULT_SOURCE_POST_LPF_KEY_TRACKING, KESSHO_PRODUCT_DEFAULT_SOURCE_RELEASE_SECONDS, KESSHO_PRODUCT_DEFAULT_SOURCE_STEREO_WIDTH, KESSHO_PRODUCT_DEFAULT_SOURCE_SUSTAIN, KESSHO_PRODUCT_DRUM_VOICE_COUNT } from './generated/kesshoProductSchema';
 import { DEFAULT_REVERB_PRE_COMP, DEFAULT_STATE, type SliderState } from '../ui/state';
 import { CORE_PRODUCT_SOURCE_IDS } from './coreProductEvents';
 import { getCoreProductSoundscapeAssetDescriptorsForState, getPrimaryCoreProductSoundscapeAssetIdForState } from './coreProductAssets';
 import { DEFAULT_MASTER_VOLUME, ENGINE_TRIMS, MASTER_OUTPUT_TRIM } from './outputTrims';
 import { delayAFilterTypeId, delayBPatternId, delayBTapeSpacingId, delayBWarpId, dynamicsDriftModeId, dynamicsDriftQualityId, dynamicsErosionQualityId, dynamicsEndCompModeId, dynamicsSaturationModeId, dynamicsSaturationQualityId, granularAnchorPatternId, granularCloudStyleId, granularLegacyPitchModeId, granularPitchModeId, granularQualityId, granularShapeId, granularVoiceModeId, reverbModCharacterId, reverbQualityId, reverbSaturationModeId, reverbTypeId, sidechainKeyId } from './CoreProductModeIds';
-import { assignLeadAlgorithmOverrideFields, assignLeadEnvelopeOverrideFields, assignLeadPresetIds, emptyLeadOverrideIndices, emptyLeadOverrideValues, exactLeadPatchFromState, leadAlgorithmPresetAEnabledFromState, leadEnvelopeGateSecondsFromState, leadEnvelopeOverrideFromState } from './CoreProductLeadPatch';
-import { emptyPadOverrideIndices, emptyPadOverrideValues, exactPadPatchFromState, padEnvelopeFromState, padPresetAnchorId } from './CoreProductPadPatch';
-import { emptyDrumOverrideIndices, emptyDrumOverrideValues, exactDrumPatchFromState } from './CoreProductDrumPatch';
-import { defaultPresetId, drumVoiceMorphsFromState, drumVoicePresetIdsFromState, soundscapePresetIdFromState, sourcePresetId } from './CoreProductPresetIds';
+import { assignLeadAlgorithmOverrideFields, assignLeadEnvelopeOverrideFields, assignLeadPresetIds, exactLeadPatchFromState, leadAlgorithmPresetAEnabledFromState, leadEnvelopeGateSecondsFromState, leadEnvelopeOverrideFromState } from './CoreProductLeadPatch';
+import { exactPadPatchFromState, padEnvelopeFromState, padPresetAnchorId } from './CoreProductPadPatch';
+import { exactDrumPatchFromState } from './CoreProductDrumPatch';
+import { drumVoiceMorphsFromState, drumVoicePresetIdsFromState, soundscapePresetIdFromState, sourcePresetId } from './CoreProductPresetIds';
 import { getTransportMetrics } from './transport';
 import { computeGranularMacroModel, type GranularMacroModel } from './granularMacroCore';
 import { applyDistanceValue, getVoiceDistanceKey, type DistanceVoice } from './distanceMacro';
@@ -22,7 +21,7 @@ import { delayBTapeHeadLevelsFromState, delayBTapeHeadMaskFromState, delayBTapeH
 import { booleanFromState, clamp, numberFromState } from './coreProductSnapshotState';
 import { resolveReverbSnapshotParams, scaleIdFromState, shouldUseMobileReverbQualityOverride } from './coreProductReverbSnapshot';
 import { coreProductDrumLaneMacroDefaultsFromState, coreProductSynthLaneMacroDefaultsFromState } from './coreProductSequencerMacroDefaults';
-import { laneDefaults as coreProductLaneDefaults } from './coreProductSnapshotDefaults';
+import { laneDefaults as coreProductLaneDefaults, sourceDefaults } from './coreProductSnapshotDefaults';
 import { soundscapeSnapshotPayloadFromState, type SoundscapeSnapshotPayload } from './coreProductSoundscapesSnapshot';
 import { chordIntentFields, chordNoteFields, normalizeChord } from './harmony/chord';
 import { HARMONY_POOL_MAX_NOTES, HARMONY_SOURCE_IDS, HARMONY_STRENGTH_IDS, resolveProductHarmonyState } from './CoreProductHarmonyControl';
@@ -341,61 +340,6 @@ function synthEuclidMidiCenterFromState(state: Record<string, unknown> | undefin
   const min = numberFromState(state, `${prefix}NoteMin`, fallback.min);
   const max = numberFromState(state, `${prefix}NoteMax`, fallback.max);
   return clamp((min + max) * 0.5, 0, 127);
-}
-
-function sourceDefaults(sourceId: number): ProductSourceSnapshot {
-  return {
-    enabled: true,
-    sourceId,
-    presetId: defaultPresetId(sourceId),
-    sourcePresetAId: 0, sourcePresetBId: 0, leadEnvelopeOverrideEnabled: false, leadAlgorithmPresetAEnabled: false,
-    assetId: 0,
-    level: 0.75,
-    morph: 0,
-    distance: 0,
-    expression: 0.75,
-    dryGain: 1,
-    reverbSend: 0.12,
-    delayASend: 0,
-    delayBSend: 0,
-    granularSend: 0,
-    degradeSend: 0,
-    spectralFreezeSend: 0,
-    diffuseSend: 0,
-    postLpfHz: KESSHO_PRODUCT_DEFAULT_SOURCE_POST_LPF_HZ,
-    stereoWidth: KESSHO_PRODUCT_DEFAULT_SOURCE_STEREO_WIDTH,
-    postLpfKeyTracking: KESSHO_PRODUCT_DEFAULT_SOURCE_POST_LPF_KEY_TRACKING,
-    leadVibratoDepth: 0,
-    leadVibratoRate: 0,
-    leadGlide: 0,
-    attackSeconds: KESSHO_PRODUCT_DEFAULT_SOURCE_ATTACK_SECONDS,
-    decaySeconds: KESSHO_PRODUCT_DEFAULT_SOURCE_DECAY_SECONDS,
-    sustain: KESSHO_PRODUCT_DEFAULT_SOURCE_SUSTAIN,
-    holdSeconds: KESSHO_PRODUCT_DEFAULT_SOURCE_HOLD_SECONDS,
-    releaseSeconds: KESSHO_PRODUCT_DEFAULT_SOURCE_RELEASE_SECONDS,
-    sampleLibraryId: 1,
-    sampleRoleId: 0,
-    sampleArticulationId: 0,
-    sampleSelectionMode: 0,
-    sampleDynamicMode: 2,
-    sampleFixedDynamicId: 13,
-    sampleLoopEnabled: true,
-    sampleMaxVoices: 16,
-    sampleVariantMode: 0,
-    sampleReserved0: 0,
-    padOverrideCount: 0,
-    padOverrideIndices: emptyPadOverrideIndices(),
-    padOverrideValues: emptyPadOverrideValues(),
-    leadOverrideCount: 0,
-    leadOverrideIndices: emptyLeadOverrideIndices(),
-    leadOverrideValues: emptyLeadOverrideValues(),
-    drumOverrideCount: 0,
-    drumOverrideIndices: emptyDrumOverrideIndices(),
-    drumOverrideValues: emptyDrumOverrideValues(),
-    drumVoicePresetAIds: Array.from({ length: KESSHO_PRODUCT_DRUM_VOICE_COUNT }, () => 0),
-    drumVoicePresetBIds: Array.from({ length: KESSHO_PRODUCT_DRUM_VOICE_COUNT }, () => 0),
-    drumVoiceMorphs: Array.from({ length: KESSHO_PRODUCT_DRUM_VOICE_COUNT }, () => 0),
-  };
 }
 
 function assignPadPresetEndpoints(source: ProductSourceSnapshot, morph: number, keyA: unknown, keyB: unknown): void {

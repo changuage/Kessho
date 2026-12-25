@@ -7,7 +7,6 @@ int32_t kessho_product_debug_render_events(
   if (engine == nullptr) return KESSHO_PRODUCT_ERROR_INVALID_ENGINE;
   if (out_events == nullptr && max_event_count > 0u) return KESSHO_PRODUCT_ERROR_INVALID_EVENT;
   engine->advanceModulationRanges(frames);
-  engine->sortControlEvents();
   uint32_t control_index = 0;
   uint32_t copied_count = 0u;
   uint32_t generated_count = 0u;
@@ -16,8 +15,8 @@ int32_t kessho_product_debug_render_events(
     engine->beginFxConfigurationBatch();
     while (
         control_index < engine->control_event_count &&
-        engine->control_events[control_index].event.sample_offset == cursor) {
-      engine->applyControlEvent(engine->control_events[control_index].event);
+        engine->control_events[control_index].sample_offset == cursor) {
+      engine->applyControlEvent(engine->control_events[control_index]);
       ++control_index;
     }
     engine->endFxConfigurationBatch();
@@ -39,7 +38,7 @@ int32_t kessho_product_debug_render_events(
     if (harmony_granular_config_changed) engine->configureFxModules(kFxConfigurationGranular);
     uint32_t control_segment_end = frames;
     if (control_index < engine->control_event_count)
-      control_segment_end = std::min(control_segment_end, engine->control_events[control_index].event.sample_offset);
+      control_segment_end = std::min(control_segment_end, engine->control_events[control_index].sample_offset);
     const auto limit_segment = [&](uint64_t apply_frame) {
       if (apply_frame <= engine->transport.sample_frame) return;
       control_segment_end = std::min<uint32_t>(

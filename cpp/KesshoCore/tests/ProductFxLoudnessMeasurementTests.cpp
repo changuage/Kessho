@@ -306,8 +306,6 @@ void normalizeRouting(KesshoProductEngine& engine) {
   engine.routing.clearFxGraph();
   engine.routing.delay_a_to_delay_b_feedback = 0.0f;
   engine.routing.delay_b_to_delay_a_feedback = 0.0f;
-  engine.routing.reverb_to_degrade = 0.0f;
-  engine.routing.degrade_to_reverb = 0.0f;
   engine.routing.degrade_return_level = 1.0f;
   for (uint32_t route = 0u; route < kDynamicsRouteCount; ++route) {
     engine.routing.dynamics_routes[route] = kDynamicsBusSkip;

@@ -14,10 +14,6 @@ void KesshoProductEngine::endFxConfigurationBatch() {
   if (soundscapes_module_params_dirty) configureSoundscapesModuleFromSource();
 }
 
-void KesshoProductEngine::renderFx(float* out_l, float* out_r, uint32_t start, uint32_t frames) {
-  renderFxGraph(out_l, out_r, start, frames);
-}
-
 void KesshoProductEngine::configureFxModulesForRoute(uint8_t from, uint8_t to) {
   uint32_t group_mask = 0u;
   if (from == kFxNodeDelayA || to == kFxNodeDelayA) group_mask |= kFxConfigurationDelayA;

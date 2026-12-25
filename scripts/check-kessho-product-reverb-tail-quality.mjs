@@ -405,13 +405,19 @@ requireTokens('cpp/KesshoCore/src/product/fx/ProductReverb.cpp', [
   'reverb_wash_boost',
   'reverb_bloom_boost',
   'configureReverbModule()',
-  'spectral_freeze_enabled',
   'reverb_module->processPlanarStereo',
-  'routeTerminalSample(routing.dynamics_routes[kDynamicsRouteReverb], out_l, out_r, frame, left, right)',
+  'fx_node_output_l[kFxNodeReverb][frame] = module_l[i] * trim * mute_gain',
 ]);
 
 requireTokens('cpp/KesshoCore/src/product/fx/ProductSpectralFreeze.cpp', [
-  'spectral_freeze_reverb_crossfade',
+  'spectral_freeze_module->processPlanarStereo(',
+  'fx_node_output_l[kFxNodeFreeze][frame] = spectral_freeze_output_l[frame] * mute_gain',
+]);
+
+requireTokens('cpp/KesshoCore/src/product/fx/ProductFxGraph.cpp', [
+  'fx.spectral_freeze_enabled && fx.spectral_freeze_active',
+  'routing.fx_edge_mask[node] != 0u || graph_taps_enabled',
+  'routeFxGraphNode(*this, node, start, frames)',
 ]);
 
 requireTokens('cpp/KesshoCore/src/product/fx/ProductReverbPreconditioner.cpp', [

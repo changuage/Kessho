@@ -29,5 +29,6 @@ void KesshoProductEngine::stopSoundscapeTransportRuntime() {
   for (uint32_t slot = 0u; slot < kSoundscapeTextureSlotCount; ++slot) {
     std::fill(soundscape_texture_delay[slot], soundscape_texture_delay[slot] + kSoundscapeTextureHaasDelayMaxFrames, 0.0f);
     soundscape_texture_delay_index[slot] = 0u;
+    soundscape_texture_runtimes[slot].spatial_tail_frames = 0u;
   }
 }

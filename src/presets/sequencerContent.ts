@@ -12,7 +12,7 @@ import type {
 import type { PresetVersionMetadata } from './types';
 import type { PresetContentCandidate, PresetContentNodeType } from './contentNodes';
 import { PARAM_REGISTRY } from './ParamRegistry';
-import { migrateLegacyLaneStates, OVERRIDE_LANE_KINDS } from './legacyLaneModel';
+import { migrateLegacyLaneStates, OVERRIDE_LANE_KINDS } from './legacyLaneStates';
 import {
   normalizeSynthSequenceVariationBank,
   type SynthSequenceVariationBanks,

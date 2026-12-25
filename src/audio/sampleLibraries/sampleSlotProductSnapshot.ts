@@ -34,7 +34,6 @@ export type SampleSlotSnapshotFields = {
   sampleLoopEnabled: boolean;
   sampleMaxVoices: number;
   sampleVariantMode: number;
-  sampleReserved0: number;
 };
 
 function generatedIdForKey(map: Readonly<Record<string, number>>, key: string, fallback = 0): number {
@@ -56,6 +55,5 @@ export function sampleSlotSnapshotFields(slot: SampleSlotState): SampleSlotSnaps
     sampleLoopEnabled: slot.loopEnabled,
     sampleMaxVoices: Math.max(1, Math.min(64, Math.round(slot.maxVoices))),
     sampleVariantMode: SAMPLE_VARIANT_MODE_IDS[slot.variantMode],
-    sampleReserved0: 0,
   };
 }

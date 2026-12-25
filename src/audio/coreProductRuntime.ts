@@ -45,6 +45,7 @@ const CORE_PRODUCT_GRAPH_CAPTURE_ALLOWED =
 type RuntimeMessage =
   | { type: 'ready' }
   | { type: 'error'; message: string }
+  | { type: 'snapshot-rejected'; requestId: number | null; revision: number; message: string }
   | {
       type: 'snapshot-applied';
       requestId?: number;
@@ -228,6 +229,17 @@ export class CoreProductRuntime {
     }
   };
 
+  // The decoder AudioContext is deliberately suspended when the native
+  // AVAudioEngine owns rendering. It is not the native playback authority.
+  get renderRunning(): boolean {
+    return this.nativeRuntime?.renderRunning ?? this.context?.state === 'running';
+  }
+
+  // The existing native plugin exposes telemetry revision but not the full
+  // lane detail transfer. Do not promise a lane render receipt from that path.
+  get sequencerUiReceiptsAvailable(): boolean { return this.nativeRuntime === null; }
+
+
   get audioContext(): AudioContext | null {
     return this.context;
   }
@@ -249,6 +261,12 @@ export class CoreProductRuntime {
     } else {
       gain.setValueAtTime(value, now);
     }
+  }
+
+  private controlErrorCallback: ((error: Error) => void) | null = null;
+
+  setControlErrorCallback(callback: ((error: Error) => void) | null): void {
+    this.controlErrorCallback = callback;
   }
 
   get error(): string | null {
@@ -382,6 +400,7 @@ export class CoreProductRuntime {
           this.lastError = message.message;
           const runtimeError = new Error(message.message);
           this.rejectPendingSnapshotReceipts(runtimeError);
+          this.controlErrorCallback?.(runtimeError);
           for (const session of this.graphTapCaptureSessions.values()) {
             session.rejectFlush?.(runtimeError);
             session.resolveFlush = null;
@@ -393,6 +412,16 @@ export class CoreProductRuntime {
         }
         if (message.type === 'snapshot-applied') {
           this.handleSnapshotApplied(message);
+          return;
+        }
+        if (message.type === 'snapshot-rejected') {
+          this.lastError = message.message;
+          const pending = message.requestId === null ? undefined : this.pendingSnapshotReceipts.get(message.requestId);
+          if (pending) {
+            window.clearTimeout(pending.timeout);
+            this.pendingSnapshotReceipts.delete(pending.requestId);
+            pending.reject(new Error(message.message));
+          }
           return;
         }
         if (message.type === 'sequencer-variation-receipt') {

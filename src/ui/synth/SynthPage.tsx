@@ -1,3 +1,4 @@
+import type { EvolvedOverrideDelivery, EvolvedSequencerPatch, SequencerHomeCaptureRequest } from '../sequencer/evolvedLaneInbox';
 import { PerformanceSwitch, usePerformanceSession, useSynthChordTarget } from '../performanceSession';
 import { useFrameChordName } from '../harmony/useFrameChordName';
 import { placeChordFromPalette, removeChordFromPalette, saveChordToPalette } from '../../audio/harmony/chordPalette';
@@ -47,7 +48,7 @@ import { shouldShowTriggerSourceBadge, triggerSourceDisplayLabel } from '../sequ
 import AnchorWalkerSequencerBody from '../sequencer/AnchorWalkerSequencerBody';
 import OrbitSequencerBody from '../sequencer/OrbitSequencerBody';
 import SequencerVariationRail, { type SequencerVariationId } from '../sequencer/SequencerVariationRail';
-import { sequencerTriggerPatternSyncKey } from '../sequencer/sequencerTriggerPatternSyncKey';
+import { selectChangedSequencerLanes, sequencerTriggerPatternSyncKey } from '../sequencer/sequencerTriggerPatternSyncKey';
 import { useSequencerPlaybackPositions } from '../sequencer/useSequencerPlaybackPositions';
 import { useSynthPartSelection } from './useSynthPartSelection';
 import { useSynthLaneEdits } from './useSynthLaneEdits';
@@ -419,18 +420,11 @@ function walkerEnsembleConfig(
   }, slotIndex);
 }
 
-type EvolvedSequencerPatch = {
-  laneIndex: number;
-  version: number;
-  data: Partial<StepOverrides> & { pitchSettings?: (PitchSettings | null)[]; manualDiceHome?: boolean };
-  swing?: number;
-  subLaneStates?: Partial<Record<SubLaneKind, Partial<SubLaneState>>>;
-};
+
 
 const STEP_OVERRIDE_VALUE_KEYS = ['expression', 'morph', 'distance', 'probability', 'ratchet', 'trigCondition', 'pitch', 'nudge'] as const;
 const STEP_OVERRIDE_RANGE_KEYS = ['expressionRanges', 'morphRanges', 'distanceRanges'] as const;
 const STEP_OVERRIDE_DIRECTION_KEYS = ['expressionDirection', 'pitchDirection', 'morphDirection', 'distanceDirection', 'nudgeDirection'] as const;
-const SYNTH_DICE_SYNC_SUPPRESSION_MS = 4000;
 
 function sortedToggleEntries(value: Map<number, boolean> | null | undefined): [number, boolean][] {
   return Array.from(value?.entries() ?? []).sort(([left], [right]) => left - right);
@@ -455,7 +449,15 @@ function stepOverrideLaneSignature(overrides: StepOverrides, laneIndex: number):
     nudgeDirection: overrides.nudgeDirection[laneIndex] ?? null,
     morphDirection: overrides.morphDirection[laneIndex] ?? null,
     distanceDirection: overrides.distanceDirection[laneIndex] ?? null,
+    playArps: overrides.playArps?.[laneIndex] ?? null,
   });
+}
+
+function synthLaneStepSyncSignature(
+  overrides: StepOverrides, laneIndex: number, pitch: PitchSettings | undefined,
+  subLanes: Record<SubLaneKind, SubLaneState> | undefined, trigger: readonly boolean[] | undefined,
+): string {
+  return JSON.stringify([stepOverrideLaneSignature(overrides, laneIndex), pitch, subLanes, trigger]);
 }
 
 function applyEvolvedStepOverridePatch(
@@ -1532,7 +1534,7 @@ export interface SynthPageProps {
   /** Preset version counter for triggering UI reset on preset load */
   presetVersion?: number;
   /** Step overrides change callback (sends MIDI-converted pitch for engine) */
-  onStepOverridesChange?: (overrides: StepOverrides, subLaneStates?: Record<SubLaneKind, SubLaneState>[]) => void;
+  onStepOverridesChange?: (overrides: StepOverrides, subLaneStates?: Record<SubLaneKind, SubLaneState>[], laneIndices?: readonly number[]) => void;
   /** Raw step overrides change callback (unconverted pitch offsets for persistence/round-trip) */
   onRawStepOverridesChange?: (overrides: StepOverrides) => void;
   /** Initial step overrides to restore across tab switches */
@@ -1548,11 +1550,12 @@ export interface SynthPageProps {
   /** Reset evolve home */
   resetEvolveHome?: (laneIdx: number) => void;
   /** Capture current lane state as evolve home */
-  captureEvolveHome?: (laneIdx: number, pitchState?: SubLaneState | null) => void;
+  captureEvolveHome?: (laneIdx: number, pitchState?: SubLaneState | null, request?: SequencerHomeCaptureRequest) => void;
+  beginHomeCapture?: (laneIndex: number) => SequencerHomeCaptureRequest;
   /** Dice: regenerate lane with random values */
   diceLane?: (laneIdx: number, intensity: number) => void;
   /** Evolved step overrides pushed from audio engine (for visual sync) */
-  evolvedOverrides?: EvolvedSequencerPatch;
+  evolvedOverrides?: EvolvedOverrideDelivery;
   /** Called when per-lane clock divisions change */
   onClockDivsChange?: (divs: ClockDivision[]) => void;
   initialClockDivs?: ClockDivision[];
@@ -1652,7 +1655,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   const presetVersion = props.presetVersion;
   const [editingSection, setEditingSection] = useState<string | null>(null);
   const [diceIntensity, setDiceIntensity] = useState(0.5);
-  const pendingDiceSyncUntilRef = useRef<number[]>(Array.from({ length: LANE_CONFIGS.length }, () => 0));
   const pendingDiceExpectedSignatureRef = useRef<(string | null)[]>(Array.from({ length: LANE_CONFIGS.length }, () => null));
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [linkedTriggerStampReady, setLinkedTriggerStampReady] = useState(false);
@@ -3527,9 +3529,9 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     seq.swings,
   ]);
 
-  const pendingSequenceHomeCaptureRef = useRef<number | null>(null);
-  const pendingSequenceResetHomeRef = useRef<number | null>(null);
-  const sequenceLoadCallbackGuardUntilRef = useRef(0);
+  const pendingSequenceHomeCaptureRef = useRef(new Map<number, SequencerHomeCaptureRequest | undefined>());
+  const pendingSequenceResetHomeRef = useRef(new Set<number>());
+  const sequenceLoadCallbackGuardUntilRef = useRef<number[]>(Array.from({ length: LANE_CONFIGS.length }, () => 0));
   const sequenceSubLaneHomeRef = useRef<(Record<SubLaneKind, SubLaneState> | null)[]>(SYNTH_EUCLIDEAN_LANE_NUMBERS.map(() => null));
   const sequencePitchHomeRef = useRef<(SubLaneState | null)[]>(SYNTH_EUCLIDEAN_LANE_NUMBERS.map(() => null));
   const [sequenceHomeCaptureVersion, setSequenceHomeCaptureVersion] = useState(0);
@@ -3540,8 +3542,11 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       setEuclidPresetNameForLane(laneIdx, entry.name);
       return;
     }
-    pendingSequenceResetHomeRef.current = null;
-    sequenceLoadCallbackGuardUntilRef.current = performance.now() + 10000;
+    pendingSequenceResetHomeRef.current.delete(laneIdx);
+    // Product uses an actual lane capture receipt; reference-only playback
+    // does not expose that receipt and keeps its narrow legacy guard.
+    const request = props.beginHomeCapture?.(laneIdx);
+    sequenceLoadCallbackGuardUntilRef.current[laneIdx] = request ? 0 : performance.now() + 10000;
     setEuclidPresetNameForLane(laneIdx, entry.name);
     const stepOverrides = data[EUCLIDEAN_PATTERN_STEP_OVERRIDES_KEY] as SerializedStepOverrides | undefined;
     const sequenceState = data[EUCLIDEAN_PATTERN_SEQUENCE_STATE_KEY] as SerializedSequenceLanePresetState | undefined;
@@ -3557,9 +3562,9 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     seq.setLinked((current) => applySequencePresetLinked(current, sequenceState, laneIdx));
     seq.setEvolveConfigs((current) => applySequencePresetEvolveConfigs(current, sequenceState, laneIdx, 'synth'));
     seq.setPitchSettings((current) => applySequencePresetPitchSettings(current, sequenceState, laneIdx));
-    pendingSequenceHomeCaptureRef.current = laneIdx;
+    pendingSequenceHomeCaptureRef.current.set(laneIdx, request);
     setSequenceHomeCaptureVersion((version) => version + 1);
-  }, [recallVariation, seq, setEuclidPresetNameForLane]);
+  }, [props.beginHomeCapture, recallVariation, seq, setEuclidPresetNameForLane]);
 
   const renderSequencePresetControl = useCallback((laneIdx: number) => (
     <div className="seq-sequence-preset-control" onClick={(e) => e.stopPropagation()}>
@@ -3585,14 +3590,13 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   ), [euclidPresetNames, handleEuclidSequenceLoad, onStateChange, state, synthEuclideanPatternOptions]);
 
   const handleResetEvolveHome = useCallback((laneIdx: number) => {
-    sequenceLoadCallbackGuardUntilRef.current = 0;
-    pendingSequenceResetHomeRef.current = laneIdx;
+    sequenceLoadCallbackGuardUntilRef.current[laneIdx] = 0;
+    pendingSequenceResetHomeRef.current.add(laneIdx);
     resetEvolveHome?.(laneIdx);
   }, [resetEvolveHome]);
   const handleDiceLane = useCallback((laneIdx: number, intensity: number) => {
     const index = Math.max(0, Math.min(LANE_CONFIGS.length - 1, Math.trunc(laneIdx)));
-    sequenceLoadCallbackGuardUntilRef.current = 0;
-    pendingDiceSyncUntilRef.current[index] = Date.now() + SYNTH_DICE_SYNC_SUPPRESSION_MS;
+    sequenceLoadCallbackGuardUntilRef.current[laneIdx] = 0;
     pendingDiceExpectedSignatureRef.current[index] = null;
     diceLane?.(laneIdx, intensity);
   }, [diceLane]);
@@ -3689,89 +3693,80 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   ]);
 
   // Merge evolved overrides from audio engine into visualizer state
-  const evolvedVersionRef = useRef(-1);
   useEffect(() => {
-    if (!evolvedOverrides || evolvedOverrides.version === evolvedVersionRef.current) return;
-    evolvedVersionRef.current = evolvedOverrides.version;
-    if (performance.now() < sequenceLoadCallbackGuardUntilRef.current) return;
-    const { laneIndex, data, swing, subLaneStates } = evolvedOverrides;
-    const restoredPitchSettings = data.pitchSettings?.[laneIndex]
-      ? normalizeSequencerPitchSettings(data.pitchSettings[laneIndex], seq.pitchSettings[laneIndex]) as PitchSettings
-      : null;
-    const restoreSequenceHome = pendingSequenceResetHomeRef.current === laneIndex;
-    if (restoreSequenceHome) pendingSequenceResetHomeRef.current = null;
-    const sequenceHome = restoreSequenceHome ? sequenceSubLaneHomeRef.current[laneIndex] : null;
-    const pitchHomeState = sequenceHome?.pitch ?? (restoredPitchSettings ? sequencePitchHomeRef.current[laneIndex] : null);
-    const effectiveSubLaneStates = sequenceHome
-      ? Object.fromEntries(Object.entries(sequenceHome).map(([key, value]) => [
-          key,
-          { ...((subLaneStates as Partial<Record<SubLaneKind, Partial<SubLaneState>>> | undefined)?.[key as SubLaneKind] ?? {}), ...value },
-        ])) as Partial<Record<SubLaneKind, Partial<SubLaneState>>>
-      : pitchHomeState
-      ? { ...(subLaneStates ?? {}), pitch: { ...pitchHomeState, ...(subLaneStates?.pitch ?? {}) } }
-      : subLaneStates;
-    if (restoredPitchSettings) {
-      seq.setPitchSettings(prev => prev.map((settings, index) => (index === laneIndex ? restoredPitchSettings : settings)));
-    }
-    if (typeof swing === 'number' && Number.isFinite(swing)) {
-      seq.setSwings(prev => prev.map((value, index) => (index === laneIndex ? swing : value)));
-    }
-    if (effectiveSubLaneStates && typeof effectiveSubLaneStates === 'object') {
-      seq.setSubLaneStates(prev => prev.map((laneState, index) => (
-        index === laneIndex
-          ? {
-              ...laneState,
-              ...Object.fromEntries(Object.entries(effectiveSubLaneStates).map(([key, patch]) => [
-                key,
-                { ...laneState[key as SubLaneKind], ...(patch ?? {}) },
-              ])) as Record<SubLaneKind, SubLaneState>,
-            }
-          : laneState
-      )));
-    }
-    if (data.manualDiceHome === true) {
-      const expected = applyEvolvedStepOverridePatch(seq.stepOverrides, laneIndex, data);
-      pendingDiceExpectedSignatureRef.current[laneIndex] = stepOverrideLaneSignature(expected, laneIndex);
-      pendingDiceSyncUntilRef.current[laneIndex] = Date.now() + SYNTH_DICE_SYNC_SUPPRESSION_MS;
-    }
-    seq.setStepOverrides(prev => applyEvolvedStepOverridePatch(prev, laneIndex, data));
-    seq.setSubLaneStates(prev => prev.map((laneState, index) => {
-      if (index !== laneIndex) return laneState;
-      const nextLane = { ...laneState };
-      const lengthFields = {
-        expression: effectiveSubLaneStates?.expression?.steps ?? data.expression?.[laneIndex]?.length,
-        pitch: effectiveSubLaneStates?.pitch?.steps ?? data.pitch?.[laneIndex]?.length,
-        morph: effectiveSubLaneStates?.morph?.steps ?? data.morph?.[laneIndex]?.length,
-        distance: effectiveSubLaneStates?.distance?.steps ?? data.distance?.[laneIndex]?.length,
-      } as const;
-      const directionFields = {
-        expression: effectiveSubLaneStates?.expression?.direction ?? data.expressionDirection?.[laneIndex],
-        pitch: effectiveSubLaneStates?.pitch?.direction ?? data.pitchDirection?.[laneIndex],
-        morph: effectiveSubLaneStates?.morph?.direction ?? data.morphDirection?.[laneIndex],
-        distance: effectiveSubLaneStates?.distance?.direction ?? data.distanceDirection?.[laneIndex],
-      } as const;
-      for (const lane of ['expression', 'pitch', 'morph', 'distance'] as const) {
-        const steps = lengthFields[lane];
-        const direction = directionFields[lane];
-        if (steps == null && direction == null) continue;
-        nextLane[lane] = {
-          ...nextLane[lane],
-          ...(typeof steps === 'number' ? { steps } : {}),
-          ...(direction ? { direction } : {}),
-        };
+    for (const { laneIndex, data, swing, subLaneStates } of evolvedOverrides?.drain() ?? []) {
+      if (performance.now() < (sequenceLoadCallbackGuardUntilRef.current[laneIndex] ?? 0)) continue;
+      const restoredPitchSettings = data.pitchSettings?.[laneIndex]
+        ? normalizeSequencerPitchSettings(data.pitchSettings[laneIndex], seq.pitchSettings[laneIndex]) as PitchSettings
+        : null;
+      const restoreSequenceHome = pendingSequenceResetHomeRef.current.delete(laneIndex);
+      const sequenceHome = restoreSequenceHome ? sequenceSubLaneHomeRef.current[laneIndex] : null;
+      const pitchHomeState = sequenceHome?.pitch ?? (restoredPitchSettings ? sequencePitchHomeRef.current[laneIndex] : null);
+      const effectiveSubLaneStates = sequenceHome
+        ? Object.fromEntries(Object.entries(sequenceHome).map(([key, value]) => [
+            key,
+            { ...((subLaneStates as Partial<Record<SubLaneKind, Partial<SubLaneState>>> | undefined)?.[key as SubLaneKind] ?? {}), ...value },
+          ])) as Partial<Record<SubLaneKind, Partial<SubLaneState>>>
+        : pitchHomeState
+        ? { ...(subLaneStates ?? {}), pitch: { ...pitchHomeState, ...(subLaneStates?.pitch ?? {}) } }
+        : subLaneStates;
+      if (restoredPitchSettings) {
+        seq.setPitchSettings(prev => prev.map((settings, index) => (index === laneIndex ? restoredPitchSettings : settings)));
       }
-      return nextLane;
-    }));
+      if (typeof swing === 'number' && Number.isFinite(swing)) {
+        seq.setSwings(prev => prev.map((value, index) => (index === laneIndex ? swing : value)));
+      }
+      const patchSubLanes = (laneState: Record<SubLaneKind, SubLaneState>) => {
+        const nextLane = { ...laneState };
+        for (const [key, patch] of Object.entries(effectiveSubLaneStates ?? {})) {
+          const lane = key as SubLaneKind;
+          nextLane[lane] = { ...laneState[lane], ...patch };
+        }
+        const lengthFields = {
+          expression: effectiveSubLaneStates?.expression?.steps ?? data.expression?.[laneIndex]?.length,
+          pitch: effectiveSubLaneStates?.pitch?.steps ?? data.pitch?.[laneIndex]?.length,
+          morph: effectiveSubLaneStates?.morph?.steps ?? data.morph?.[laneIndex]?.length,
+          distance: effectiveSubLaneStates?.distance?.steps ?? data.distance?.[laneIndex]?.length,
+        } as const;
+        const directionFields = {
+          expression: effectiveSubLaneStates?.expression?.direction ?? data.expressionDirection?.[laneIndex],
+          pitch: effectiveSubLaneStates?.pitch?.direction ?? data.pitchDirection?.[laneIndex],
+          morph: effectiveSubLaneStates?.morph?.direction ?? data.morphDirection?.[laneIndex],
+          distance: effectiveSubLaneStates?.distance?.direction ?? data.distanceDirection?.[laneIndex],
+        } as const;
+        for (const lane of ['expression', 'pitch', 'morph', 'distance'] as const) {
+          const steps = lengthFields[lane];
+          const direction = directionFields[lane];
+          if (steps == null && direction == null) continue;
+          nextLane[lane] = {
+            ...nextLane[lane],
+            ...(typeof steps === 'number' ? { steps } : {}),
+            ...(direction ? { direction } : {}),
+          };
+        }
+        return nextLane;
+      };
+      if (data.manualDiceHome === true) {
+        const expected = applyEvolvedStepOverridePatch(seq.stepOverrides, laneIndex, data);
+        pendingDiceExpectedSignatureRef.current[laneIndex] = synthLaneStepSyncSignature(
+          expected, laneIndex, restoredPitchSettings ?? seq.pitchSettings[laneIndex],
+          patchSubLanes(seq.subLaneStates[laneIndex]!), seq.sequencerModels[laneIndex]?.trigger.pattern,
+        );
+      }
+      seq.setStepOverrides(prev => applyEvolvedStepOverridePatch(prev, laneIndex, data));
+      seq.setSubLaneStates(prev => prev.map((laneState, index) => index === laneIndex ? patchSubLanes(laneState) : laneState));
+    }
   }, [evolvedOverrides, seq]);
 
   // Sync step overrides to audio engine
   // Track both stepOverrides AND pitchSettings so conversion re-runs on either change
-  const stepOverridesSignature = JSON.stringify(seq.stepOverrides);
+  const stepOverridesSignature = useMemo(
+    () => JSON.stringify(serializeStepOverrides(seq.stepOverrides)) ?? '',
+    [seq.stepOverrides],
+  );
   const stepOverridesSignatureRef = useRef<string | null>(null);
   const pitchSettingsSignature = JSON.stringify(seq.pitchSettings);
-  const pitchSettingsSignatureRef = useRef<string | null>(null);
   const pitchSubLaneStatesSignature = JSON.stringify(seq.subLaneStates);
-  const pitchSubLaneStatesSignatureRef = useRef<string | null>(null);
   // Sequencer models are recreated for unrelated SliderState edits. Key the audio
   // payload only to the trigger data it actually consumes so transport timing
   // changes cannot clear and rebuild every step lane.
@@ -3779,43 +3774,18 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     () => sequencerTriggerPatternSyncKey(seq.sequencerModels),
     [seq.sequencerModels],
   );
-  const engineTriggerPatternSignatureRef = useRef<string | null>(null);
+  const engineLaneSignaturesRef = useRef<(string | null)[]>(Array.from({ length: LANE_CONFIGS.length }, () => null));
   useEffect(() => {
-    const overridesChanged = stepOverridesSignatureRef.current !== stepOverridesSignature;
-    const settingsChanged = pitchSettingsSignatureRef.current !== pitchSettingsSignature;
-    const subLaneStatesChanged = pitchSubLaneStatesSignatureRef.current !== pitchSubLaneStatesSignature;
-    const triggerPatternsChanged = engineTriggerPatternSignatureRef.current !== sequencerTriggerPatternSignature;
-    if (overridesChanged || settingsChanged || subLaneStatesChanged || triggerPatternsChanged) {
-      const now = Date.now();
-      let resolvedPendingDiceSync = false;
-      const blockedByPendingDice = pendingDiceSyncUntilRef.current.some((until, laneIndex) => {
-        if (until <= 0) return false;
-        const expected = pendingDiceExpectedSignatureRef.current[laneIndex];
-        if (expected && stepOverrideLaneSignature(seq.stepOverrides, laneIndex) === expected) {
-          pendingDiceSyncUntilRef.current[laneIndex] = 0;
-          pendingDiceExpectedSignatureRef.current[laneIndex] = null;
-          resolvedPendingDiceSync = true;
-          return false;
-        }
-        if (now >= until) {
-          pendingDiceSyncUntilRef.current[laneIndex] = 0;
-          pendingDiceExpectedSignatureRef.current[laneIndex] = null;
-          return false;
-        }
-        return true;
-      });
-      if (resolvedPendingDiceSync) {
-        stepOverridesSignatureRef.current = stepOverridesSignature;
-        pitchSettingsSignatureRef.current = pitchSettingsSignature;
-        pitchSubLaneStatesSignatureRef.current = pitchSubLaneStatesSignature;
-        engineTriggerPatternSignatureRef.current = sequencerTriggerPatternSignature;
-        return;
-      }
-      if (blockedByPendingDice) return;
+    if (stepOverridesSignatureRef.current !== stepOverridesSignature) {
       stepOverridesSignatureRef.current = stepOverridesSignature;
-      pitchSettingsSignatureRef.current = pitchSettingsSignature;
-      pitchSubLaneStatesSignatureRef.current = pitchSubLaneStatesSignature;
-      engineTriggerPatternSignatureRef.current = sequencerTriggerPatternSignature;
+      onRawStepOverridesChange?.(seq.stepOverrides);
+    }
+    const currentLaneSignatures = seq.sequencerModels.map((model, laneIndex) => synthLaneStepSyncSignature(
+      seq.stepOverrides, laneIndex, seq.pitchSettings[laneIndex], seq.subLaneStates[laneIndex], model.trigger.pattern,
+    ));
+    const laneInputsChanged = currentLaneSignatures.some((signature, laneIndex) => engineLaneSignaturesRef.current[laneIndex] !== signature);
+    const changedLanes = selectChangedSequencerLanes(currentLaneSignatures, engineLaneSignaturesRef.current, pendingDiceExpectedSignatureRef.current);
+    if (laneInputsChanged) {
       // Convert pitch offsets to absolute MIDI notes before sending to engine
       // (engine doesn't know pitch mode/root/scale — we convert here)
       const convertedPitch = seq.stepOverrides.pitch.map((offsets, laneIdx) => {
@@ -3834,10 +3804,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       });
       const engineSubLaneStates = seq.subLaneStates;
       const pitchDirection = seq.stepOverrides.pitchDirection;
-      // Persist raw (unconverted) overrides for round-trip safety
-      if (overridesChanged) {
-        onRawStepOverridesChange?.(seq.stepOverrides);
-      }
       const expressionRanges = seq.subLaneStates.map((laneState) => {
         const lane = laneState.expression;
         return lane.enabled && lane.valueMode === 'range'
@@ -3868,6 +3834,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       onStepOverridesChange?.(
         stepOverridesForEngineSubLaneState(engineOverrides, engineSubLaneStates),
         engineSubLaneStates,
+        changedLanes,
       );
     }
   // The live-tone tick only refreshes the visual preview; reposting here would
@@ -3921,10 +3888,11 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   }, [seq.linked, onLinkedChange]);
 
   useEffect(() => {
-    const laneIndex = pendingSequenceHomeCaptureRef.current;
-    if (laneIndex == null) return;
-    pendingSequenceHomeCaptureRef.current = null;
-    captureEvolveHome?.(laneIndex, sequencePitchHomeRef.current[laneIndex] ?? null);
+    for (const [laneIndex, request] of pendingSequenceHomeCaptureRef.current) {
+      if (captureEvolveHome) captureEvolveHome(laneIndex, sequencePitchHomeRef.current[laneIndex] ?? null, request);
+      else request?.cancel();
+    }
+    pendingSequenceHomeCaptureRef.current.clear();
   }, [sequenceHomeCaptureVersion, captureEvolveHome]);
 
   const activeSeq = seq.activeSeq;

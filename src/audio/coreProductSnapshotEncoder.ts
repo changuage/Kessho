@@ -164,7 +164,7 @@ export function encodeCoreProductSnapshot(snapshot: CoreProductSnapshot): ArrayB
     u32(bool(source.sampleLoopEnabled));
     u32(source.sampleMaxVoices);
     u32(source.sampleVariantMode);
-    u32(source.sampleReserved0);
+    u32(source.sampleDynamicsBus);
   }
 
   const writeSequencer = (lanes: ProductLaneSnapshot[]) => {

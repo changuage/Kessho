@@ -5,7 +5,7 @@ import { PARAM_REGISTRY, type ParamLevel } from './ParamRegistry';
 export type { ParamLevel } from './ParamRegistry';
 import type { PresetEntry } from './types';
 import type { SliderState } from '../ui/state';
-import { presetValuesEqual } from './presetUtils';
+import { presetValuesEqual } from './contentCanonicalization';
 import { normalizeDynamicsErosionAliases, normalizeDynamicsQualityFields } from '../audio/dynamicsModel';
 import { canonicalizePresetScope } from './presetScopeAliases';
 

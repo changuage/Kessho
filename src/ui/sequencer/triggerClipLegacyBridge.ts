@@ -1,6 +1,11 @@
+import type { SliderState } from '../state';
+import type { StepOverrides } from './useEuclideanSequencer';
+import { resolveDrumEuclidPatternParams } from '../../audio/drumSequencer';
 import type { TriggerClip } from './triggerClip';
 import {
   resolveTriggerClip,
+  deserializeTriggerClip,
+  serializeTriggerClip,
   setTriggerClipStep,
 } from './triggerClip';
 import { createEuclideanTriggerClip } from './euclideanTriggerGenerator';
@@ -65,3 +70,48 @@ export function legacyEuclideanParamsToTriggerClip(args: {
   }
   return clip;
 }
+
+export function cloneTriggerClip(clip: TriggerClip | null | undefined): TriggerClip | null {
+  return deserializeTriggerClip(serializeTriggerClip(clip ?? null));
+}
+
+function legacyTriggerClipForLane(
+  sliderState: SliderState,
+  prefix: string,
+  laneIdx: number,
+  toggleMap?: Map<number, boolean>,
+): TriggerClip {
+  const laneNum = laneIdx + 1;
+  const preset = sliderState[`${prefix}Euclid${laneNum}Preset` as keyof SliderState] as string;
+  const steps = sliderState[`${prefix}Euclid${laneNum}Steps` as keyof SliderState] as number;
+  const hits = sliderState[`${prefix}Euclid${laneNum}Hits` as keyof SliderState] as number;
+  const rotation = sliderState[`${prefix}Euclid${laneNum}Rotation` as keyof SliderState] as number;
+  const resolved = resolveDrumEuclidPatternParams(preset, steps, hits, rotation);
+  return legacyEuclideanParamsToTriggerClip({
+    preset,
+    steps: resolved.steps,
+    hits: resolved.hits,
+    rotation: resolved.rotation,
+    triggerToggles: toggleMap,
+  });
+}
+
+export function triggerClipForLane(
+  sliderState: SliderState,
+  prefix: string,
+  laneIdx: number,
+  overrides: StepOverrides,
+): TriggerClip {
+  return cloneTriggerClip(overrides.triggerClips?.[laneIdx])
+    ?? legacyTriggerClipForLane(sliderState, prefix, laneIdx, overrides.triggerToggles?.[laneIdx]);
+}
+
+export function triggerPatternForLane(
+  sliderState: SliderState,
+  prefix: string,
+  laneIdx: number,
+  overrides: StepOverrides,
+): boolean[] {
+  return resolveTriggerClip(triggerClipForLane(sliderState, prefix, laneIdx, overrides));
+}
+

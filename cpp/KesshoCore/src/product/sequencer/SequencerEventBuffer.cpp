@@ -384,6 +384,20 @@ void KesshoProductEngine::setStepFieldOverride(LaneState& lane, uint32_t field, 
   }
 
   LaneState& lane = lanes[event.index];
+  if (event.flags == KESSHO_PRODUCT_STEP_HOME_CAPTURE_STATE) {
+    // The host captured its authored home before posting this marker after
+    // the actual lane writes. The marker must never modify a musical step.
+    if (event.param_id == 0u) {
+      telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+      return;
+    }
+    auto* changes = event.target_id == KESSHO_PRODUCT_SEQUENCER_SYNTH ?
+        sequencer_ui_synth_changes : sequencer_ui_drum_changes;
+    changes[event.index].home_capture_token = event.param_id;
+    markSequencerUiStateChanged(event.target_id, event.index, KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_HOME_CAPTURE);
+    telemetry.last_error_code = KESSHO_PRODUCT_OK;
+    return;
+  }
   if (event.flags == KESSHO_PRODUCT_STEP_PATTERN_MASK) {
     // Restore the authored trigger pattern atomically without resetting the
     // running lane, touching its overrides or dropping scheduled ratchets.

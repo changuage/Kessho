@@ -33,7 +33,13 @@ int main() {
       "synth variation attack step telemetry offset changed");
   static_assert(sizeof(KesshoProductTelemetry) == 14976, "product telemetry ABI size changed");
   static_assert(sizeof(KesshoProductSequencerLaneUiState) == 3300, "sequencer UI lane state ABI size changed");
-  static_assert(sizeof(KesshoProductSequencerUiState) == 105636, "sequencer UI state ABI size changed");
+  static_assert(sizeof(KesshoProductSequencerUiState) == 106020, "sequencer UI state ABI size changed");
+  static_assert(sizeof(KesshoProductSequencerLaneUiChange) == 12, "sequencer UI change size changed");
+  static_assert(offsetof(KesshoProductSequencerUiState, synth_lane_changes) == 105636, "synth lane changes offset changed");
+  static_assert(offsetof(KesshoProductSequencerUiState, drum_lane_changes) == 105828, "drum lane changes offset changed");
+  static_assert(offsetof(KesshoProductSequencerLaneUiState, expression_overrides) == 1464, "sequencer expression offset changed");
+  static_assert(offsetof(KesshoProductSequencerLaneUiState, note_range_min) == 3288, "sequencer note range min offset changed");
+  static_assert(offsetof(KesshoProductSequencerLaneUiState, note_range_max) == 3292, "sequencer note range max offset changed");
 
   require(offsetof(KesshoProductSnapshotV2, schema_hash) == 4, "snapshot schema hash offset changed");
   require(offsetof(KesshoProductSnapshotV2, sources) == 14548, "snapshot sources offset changed");
@@ -82,6 +88,64 @@ int main() {
       kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot) + 4u) ==
           KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT,
       "oversized snapshot ABI payload was accepted");
+  // Multiple actual Dice commands between two UI reads must survive as
+  // independent receipts, including a later mutation of only one lane.
+  KesshoProductEvent dice[4]{};
+  for (uint32_t i = 0; i < 4; ++i) {
+    dice[i].event_kind = KESSHO_PRODUCT_EVENT_KIND_DICE_SEQUENCER_LANE;
+    dice[i].target_id = i < 2 ? KESSHO_PRODUCT_SEQUENCER_SYNTH : KESSHO_PRODUCT_SEQUENCER_DRUM;
+    dice[i].index = i % 2;
+    dice[i].value = 1.0f;
+    dice[i].value2 = static_cast<float>(1234u + i);
+  }
+  require(kessho_product_enqueue_events(engine, dice, 4) == KESSHO_PRODUCT_OK, "multi-lane dice enqueue failed");
+  float left[128]{}, right[128]{};
+  kessho_product_render(engine, left, right, 128);
+  KesshoProductSequencerUiState ui{};
+  require(kessho_product_copy_sequencer_ui_state(engine, &ui) == KESSHO_PRODUCT_OK, "multi-lane UI copy failed");
+  require(ui.synth_lane_changes[0].revision != 0 &&
+      ui.synth_lane_changes[0].revision < ui.synth_lane_changes[1].revision &&
+      ui.synth_lane_changes[1].revision < ui.drum_lane_changes[0].revision &&
+      ui.drum_lane_changes[0].revision < ui.drum_lane_changes[1].revision &&
+      ui.drum_lane_changes[1].revision == ui.revision, "actual lane receipts lost or out of order");
+  for (uint32_t i = 0; i < 2; ++i) {
+    require(ui.synth_lane_changes[i].change_kind == KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_DICE &&
+        ui.drum_lane_changes[i].change_kind == KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_DICE,
+        "actual lane change kind incorrect");
+  }
+  // Marker is ordered after the authored edit, never a step mutation; a
+  // subsequent independent mutation and later snapshot cannot erase its receipt.
+  const auto original_lane = ui.synth_lanes[0];
+  KesshoProductEvent capture{};
+  capture.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_SEQUENCER_STEP;
+  capture.target_id = KESSHO_PRODUCT_SEQUENCER_SYNTH;
+  capture.index = 0;
+  capture.flags = KESSHO_PRODUCT_STEP_HOME_CAPTURE_STATE;
+  capture.param_id = 0;
+  require(kessho_product_enqueue_event(engine, &capture) == KESSHO_PRODUCT_ERROR_INVALID_EVENT, "zero home receipt token was accepted");
+  capture.param_id = 0xfeeddccbu;
+  require(kessho_product_enqueue_event(engine, &capture) == KESSHO_PRODUCT_OK, "home receipt token enqueue failed");
+  kessho_product_render(engine, left, right, 128);
+  require(kessho_product_copy_sequencer_ui_state(engine, &ui) == KESSHO_PRODUCT_OK &&
+      ui.synth_lane_changes[0].home_capture_token == capture.param_id &&
+      ui.synth_lane_changes[0].change_kind == KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_HOME_CAPTURE &&
+      ui.synth_lanes[0].step_override_set_low == original_lane.step_override_set_low &&
+      ui.synth_lanes[0].step_override_value_low == original_lane.step_override_value_low,
+      "home receipt changed musical step data or lost its integer token");
+  const uint32_t previous_revision = ui.revision;
+  const uint32_t previous_drum_revision = ui.drum_lane_changes[1].revision;
+  require(kessho_product_enqueue_event(engine, &dice[0]) == KESSHO_PRODUCT_OK, "repeated dice enqueue failed");
+  kessho_product_render(engine, left, right, 128);
+  require(kessho_product_copy_sequencer_ui_state(engine, &ui) == KESSHO_PRODUCT_OK &&
+      ui.synth_lane_changes[0].revision > previous_revision && ui.drum_lane_changes[1].revision == previous_drum_revision && ui.synth_lane_changes[0].home_capture_token == capture.param_id,
+      "second lane mutation overwrote independent receipt");
+  kessho_product_reset(engine);
+  require(kessho_product_copy_sequencer_ui_state(engine, &ui) == KESSHO_PRODUCT_OK, "reset UI copy failed");
+  for (uint32_t i = 0; i < KESSHO_PRODUCT_SEQUENCER_UI_STATE_LANES; ++i) {
+    require(ui.synth_lane_changes[i].revision == 0 && ui.drum_lane_changes[i].revision == 0,
+        "reset leaked stale lane receipt");
+  }
+  require(ui.synth_lane_changes[0].home_capture_token == capture.param_id, "reset erased an accepted home receipt");
   kessho_product_destroy(engine);
   require(offsetof(KesshoProductTelemetry, rng_seed) == 928, "telemetry rng seed offset changed");
   require(offsetof(KesshoProductTelemetry, master_input_peak) == 968, "telemetry master input peak offset changed");

@@ -1,4 +1,5 @@
 #include "KesshoModule.h"
+#include "KesshoDelayBuffers.h"
 
 #include <algorithm>
 #include <array>
@@ -233,64 +234,8 @@ struct Biquad {
   float y2 = 0.0f;
 };
 
-struct DelayLine {
-  bool prepare(double sample_rate, float max_seconds) {
-    const size_t samples = static_cast<size_t>(std::ceil(sample_rate * max_seconds)) + 4;
-    buffer.assign(std::max<size_t>(samples, 8), 0.0f);
-    write_index = 0;
-    return !buffer.empty();
-  }
-
-  void reset() {
-    std::fill(buffer.begin(), buffer.end(), 0.0f);
-    write_index = 0;
-  }
-
-  float read(float delay_samples) const {
-    if (buffer.empty()) return 0.0f;
-    const float bounded = clamp(delay_samples, 1.0f, static_cast<float>(buffer.size() - 3));
-    float read_pos = static_cast<float>(write_index) - bounded;
-    while (read_pos < 0.0f) {
-      read_pos += static_cast<float>(buffer.size());
-    }
-    const int i0 = static_cast<int>(read_pos) % static_cast<int>(buffer.size());
-    const int i1 = (i0 + 1) % static_cast<int>(buffer.size());
-    const float frac = read_pos - std::floor(read_pos);
-    return buffer[static_cast<size_t>(i0)] * (1.0f - frac) + buffer[static_cast<size_t>(i1)] * frac;
-  }
-
-  void write(float sample) {
-    if (buffer.empty()) return;
-    buffer[write_index] = sample;
-    write_index = (write_index + 1) % buffer.size();
-  }
-
-  std::vector<float> buffer;
-  size_t write_index = 0;
-};
-
-struct BlockDelay {
-  void prepare(int frames) {
-    buffer.assign(static_cast<size_t>(std::max(1, frames)), 0.0f);
-    write_index = 0;
-  }
-
-  void reset() {
-    std::fill(buffer.begin(), buffer.end(), 0.0f);
-    write_index = 0;
-  }
-
-  float process(float input) {
-    if (buffer.empty()) return input;
-    const float output = buffer[write_index];
-    buffer[write_index] = input;
-    write_index = (write_index + 1) % buffer.size();
-    return output;
-  }
-
-  std::vector<float> buffer;
-  size_t write_index = 0;
-};
+using detail::DelayLine;
+using detail::BlockDelay;
 
 struct DelayBState {
   bool enabled = false;
@@ -328,10 +273,10 @@ public:
         static_cast<int>(std::lround(sample_rate_ * kWebAudioCompressorLookaheadSeconds)));
     output_latency_l_.prepare(output_latency_frames);
     output_latency_r_.prepare(output_latency_frames);
+    if (!input_history_l_.prepare(sample_rate_, 5.0f) ||
+        !input_history_r_.prepare(sample_rate_, 5.0f)) return false;
     for (int i = 0; i < kTapCount; ++i) {
-      if (!tap_l_[static_cast<size_t>(i)].prepare(sample_rate_, 5.0f) ||
-          !tap_r_[static_cast<size_t>(i)].prepare(sample_rate_, 5.0f) ||
-          !offset_l_[static_cast<size_t>(i)].prepare(sample_rate_, 0.25f) ||
+      if (!offset_l_[static_cast<size_t>(i)].prepare(sample_rate_, 0.25f) ||
           !offset_r_[static_cast<size_t>(i)].prepare(sample_rate_, 0.25f)) {
         return false;
       }
@@ -342,9 +287,9 @@ public:
   }
 
   void reset() override {
+    input_history_l_.reset();
+    input_history_r_.reset();
     for (int i = 0; i < kTapCount; ++i) {
-      tap_l_[static_cast<size_t>(i)].reset();
-      tap_r_[static_cast<size_t>(i)].reset();
       offset_l_[static_cast<size_t>(i)].reset();
       offset_r_[static_cast<size_t>(i)].reset();
       warp_l_[static_cast<size_t>(i)].reset();
@@ -673,17 +618,16 @@ private:
     for (int i = 0; i < kTapCount; ++i) {
       const size_t index = static_cast<size_t>(i);
       const float gain = tap_gain_[index];
-      const float vibrato = std::sin(vibrato_phase_[index]) * vibrato_depth_seconds_[index];
+      const float vibrato = vibrato_depth_seconds_[index] == 0.0f
+          ? 0.0f : std::sin(vibrato_phase_[index]) * vibrato_depth_seconds_[index];
       vibrato_phase_[index] += vibrato_phase_increment_[index];
       if (vibrato_phase_[index] >= 2.0f * kPi) vibrato_phase_[index] -= 2.0f * kPi;
 
       current_tap_time_samples_[index] +=
           (tap_time_samples_[index] - current_tap_time_samples_[index]) * delay_time_slew_;
       const float delay_samples = std::max(1.0f, current_tap_time_samples_[index] + vibrato * sample_rate_);
-      const float delayed_l = tap_l_[index].read(delay_samples) * gain;
-      const float delayed_r = tap_r_[index].read(delay_samples) * gain;
-      tap_l_[index].write(input_feed_l);
-      tap_r_[index].write(input_feed_r);
+      const float delayed_l = input_history_l_.read(delay_samples) * gain;
+      const float delayed_r = input_history_r_.read(delay_samples) * gain;
 
       const float wet = warp_wet_[index];
       const float dry = 1.0f - wet;
@@ -699,6 +643,10 @@ private:
       sum_r += warped_l * tap_right_from_left_[index] + warped_r * tap_right_from_right_[index];
     }
 
+    // All eight taps read the same stereo history before the single write.
+    // Warping, offsets, filtering and feedback remain independent as before.
+    input_history_l_.write(input_feed_l);
+    input_history_r_.write(input_feed_r);
     feedback_l_ = low_cut_l_.process(high_cut_l_.process(sum_l)) * normalized_feedback_;
     feedback_r_ = low_cut_r_.process(high_cut_r_.process(sum_r)) * normalized_feedback_;
 
@@ -722,8 +670,8 @@ private:
   int max_block_size_ = 128;
   std::array<float, kParamCount> params_{};
   DelayBState state_{};
-  std::array<DelayLine, kTapCount> tap_l_{};
-  std::array<DelayLine, kTapCount> tap_r_{};
+  DelayLine input_history_l_{};
+  DelayLine input_history_r_{};
   std::array<DelayLine, kTapCount> offset_l_{};
   std::array<DelayLine, kTapCount> offset_r_{};
   std::array<Biquad, kTapCount> warp_l_{};

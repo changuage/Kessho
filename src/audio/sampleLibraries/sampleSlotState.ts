@@ -202,3 +202,20 @@ export function createLegacyPianoSample1State(
     maxVoices: 16,
   }), { ...record });
 }
+
+/** Old snapshots drove both sample slots from Piano. Normalize that authored
+ * route before defaults fill in independent slots, and remove the old owner.
+ * Old files could already contain unused default-zero Sample 1/2 controls.
+ */
+export function migrateLegacySampleDynamicsRoutes(state: Record<string, unknown>): void {
+  if (!Object.prototype.hasOwnProperty.call(state, 'dynamicsPianoBus')) return;
+  const legacy = state.dynamicsPianoBus;
+  const bothDefault = (state.dynamicsSample1Bus === undefined || state.dynamicsSample1Bus === 0)
+    && (state.dynamicsSample2Bus === undefined || state.dynamicsSample2Bus === 0);
+  for (const key of ['dynamicsSample1Bus', 'dynamicsSample2Bus']) {
+    if (!Object.prototype.hasOwnProperty.call(state, key) || bothDefault) {
+      state[key] = legacy && typeof legacy === 'object' ? structuredClone(legacy) : legacy;
+    }
+  }
+  delete state.dynamicsPianoBus;
+}

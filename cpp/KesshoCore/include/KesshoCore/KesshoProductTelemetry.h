@@ -36,6 +36,7 @@ typedef struct KesshoProductCapabilityReport {
 #define KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_RESET_HOME 4u
 #define KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_EVOLUTION 5u
 #define KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_PERFORMANCE 6u
+#define KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_HOME_CAPTURE 7u
 
 #define KESSHO_PRODUCT_EARTH_TEXTURE_ACTIVE 1u
 #define KESSHO_PRODUCT_EARTH_TEXTURE_PARITY_FIXTURE 2u
@@ -109,6 +110,12 @@ typedef struct KesshoProductSequencerLaneUiState {
   uint32_t step_value_config_follow_trigger_hits_mask;
 } KesshoProductSequencerLaneUiState;
 
+typedef struct KesshoProductSequencerLaneUiChange {
+  uint32_t revision;
+  uint32_t change_kind;
+  uint32_t home_capture_token;
+} KesshoProductSequencerLaneUiChange;
+
 typedef struct KesshoProductSequencerUiState {
   uint32_t schema_hash;
   uint32_t revision;
@@ -121,6 +128,8 @@ typedef struct KesshoProductSequencerUiState {
   uint32_t last_change_kind;
   KesshoProductSequencerLaneUiState synth_lanes[KESSHO_PRODUCT_SEQUENCER_UI_STATE_LANES];
   KesshoProductSequencerLaneUiState drum_lanes[KESSHO_PRODUCT_SEQUENCER_UI_STATE_LANES];
+  KesshoProductSequencerLaneUiChange synth_lane_changes[KESSHO_PRODUCT_SEQUENCER_UI_STATE_LANES];
+  KesshoProductSequencerLaneUiChange drum_lane_changes[KESSHO_PRODUCT_SEQUENCER_UI_STATE_LANES];
 } KesshoProductSequencerUiState;
 
 typedef struct KesshoProductGranularVisualEvent {

@@ -1,4 +1,5 @@
 import { migrateLegacyWavesPreset } from '../audio/natureSlots';
+import { migrateLegacySampleDynamicsRoutes } from '../audio/sampleLibraries/sampleSlotState';
 import { normalizeDrumKits } from '../ui/drums/drumKits';
 import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
 import { deriveMissingWaterLayerEnabledFlags } from '../audio/waterLayerActivation';
@@ -33,6 +34,7 @@ export function completeCanonicalPresetState(
   // Presets from before the Random slots carry the singleton generator keys.
   migrateSynthRandomSlots({ state: completed });
   migrateLegacyWavesPreset({ state: completed });
+  migrateLegacySampleDynamicsRoutes(completed);
   completed.modulationSourceA = normalizeModulationSourceConfig(
     completed.modulationSourceA as never,
     {

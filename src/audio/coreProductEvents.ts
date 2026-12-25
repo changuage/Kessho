@@ -1928,6 +1928,8 @@ const RANGE_KEY_TARGETS: Record<string, CoreProductRangeTargetResolver> = {
   dynamicsPad2Bus: (key) => [productParamTarget(KESSHO_PRODUCT_PARAM_IDS.RoutingDynamicsPad2Bus, key, dynamicsBusParamValue)],
   dynamicsLead1Bus: (key) => [productParamTarget(KESSHO_PRODUCT_PARAM_IDS.RoutingDynamicsLead1Bus, key, dynamicsBusParamValue)],
   dynamicsLead2Bus: (key) => [productParamTarget(KESSHO_PRODUCT_PARAM_IDS.RoutingDynamicsLead2Bus, key, dynamicsBusParamValue)],
+  dynamicsSample1Bus: (key) => [sourceTarget(CORE_PRODUCT_SOURCE_IDS.sample1, KESSHO_PRODUCT_PARAM_IDS.SourceSampleDynamicsBus, key, (value) => dynamicsBusParamValue(value) + 1)],
+  dynamicsSample2Bus: (key) => [sourceTarget(CORE_PRODUCT_SOURCE_IDS.sample2, KESSHO_PRODUCT_PARAM_IDS.SourceSampleDynamicsBus, key, (value) => dynamicsBusParamValue(value) + 1)],
   dynamicsPianoBus: (key) => [productParamTarget(KESSHO_PRODUCT_PARAM_IDS.RoutingDynamicsPianoBus, key, dynamicsBusParamValue)],
   dynamicsDrumBus: (key) => [productParamTarget(KESSHO_PRODUCT_PARAM_IDS.RoutingDynamicsDrumBus, key, dynamicsBusParamValue)],
   dynamicsGranularBus: (key) => [productParamTarget(KESSHO_PRODUCT_PARAM_IDS.RoutingDynamicsGranularBus, key, dynamicsBusParamValue)],
@@ -2949,7 +2951,7 @@ export function createCoreProductSequencerHomeCaptureEvent(
   sequencer: keyof typeof CORE_PRODUCT_SEQUENCER_IDS,
   laneIndex: number,
   pitchState?: { steps?: unknown; direction?: unknown; scaleQuantize?: unknown } | null,
-  options: { force?: boolean; requireContent?: boolean } = {},
+  options: { force?: boolean; requireContent?: boolean; captureToken?: number } = {},
 ): CoreProductEvent {
   const pitchSteps = typeof pitchState?.steps === 'number' && Number.isFinite(pitchState.steps)
     ? requireIntegerInRange(Math.round(pitchState.steps), 'pitchState.steps', 1, 64)
@@ -2960,6 +2962,7 @@ export function createCoreProductSequencerHomeCaptureEvent(
     eventKind: KESSHO_PRODUCT_EVENT_IDS.SetSequencerStep,
     targetId: requireSequencerId(sequencer),
     index: requireIntegerInRange(laneIndex, 'laneIndex', 0, 15),
+    ...(options.captureToken === undefined ? {} : { paramId: requireIntegerInRange(options.captureToken, 'captureToken', 1, 0xffffffff) }),
     value: (options.force ? CORE_PRODUCT_HOME_CAPTURE_FLAGS.force : 0) |
       (options.requireContent ? CORE_PRODUCT_HOME_CAPTURE_FLAGS.requireContent : 0) |
       (hasPitchState ? CORE_PRODUCT_HOME_CAPTURE_FLAGS.hasPitchState : 0) |

@@ -521,12 +521,14 @@ check(
 check(
   'sequencer-home-capture-generated-events',
   files.sequencerControls.includes('createCoreProductSequencerPresetHomeCaptureEvents(drumPitchStates, synthPitchStates)') &&
-    files.sequencerControls.includes("createCoreProductSequencerLaneHomeCaptureEvent('synth', laneIndex, pitchState)") &&
-    files.sequencerControls.includes("createCoreProductSequencerLaneHomeCaptureEvent('drum', laneIndex, pitchState)") &&
+    files.sequencerControls.includes("createCoreProductSequencerLaneHomeCaptureEvent('synth', laneIndex, pitchState, options?.homeCaptureRequest?.token)") &&
+    files.sequencerControls.includes("createCoreProductSequencerLaneHomeCaptureEvent('drum', laneIndex, pitchState, options?.homeCaptureRequest?.token)") &&
     files.sequencerControls.includes("sequencerPatch('sequencerPresetHomeSnapshots'") &&
     files.sequencerHomeCaptureEvents.includes('createCoreProductSequencerHomeCaptureEvent') &&
     files.sequencerHomeCaptureEventBridge.includes('applyCoreProductSequencerHomeCaptureEvent') &&
     files.sequencerHomeCaptureEventBridge.includes('pitchScaleQuantizeSet') &&
+    files.host.includes('this.homeCaptureReceipts.begin(event, sequencer, laneIndex') &&
+    files.sequencerHomeCaptureEventBridge.includes('this.pending[sequencer][laneIndex] = token') &&
     !files.productTypes.includes("kind: 'preset-home-snapshots'") &&
     !files.productTypes.includes("kind: 'capture-synth-lane-home'") &&
     !files.productTypes.includes("kind: 'capture-drum-lane-home'"),

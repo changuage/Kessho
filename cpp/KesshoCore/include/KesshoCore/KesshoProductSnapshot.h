@@ -159,7 +159,8 @@ typedef struct KesshoProductSourceSnapshot {
   uint32_t sample_loop_enabled;
   uint32_t sample_max_voices;
   uint32_t sample_variant_mode;
-  uint32_t sample_reserved0;
+  // 0 preserves the old shared Piano route; 1..4 are explicit Skip/EQ1/EQ2/Sidechain.
+  uint32_t sample_dynamics_bus;
 } KesshoProductSourceSnapshot;
 
 typedef struct KesshoProductSequencerLaneSnapshot {

@@ -96,6 +96,8 @@ async function start(generator, configure, presetState = state) {
   const old = encodeSynthSequenceVariationBank(null);
   new DataView(old).setUint32(0, 1, true);
   commit(0, old);
+  assert.equal(receipt(0), undefined, 'an ordered bank must not receive a receipt before rendering');
+  render(1); // process the validation boundary while transport is still stopped
   assert.equal(receipt(0)?.accepted, false, 'version 1 must be migrated before it reaches the processor');
   if (!generator) commit(1, encodeSynthSequenceVariationBank(presetState.synthSequenceVariationBanks[lane]));
   processor.handleMessage({ type: 'event', event: { eventKind: 3 } });

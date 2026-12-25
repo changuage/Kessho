@@ -617,6 +617,11 @@ void retimeSequencerLanePreservingPhase(
           ? KESSHO_PRODUCT_OK
           : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
     case KESSHO_PRODUCT_EVENT_KIND_SET_PARAM:
+      if (event.param_id == KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_DYNAMICS_BUS_ID) {
+        if (!isSampleProductSource(event.target_id)) return KESSHO_PRODUCT_ERROR_INVALID_SOURCE;
+        if (event.value < 0.0f || event.value > 4.0f || event.value != std::floor(event.value))
+          return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
+      }
       return event.param_id == 0u ? KESSHO_PRODUCT_ERROR_INVALID_PARAM : KESSHO_PRODUCT_OK;
     case KESSHO_PRODUCT_EVENT_KIND_SET_SOURCE_ENABLED:
       if (!valid_source(event.target_id)) return KESSHO_PRODUCT_ERROR_INVALID_SOURCE;
@@ -734,6 +739,9 @@ void retimeSequencerLanePreservingPhase(
       if (!valid_sequencer(event.target_id) || event.index >= kMaxLaneCount) {
         return KESSHO_PRODUCT_ERROR_INVALID_SEQUENCER_LANE;
       }
+      if (event.flags == KESSHO_PRODUCT_STEP_HOME_CAPTURE_STATE) {
+        return event.param_id != 0u ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+      }
       if (event.flags == KESSHO_PRODUCT_STEP_PATTERN_MASK) {
         for (float half : {event.value, event.value2, event.value3, event.value4}) {
           if (half < 0 || half > 65535 || std::floor(half) != half) return KESSHO_PRODUCT_ERROR_INVALID_EVENT;
@@ -813,48 +821,51 @@ void retimeSequencerLanePreservingPhase(
 }
 
 int32_t KesshoProductEngine::enqueueEvent(const KesshoProductEvent& event) {
-  if (control_event_count >= kessho::product::generated::KESSHO_PRODUCT_MAX_CONTROL_EVENTS) {
-    telemetry.last_error_code = KESSHO_PRODUCT_ERROR_EVENT_QUEUE_FULL;
-    return KESSHO_PRODUCT_ERROR_EVENT_QUEUE_FULL;
+  return enqueueEvents(&event, 1u);
+}
+
+int32_t KesshoProductEngine::enqueueEvents(const KesshoProductEvent* events, uint32_t count) {
+  if (count == 0u) return KESSHO_PRODUCT_OK;
+  if (events == nullptr) return telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+  if (count > kessho::product::generated::KESSHO_PRODUCT_MAX_CONTROL_EVENTS - control_event_count) {
+    return telemetry.last_error_code = KESSHO_PRODUCT_ERROR_EVENT_QUEUE_FULL;
   }
-  const int32_t validation_result = validateEvent(event);
-  if (validation_result != KESSHO_PRODUCT_OK) {
-    telemetry.last_error_code = validation_result;
-    return validation_result;
+  // Coherent protocol groups (patches, clip writes, scene programs) must not
+  // leave a valid prefix in the queue when any later event is rejected.
+  bool ordered = true;
+  for (uint32_t i = 0u; i < count; ++i) {
+    const int32_t result = validateEvent(events[i]);
+    if (result != KESSHO_PRODUCT_OK) return telemetry.last_error_code = result;
+    if (i > 0u && events[i].sample_offset < events[i - 1u].sample_offset) ordered = false;
   }
-  QueuedProductEvent queued{};
-  queued.event = event;
-  queued.sequence = next_control_sequence++;
-  uint32_t insert_index = control_event_count;
-  while (
-      insert_index > 0u &&
-      (queued.event.sample_offset < control_events[insert_index - 1u].event.sample_offset ||
-       (queued.event.sample_offset == control_events[insert_index - 1u].event.sample_offset &&
-        queued.sequence < control_events[insert_index - 1u].sequence))) {
-    control_events[insert_index] = control_events[insert_index - 1u];
-    --insert_index;
+  if (ordered) {
+    // Merge chronological groups backwards in place. Existing events win
+    // equal-offset ties; no sequence counter or render-time sort is needed.
+    uint32_t old = control_event_count;
+    uint32_t incoming = count;
+    uint32_t write = old + incoming;
+    while (incoming > 0u) {
+      if (old > 0u && control_events[old - 1u].sample_offset > events[incoming - 1u].sample_offset) {
+        control_events[--write] = control_events[--old];
+      } else {
+        control_events[--write] = events[--incoming];
+      }
+    }
+    control_event_count += count;
+  } else {
+    // Unsorted host batches are supported without an allocated sort buffer.
+    for (uint32_t i = 0u; i < count; ++i) {
+      uint32_t j = control_event_count++;
+      while (j > 0u && control_events[j - 1u].sample_offset > events[i].sample_offset) {
+        control_events[j] = control_events[j - 1u];
+        --j;
+      }
+      control_events[j] = events[i];
+    }
   }
-  control_events[insert_index] = queued;
-  ++control_event_count;
   telemetry.control_queue_depth = control_event_count;
   telemetry.last_error_code = KESSHO_PRODUCT_OK;
   return KESSHO_PRODUCT_OK;
-}
-
-void KesshoProductEngine::sortControlEvents() {
-  for (uint32_t i = 1; i < control_event_count; ++i) {
-    QueuedProductEvent key = control_events[i];
-    uint32_t j = i;
-    while (
-        j > 0 &&
-        (key.event.sample_offset < control_events[j - 1].event.sample_offset ||
-         (key.event.sample_offset == control_events[j - 1].event.sample_offset &&
-          key.sequence < control_events[j - 1].sequence))) {
-      control_events[j] = control_events[j - 1];
-      --j;
-    }
-    control_events[j] = key;
-  }
 }
 
   float KesshoProductEngine::manualNoteHoldSeconds(uint32_t source_id, float requested_seconds) const {
@@ -1856,7 +1867,6 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
       telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_EVENT;
       return true;
     }
-    routing.syncLegacyFxRoutes();
     if (topology_changed) configureFxModulesForRoute(from, to);
     telemetry.last_error_code = KESSHO_PRODUCT_OK;
     return true;
@@ -1903,7 +1913,6 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
       telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_EVENT;
       return true;
     }
-    routing.syncLegacyFxRoutes();
     configureFxModulesForRoute(legacy_from, legacy_to);
     telemetry.last_error_code = KESSHO_PRODUCT_OK;
     return true;
@@ -2091,6 +2100,7 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_LOOP_ENABLED_ID:
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_MAX_VOICES_ID:
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_VARIANT_MODE_ID:
+    case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_DYNAMICS_BUS_ID:
       applySourceParam(event);
       break;
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_ENABLED_ID:
@@ -2899,9 +2909,9 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
   void KesshoProductEngine::compactControlEvents(uint32_t frames, uint32_t first_unprocessed) {
   uint32_t write = 0;
   for (uint32_t read = first_unprocessed; read < control_event_count; ++read) {
-    QueuedProductEvent queued = control_events[read];
-    if (queued.event.sample_offset >= frames) {
-      queued.event.sample_offset -= frames;
+    KesshoProductEvent queued = control_events[read];
+    if (queued.sample_offset >= frames) {
+      queued.sample_offset -= frames;
       control_events[write++] = queued;
     }
   }

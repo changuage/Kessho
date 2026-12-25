@@ -668,10 +668,10 @@ void requireFxGraphSnapshotAndRuntimeEvents() {
   event.param_id = KESSHO_PRODUCT_PARAM_ROUTING_FX_ROUTE_AMOUNT_ID;
   event.value = 0.6f;
   engine->applyParam(event);
-  require(std::fabs(engine->routing.reverb_to_degrade - 0.6f) < 0.001f, "generic FX amount event did not reach legacy render adapter");
+  require(std::fabs(engine->routing.fxRouteAmount(kFxNodeReverb, kFxNodeDegrade) - 0.6f) < 0.001f, "generic FX amount event did not reach canonical graph");
   event.value = 1.2f;
   engine->applyParam(event);
-  require(std::fabs(engine->routing.reverb_to_degrade - 1.2f) < 0.001f, "generic FX amount event truncated the graph amount domain");
+  require(std::fabs(engine->routing.fxRouteAmount(kFxNodeReverb, kFxNodeDegrade) - 1.2f) < 0.001f, "generic FX amount event truncated the graph amount domain");
   event.param_id = KESSHO_PRODUCT_PARAM_ROUTING_FX_ROUTE_MODE_ID;
   event.value = 3.0f;
   engine->applyParam(event);
@@ -1775,7 +1775,7 @@ float renderDegradeToReverbPeak(bool route_to_reverb, bool also_route_reverb_to_
 
   require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK, "Degrade-to-Reverb snapshot load failed");
   require(
-      !route_to_reverb || engine->routing.reverb_to_degrade == 0.0f,
+      !route_to_reverb || engine->routing.fxRouteAmount(kFxNodeReverb, kFxNodeDegrade) == 0.0f,
       "snapshot load did not make Degrade-to-Reverb override Reverb-to-Degrade");
   triggerPad(engine, 0.45f);
   const RenderPeaks peaks = renderMasterAndFxPeaks(engine, 180);
@@ -2092,24 +2092,30 @@ void requireDirectFxCoverage() {
   route_event.value = static_cast<float>(kDynamicsBusEq1);
   require(direct.applyRoutingParamEvent(route_event), "direct Dynamics routing param event was not handled");
   require(direct.routing.dynamics_routes[kDynamicsRoutePad1] == kDynamicsBusEq1, "direct Dynamics routing event mapped wrong bus");
-  direct.routing.reverb_to_degrade = 0.75f;
+  // Establish a real edge, not the retired shadow amount. Creating a cycle
+  // must refuse without changing the existing edge; disabling the prior edge
+  // first enables the other direction.
+  require(direct.routing.setFxRoute(kFxNodeReverb, kFxNodeDegrade, 0.75f, true), "reverse setup failed");
   route_event.param_id = KESSHO_PRODUCT_PARAM_ROUTING_DEGRADE_TO_REVERB_ID;
   route_event.value = 1.0f;
   direct.applyParam(route_event);
-  require(direct.routing.degrade_to_reverb > 0.99f, "direct Degrade-to-Reverb routing event mapped wrong amount");
-  require(direct.routing.reverb_to_degrade == 0.0f, "Degrade-to-Reverb routing event did not clear reverse route");
+  require(direct.routing.fxRouteAmount(kFxNodeReverb, kFxNodeDegrade) == 0.75f &&
+      direct.routing.fxRouteAmount(kFxNodeDegrade, kFxNodeReverb) == 0.0f, "cyclic legacy event changed canonical graph");
+  require(direct.routing.setFxRoute(kFxNodeReverb, kFxNodeDegrade, 0.0f, false), "reverse disable failed");
+  direct.applyParam(route_event);
+  require(direct.routing.fxRouteAmount(kFxNodeDegrade, kFxNodeReverb) > 0.99f, "direct Degrade-to-Reverb routing event mapped wrong amount");
   route_event.param_id = KESSHO_PRODUCT_PARAM_ROUTING_REVERB_TO_DEGRADE_ID;
   route_event.value = 1.0f;
   direct.applyParam(route_event);
-  require(direct.routing.reverb_to_degrade == 0.0f, "reverse route was not blocked while Degrade fed Reverb");
-  require(direct.routing.degrade_to_reverb > 0.99f, "blocked reverse route changed the existing edge");
+  require(direct.routing.fxRouteAmount(kFxNodeReverb, kFxNodeDegrade) == 0.0f, "reverse route was not blocked while Degrade fed Reverb");
+  require(direct.routing.fxRouteAmount(kFxNodeDegrade, kFxNodeReverb) > 0.99f, "blocked reverse route changed the existing edge");
   route_event.param_id = KESSHO_PRODUCT_PARAM_ROUTING_DEGRADE_TO_REVERB_ID;
   route_event.value = 0.0f;
   direct.applyParam(route_event);
   route_event.param_id = KESSHO_PRODUCT_PARAM_ROUTING_REVERB_TO_DEGRADE_ID;
   route_event.value = 1.0f;
   direct.applyParam(route_event);
-  require(direct.routing.reverb_to_degrade > 0.99f, "reverse route stayed locked after removing the forward edge");
+  require(direct.routing.fxRouteAmount(kFxNodeReverb, kFxNodeDegrade) > 0.99f, "reverse route stayed locked after removing the forward edge");
 
   float terminal_l[4]{};
   float terminal_r[4]{};

@@ -2252,8 +2252,17 @@ float* water_get_output_ptr(void) {
     return g_water ? g_water->output : nullptr;
 }
 
+static void water_update_stats(WaterState* s, int block_size) {
+    s->stat_samples += block_size;
+    if (s->stat_samples >= (int)s->sample_rate) {
+        s->events_per_sec = s->event_counter;
+        s->event_counter = 0;
+        s->stat_samples = 0;
+    }
+}
+
 void water_process_block(int block_size) {
-    if (!g_water || !g_water->initialized || block_size > 128) return;
+    if (!g_water || !g_water->initialized || block_size <= 0 || block_size > 128) return;
 
     WaterState* s = g_water;
     float sr = s->sample_rate;
@@ -2266,6 +2275,13 @@ void water_process_block(int block_size) {
     float dist_coeff = 0.1f + s->smoothed_distance * 0.85f;
     s->dist_lpf_l.coeff = dist_coeff;
     s->dist_lpf_r.coeff = dist_coeff;
+
+    // Keep control smoothing and statistics live, but do not render inaudible voices.
+    if (s->fade_gain == 0.0f && s->fade_target == 0.0f) {
+        std::memset(s->output, 0, block_size * 2 * sizeof(float));
+        water_update_stats(s, block_size);
+        return;
+    }
 
     // Clear temp buffers
     float hard_buf_l[128] = {0}, hard_buf_r[128] = {0};
@@ -2532,13 +2548,7 @@ void water_process_block(int block_size) {
         s->output[i * 2 + 1] = r * s->fade_gain * 0.8f;
     }
 
-    // Stats
-    s->stat_samples += block_size;
-    if (s->stat_samples >= (int)sr) {
-        s->events_per_sec = s->event_counter;
-        s->event_counter = 0;
-        s->stat_samples = 0;
-    }
+    water_update_stats(s, block_size);
 }
 
 void water_set_preset(int preset) {
@@ -4399,10 +4409,8 @@ float* insects_get_output_ptr(void) {
     return g_insects ? g_insects->output : nullptr;
 }
 
-void insects_process_block(int block_size) {
-    if (!g_insects || !g_insects->initialized || block_size > 128) return;
-
-    InsectsState* s = g_insects;
+static void process_insects_block(InsectsState* s, int block_size) {
+    if (!s || !s->initialized || block_size <= 0 || block_size > 128) return;
     float sr = s->sample_rate;
 
     // Block-level parameter smoothing (matches JS: += (target-smooth)*0.001)
@@ -4412,6 +4420,13 @@ void insects_process_block(int block_size) {
 
     // Distance filter coefficient: raw coefficient like JS (higher = more filtering)
     float dist_coeff = 0.1f + s->smoothed_distance * 0.85f;
+
+    if (s->fade_gain == 0.0f && s->fade_target == 0.0f) {
+        std::memset(s->output, 0, block_size * 2 * sizeof(float));
+        s->dist_lpf_l.coeff = dist_coeff;
+        s->dist_lpf_r.coeff = dist_coeff;
+        return;
+    }
 
     // Temp voice buffers
     float voice_l[128] = {0}, voice_r[128] = {0};
@@ -4495,6 +4510,10 @@ void insects_process_block(int block_size) {
     // Update distance filter coefficient for next block
     s->dist_lpf_l.coeff = dist_coeff;
     s->dist_lpf_r.coeff = dist_coeff;
+}
+
+void insects_process_block(int block_size) {
+    process_insects_block(g_insects, block_size);
 }
 
 void insects_set_engine(int engine) {
@@ -4726,92 +4745,7 @@ float* insects2_get_output_ptr(void) {
 }
 
 void insects2_process_block(int block_size) {
-    if (!g_insects2 || !g_insects2->initialized || block_size > 128) return;
-
-    InsectsState* s = g_insects2;
-    float sr = s->sample_rate;
-
-    // Block-level parameter smoothing
-    s->smoothed_density += (s->density - s->smoothed_density) * 0.001f;
-    s->smoothed_temp += (s->temperature - s->smoothed_temp) * 0.001f;
-    s->smoothed_distance += (s->distance - s->smoothed_distance) * 0.001f;
-
-    float dist_coeff = 0.1f + s->smoothed_distance * 0.85f;
-
-    float voice_l[128] = {0}, voice_r[128] = {0};
-
-    // Process active voices (same switch as engine 1)
-    switch (s->engine) {
-        case INSECT_CRICKET:
-            for (int v = 0; v < INSECT_MAX_VOICES; v++)
-                cricket_process_voice(&s->crickets[v], voice_l, voice_r,
-                                    block_size, &s->rng, sr);
-            break;
-        case INSECT_TREE_CRICKET:
-            for (int v = 0; v < 10; v++)
-                tree_cricket_process_voice(&s->tree_crickets[v], voice_l, voice_r,
-                                          block_size, sr);
-            break;
-        case INSECT_KATYDID:
-            for (int v = 0; v < 10; v++)
-                katydid_process_voice(&s->katydids[v], voice_l, voice_r,
-                                    block_size, &s->rng, sr);
-            break;
-        case INSECT_CICADA:
-            for (int v = 0; v < 8; v++)
-                cicada_process_voice(&s->cicadas[v], voice_l, voice_r,
-                                   block_size, &s->rng, sr);
-            break;
-        case INSECT_GRASSHOPPER:
-            for (int v = 0; v < 8; v++)
-                grasshopper_process_voice(&s->grasshoppers[v], voice_l, voice_r,
-                                         block_size, &s->rng, sr);
-            break;
-        case INSECT_MOLE_CRICKET:
-            for (int v = 0; v < 8; v++)
-                mole_cricket_process_voice(&s->mole_crickets[v], voice_l, voice_r,
-                                           block_size, &s->rng, sr);
-            break;
-        case INSECT_FLY_BEE:
-            for (int v = 0; v < 10; v++)
-                fly_bee_process_voice(&s->fly_bees[v], voice_l, voice_r,
-                                     block_size, &s->rng, sr);
-            break;
-    }
-
-    float norm = 1.0f;
-    if (s->active_count > 0) {
-        norm = sqrtf(1.0f / (float)s->active_count);
-    }
-
-    for (int i = 0; i < block_size; i++) {
-        if (s->fade_gain < s->fade_target) {
-            s->fade_gain = fminf(s->fade_gain + s->fade_inc, s->fade_target);
-        } else if (s->fade_gain > s->fade_target) {
-            s->fade_gain = fmaxf(s->fade_gain - s->fade_inc, s->fade_target);
-        }
-
-        if (s->fade_gain < 0.0001f) {
-            s->output[i * 2]     = 0.0f;
-            s->output[i * 2 + 1] = 0.0f;
-            continue;
-        }
-
-        float l = voice_l[i] * norm;
-        float r = voice_r[i] * norm;
-
-        l = onepole_process(&s->dist_lpf_l, l);
-        r = onepole_process(&s->dist_lpf_r, r);
-
-        l = dc_block(&s->dc_l, l);
-        r = dc_block(&s->dc_r, r);
-
-        s->output[i * 2]     = l * s->fade_gain * 1.2f;
-        s->output[i * 2 + 1] = r * s->fade_gain * 1.2f;
-    }
-
-    s->dist_lpf_l.coeff = dist_coeff;
-    s->dist_lpf_r.coeff = dist_coeff;
+    process_insects_block(g_insects2, block_size);
 }
 
 void insects2_set_engine(int engine) {

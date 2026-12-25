@@ -69,6 +69,7 @@ struct SourceState {
   bool sample_loop_enabled = true;
   uint32_t sample_max_voices = kSampleDefaultMaxVoices;
   uint32_t sample_variant_mode = KESSHO_PRODUCT_SAMPLE_VARIANT_STABLE;
+  uint32_t sample_dynamics_bus = 0u;
   uint32_t sample_variant_counter = 0u;
   bool structured_override_morph_anchor_enabled = false;
   float structured_override_morph_anchor = 0.0f;

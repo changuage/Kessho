@@ -65,6 +65,7 @@ int32_t KesshoProductEngine::applySampleSourceParam(
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_LOOP_ENABLED_ID:
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_MAX_VOICES_ID:
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_VARIANT_MODE_ID:
+    case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_DYNAMICS_BUS_ID:
       break;
     default:
       return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
@@ -119,6 +120,10 @@ int32_t KesshoProductEngine::applySampleSourceParam(
       source.sample_max_voices = next;
       break;
     }
+    case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_DYNAMICS_BUS_ID:
+      // A route change doesn't change the selected instrument or kill voices.
+      source.sample_dynamics_bus = static_cast<uint32_t>(event.value);
+      break;
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_VARIANT_MODE_ID: {
       const uint32_t next = clampU32(roundedU32(event.value, KESSHO_PRODUCT_SAMPLE_VARIANT_STABLE), 0u, KESSHO_PRODUCT_SAMPLE_VARIANT_ROUND_ROBIN);
       release_voices = source.sample_variant_mode != next;

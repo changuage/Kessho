@@ -602,8 +602,8 @@ export const productDeferredClassifications = [
     owner: 'C++ Product Core sample source routing owner',
     allowWiredReferences: true,
     reason:
-      'The Product snapshot ABI still exposes one legacy piano dynamics/sidechain route; independent Sample 1 and Sample 2 dynamics and sidechain routes require generated per-slot fields.',
-    patterns: [/^(?:dynamicsSample[12]Bus|sidechainSample[12]Target)$/],
+      'The Product snapshot ABI now exposes independent sample Dynamics bus inserts; legacy per-target Sidechain amounts remain inactive until their explicit consumer contract is established.',
+    patterns: [/^sidechainSample[12]Target$/],
   },
   {
     id: 'legacy-piano-sample-aliases',
@@ -780,8 +780,6 @@ export const EXPECTED_DEFERRED_KEYS_BY_CLASSIFICATION = {
     'synthEuclid6Solo',
   ],
   'sample-slot-routing-deferred': [
-    'dynamicsSample1Bus',
-    'dynamicsSample2Bus',
     'sidechainSample1Target',
     'sidechainSample2Target',
   ],

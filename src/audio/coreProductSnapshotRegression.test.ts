@@ -24,6 +24,7 @@ import {
 } from './sequencerChain';
 import { createDefaultSynthSequencerFaceState, normalizeSynthSequencerFaceState } from '../ui/sequencer/sequencerModeTypes';
 import { applySampleLibrarySelectionDefaultsToFlatState } from './sampleLibraries/sampleLibrarySelectionDefaults';
+import { migrateLegacySampleDynamicsRoutes } from './sampleLibraries/sampleSlotState';
 import type { SampleLibraryKey, SampleSlotId } from './sampleLibraries/SampleLibraryTypes';
 import {
   ORBIT_EVEN_REVERSE_THRESHOLD,
@@ -768,6 +769,30 @@ for (const [sourceValue, expectedSourceId] of synthSourceAliasCases) {
     SAMPLE_LIBRARY_IDS_BY_KEY['soft-string-spurs'],
     'Sequenced Sample 2 fallback should serialize the delivered Sample 2 library setup',
   );
+}
+
+// The previous shared Piano route was audible for both slots; legacy files
+// may contain two unused zero-valued slot controls. Preserve that route once,
+// then let each new slot own its actual insert, including an explicit Skip.
+{
+  const legacy: Record<string, unknown> = { dynamicsPianoBus: 3, dynamicsSample1Bus: 0, dynamicsSample2Bus: 0 };
+  migrateLegacySampleDynamicsRoutes(legacy);
+  assert.deepEqual(legacy, { dynamicsSample1Bus: 3, dynamicsSample2Bus: 3 });
+  const authored: Record<string, unknown> = { dynamicsPianoBus: 0, dynamicsSample1Bus: 1, dynamicsSample2Bus: 2 };
+  migrateLegacySampleDynamicsRoutes(authored);
+  assert.deepEqual(authored, { dynamicsSample1Bus: 1, dynamicsSample2Bus: 2 });
+  const start = createCoreProductSnapshot(authored);
+  const changed = createCoreProductSnapshot({ ...authored, dynamicsSample1Bus: 0 });
+  const slot = (snapshot: typeof start, id: number) => snapshot.sources.find(s => s.sourceId === id)!;
+  assert.equal(slot(start, CORE_PRODUCT_SOURCE_IDS.sample1).sampleDynamicsBus, 2);
+  assert.equal(slot(start, CORE_PRODUCT_SOURCE_IDS.sample2).sampleDynamicsBus, 3);
+  assert.equal(slot(changed, CORE_PRODUCT_SOURCE_IDS.sample1).sampleDynamicsBus, 1);
+  const diff = buildCoreProductSnapshotDiff(start, changed);
+  assert.equal(diff.applied, true);
+  assert(diff.applied && diff.events.some(e => e.paramId === KESSHO_PRODUCT_PARAM_IDS.SourceSampleDynamicsBus &&
+      e.targetId === CORE_PRODUCT_SOURCE_IDS.sample1 && e.value === 1));
+  assert(diff.applied && !diff.events.some(e => e.paramId === KESSHO_PRODUCT_PARAM_IDS.SourceSampleDynamicsBus &&
+      e.targetId === CORE_PRODUCT_SOURCE_IDS.sample2));
 }
 
 for (const slotId of ['sample1', 'sample2'] as const satisfies readonly SampleSlotId[]) {

@@ -3248,25 +3248,25 @@ float productRuntimeFieldValue(const KesshoProductEngine& engine, uint32_t param
     case KESSHO_PRODUCT_PARAM_FX_SIDECHAIN_REVERB_TARGET_ID:
       return engine.fx.sidechain_targets[param_id - KESSHO_PRODUCT_PARAM_FX_SIDECHAIN_PAD1_TARGET_ID];
     case KESSHO_PRODUCT_PARAM_ROUTING_DELAY_ATO_DELAY_B_ID:
-      return engine.routing.delay_a_to_delay_b;
+      return engine.routing.fxRouteAmount(kFxNodeDelayA, kFxNodeDelayB);
     case KESSHO_PRODUCT_PARAM_ROUTING_DELAY_BTO_DELAY_A_ID:
-      return engine.routing.delay_b_to_delay_a;
+      return engine.routing.fxRouteAmount(kFxNodeDelayB, kFxNodeDelayA);
     case KESSHO_PRODUCT_PARAM_ROUTING_DELAY_TO_REVERB_ID:
-      return engine.routing.delay_to_reverb;
+      return engine.routing.fxRouteAmount(kFxNodeDelayA, kFxNodeReverb);
     case KESSHO_PRODUCT_PARAM_ROUTING_GRANULAR_TO_REVERB_ID:
-      return engine.routing.granular_to_reverb;
+      return engine.routing.fxRouteAmount(kFxNodeGranular, kFxNodeReverb);
     case KESSHO_PRODUCT_PARAM_ROUTING_DELAY_ATO_GRANULAR_ID:
-      return engine.routing.delay_a_to_granular;
+      return engine.routing.fxRouteAmount(kFxNodeDelayA, kFxNodeGranular);
     case KESSHO_PRODUCT_PARAM_ROUTING_DELAY_BTO_GRANULAR_ID:
-      return engine.routing.delay_b_to_granular;
+      return engine.routing.fxRouteAmount(kFxNodeDelayB, kFxNodeGranular);
     case KESSHO_PRODUCT_PARAM_ROUTING_DELAY_BTO_REVERB_ID:
-      return engine.routing.delay_b_to_reverb;
+      return engine.routing.fxRouteAmount(kFxNodeDelayB, kFxNodeReverb);
     case KESSHO_PRODUCT_PARAM_ROUTING_GRANULAR_TO_DELAY_A_ID:
-      return engine.routing.granular_to_delay_a;
+      return engine.routing.fxRouteAmount(kFxNodeGranular, kFxNodeDelayA);
     case KESSHO_PRODUCT_PARAM_ROUTING_GRANULAR_TO_DELAY_B_ID:
-      return engine.routing.granular_to_delay_b;
+      return engine.routing.fxRouteAmount(kFxNodeGranular, kFxNodeDelayB);
     case KESSHO_PRODUCT_PARAM_ROUTING_DEGRADE_TO_REVERB_ID:
-      return engine.routing.degrade_to_reverb;
+      return engine.routing.fxRouteAmount(kFxNodeDegrade, kFxNodeReverb);
     case kProductPadRuntimeParamIdBase + 21u:
       return sourcePadOverrideValue(engine.sources[KESSHO_PRODUCT_SOURCE_PAD1 - 1u], 21u);
     case kProductPad2RuntimeParamIdBase + 21u:
@@ -3685,7 +3685,7 @@ void requireLowRateRuntimeWalkMovementAcrossAudioFxAndSourceTargets() {
       delay_a_to_b_walk->findModulationRange(0u, KESSHO_PRODUCT_PARAM_ROUTING_DELAY_ATO_DELAY_B_ID);
   require(delay_a_to_b_range != nullptr && std::fabs(delay_a_to_b_range->current_value - 0.37f) > 0.00001f,
       "low-rate Delay A to Delay B routing runtime walk did not move");
-  require(std::fabs(delay_a_to_b_walk->routing.delay_a_to_delay_b - delay_a_to_b_range->current_value) < 0.0001f,
+  require(std::fabs(delay_a_to_b_walk->routing.fxRouteAmount(kFxNodeDelayA, kFxNodeDelayB) - delay_a_to_b_range->current_value) < 0.0001f,
       "low-rate Delay A to Delay B routing runtime walk did not reach the graph");
   kessho_product_destroy(delay_a_to_b_walk);
 
@@ -4587,11 +4587,11 @@ void requireControlEventEnqueueOrdering() {
   require(direct.enqueueEvent(early_a) == KESSHO_PRODUCT_OK, "first early control event enqueue failed");
   require(direct.enqueueEvent(early_b) == KESSHO_PRODUCT_OK, "second early control event enqueue failed");
   require(direct.control_event_count == 3u, "sorted control queue should retain all events");
-  require(direct.control_events[0].event.sample_offset == 32u, "control queue should insert earlier offsets first");
-  require(direct.control_events[1].event.sample_offset == 32u, "control queue should keep same-offset events adjacent");
-  require(direct.control_events[2].event.sample_offset == 96u, "control queue should keep later offsets last");
-  require(direct.control_events[0].event.value == 110.0f, "same-offset control events should preserve enqueue order");
-  require(direct.control_events[1].event.value == 120.0f, "same-offset control event FIFO order should be stable");
+  require(direct.control_events[0].sample_offset == 32u, "control queue should insert earlier offsets first");
+  require(direct.control_events[1].sample_offset == 32u, "control queue should keep same-offset events adjacent");
+  require(direct.control_events[2].sample_offset == 96u, "control queue should keep later offsets last");
+  require(direct.control_events[0].value == 110.0f, "same-offset control events should preserve enqueue order");
+  require(direct.control_events[1].value == 120.0f, "same-offset control event FIFO order should be stable");
 }
 
 void requireSample2LiveLibrarySwitchUsesNewAsset() {

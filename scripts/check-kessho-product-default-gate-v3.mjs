@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { productReleaseIdentity, productEvidenceReports, captureEvidence } from './lib/productReleaseEvidence.mjs';
 
 const root = process.cwd();
 const now = new Date();
@@ -18,18 +19,6 @@ function stepByName(report, name) {
   return report.steps?.find((step) => step.step === name);
 }
 
-function requireFreshReport(path, generatedAt, inputs) {
-  assert(existsSync(resolve(root, path)), `${path} is missing`);
-  const generatedMs = Date.parse(generatedAt);
-  assert(Number.isFinite(generatedMs), `${path} has an invalid generatedAt`);
-  assert(now.getTime() - generatedMs < 24 * 60 * 60 * 1000, `${path} is stale`);
-  const stale = inputs.filter((input) => {
-    const fullPath = resolve(root, input);
-    return existsSync(fullPath) && statSync(fullPath).mtimeMs > generatedMs;
-  });
-  assert(stale.length === 0, `${path} is stale after ${stale.join(', ')}`);
-}
-
 const packageJson = readJson('package.json');
 const productCiReport = readJson('docs/reports/kessho-product-ci-latest.json');
 const browserRuntimeReport = readJson('docs/reports/kessho-product-browser-runtime-latest.json');
@@ -40,6 +29,11 @@ const sequencerReport = readJson('docs/reports/kessho-product-sequencer-ui-parit
 const runtimeFallbackReport = readJson('docs/reports/kessho-product-runtime-fallbacks-latest.json');
 
 const requiredPrerequisiteSteps = [
+  'core:build:wasm',
+  'build',
+  'test:product-state-ordering',
+  'test:mac-native-product-runtime',
+  'core:product:native-render-path',
   'architecture:web-tsx-reachability',
   'test:live-note-input',
   'core:product:live-note-contract',
@@ -82,15 +76,25 @@ assert(
 assert(runtimeFallbackReport.status === 'pass', 'Product runtime fallback behavior report must pass');
 assert(sequencerReport.status === 'pass' && sequencerReport.fullRun === true, 'sequencer behavioral evidence must be the full passing run');
 
-requireFreshReport('docs/reports/kessho-product-ci-latest.json', productCiReport.updatedAt ?? productCiReport.generatedAt, []);
-requireFreshReport('docs/reports/kessho-product-browser-runtime-latest.json', browserRuntimeReport.generatedAt, []);
-requireFreshReport('docs/reports/kessho-product-cpu-budget-latest.json', cpuReport.generatedAt, []);
-requireFreshReport('docs/reports/kessho-product-page-cpu-comparison-latest.json', pageCpuReport.generatedAt, []);
-requireFreshReport('docs/reports/kessho-product-page-cpu-before-after-latest.json', pageCpuBeforeAfterReport.generatedAt, []);
-requireFreshReport('docs/reports/kessho-product-runtime-fallbacks-latest.json', runtimeFallbackReport.generatedAt, []);
+const updatedMs = Date.parse(productCiReport.updatedAt ?? productCiReport.generatedAt);
+assert(Number.isFinite(updatedMs) && updatedMs <= now.getTime() &&
+  now.getTime() - updatedMs < 24 * 60 * 60 * 1000, 'Product CI report is stale');
+const releaseIdentity = productReleaseIdentity(root);
+assert(JSON.stringify(releaseIdentity) === JSON.stringify(productCiReport.releaseIdentity),
+  'Product CI report does not certify the current commit and built runtime');
+for (const [step, path] of Object.entries(productEvidenceReports)) {
+  const receipt = stepByName(productCiReport, step);
+  assert(receipt?.status === 'pass', `Missing passing evidence step ${step}`);
+  const actual = captureEvidence(root, path, receipt);
+  assert(JSON.stringify(actual) === JSON.stringify(productCiReport.evidence?.[path]),
+    `Stale or changed Product report ${path}`);
+}
+assert(pageCpuBeforeAfterReport.current?.commit === releaseIdentity.commit,
+  'Paired CPU evidence belongs to a different candidate commit');
 
 const report = {
   schemaVersion: 3,
+  releaseIdentity,
   generatedAt: now.toISOString(),
   status: 'pass',
   // An inconclusive hosted-runner measurement is not a regression and keeps

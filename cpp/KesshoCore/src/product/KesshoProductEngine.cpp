@@ -331,5 +331,6 @@
   resetLeadPostChains();
   configureFxModules();
   configureSoundscapesModuleFromSource();
+  markSequencerUiStateChanged(0u, 0xffffffffu, KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_SNAPSHOT);
   updateTelemetry(0);
 }

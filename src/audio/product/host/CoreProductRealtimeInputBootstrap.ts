@@ -1,7 +1,7 @@
 import type { CoreProductEvent } from '../../coreProductEvents';
 
 type CoreProductRealtimeInputRuntime = {
-  readonly audioContext: AudioContext | null;
+  readonly renderRunning: boolean;
   ensureStarted(): Promise<void>;
   resume(): Promise<void>;
 };
@@ -36,7 +36,7 @@ export class CoreProductRealtimeInputBootstrap {
     // Do not bypass an in-flight cold-start/resume transaction. During first
     // startup runtimeReady is set before snapshot loading (the loader needs it
     // to post state), so the promise itself is the ordering barrier.
-    if (!this.bootstrapPromise && this.options.runtimeReady() && runtime.audioContext?.state === 'running') {
+    if (!this.bootstrapPromise && this.options.runtimeReady() && runtime.renderRunning) {
       this.postMany(events);
       return Promise.resolve();
     }

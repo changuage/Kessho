@@ -304,7 +304,8 @@ const focusedSourceContracts = [
   [
     'cpp/KesshoCore/src/product/sources/SourceMix.cpp',
     [
-      'KesshoProductEngine::mixPadSourceBuffer(',
+      'KesshoProductEngine::mixSourceFxSends(',
+      'KesshoProductEngine::mixSourceDiffuseSend(',
       'KesshoProductEngine::mixSourceBuffer(',
     ],
   ],
@@ -439,7 +440,7 @@ const focusedFxContracts = [
   [
     'cpp/KesshoCore/src/product/fx/ProductReverbPreconditioner.cpp',
     [
-      'KesshoProductEngine::reverbPreCompressorGainDbForLevel(',
+      'float reverbPreCompressorGainDbForLevel(',
       'KesshoProductEngine::processReverbPreconditioner(',
     ],
   ],
@@ -454,7 +455,7 @@ const focusedFxContracts = [
     'cpp/KesshoCore/src/product/fx/ProductGranularRuntime.cpp',
     [
       'KesshoProductEngine::granularSendGainForFrame(',
-      'KesshoProductEngine::advanceGranularReturnGains(',
+      'KesshoProductEngine::advanceGranularReturnGain(',
     ],
   ],
   [

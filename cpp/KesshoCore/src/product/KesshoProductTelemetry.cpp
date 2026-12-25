@@ -132,6 +132,19 @@ constexpr uint32_t kAnchorWalkerVisualFlagWalking = 1u << 4u;
   sequencer_ui_last_changed_target_id = target_id;
   sequencer_ui_last_changed_lane_index = lane_index;
   sequencer_ui_last_change_kind = change_kind;
+  if (change_kind == KESSHO_PRODUCT_SEQUENCER_UI_CHANGE_SNAPSHOT) {
+    // A snapshot supersedes mutations, not the receipt of a home command
+    // that really rendered before it. Keep the token until another capture.
+    for (auto& change : sequencer_ui_synth_changes) { change.revision = 0u; change.change_kind = 0u; }
+    for (auto& change : sequencer_ui_drum_changes) { change.revision = 0u; change.change_kind = 0u; }
+  } else if (lane_index < KESSHO_PRODUCT_SEQUENCER_UI_STATE_LANES) {
+    auto* changes = target_id == KESSHO_PRODUCT_SEQUENCER_SYNTH ? sequencer_ui_synth_changes :
+        target_id == KESSHO_PRODUCT_SEQUENCER_DRUM ? sequencer_ui_drum_changes : nullptr;
+    if (changes) {
+      changes[lane_index].revision = sequencer_ui_state_revision;
+      changes[lane_index].change_kind = change_kind;
+    }
+  }
   telemetry.sequencer_ui_state_revision = sequencer_ui_state_revision;
 }
 
@@ -230,9 +243,11 @@ constexpr uint32_t kAnchorWalkerVisualFlagWalking = 1u << 4u;
   const uint32_t lane_limit = KESSHO_PRODUCT_SEQUENCER_UI_STATE_LANES;
   for (uint32_t i = 0; i < std::min<uint32_t>(synth_lane_count, lane_limit); ++i) {
     copySequencerLaneUiState(synth_lanes[i], out.synth_lanes[i]);
+    out.synth_lane_changes[i] = sequencer_ui_synth_changes[i];
   }
   for (uint32_t i = 0; i < std::min<uint32_t>(drum_lane_count, lane_limit); ++i) {
     copySequencerLaneUiState(drum_lanes[i], out.drum_lanes[i]);
+    out.drum_lane_changes[i] = sequencer_ui_drum_changes[i];
   }
 }
 

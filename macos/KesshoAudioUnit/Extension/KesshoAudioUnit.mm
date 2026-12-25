@@ -630,14 +630,16 @@ bool supportsRenderFormat(AVAudioFormat* format) noexcept {
     const AudioBuffer& buffer = outputData->mBuffers[channel];
     if (buffer.mData != nullptr && buffer.mDataByteSize < bytes) return kAudio_ParamError;
   }
-  // shortcut: bus pulls are serialized, concurrent pulls need a shared render cache protocol.
+  // The host must identify a shared integral render quantum for all stereo
+  // outputs. Guessing the next time on each bus advances the engine twice.
+  if (timestamp == nullptr || (timestamp->mFlags & kAudioTimeStampSampleTimeValid) == 0 ||
+      !std::isfinite(timestamp->mSampleTime) || std::fabs(timestamp->mSampleTime) > kMaxExactSample ||
+      std::trunc(timestamp->mSampleTime) != timestamp->mSampleTime) return kAudio_ParamError;
+  // Supported hosts serialize bus pulls. Fail concurrent access without
+  // waiting or mutating the shared render/stem cache on the audio thread.
   if (_renderLock.test_and_set(std::memory_order_acquire)) return kAudioUnitErr_CannotDoInCurrentContext;
 
-  const AUEventSampleTime sampleTime = (timestamp != nullptr &&
-      (timestamp->mFlags & kAudioTimeStampSampleTimeValid) != 0 &&
-      std::fabs(timestamp->mSampleTime) <= kMaxExactSample)
-      ? static_cast<AUEventSampleTime>(timestamp->mSampleTime)
-      : _cachedSampleTime + static_cast<AUEventSampleTime>(_cachedFrameCount);
+  const AUEventSampleTime sampleTime = static_cast<AUEventSampleTime>(timestamp->mSampleTime);
   if (sampleTime != _cachedSampleTime || frameCount != _cachedFrameCount) {
     for (AUParameterAddress address = 0; address < kParameters.size(); ++address) {
       if (kParameters[address].productParameter == 0u && address != KesshoParameterEarthScene) continue;

@@ -53,6 +53,8 @@ export type CoreProductSequencerLaneUiState = {
   distanceRangeMaxes?: number[] | null;
 };
 
+export type CoreProductSequencerLaneUiChange = { revision: number; changeKind: number; homeCaptureToken: number };
+
 export type CoreProductSequencerUiState = {
   schemaHash: number;
   revision: number;
@@ -65,6 +67,8 @@ export type CoreProductSequencerUiState = {
   lastChangeKind: number;
   synthLanes: CoreProductSequencerLaneUiState[];
   drumLanes: CoreProductSequencerLaneUiState[];
+  synthLaneChanges: CoreProductSequencerLaneUiChange[];
+  drumLaneChanges: CoreProductSequencerLaneUiChange[];
 };
 
 export type CoreProductOrbitVisualLaneState = {

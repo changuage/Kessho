@@ -326,7 +326,8 @@ export class MacNativeProductRuntime {
   private chain: Promise<unknown> = Promise.resolve();
   private prepared = false;
   private snapshotExpected = false;
-  private readonly stagedEvents: CoreProductEvent[] = [];
+  private readonly stagedEvents: CoreProductEvent[][] = [];
+  private stagedEventCount = 0;
   private readonly captureListeners = new Set<(batch: RecordedNoteCaptureBatch) => void>();
   private nativeCaptureClockBeat: number | null = null;
   private nativeCaptureClockBpm: number | null = null;
@@ -383,6 +384,8 @@ export class MacNativeProductRuntime {
     });
   }
 
+  get renderRunning(): boolean { return this.running; }
+
   expectSnapshot(): void {
     this.snapshotExpected = true;
   }
@@ -398,9 +401,10 @@ export class MacNativeProductRuntime {
       });
       this.snapshotExpected = false;
       const staged = this.stagedEvents.splice(0);
-      if (staged.length > 0) {
+      this.stagedEventCount = 0;
+      for (const group of staged) {
         await this.plugin.enqueueNativeProductEvents({
-          eventsBase64: bytesToBase64(encodeMacNativeProductEvents(staged)),
+          eventsBase64: bytesToBase64(encodeMacNativeProductEvents(group)),
         });
       }
       return {
@@ -413,8 +417,11 @@ export class MacNativeProductRuntime {
 
   postEvents(events: readonly CoreProductEvent[]): void {
     if (events.length === 0) return;
+    if (events.length > 4096) throw new RangeError('Native Product event group exceeds control queue capacity');
     if (this.snapshotExpected) {
-      this.stagedEvents.push(...events);
+      if (this.stagedEventCount + events.length > 4096) throw new RangeError('Native Product staged control event capacity is full');
+      this.stagedEvents.push([...events]);
+      this.stagedEventCount += events.length;
       return;
     }
     const eventsBase64 = bytesToBase64(encodeMacNativeProductEvents(events));

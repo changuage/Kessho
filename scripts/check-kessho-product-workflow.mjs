@@ -25,74 +25,9 @@ function sectionBetween(source, startToken, endToken) {
 const pullRequestSection = sectionBetween(workflow, 'pull_request:', '  push:');
 const pushSection = sectionBetween(workflow, 'push:', '\njobs:');
 
-const requiredPaths = [
-  'cpp/KesshoCore/**',
-  'src/audio/CoreProduct*',
-  'src/audio/coreProduct*',
-  'src/audio/generated/**',
-  'src/audio/drumSynth.ts',
-  'src/audio/reference/webTs/**',
-  'src/audio/sequencerResumeRuntime.ts',
-  'src/audio/transport.ts',
-  'src/App.tsx',
-  'public/worklets/kessho-core-product.worklet.js',
-  'public/worklets/kessho_core.wasm',
-  'public/samples/**',
-  'scripts/check-kessho-product*',
-  browserRuntimeHelperPath,
-  'scripts/build-kessho-core-wasm.mjs',
-  'scripts/generate-kessho-product-bindings.mjs',
-  'scripts/run-kessho-product-ci.mjs',
-  'docs/kessho-product-core-migration-status.md',
-  'docs/kessho-product-default-gate-v3.md',
-];
-
-const archivedNativeSwiftPaths = [
-  'Kessho' + 'NativeSwift/',
-  'docs/kessho-native-swift/',
-  'docs/kessho-product-' + 'native' + '-release-proof.md',
-];
-
-for (const requiredPath of requiredPaths) {
-  const quoted = `- '${requiredPath}'`;
-  assert(
-    pullRequestSection.includes(quoted),
-    `Product Core workflow pull_request trigger is missing ${requiredPath}`,
-  );
-  assert(
-    pushSection.includes(quoted),
-    `Product Core workflow push trigger is missing ${requiredPath}`,
-  );
-}
-
-const forbiddenGeneratedReportTriggers = [
-  'docs/reports/kessho-product-*.json',
-  'docs/reports/kessho-product-*.md',
-];
-
-for (const forbiddenPath of forbiddenGeneratedReportTriggers) {
-  const quoted = `- '${forbiddenPath}'`;
-  assert(
-    !pullRequestSection.includes(quoted),
-    `Product Core workflow pull_request trigger must not include generated report output: ${forbiddenPath}`,
-  );
-  assert(
-    !pushSection.includes(quoted),
-    `Product Core workflow push trigger must not include generated report output: ${forbiddenPath}`,
-  );
-}
-
-for (const archivedPath of archivedNativeSwiftPaths) {
-  assert(
-    !pullRequestSection.includes(archivedPath),
-    `Product Core workflow pull_request trigger must not include archived Swift path: ${archivedPath}`,
-  );
-  assert(
-    !pushSection.includes(archivedPath),
-    `Product Core workflow push trigger must not include archived Swift path: ${archivedPath}`,
-  );
-}
-
+assert(!/\bpaths(?:-ignore)?:/.test(pullRequestSection), 'Product PR CI must not exclude source paths');
+assert(!/\bpaths(?:-ignore)?:/.test(pushSection), 'Product main CI must not exclude source paths');
+assert(/branches:\s*\[main\]/.test(pushSection), 'Product CI must run on every main push');
 const requiredCommands = [
   'npx playwright install chromium',
   'npm run core:product:ci:prereqs',
@@ -141,7 +76,7 @@ for (const token of [
 
 assert(
   /runs-on:\s+macos-15/.test(workflow),
-  'Product Core workflow must run on macOS 15 for local Emscripten/Homebrew parity with developer machines',
+  'Product Core workflow must run on macOS 15 for the pinned Apple build and performance environment',
 );
 assert(
   /actions\/checkout@v[56]/.test(workflow) &&
@@ -149,9 +84,11 @@ assert(
     workflow.includes('node-version: 24'),
   'Product Core workflow must use Node 24-backed actions and pin the Node version used by local Product Core scripts',
 );
+const pinnedEmsdk = readFileSync(resolve(root, '.github/workflows/wasm-ci.yml'), 'utf8').match(/EMSDK_VERSION:\s*([0-9.]+)/)?.[1];
 assert(
-  workflow.includes('brew install emscripten'),
-  'Product Core workflow must install Emscripten before running WASM build checks on macOS',
+  pinnedEmsdk && workflow.includes(`EMSDK_VERSION: ${pinnedEmsdk}`) &&
+    workflow.includes('./emsdk/emsdk install "$EMSDK_VERSION"') && workflow.includes('./emsdk/emsdk activate "$EMSDK_VERSION"'),
+  'Product CI must install the same pinned Emscripten release as WASM CI',
 );
 
 console.log('Kessho Product workflow contract checks passed');

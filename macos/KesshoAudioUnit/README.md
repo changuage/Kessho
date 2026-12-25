@@ -1,6 +1,6 @@
 # Kessho Audio Unit 0.2
 
-Kessho is a macOS AUv3 instrument for Logic Pro. It renders Product Core once per host block and copies each requested stereo stem directly into the output buffer.
+Kessho is a macOS AUv3 instrument for Logic Pro. It renders Product Core once per host block and copies each requested stereo stem directly into the output buffer. The host must provide the same valid, integral sample timestamp and frame count for each serialized bus pull in a quantum. Missing or invalid sample time and concurrent render pulls are rejected rather than advancing the engine or stems inconsistently.
 
 Open `KesshoAudioUnit.xcodeproj`, or regenerate it after editing `project.yml` and build it from the command line:
 

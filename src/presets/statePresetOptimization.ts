@@ -12,7 +12,7 @@ import {
   WATER_MORPH_PARAM_KEYS,
 } from '../audio/waterPresets';
 import { extractCascade } from './codec';
-import { presetValuesEqual } from './presetUtils';
+import { presetValuesEqual } from './contentCanonicalization';
 import {
   getGranularPresetData,
   isGranularDelayBStateKey,

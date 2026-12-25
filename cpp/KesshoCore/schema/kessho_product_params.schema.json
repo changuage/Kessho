@@ -357,6 +357,14 @@
       "max": 2
     },
     {
+      "name": "SourceSampleDynamicsBus",
+      "path": "sources.*.sampleDynamicsBus",
+      "type": "uint",
+      "id": 135,
+      "min": 0,
+      "max": 4
+    },
+    {
       "name": "SequencerLaneEnabled",
       "path": "sequencers.*.lanes.*.enabled",
       "type": "bool",

@@ -90,6 +90,12 @@ export class CoreProductHostStateApplyCoordinator {
     options?: CoreProductStateApplyOptions,
   ): Promise<CoreProductPatchApplyReceipt> {
     const host = this.context;
+    const assertCurrent = () => {
+      if (options?.isCurrent?.() === false) {
+        throw Object.assign(new Error('Product state commit cancelled'), { name: 'AbortError' });
+      }
+    };
+    assertCurrent();
     const previousSliderState = host.latestSliderState();
     const previousWalkConfig = runtimeWalkConfigFromState(previousSliderState);
     host.setLatestSliderState(sliderState);
@@ -117,6 +123,7 @@ export class CoreProductHostStateApplyCoordinator {
     let receipt: CoreProductPatchApplyReceipt;
     if (shouldRefreshAssetsAndAck) {
       const assetResult = await host.assetRegistrar.ensureDefaultAssetsForState();
+      assertCurrent();
       if (assetResult.status === 'not-ready') throw new CoreProductAssetNotReadyError(assetResult);
       receipt = await host.applyLatestSnapshotUpdate('asset-reference-change', sequencerClockRejoinMask, {
         ...options,
@@ -130,8 +137,10 @@ export class CoreProductHostStateApplyCoordinator {
     } else {
       receipt = await host.applyLatestSnapshotUpdate(fallbackReloadReason, sequencerClockRejoinMask, options);
     }
+    assertCurrent();
     if (runtimeWalkConfigChanged(previousWalkConfig, nextWalkConfig)) host.modulationRangeBridge.flushRuntimeWalkRanges();
     await this.syncVariations();
+    assertCurrent();
     host.publishStateIfHarmonyChanged();
     return receipt;
   }

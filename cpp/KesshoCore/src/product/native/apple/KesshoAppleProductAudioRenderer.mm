@@ -303,6 +303,10 @@ OSStatus renderProductCoreToAudioBufferList(
   return _runtime->enqueueEvent(*event) == KESSHO_PRODUCT_OK;
 }
 
+- (BOOL)enqueueEvents:(const KesshoProductEvent*)events count:(uint32_t)count {
+  return _runtime != nullptr && _runtime->enqueueEvents(events, count) == KESSHO_PRODUCT_OK;
+}
+
 - (BOOL)copyCaptureClock:(KesshoProductCaptureClock*)clock {
   if (_runtime == nullptr || clock == nullptr) {
     return NO;

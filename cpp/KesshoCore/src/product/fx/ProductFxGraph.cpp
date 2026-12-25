@@ -3,35 +3,16 @@
 
 namespace {
 
-struct StereoBus {
-  float* left;
-  float* right;
-};
+using StereoBus = kessho::product::internal::FxStereoBus;
 
-StereoBus inputBus(KesshoProductEngine& engine, uint8_t node) {
-  switch (node) {
-    case kFxNodeDelayA: return {engine.delay_a_bus_l, engine.delay_a_bus_r};
-    case kFxNodeDelayB: return {engine.delay_b_bus_l, engine.delay_b_bus_r};
-    case kFxNodeGranular: return {engine.granular_bus_l, engine.granular_bus_r};
-    case kFxNodeDegrade: return {engine.degrade_bus_l, engine.degrade_bus_r};
-    case kFxNodeFreeze: return {engine.spectral_freeze_bus_l, engine.spectral_freeze_bus_r};
-    case kFxNodeReverb: return {engine.reverb_bus_l, engine.reverb_bus_r};
-    case kFxNodeEq1: return {engine.dynamics_eq1_bus_l, engine.dynamics_eq1_bus_r};
-    case kFxNodeEq2: return {engine.dynamics_eq2_bus_l, engine.dynamics_eq2_bus_r};
-    case kFxNodeSidechain: return {engine.dynamics_sidechain_bus_l, engine.dynamics_sidechain_bus_r};
-    case kFxNodeCreativeSaturation:
-      return {engine.creative_saturation_bus_l, engine.creative_saturation_bus_r};
-    default: return {nullptr, nullptr};
-  }
-}
-
-bool hasInput(const StereoBus& bus, uint32_t start, uint32_t frames) {
-  if (bus.left == nullptr || bus.right == nullptr) return false;
+float busPeak(const StereoBus& bus, uint32_t start, uint32_t frames) {
+  if (!bus.left || !bus.right) return 0.0f;
+  float peak = 0.0f;
   for (uint32_t i = 0; i < frames; ++i) {
     const uint32_t frame = start + i;
-    if (std::fabs(bus.left[frame]) > 1.0e-8f || std::fabs(bus.right[frame]) > 1.0e-8f) return true;
+    peak = std::max(peak, std::max(std::fabs(bus.left[frame]), std::fabs(bus.right[frame])));
   }
-  return false;
+  return peak;
 }
 
 uint32_t tailFramesFor(const KesshoProductEngine& engine, uint8_t node) {
@@ -45,7 +26,7 @@ float returnGain(const KesshoProductEngine& engine, uint8_t node) {
   switch (node) {
     case kFxNodeDelayA: return clampFloat(engine.fx.delay_a_mix, 0.0f, 1.0f);
     case kFxNodeDelayB: return clampFloat(engine.fx.delay_b_mix, 0.0f, 1.0f);
-    case kFxNodeGranular: return std::max(0.0f, engine.granular_mix_gain);
+    case kFxNodeGranular: return 1.0f; // Already weighted sample-by-sample by its return ramp.
     case kFxNodeDegrade: return std::max(0.0f, engine.routing.degrade_return_level);
     case kFxNodeFreeze: return clampFloat(engine.fx.spectral_freeze_mix, 0.0f, 1.0f);
     case kFxNodeReverb: return std::max(0.0f, engine.fx.reverb_mix);
@@ -65,92 +46,113 @@ StereoBus outputTap(KesshoProductEngine& engine, uint8_t node) {
 }
 
 uint32_t routingMuteRowForGraphNode(uint8_t node) {
-  return node >= kFxNodeEq1
-      ? kRoutingMuteRowEq1 + static_cast<uint32_t>(node - kFxNodeEq1)
-      : kProductRoutingMuteRowCount;
+  constexpr uint32_t rows[] = {
+    kRoutingMuteRowDelayA, kRoutingMuteRowDelayB, kRoutingMuteRowGranular,
+    kRoutingMuteRowDegrade, kRoutingMuteRowFreeze, kRoutingMuteRowReverb,
+    kRoutingMuteRowEq1, kRoutingMuteRowEq2, kRoutingMuteRowSidechain, kRoutingMuteRowCreativeSaturation,
+  };
+  static_assert(sizeof(rows) / sizeof(rows[0]) == kFxNodeCount);
+  return node < kFxNodeCount ? rows[node] : kProductRoutingMuteRowCount;
 }
 } // namespace
+
+// Capture the actual segment's clock before transport advances or another
+// scheduled recall replaces its ramps. Wet sends and returns use one gain.
+void KesshoProductEngine::captureFxMuteGains(uint32_t start, uint32_t frames) {
+  if (start == 0u) fx_graph_transport_frame = transport.sample_frame;
+  for (uint8_t node = 0; node < kFxNodeCount; ++node) {
+    const uint32_t row = routingMuteRowForGraphNode(node);
+    const uint32_t bit = 1u << row;
+    if ((routing_mute_groups.non_unity_row_mask & bit) == 0u) {
+      std::fill(fx_mute_gains[node] + start, fx_mute_gains[node] + start + frames, 1.0f);
+      continue;
+    }
+    for (uint32_t i = 0; i < frames; ++i) {
+      fx_mute_gains[node][start + i] = routingMuteGainForFrame(
+          row, transport.sample_frame + i);
+    }
+  }
+}
+
+float KesshoProductEngine::fxMuteGain(uint8_t node, uint32_t frame, uint32_t local_frame) {
+  if (fx_mute_gains_prepared) return fx_mute_gains[node][frame];
+  // Direct graph fixtures operate at their explicitly selected clock.
+  return routingMuteGainForFrame(routingMuteRowForGraphNode(node), transport.sample_frame + local_frame);
+}
 
 void KesshoProductEngine::renderFxGraph(
     float* out_l, float* out_r, uint32_t start, uint32_t frames) {
   if (!modules_ready || frames == 0u) return;
-  fx_graph_rendering = true;
   for (uint8_t order_index = 0u; order_index < kFxNodeCount; ++order_index) {
     const uint8_t node = routing.fx_render_order[order_index];
     if (node >= kFxNodeCount) continue;
-    const StereoBus input = inputBus(*this, node);
-    const bool input_active = hasInput(input, start, frames);
+    const StereoBus input = fxInputBus(*this, node);
+    float input_peak = busPeak(input, start, frames);
+    // Persisted source sends are not a processing demand on a disabled
+    // Reverb. A real send-only route or explicit monitor still is.
+    const bool reverb_demand = node != kFxNodeReverb || fx.reverb_mix > 0.0f ||
+        routing.fx_edge_mask[node] != 0u || graph_taps_enabled;
+    if (!reverb_demand) {
+      if (fx_node_tail_frames[node] == 0u) continue;
+      std::fill(input.left + start, input.left + start + frames, 0.0f);
+      std::fill(input.right + start, input.right + start + frames, 0.0f);
+      input_peak = 0.0f;
+    }
+    const bool input_active = input_peak > 1.0e-8f;
     if (input_active) fx_node_tail_frames[node] = tailFramesFor(*this, node);
-    const bool held_freeze = node == kFxNodeFreeze &&
-        fx.spectral_freeze_enabled && fx.spectral_freeze_active;
-    const bool tail_active = fx_node_tail_frames[node] > 0u || held_freeze;
-    if (!input_active && !tail_active) continue;
+    const bool held = (node == kFxNodeFreeze && fx.spectral_freeze_enabled && fx.spectral_freeze_active) ||
+        (node == kFxNodeGranular && fx.granular_enabled &&
+         (fx.granular_freeze || (granular_module && granular_module->activeGrainCount() > 0)));
+    if (!input_active && fx_node_tail_frames[node] == 0u && !held) continue;
 
     switch (node) {
       case kFxNodeDelayA:
         if (fx.delay_a_enabled) {
           renderDelayModule(delay_a_module.get(), input.left, input.right, delay_b_bus_l, delay_b_bus_r,
-              out_l, out_r, start, frames);
+              start, frames);
         }
         break;
       case kFxNodeDelayB:
         if (fx.delay_b_enabled) {
           renderDelayModule(delay_b_module.get(), input.left, input.right, delay_a_bus_l, delay_a_bus_r,
-              out_l, out_r, start, frames);
+              start, frames);
         }
         break;
       case kFxNodeGranular:
-        if (fx.granular_enabled) renderGranular(out_l, out_r, start, frames);
+        if (fx.granular_enabled) renderGranular(start, frames);
         break;
       case kFxNodeDegrade:
-        renderDegradeSend(out_l, out_r, start, frames);
+        renderDegradeSend(start, frames);
         break;
       case kFxNodeFreeze:
-        if (fx.spectral_freeze_enabled) renderSpectralFreeze(out_l, out_r, start, frames, false);
+        if (fx.spectral_freeze_enabled) renderSpectralFreeze(start, frames);
         break;
       case kFxNodeReverb:
-        if (prepareReverbInput(start, frames)) renderReverb(out_l, out_r, start, frames);
+        if (prepareReverbInput(start, frames, input_peak)) renderReverb(start, frames);
         break;
       case kFxNodeEq1:
       case kFxNodeEq2:
       case kFxNodeSidechain:
-        renderDynamicsNode(node, fx_node_output_l[node], fx_node_output_r[node], start, frames);
+      case kFxNodeCreativeSaturation:
+        renderDynamicsNode(node, fx_node_output_l[node], fx_node_output_r[node], start, frames, input_peak);
         break;
-      case kFxNodeCreativeSaturation: {
-        const kessho::product::saturation::Params params{
-            fx.dynamics_saturation_mode,
-            fx.dynamics_saturation_quality,
-            fx.dynamics_saturation_drive,
-            fx.dynamics_saturation_tone,
-            fx.dynamics_saturation_bias};
-        for (uint32_t i = 0; i < frames; ++i) {
-          const uint32_t frame = start + i;
-          if (fx.dynamics_saturation_enabled) {
-            fx_node_output_l[node][frame] = kessho::product::saturation::process(
-                input.left[frame], params, creative_saturation_state_l, static_cast<float>(sample_rate));
-            fx_node_output_r[node][frame] = kessho::product::saturation::process(
-                input.right[frame], params, creative_saturation_state_r, static_cast<float>(sample_rate));
-          } else {
-            fx_node_output_l[node][frame] = input.left[frame];
-            fx_node_output_r[node][frame] = input.right[frame];
-          }
-        }
-        break;
-      }
       default: break;
     }
 
-    const uint32_t mute_row = routingMuteRowForGraphNode(node);
-    if (mute_row < kProductRoutingMuteRowCount) {
+    if (node >= kFxNodeEq1) {
       for (uint32_t i = 0; i < frames; ++i) {
         const uint32_t frame = start + i;
-        const float mute_gain = routingMuteGainForFrame(mute_row, transport.sample_frame + i);
+        const float mute_gain = fxMuteGain(node, frame, i);
         fx_node_output_l[node][frame] *= mute_gain;
         fx_node_output_r[node][frame] *= mute_gain;
       }
     }
-    if (!held_freeze) {
-      if (fx_node_tail_frames[node] > frames) fx_node_tail_frames[node] -= frames;
+    // Inactivity is a silence grace period, not an absolute tail cutoff.
+    // A held buffer or a real continuing tail always stays alive.
+    if (!held) {
+      if (reverb_demand && busPeak({fx_node_output_l[node], fx_node_output_r[node]}, start, frames) > 1.0e-6f) {
+        fx_node_tail_frames[node] = tailFramesFor(*this, node);
+      } else if (fx_node_tail_frames[node] > frames) fx_node_tail_frames[node] -= frames;
       else fx_node_tail_frames[node] = 0u;
     }
 
@@ -175,5 +177,4 @@ void KesshoProductEngine::renderFxGraph(
       }
     }
   }
-  fx_graph_rendering = false;
 }

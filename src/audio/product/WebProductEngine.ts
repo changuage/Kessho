@@ -52,8 +52,7 @@ import type {
 } from './ProductEngineTypes';
 import type { SynthSequenceVariationBank } from '../../ui/sequencer/synthSequenceVariations';
 
-const PRODUCT_EVENT_BATCH_SIZE = 24;
-const PRODUCT_EVENT_BATCH_RETRY_MS = 40;
+const PRODUCT_EVENT_BATCH_SIZE = 4096;
 
 /**
  * Temporary web adapter over the Product Core host.
@@ -69,8 +68,8 @@ const PRODUCT_EVENT_BATCH_RETRY_MS = 40;
 export class WebProductEngine implements ProductEnginePort {
   readonly mode = 'core-product' as const;
   private lifecycleState: ProductEngineLifecycleState = 'cold';
-  private readonly pendingProductEvents: ProductEvent[] = [];
-  private productEventFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly pendingProductEvents: ProductEvent[][] = [];
+  private pendingProductEventCount = 0;
   private readonly runtimeScheduler = new ProductRuntimeScheduler();
   private readonly lifecycleController = new ProductRuntimeLifecycleController({
     preloadRuntime: () => this.preloadRuntime(),
@@ -140,26 +139,18 @@ export class WebProductEngine implements ProductEnginePort {
   }
 
   enqueueEvent(event: ProductEvent): void {
-    // Generated events are the preferred compatibility path; do not replace generated events with legacy parameter-update snapshots.
-    if (this.lifecycleState === 'running' && this.pendingProductEvents.length === 0) {
-      coreProductRuntimeHostPort.postEvent(event);
-    } else {
-      this.pendingProductEvents.push(event);
-      this.flushPendingProductEvents();
-    }
-    this.scheduleDiagnosticsPublish();
+    this.enqueueEvents([event]);
   }
 
   enqueueEvents(events: readonly ProductEvent[]): void {
     if (events.length === 0) return;
-    if (
-      events.length <= PRODUCT_EVENT_BATCH_SIZE &&
-      this.lifecycleState === 'running' &&
-      this.pendingProductEvents.length === 0
-    ) {
+    if (events.length > PRODUCT_EVENT_BATCH_SIZE) throw new RangeError('Product event group exceeds control queue capacity');
+    if (this.lifecycleState === 'running' && this.pendingProductEvents.length === 0) {
       coreProductRuntimeHostPort.postEvents(events);
     } else {
-      this.pendingProductEvents.push(...events);
+      if (this.pendingProductEventCount + events.length > PRODUCT_EVENT_BATCH_SIZE) throw new RangeError('Product pending control event capacity is full');
+      this.pendingProductEvents.push([...events]);
+      this.pendingProductEventCount += events.length;
       this.flushPendingProductEvents();
     }
     this.scheduleDiagnosticsPublish();
@@ -197,34 +188,15 @@ export class WebProductEngine implements ProductEnginePort {
     return coreProductRuntimeHostPort.subscribeSynthSequenceVariationRuntime(listener);
   }
 
-  private canFlushPendingProductEvents(): boolean {
-    return this.lifecycleState === 'running';
-  }
-
-  private schedulePendingProductEventFlush(): void {
-    if (this.productEventFlushTimer !== null) return;
-    this.productEventFlushTimer = setTimeout(() => {
-      this.productEventFlushTimer = null;
-      if (this.flushPendingProductEvents()) this.scheduleDiagnosticsPublish();
-    }, PRODUCT_EVENT_BATCH_RETRY_MS);
-  }
-
   private flushPendingProductEvents(): boolean {
-    if (this.pendingProductEvents.length === 0 || !this.canFlushPendingProductEvents()) return false;
-    const batch = this.pendingProductEvents.splice(0, PRODUCT_EVENT_BATCH_SIZE);
-    if (batch.length === 1) {
-      coreProductRuntimeHostPort.postEvent(batch[0]!);
-    } else {
-      coreProductRuntimeHostPort.postEvents(batch);
+    if (this.pendingProductEvents.length === 0 || this.lifecycleState !== 'running') return false;
+    while (this.pendingProductEvents.length > 0) {
+      const group = this.pendingProductEvents[0]!;
+      coreProductRuntimeHostPort.postEvents(group);
+      this.pendingProductEvents.shift();
+      this.pendingProductEventCount -= group.length;
     }
-    if (this.pendingProductEvents.length > 0) this.schedulePendingProductEventFlush();
     return true;
-  }
-
-  private clearPendingProductEventFlushTimer(): void {
-    if (this.productEventFlushTimer === null) return;
-    clearTimeout(this.productEventFlushTimer);
-    this.productEventFlushTimer = null;
   }
 
   pushMidiMessage(message: ProductMidiMessage): void {
@@ -546,8 +518,8 @@ export class WebProductEngine implements ProductEnginePort {
     if (state === 'running') {
       if (this.flushPendingProductEvents()) this.scheduleDiagnosticsPublish();
     } else if (state === 'disposed') {
-      this.clearPendingProductEventFlushTimer();
       this.pendingProductEvents.length = 0;
+      this.pendingProductEventCount = 0;
     }
     this.publishDiagnostics();
   }

@@ -83,70 +83,57 @@ bool KesshoProductEngine::applyStructuredSourceOverridesToModuleAtMorph(uint32_t
       sources[source_id - 1u].distance);
 }
 
-bool KesshoProductEngine::applyStructuredSourceOverridesToModuleAtMorphAndDistance(
-    uint32_t source_id,
-    float morph,
-    float distance) {
-  if (source_id < 1u || source_id > kSourceCount || !std::isfinite(morph)) {
-    return false;
-  }
-  SourceState& source = sources[source_id - 1u];
-  if (isPadProductSource(source_id)) {
-    kessho::core::KesshoSourcePresetPatch patch{};
-    const auto* resolved_patch = resolveSourcePresetEndpointPatch(
-        source,
-        source_id,
-        clampFloat(morph, 0.0f, 1.0f),
-        clampFloat(distance, 0.0f, 1.0f),
-        patch);
-    if (resolved_patch == nullptr ||
-        resolved_patch->exact_pad_param_count != kessho::core::KESSHO_SOURCE_PRESET_PAD_PARAM_COUNT) {
-      return false;
-    }
-    if (pad_module) {
-      const uint32_t pad_index = source_id == KESSHO_PRODUCT_SOURCE_PAD2 ? 1u : 0u;
-      pad_module->setSourcePresetPatch(static_cast<int>(pad_index), *resolved_patch);
-      source.applied_module_patch_ptr = nullptr;
-      source.applied_module_patch_revision = 0u;
-    }
+bool KesshoProductEngine::prepareStructuredSourcePatch(
+    const SourceState& source, float morph, float distance,
+    kessho::core::KesshoSourcePresetPatch& patch) const {
+  if (!std::isfinite(morph)) return false;
+  const uint32_t source_id = source.source_id;
+  if (isPadProductSource(source_id) || isLeadProductSource(source_id)) {
+    const auto* resolved = resolveSourcePresetEndpointPatch(
+        source, source_id, clampFloat(morph, 0.0f, 1.0f),
+        clampFloat(distance, 0.0f, 1.0f), patch);
+    if (!resolved) return false;
+    const bool valid = isPadProductSource(source_id)
+        ? resolved->exact_pad_param_count == kessho::core::KESSHO_SOURCE_PRESET_PAD_PARAM_COUNT
+        : resolved->exact_lead_param_count == kessho::core::KESSHO_SOURCE_PRESET_LEAD_PARAM_COUNT;
+    if (!valid) return false;
+    if (resolved != &patch) patch = *resolved;
     return true;
   }
-
-  if (isLeadProductSource(source_id)) {
-    kessho::core::KesshoSourcePresetPatch patch{};
-    const auto* resolved_patch = resolveSourcePresetEndpointPatch(
-        source,
-        source_id,
-        clampFloat(morph, 0.0f, 1.0f),
-        clampFloat(distance, 0.0f, 1.0f),
-        patch);
-    if (resolved_patch == nullptr ||
-        resolved_patch->exact_lead_param_count != kessho::core::KESSHO_SOURCE_PRESET_LEAD_PARAM_COUNT) {
-      return false;
-    }
-    const uint32_t lead_index = source_id == KESSHO_PRODUCT_SOURCE_LEAD2 ? 1u : 0u;
-    if (lead_modules[lead_index]) {
-      lead_modules[lead_index]->setSourcePresetPatch(static_cast<int>(lead_index), *resolved_patch);
-      source.applied_module_patch_ptr = nullptr;
-      source.applied_module_patch_revision = 0u;
-    }
-    return true;
-  }
-
-  if (source_id != KESSHO_PRODUCT_SOURCE_DRUM) {
-    return false;
-  }
-  compileSourcePresetRuntime(source);
-  if (!source.source_preset_patch_valid ||
+  if (source_id != KESSHO_PRODUCT_SOURCE_DRUM || !source.source_preset_patch_valid ||
       source.source_preset_patch.exact_drum_param_count != kessho::core::KESSHO_SOURCE_PRESET_DRUM_PARAM_COUNT) {
     return false;
   }
-  if (drum_module) {
-    auto patch = source.source_preset_patch;
-    applyDrumSourceMixFieldsToPatch(patch, source.level, source.reverb_send);
+  patch = source.source_preset_patch;
+  applyDrumSourceMixFieldsToPatch(patch, source.level, source.reverb_send);
+  return true;
+}
+
+void KesshoProductEngine::commitStructuredSourcePatch(
+    SourceState& source, const kessho::core::KesshoSourcePresetPatch& patch) {
+  const uint32_t source_id = source.source_id;
+  if (isPadProductSource(source_id) && pad_module) {
+    pad_module->setSourcePresetPatch(source_id == KESSHO_PRODUCT_SOURCE_PAD2 ? 1 : 0, patch);
+  } else if (isLeadProductSource(source_id)) {
+    const uint32_t lead_index = source_id == KESSHO_PRODUCT_SOURCE_LEAD2 ? 1u : 0u;
+    if (!lead_modules[lead_index]) return;
+    lead_modules[lead_index]->setSourcePresetPatch(static_cast<int>(lead_index), patch);
+  } else if (source_id == KESSHO_PRODUCT_SOURCE_DRUM && drum_module) {
     drum_module->setSourcePresetPatch(0, patch);
-    source.applied_module_patch_ptr = nullptr;
-    source.applied_module_patch_revision = 0u;
+  } else {
+    return;
   }
+  source.applied_module_patch_ptr = nullptr;
+  source.applied_module_patch_revision = 0u;
+}
+
+bool KesshoProductEngine::applyStructuredSourceOverridesToModuleAtMorphAndDistance(
+    uint32_t source_id, float morph, float distance) {
+  if (source_id < 1u || source_id > kSourceCount || !std::isfinite(morph)) return false;
+  SourceState& source = sources[source_id - 1u];
+  if (source_id == KESSHO_PRODUCT_SOURCE_DRUM) compileSourcePresetRuntime(source);
+  kessho::core::KesshoSourcePresetPatch patch{};
+  if (!prepareStructuredSourcePatch(source, morph, distance, patch)) return false;
+  commitStructuredSourcePatch(source, patch);
   return true;
 }

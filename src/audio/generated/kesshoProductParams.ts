@@ -48,6 +48,7 @@ export const KESSHO_PRODUCT_PARAM_IDS = Object.freeze({
   SourceSampleLoopEnabled: 131,
   SourceSampleMaxVoices: 132,
   SourceSampleVariantMode: 133,
+  SourceSampleDynamicsBus: 135,
   SequencerLaneEnabled: 200,
   SequencerLaneTargetSource: 201,
   SequencerLaneStepCount: 202,
@@ -995,6 +996,14 @@ export const KESSHO_PRODUCT_PARAMS = Object.freeze([
     "id": 133,
     "min": 0,
     "max": 2
+  },
+  {
+    "name": "SourceSampleDynamicsBus",
+    "path": "sources.*.sampleDynamicsBus",
+    "type": "uint",
+    "id": 135,
+    "min": 0,
+    "max": 4
   },
   {
     "name": "SequencerLaneEnabled",

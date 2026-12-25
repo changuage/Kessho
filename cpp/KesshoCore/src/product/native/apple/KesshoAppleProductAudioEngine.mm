@@ -3,6 +3,7 @@
 #include <array>
 #include <cstring>
 #include "KesshoCore/KesshoAppleProductAudioEngine.h"
+#include "KesshoProductSchema.h"
 
 @implementation KesshoAppleProductAudioEngine {
   KesshoAppleProductAudioRenderer* _renderer;
@@ -93,12 +94,8 @@
   }
   const auto* events = static_cast<const KesshoProductEvent*>(data.bytes);
   const NSUInteger count = data.length / sizeof(KesshoProductEvent);
-  for (NSUInteger index = 0; index < count; ++index) {
-    if (![_renderer enqueueEvent:&events[index]]) {
-      return NO;
-    }
-  }
-  return YES;
+  if (count > kessho::product::generated::KESSHO_PRODUCT_MAX_CONTROL_EVENTS) return NO;
+  return [_renderer enqueueEvents:events count:static_cast<uint32_t>(count)];
 }
 
 - (NSData* _Nullable)copyCaptureClockData {

@@ -38,18 +38,18 @@ import { EUCLIDEAN_SUB_LANE_STEP_MAX, clampEuclideanSubLaneSteps } from './seque
 import type { TriggerClip } from './triggerClip';
 import {
   countTriggerHits,
-  deserializeTriggerClip,
   flattenTriggerClipToManual,
   retagTriggerClipAsEuclidean,
   resolveTriggerClip,
   resizeTriggerClip,
   rotateTriggerClip,
-  serializeTriggerClip,
   setTriggerClipStep,
   toggleTriggerClipStep,
 } from './triggerClip';
 import {
-  legacyEuclideanParamsToTriggerClip,
+  cloneTriggerClip,
+  triggerClipForLane,
+  triggerPatternForLane,
 } from './triggerClipLegacyBridge';
 import { createEuclideanTriggerClip } from './euclideanTriggerGenerator';
 import { clampNudge } from './nudgeTiming';
@@ -553,50 +553,6 @@ function ensureStepArray<T>(
   while (next.length < targetLength) next.push(cloneStepArrayValue(defaultValue));
   if (next.length > targetLength) next.length = targetLength;
   return next;
-}
-
-function cloneTriggerClip(clip: TriggerClip | null | undefined): TriggerClip | null {
-  return deserializeTriggerClip(serializeTriggerClip(clip ?? null));
-}
-
-function legacyTriggerClipForLane(
-  sliderState: SliderState,
-  prefix: string,
-  laneIdx: number,
-  toggleMap?: Map<number, boolean>,
-): TriggerClip {
-  const laneNum = laneIdx + 1;
-  const preset = sliderState[makeKey(prefix, laneNum, 'Preset')] as string;
-  const steps = sliderState[makeKey(prefix, laneNum, 'Steps')] as number;
-  const hits = sliderState[makeKey(prefix, laneNum, 'Hits')] as number;
-  const rotation = sliderState[makeKey(prefix, laneNum, 'Rotation')] as number;
-  const resolved = resolveDrumEuclidPatternParams(preset, steps, hits, rotation);
-  return legacyEuclideanParamsToTriggerClip({
-    preset,
-    steps: resolved.steps,
-    hits: resolved.hits,
-    rotation: resolved.rotation,
-    triggerToggles: toggleMap,
-  });
-}
-
-function triggerClipForLane(
-  sliderState: SliderState,
-  prefix: string,
-  laneIdx: number,
-  overrides: StepOverrides,
-): TriggerClip {
-  return cloneTriggerClip(overrides.triggerClips?.[laneIdx])
-    ?? legacyTriggerClipForLane(sliderState, prefix, laneIdx, overrides.triggerToggles?.[laneIdx]);
-}
-
-export function triggerPatternForLane(
-  sliderState: SliderState,
-  prefix: string,
-  laneIdx: number,
-  overrides: StepOverrides,
-): boolean[] {
-  return resolveTriggerClip(triggerClipForLane(sliderState, prefix, laneIdx, overrides));
 }
 
 function manualTriggerClipFromPattern(pattern: readonly boolean[], label = 'Stamp'): TriggerClip {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { normalizeSequencerSwing } from '../audio/sequencerSwing';
 import { mergeRuntimeValues } from './runtimeValueState';
 import { emitVisualizerPulse } from './visualizer/visualizerSignals';
@@ -6,15 +6,9 @@ import type { LaneDirection, TrigCondition } from '../audio/drumSeqTypes';
 import { DRUM_EUCLIDEAN_LANE_COUNT, SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
 import { normalizeSubLaneStates, type PitchSettings, type StepOverrides, type SubLaneKind, type SubLaneState } from './sequencer/useEuclideanSequencer';
 
-type EvolvedSubLanePatch = Partial<Record<SubLaneKind, Partial<SubLaneState>>>;
+import { createEvolvedLaneInbox, createSequencerHomeCaptureFence, type EvolvedOverrideDelivery, type EvolvedSubLanePatch, type SequencerHomeCaptureRequest } from './sequencer/evolvedLaneInbox';
+
 type EvolvedRangeOverride = { min: number; max: number };
-export type EvolvedOverrideState = {
-  laneIndex: number;
-  version: number;
-  data: Partial<StepOverrides> & { pitchSettings?: (PitchSettings | null)[]; manualDiceHome?: boolean };
-  swing?: number;
-  subLaneStates?: EvolvedSubLanePatch;
-};
 
 type EvolveOverrideCallback = (laneIndex: number, overrides: unknown) => void;
 type SynthNoteRangeCallback = (laneIndex: number, noteMin: number, noteMax: number) => void;
@@ -36,8 +30,10 @@ type UseRuntimeEvolveOverrideCallbacksOptions = {
 };
 
 type RuntimeEvolveOverrideState = {
-  drumEvolvedOverrides: EvolvedOverrideState | undefined;
-  synthEvolvedOverrides: EvolvedOverrideState | undefined;
+  drumEvolvedOverrides: EvolvedOverrideDelivery | undefined;
+  synthEvolvedOverrides: EvolvedOverrideDelivery | undefined;
+  beginDrumHomeCapture: (laneIndex: number) => SequencerHomeCaptureRequest;
+  beginSynthHomeCapture: (laneIndex: number) => SequencerHomeCaptureRequest;
 };
 
 const DEFAULT_SYNTH_EUCLIDEAN_SWINGS = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => 0);
@@ -90,13 +86,32 @@ export function useRuntimeEvolveOverrideCallbacks({
   setSynthEvolveOverridesChangedCallback,
   setSynthNoteRangeEvolvedCallback,
 }: UseRuntimeEvolveOverrideCallbacksOptions): RuntimeEvolveOverrideState {
-  const [drumEvolvedOverrides, setDrumEvolvedOverrides] = useState<EvolvedOverrideState | undefined>(undefined);
-  const [synthEvolvedOverrides, setSynthEvolvedOverrides] = useState<EvolvedOverrideState | undefined>(undefined);
+  const [drumEvolvedOverrides, setDrumEvolvedOverrides] = useState<EvolvedOverrideDelivery | undefined>(undefined);
+  const [synthEvolvedOverrides, setSynthEvolvedOverrides] = useState<EvolvedOverrideDelivery | undefined>(undefined);
   const drumEvolvedVersionRef = useRef(0);
   const synthEvolvedVersionRef = useRef(0);
+  const [drumInbox] = useState(() => createEvolvedLaneInbox(DRUM_EUCLIDEAN_LANE_COUNT));
+  const [synthInbox] = useState(() => createEvolvedLaneInbox(SYNTH_EUCLIDEAN_LANE_COUNT));
+  const [drumHomeFence] = useState(() => createSequencerHomeCaptureFence(DRUM_EUCLIDEAN_LANE_COUNT));
+  const [synthHomeFence] = useState(() => createSequencerHomeCaptureFence(SYNTH_EUCLIDEAN_LANE_COUNT));
+  const beginDrumHomeCapture = useCallback((laneIndex: number) => {
+    drumInbox.drop(laneIndex);
+    return drumHomeFence.begin(laneIndex);
+  }, [drumInbox, drumHomeFence]);
+  const beginSynthHomeCapture = useCallback((laneIndex: number) => {
+    synthInbox.drop(laneIndex);
+    return synthHomeFence.begin(laneIndex);
+  }, [synthInbox, synthHomeFence]);
+  useEffect(() => {
+    if (activeTab !== 'drums') drumInbox.clear();
+    if (activeTab !== 'synth') synthInbox.clear();
+  }, [activeTab, drumInbox, synthInbox]);
 
   useEffect(() => {
     setDrumEvolveOverridesChangedCallback((laneIndex, overrides) => {
+      if (!Number.isInteger(laneIndex) || laneIndex < 0 || laneIndex >= DRUM_EUCLIDEAN_LANE_COUNT) return;
+      const receipt = (overrides as { homeCaptureToken?: unknown } | null)?.homeCaptureToken;
+      if (!drumHomeFence.acceptMutation(laneIndex, receipt)) return;
       drumEvolvedVersionRef.current += 1;
       const payload = overrides as Partial<StepOverrides> & { swing?: unknown; subLaneStates?: unknown; pitchSettings?: (PitchSettings | null)[] };
       const swing = typeof payload.swing === 'number' && Number.isFinite(payload.swing)
@@ -154,7 +169,8 @@ export function useRuntimeEvolveOverrideCallbacks({
         return;
       }
       if (activeTab !== 'drums' || document.visibilityState !== 'visible') return;
-      setDrumEvolvedOverrides({ laneIndex, version: drumEvolvedVersionRef.current, data: payload, ...(swing !== undefined ? { swing } : {}), ...(subLaneStates ? { subLaneStates } : {}) });
+      drumInbox.push({ laneIndex, version: drumEvolvedVersionRef.current, data: payload, ...(swing !== undefined ? { swing } : {}), ...(subLaneStates ? { subLaneStates } : {}) });
+      setDrumEvolvedOverrides({ version: drumEvolvedVersionRef.current, drain: drumInbox.drain });
     });
     return () => {
       setDrumEvolveOverridesChangedCallback(null);
@@ -166,11 +182,16 @@ export function useRuntimeEvolveOverrideCallbacks({
     drumStepOverridesRef,
     drumSubLaneStatesRef,
     drumSwingsRef,
+    drumInbox,
+    drumHomeFence,
     setDrumEvolveOverridesChangedCallback,
   ]);
 
   useEffect(() => {
     setSynthEvolveOverridesChangedCallback((laneIndex, overrides) => {
+      if (!Number.isInteger(laneIndex) || laneIndex < 0 || laneIndex >= SYNTH_EUCLIDEAN_LANE_COUNT) return;
+      const receipt = (overrides as { homeCaptureToken?: unknown } | null)?.homeCaptureToken;
+      if (!synthHomeFence.acceptMutation(laneIndex, receipt)) return;
       synthEvolvedVersionRef.current += 1;
       const payload = overrides as {
         triggerToggles?: Map<number, boolean>;
@@ -290,7 +311,8 @@ export function useRuntimeEvolveOverrideCallbacks({
         return;
       }
       if (activeTab !== 'synth' || document.visibilityState !== 'visible') return;
-      setSynthEvolvedOverrides({ laneIndex, version: synthEvolvedVersionRef.current, data, ...(swing !== undefined ? { swing } : {}), ...(subLaneStates ? { subLaneStates } : {}) });
+      synthInbox.push({ laneIndex, version: synthEvolvedVersionRef.current, data, ...(swing !== undefined ? { swing } : {}), ...(subLaneStates ? { subLaneStates } : {}) });
+      setSynthEvolvedOverrides({ version: synthEvolvedVersionRef.current, drain: synthInbox.drain });
     });
     return () => {
       setSynthEvolveOverridesChangedCallback(null);
@@ -303,10 +325,13 @@ export function useRuntimeEvolveOverrideCallbacks({
     synthStepOverridesRef,
     synthSubLaneStatesRef,
     synthSwingsRef,
+    synthInbox,
+    synthHomeFence,
   ]);
 
   useEffect(() => {
     setSynthNoteRangeEvolvedCallback((laneIndex, noteMin, noteMax) => {
+      if (synthHomeFence.pending(laneIndex)) return;
       mergeRuntimeValues({
         [`synthEuclid${laneIndex + 1}NoteMin`]: noteMin,
         [`synthEuclid${laneIndex + 1}NoteMax`]: noteMax,
@@ -315,10 +340,12 @@ export function useRuntimeEvolveOverrideCallbacks({
     return () => {
       setSynthNoteRangeEvolvedCallback(null);
     };
-  }, [setSynthNoteRangeEvolvedCallback]);
+  }, [setSynthNoteRangeEvolvedCallback, synthHomeFence]);
 
   return {
     drumEvolvedOverrides,
     synthEvolvedOverrides,
+    beginDrumHomeCapture,
+    beginSynthHomeCapture,
   };
 }

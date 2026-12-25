@@ -135,9 +135,9 @@ const EVOLVE_METHOD_VALUE_SCRAMBLE = 1 << 16;
 const EVOLVE_MANUAL_COMMIT = 1 << 28;
 const EVOLVE_MODE_PARITY = 0x80000000;
 const SEQUENCER_UI_LANE_BASE_OFFSET = 36;
-const SEQUENCER_UI_LANE_SIZE = 3296;
+const SEQUENCER_UI_LANE_SIZE = 3300;
 const LANE_EXPRESSION_OVERRIDE_SET_LOW_OFFSET = 76;
-const LANE_EXPRESSION_OVERRIDES_OFFSET = 1448;
+const LANE_EXPRESSION_OVERRIDES_OFFSET = 1464;
 const TELEMETRY_BYTES = 14976;
 const TELEMETRY_SYNTH_ARP_CURRENT_STEPS_OFFSET = 1296;
 const TELEMETRY_TRANSPORT_BPM_OFFSET = 14076;
@@ -151,7 +151,7 @@ const leftPtr = malloc(frames * Float32Array.BYTES_PER_ELEMENT);
 const rightPtr = malloc(frames * Float32Array.BYTES_PER_ELEMENT);
 const eventPtr = malloc(40);
 const telemetryPtr = malloc(TELEMETRY_BYTES);
-const sequencerUiStatePtr = malloc(105508);
+const sequencerUiStatePtr = malloc(106020);
 const engine = create(48000, frames, 0);
 assert(leftPtr && rightPtr && eventPtr && telemetryPtr && sequencerUiStatePtr && engine, 'WASM product smoke allocation failed');
 assert(setMeterDemand(engine, 1) === 1, 'WASM product meter demand enable failed');
@@ -272,7 +272,7 @@ assert(view.getUint32(sequencerUiStatePtr + 4, true) === view.getUint32(telemetr
 assert(view.getUint32(sequencerUiStatePtr + 24, true) === 1, 'WASM product sequencer UI state did not report latest synth target');
 assert(view.getUint32(sequencerUiStatePtr + 32, true) === 3, 'WASM product sequencer UI state did not classify dice');
 assert((view.getUint32(sequencerUiStatePtr + 36 + 24, true) & 1) !== 0, 'WASM product sequencer UI lane did not expose diced override state');
-assert(view.getFloat32(sequencerUiStatePtr + 36 + 3016, true) <= view.getFloat32(sequencerUiStatePtr + 36 + 3020, true), 'WASM product sequencer UI lane did not expose valid note-range bounds');
+assert(view.getFloat32(sequencerUiStatePtr + 36 + 3288, true) <= view.getFloat32(sequencerUiStatePtr + 36 + 3292, true), 'WASM product sequencer UI lane did not expose valid note-range bounds');
 
 reset(engine);
 enqueueRawEvent(
@@ -434,6 +434,7 @@ function fakeWebAssemblyWithTelemetryHash(schemaHash, hooks = {}) {
     kessho_product_set_stems_enabled: () => 1,
     kessho_product_load_snapshot_v2: () => 1,
     kessho_product_enqueue_event: () => 1,
+    kessho_product_enqueue_events: () => 1,
     kessho_product_copy_telemetry: copyTelemetry,
     kessho_product_refresh_telemetry: () => 1,
     kessho_product_copy_capture_clock: copyCaptureClock,
@@ -656,15 +657,20 @@ assert(
   liveWorklet.processor.exports.memory.buffer.byteLength === warmedHeapBytes,
   'Repeated asset cycles grew the warmed WASM heap high-water mark',
 );
+const ownedSnapshotPtr = liveWorklet.processor.snapshotPtr;
+assert(ownedSnapshotPtr > 0, 'Product worklet snapshot scratch must be preallocated');
+const priorSnapshotBytes = liveWorklet.processor.heapU8.slice(ownedSnapshotPtr, ownedSnapshotPtr + 170052);
 const staleSnapshot = new ArrayBuffer(16);
 new DataView(staleSnapshot).setUint32(4, expectedSchemaHash ^ 0xffffffff, true);
 liveWorklet.processor.handleMessage({ type: 'snapshot', snapshot: staleSnapshot });
 liveWorklet.processor.process([], [[new Float32Array(128), new Float32Array(128)]]);
 const staleSnapshotError = liveWorklet.messages.find(
-  (message) => message.type === 'error' && message.message.includes('snapshot schema hash mismatch'),
+  (message) => message.type === 'snapshot-rejected' && message.message.includes('snapshot schema hash mismatch'),
 );
 assert(staleSnapshotError, 'Product worklet did not report stale snapshot schema mismatch');
-assert(liveWorklet.processor.snapshotPtr === 0, 'Product worklet must refuse stale snapshots before allocation');
+assert(liveWorklet.processor.snapshotPtr === ownedSnapshotPtr, 'Product worklet must retain owned snapshot scratch');
+assert(priorSnapshotBytes.every((value, index) => value === liveWorklet.processor.heapU8[ownedSnapshotPtr + index]),
+  'Product worklet must refuse stale snapshots before copying to owned scratch');
 liveWorklet.processor.handleMessage({
   type: 'event',
   event: { eventKind: 14, value: 60, value2: 0.8, value3: 0.2 },

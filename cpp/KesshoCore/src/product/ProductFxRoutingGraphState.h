@@ -51,9 +51,11 @@ struct FxRoutingGraphState {
     return from < kFxNodeCount && to < kFxNodeCount &&
         (fx_edge_mask[from] & static_cast<uint16_t>(1u << to)) != 0u;
   }
+  float fxRouteAmount(uint8_t from, uint8_t to) const {
+    return fxEdgeEnabled(from, to) ? fx_route_amount[from][to] : 0.0f;
+  }
   bool fxNodeCanReach(uint8_t from, uint8_t target) const {
     if (from >= kFxNodeCount || target >= kFxNodeCount) return false;
-    bool visited[kFxNodeCount]{};
     bool queued[kFxNodeCount]{};
     uint8_t stack[kFxNodeCount]{};
     uint8_t stack_size = 0u;
@@ -62,8 +64,6 @@ struct FxRoutingGraphState {
     while (stack_size > 0u) {
       const uint8_t node = stack[--stack_size];
       if (node == target) return true;
-      if (visited[node]) continue;
-      visited[node] = true;
       const uint16_t edges = fx_edge_mask[node];
       for (uint8_t next = 0u; next < kFxNodeCount; ++next) {
         if (!queued[next] && (edges & static_cast<uint16_t>(1u << next)) != 0u) {

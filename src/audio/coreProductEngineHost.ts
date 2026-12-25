@@ -13,7 +13,7 @@ import { normalizeClockDivisionValue, type SequencerKind } from './CoreProductHo
 import type { SequencerPitchSettings } from './sequencerPitchSettings';
 import { normalizeSequencerSwing } from './sequencerSwing';
 import { drumVoiceBaseMidiFromIndex } from './drumVoiceMidi';
-import { getCoreProductSequencerLaneSwing, patchCoreProductSequencerLaneSwing } from './CoreProductHostSequencerSwing';
+import { patchCoreProductSequencerLaneSwing } from './CoreProductHostSequencerSwing';
 import { drumVoiceIndex } from './CoreProductHostRuntimeGuards';
 import { CoreProductRuntime, type CoreProductGraphTapCaptureChunk } from './coreProductRuntime';
 import { KESSHO_PRODUCT_EVENT_IDS } from './generated/kesshoProductEvents';
@@ -46,7 +46,7 @@ import { handleCoreProductSequencerControlEvent } from './product/host/CoreProdu
 import { CoreProductSequencerEvolveRuntimeBridge } from './product/host/CoreProductSequencerEvolveRuntimeBridge';
 import { applyCoreProductManualSynthDice, armCoreProductSequencerManualDice, coreProductManualSynthDiceChanged, createCoreProductManualSynthDiceState, markCoreProductManualSynthDiceReady } from './product/host/CoreProductManualSynthDiceBridge';
 import { captureCoreProductSequencerHomeLane } from './product/host/CoreProductSequencerHomeCaptureBridge';
-import { applyCoreProductSequencerHomeCaptureEvent } from './product/host/CoreProductSequencerHomeCaptureEventBridge';
+import { applyCoreProductSequencerHomeCaptureEvent, CoreProductSequencerHomeCaptureReceipts } from './product/host/CoreProductSequencerHomeCaptureEventBridge';
 import { applyCoreProductSequencerEvolveConfigEvent } from './product/host/CoreProductSequencerEvolveConfigEventBridge';
 import { restoreCoreProductSequencerLaneHome } from './product/host/CoreProductSequencerHomeRestoreBridge';
 import { applyCoreProductSequencerLaneParamSet, patchCoreProductSequencerLaneAdapterParam } from './product/host/CoreProductSequencerLaneParamBridge';
@@ -121,6 +121,7 @@ class CoreProductEngineHost {
   private readonly sequencerCache: CoreProductSequencerCacheState = createCoreProductSequencerCacheState();
   private synthNoteRangeOverrides: ({ min: number; max: number } | null)[] = Array(PRODUCT_VISIBLE_SYNTH_LANE_COUNT).fill(null);
   private readonly sequencerHome = createCoreProductSequencerHomeStore();
+  private readonly homeCaptureReceipts = new CoreProductSequencerHomeCaptureReceipts((name, lane, payload) => this.invokeDisplayCallback(name, lane, payload));
   private readonly manualSynthDiceState = createCoreProductManualSynthDiceState();
   private readonly sequencerVisuals = new CoreProductSequencerVisualBridge({
     synthVisibleLaneCount: PRODUCT_VISIBLE_SYNTH_LANE_COUNT,
@@ -137,7 +138,7 @@ class CoreProductEngineHost {
   private readonly productEventBatcher = new CoreProductRuntimeEventBatcher(this.runtime);
   private readonly telemetryCallbackScheduler = new CoreProductTelemetryCallbackScheduler();
   private mobileWebEvidenceTelemetryObserver: ((telemetry: CoreProductTelemetrySnapshot) => void) | null = null;
-  private readonly postSnapshotEvents = new CoreProductPostSnapshotEventQueue({ canFlush: () => this.runtimeReady && this.runtime.audioContext?.state === 'running', post: (events) => this.postRuntimeProductEvents(events) });
+  private readonly postSnapshotEvents = new CoreProductPostSnapshotEventQueue({ canFlush: () => this.runtimeReady && this.runtime.renderRunning, post: (events) => this.postRuntimeProductEvents(events) });
   private readonly generatedSequencerCaptureTelemetryHistory = new CoreProductGeneratedSequencerCaptureTelemetryHistory();
   private readonly sequencerEvolveBridge = new CoreProductSequencerEvolveRuntimeBridge({ adapterState: () => this.adapterState, latestSliderState: () => this.latestSliderState, latestProductSnapshot: () => this.latestProductSnapshot, latestTelemetry: () => this.latestTelemetry, runtimeReady: () => this.runtimeReady, postWithHomeCapture: (event) => { this.captureSequencerHomeForEvent(event); this.postRuntimeProductEvent(event); } });
   private readonly harmonyStateBridge = new CoreProductHarmonyStateBridge();
@@ -186,7 +187,11 @@ class CoreProductEngineHost {
     publishStateChange: (isRunning) => this.stateChangeCallback?.(this.createEngineState(isRunning)),
   });
   readonly engineMode = 'core-product';
-  constructor() { this.runtime.setTelemetryCallback((telemetry) => this.handleTelemetry(telemetry)); this.runtime.setVisualTelemetryCallback((telemetry) => this.handleVisualTelemetry(telemetry)); }
+  constructor() {
+    this.runtime.setTelemetryCallback((telemetry) => this.handleTelemetry(telemetry));
+    this.runtime.setVisualTelemetryCallback((telemetry) => this.handleVisualTelemetry(telemetry));
+    this.runtime.setControlErrorCallback(() => this.homeCaptureReceipts.fail());
+  }
   getAudioContext(): AudioContext | null { return this.runtime.audioContext; }
   setOutputGain(target: number, durationSeconds = 0): void { this.runtime.setOutputGain(target, durationSeconds); }
   setDawOutputRouting(config: Parameters<CoreProductRuntime['setDawOutputRouting']>[0]): void { this.runtime.setDawOutputRouting(config); }
@@ -454,14 +459,19 @@ class CoreProductEngineHost {
   }
 
   async suspend(): Promise<void> {
+    this.statePatchQueue.invalidate();
     await this.lifecycleCoordinator.suspend();
   }
 
   async stop(): Promise<void> {
+    this.statePatchQueue.invalidate();
     await this.lifecycleCoordinator.stop(this.runtimeReady);
   }
 
   dispose(): void {
+    this.statePatchQueue.invalidate();
+    this.homeCaptureReceipts.fail();
+    this.lastSequencerUiStateRevision = 0;
     this.productEventBatcher.dispose(); this.lifecycleCoordinator.dispose(this.runtimeReady);
   }
 
@@ -648,6 +658,7 @@ class CoreProductEngineHost {
   private manualAuditionContext(): CoreProductManualAuditionContext {
     return {
       runtime: this.runtime,
+      postEvent: (event) => this.postRuntimeProductEvent(event),
       assetRegistrar: this.assetRegistrar,
       latestSliderState: () => this.latestSliderState,
       setLatestSliderState: (state) => { this.latestSliderState = state; },
@@ -704,6 +715,9 @@ class CoreProductEngineHost {
       nowMs: () => this.nowMs(),
       afterFullSnapshotLoad: () => this.afterProductSnapshotLoad(),
     }).then((result): ProductPatchApplyReceipt => {
+      if (applyOptions.isCurrent?.() === false) {
+        throw Object.assign(new Error('Product state commit cancelled'), { name: 'AbortError' });
+      }
       this.latestProductSnapshot = result.snapshot;
       this.pendingSnapshotReloadReason = null;
       if (result.mode === 'dirty-diff' && result.synthPartOrder) {
@@ -742,6 +756,7 @@ class CoreProductEngineHost {
   private nowMs(): number { return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now(); }
 
   private moveSynthParts(order: readonly number[]): void {
+    this.homeCaptureReceipts.fail('synth');
     this.adapterState = moveSynthAdapterState(this.adapterState, order);
     moveSynthPartCaches(order, this.sequencerCache.synth, this.manualSynthDiceState);
     this.synthNoteRangeOverrides = order.map(from => this.synthNoteRangeOverrides[from] ?? null);
@@ -823,7 +838,7 @@ class CoreProductEngineHost {
   private markManualSynthDiceReady(laneIndex: number): void { markCoreProductManualSynthDiceReady(this.manualSynthDiceState, laneIndex, (readyLaneIndex) => this.sequencerHome.markManualDiceReady('synth', readyLaneIndex)); }
   private applyManualSynthDice(laneIndex: number, intensity: number): boolean {
     ensureCoreProductSequencerLaneCache(this.sequencerCacheState(), 'synth', laneIndex);
-    return applyCoreProductManualSynthDice({ state: this.manualSynthDiceState, laneIndex, intensity, cache: this.sequencerCacheState(), adapterState: this.adapterState, latestSliderState: this.latestSliderState, latestProductSnapshot: this.latestProductSnapshot, latestTelemetry: this.latestTelemetry, enabledSubLanes: this.enabledSequencerSubLanes('synth', laneIndex), armManualDice: () => this.sequencerHome.armManualDice('synth', laneIndex), post: (event) => this.postManualSynthDiceEvent(event), publish: (name, ...payload) => this.invokeDisplayCallback(name, ...payload), captureHome: (force = false) => this.captureSequencerHomeLane('synth', laneIndex, force) });
+    return applyCoreProductManualSynthDice({ state: this.manualSynthDiceState, laneIndex, intensity, cache: this.sequencerCacheState(), adapterState: this.adapterState, latestSliderState: this.latestSliderState, latestProductSnapshot: this.latestProductSnapshot, latestTelemetry: this.latestTelemetry, enabledSubLanes: this.enabledSequencerSubLanes('synth', laneIndex), armManualDice: () => this.sequencerHome.armManualDice('synth', laneIndex), post: (event) => this.postSequencerControlEvent(event), publish: (name, ...payload) => this.invokeDisplayCallback(name, ...payload), captureHome: (force = false) => this.captureSequencerHomeLane('synth', laneIndex, force) });
   }
 
   private handleSequencerUiProductEvent(event: CoreProductEvent, deferSubLaneSync = false): boolean {
@@ -860,11 +875,14 @@ class CoreProductEngineHost {
     const drumStepOverrideResult = applyCoreProductDrumSequencerStepOverrideEvent({ event, sequencer, laneIndex, cache: this.sequencerCacheState(), drumBaseMidi: (baseLaneIndex) => this.drumLaneBaseMidi(baseLaneIndex) });
     if (drumStepOverrideResult.handled) {
       if (drumStepOverrideResult.committed) {
+        const laneMask = drumStepOverrideResult.laneMask;
         for (let commitLaneIndex = 0; commitLaneIndex < PRODUCT_VISIBLE_DRUM_LANE_COUNT; commitLaneIndex += 1) {
+          if (laneMask !== undefined && (laneMask & (1 << commitLaneIndex)) === 0) continue;
           if (this.sequencerHome.consumeManualDiceIfReady('drum', commitLaneIndex)) this.captureSequencerHomeLane('drum', commitLaneIndex, true);
+          if (laneMask !== undefined) this.captureSequencerHomeLane('drum', commitLaneIndex, false, true);
         }
-        this.captureSequencerHomeLanes('drum', true);
-        this.syncSequencerStepToggles('drum', true);
+        if (laneMask === undefined) this.captureSequencerHomeLanes('drum', true);
+        this.syncSequencerStepToggles('drum', true, laneMask);
       }
       return true;
     }
@@ -875,7 +893,13 @@ class CoreProductEngineHost {
       laneIndex,
       capture: (captureSequencer, captureLaneIndex, force, requireContent, pitchState) =>
         this.captureSequencerHomeLane(captureSequencer, captureLaneIndex, force, requireContent, undefined, pitchState),
-    })) return true;
+    })) {
+      this.homeCaptureReceipts.begin(event, sequencer, laneIndex, this.runtimeReady && this.runtime.sequencerUiReceiptsAvailable, () => {
+        this.sequencerHome.completeManualDice(sequencer, laneIndex);
+        if (sequencer === 'synth') this.manualSynthDiceState.baselineSignatures[laneIndex] = null;
+      }, (marker) => this.postRuntimeProductEvent(marker));
+      return true;
+    }
 
     const enabled = applyCoreProductSequencerSubLaneEnabledEvent({
       event, sequencer, laneIndex, synthSubLaneEnabled: this.synthSubLaneEnabled, drumSubLaneEnabled: this.drumSubLaneEnabled,
@@ -912,6 +936,7 @@ class CoreProductEngineHost {
       telemetry,
       lastRevision: this.lastSequencerUiStateRevision,
       visibleSynthLaneCount: PRODUCT_VISIBLE_SYNTH_LANE_COUNT,
+      acceptLaneChange: (sequencer, laneIndex, token) => this.homeCaptureReceipts.accept(sequencer, laneIndex, token),
       synthPitchSettings: this.adapterState.synthPitchSettings,
       synthBaseMidi: (laneIndex) => this.latestProductSnapshot?.synthLanes[laneIndex]?.midiNote ?? 60,
       drumBaseMidi: (laneIndex) => this.drumLaneBaseMidi(laneIndex),
@@ -919,29 +944,8 @@ class CoreProductEngineHost {
       manualSynthDiceChanged: (laneIndex, lane) => coreProductManualSynthDiceChanged(this.manualSynthDiceState, laneIndex, lane),
       completeManualSynthDice: (laneIndex) => this.markManualSynthDiceReady(laneIndex),
       consumeManualDrumDice: (laneIndex) => this.sequencerHome.consumeManualDice('drum', laneIndex),
-      ensureLaneCache: (sequencer, laneIndex) => ensureCoreProductSequencerLaneCache(this.sequencerCacheState(), sequencer, laneIndex),
-      getLaneState: (sequencer, laneIndex) => {
-        const cache = selectCoreProductSequencerCache(this.sequencerCache, sequencer);
-        return {
-          toggles: cache.toggles[laneIndex] ?? [],
-          values: cache.values[laneIndex] ?? [],
-          configs: cache.configs[laneIndex] ?? [],
-          swing: getCoreProductSequencerLaneSwing(this.adapterState, this.latestSliderState, sequencer, laneIndex),
-        };
-      },
+      cache: this.sequencerCache,
       captureLaneHome: (sequencer, laneIndex) => this.captureSequencerHomeLane(sequencer, laneIndex, true),
-      setSynthLaneState: (laneIndex, state) => {
-        const cache = selectCoreProductSequencerCache(this.sequencerCache, 'synth');
-        cache.toggles[laneIndex] = state.toggles;
-        cache.values[laneIndex] = state.values;
-        cache.configs[laneIndex] = state.configs;
-      },
-      setDrumLaneState: (laneIndex, state) => {
-        const cache = selectCoreProductSequencerCache(this.sequencerCache, 'drum');
-        cache.toggles[laneIndex] = state.toggles;
-        cache.values[laneIndex] = state.values;
-        cache.configs[laneIndex] = state.configs;
-      },
       setLaneSwing: (sequencer, laneIndex, swing) => { const patched = patchCoreProductSequencerLaneSwing(this.adapterState, sequencer, laneIndex, swing); this.adapterState = patched.adapterState; },
       setSynthNoteRangeOverride: (laneIndex, range) => { this.synthNoteRangeOverrides[laneIndex] = range; },
       publishNoteRange: (laneIndex, noteMin, noteMax) => this.invokeDisplayCallback('synthNoteRangeEvolved', laneIndex, noteMin, noteMax),
@@ -969,17 +973,12 @@ class CoreProductEngineHost {
     }
   }
   private postSequencerControlEvent(event: CoreProductEvent): void {
-    const post = () => this.postRuntimeProductEvent(event);
-    if (this.runtimeReady) {
-      post();
-      return;
-    }
+    if (this.runtimeReady) { this.postRuntimeProductEvent(event); return; }
     void this.runtime.ensureStarted().then(() => {
       this.runtimeReady = true;
       return this.loadLatestSnapshot('runtime-bootstrap');
-    }).then(post);
+    }).then(() => this.postRuntimeProductEvent(event));
   }
-  private postManualSynthDiceEvent(event: CoreProductEvent): void { if (this.runtimeReady) { this.postRuntimeProductEvent(event); return; } void this.runtime.ensureStarted().then(() => { this.runtimeReady = true; return this.loadLatestSnapshot('runtime-bootstrap'); }).then(() => this.postRuntimeProductEvent(event)); }
   private stepValueFieldEnabled(sequencer: SequencerKind, laneIndex: number, field: CoreProductStepValueField): boolean { return coreProductStepValueFieldEnabled(this.synthSubLaneEnabled, this.drumSubLaneEnabled, sequencer, laneIndex, field); }
   private syncSequencerStepToggles(sequencer: SequencerKind, forceClear: boolean, laneMask?: number): void {
     if (!this.runtimeReady) return;

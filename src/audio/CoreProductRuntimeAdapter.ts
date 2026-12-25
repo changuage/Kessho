@@ -501,6 +501,7 @@ class CoreProductRuntimeAdapter {
     this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.SourceSampleLoopEnabled, previous.sampleLoopEnabled, next.sampleLoopEnabled, targetId);
     this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.SourceSampleMaxVoices, previous.sampleMaxVoices, next.sampleMaxVoices, targetId);
     this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.SourceSampleVariantMode, previous.sampleVariantMode, next.sampleVariantMode, targetId);
+    this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.SourceSampleDynamicsBus, previous.sampleDynamicsBus, next.sampleDynamicsBus, targetId);
   }
 
   private appendSourceOverrideDiffs(events: CoreProductEvent[], previousSources: ProductSourceSnapshot[], nextSources: ProductSourceSnapshot[]): void {

@@ -5,7 +5,7 @@ import { CHORD_MAX_NOTES_PER_CELL, createFixedChord, normalizeChord, normalizeCh
 import { SEQUENCER_CLOCK_DIVISIONS, sequencerClockDivisionToNumericValue } from '../../audio/sequencerClockDivisions';
 import type { SerializedStepOverrides } from '../state';
 import type { SerializedSequenceLanePresetState } from './sequencePresetLane';
-import { migrateLegacyLaneStates } from '../../presets/legacyLaneModel';
+import { migrateLegacyLaneStates } from '../../presets/legacyLaneStates';
 import { createBitmapTriggerClip, deserializeTriggerClip, resolveTriggerClip, rotateTriggerClip, serializeTriggerClip } from './triggerClip';
 
 /** Schema 2 stores Notes-lane cells; schema 1 stored per-step metadata and still loads. */

@@ -1,20 +1,7 @@
 #include "../KesshoProductEngineInternal.h"
 #include "ProductFxGraphRouting.h"
 
-namespace {
-
-struct StereoBus {
-  float* left;
-  float* right;
-};
-
-struct RouteSignal {
-  const float* left;
-  const float* right;
-  bool block_local;
-};
-
-StereoBus inputBus(KesshoProductEngine& engine, uint8_t node) {
+kessho::product::internal::FxStereoBus kessho::product::internal::fxInputBus(KesshoProductEngine& engine, uint8_t node) {
   switch (node) {
     case kFxNodeDelayA: return {engine.delay_a_bus_l, engine.delay_a_bus_r};
     case kFxNodeDelayB: return {engine.delay_b_bus_l, engine.delay_b_bus_r};
@@ -30,6 +17,14 @@ StereoBus inputBus(KesshoProductEngine& engine, uint8_t node) {
     default: return {nullptr, nullptr};
   }
 }
+
+namespace {
+using StereoBus = kessho::product::internal::FxStereoBus;
+struct RouteSignal {
+  const float* left;
+  const float* right;
+  bool block_local;
+};
 
 RouteSignal routeSignal(KesshoProductEngine& engine, uint8_t from, uint8_t to) {
   if (from == kFxNodeDelayA || from == kFxNodeDelayB) {
@@ -86,7 +81,7 @@ void kessho::product::internal::routeFxGraphNode(
     engine.routing.fx_route_effective_amount[node][to] = amount;
     engine.telemetry.fx_route_effective_amounts[node * kFxNodeCount + to] = amount;
     if (amount <= 0.0f && previous_amount <= 0.0f) continue;
-    const StereoBus destination = inputBus(engine, to);
+    const StereoBus destination = fxInputBus(engine, to);
     const RouteSignal route = routeSignal(engine, node, to);
     const StereoBus graph_tap = engine.graph_taps_enabled ? routeTap(engine, node, to) : StereoBus{nullptr, nullptr};
     if (amount == previous_amount) {

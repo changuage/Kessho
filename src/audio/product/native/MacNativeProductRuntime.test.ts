@@ -338,17 +338,22 @@ test('routes the macOS Product runtime lifecycle through the plugin boundary', a
       flags: 5,
     };
 
+    assert.equal(runtime.renderRunning, false);
+    const nextGroup = [{ ...event, value: 0.5 }, { ...event, value: 0.75 }];
     runtime.expectSnapshot();
     runtime.postEvents([event]);
+    runtime.postEvents(nextGroup);
     await assert.rejects(runtime.loadSnapshot(snapshot), /snapshot bridge failed/);
     await runtime.loadSnapshot(snapshot);
     await runtime.registerAsset(fileAsset);
     await runtime.registerAsset(decodedAsset);
     await runtime.unregisterAsset(fileAsset.assetId);
     await runtime.resume();
+    assert.equal(runtime.renderRunning, true);
     runtime.setInteractionDemand(30, 0x3ff);
     const telemetry = await runtime.telemetry();
     await runtime.suspend();
+    assert.equal(runtime.renderRunning, false);
 
     assert.equal(telemetry.transportRunning, true);
     assert.equal(telemetry.absoluteSampleTime, 96_000);
@@ -358,6 +363,7 @@ test('routes the macOS Product runtime lifecycle through the plugin boundary', a
     assert.deepEqual(calls.map(({ method }) => method), [
       'loadNativeProductSnapshot',
       'loadNativeProductSnapshot',
+      'enqueueNativeProductEvents',
       'enqueueNativeProductEvents',
       'registerNativeProductFileAsset',
       'registerNativeProductDecodedAsset',
@@ -375,11 +381,11 @@ test('routes the macOS Product runtime lifecycle through the plugin boundary', a
 
     const snapshotCalls = calls.filter(({ method }) => method === 'loadNativeProductSnapshot');
     assert.equal((snapshotCalls[1]?.options as { snapshotBase64: string }).snapshotBase64, Buffer.from(snapshot).toString('base64'));
-    const eventCall = calls.find(({ method }) => method === 'enqueueNativeProductEvents');
-    assert.equal(
-      (eventCall?.options as { eventsBase64: string }).eventsBase64,
+    const eventCalls = calls.filter(({ method }) => method === 'enqueueNativeProductEvents');
+    assert.deepEqual(eventCalls.map(({ options }) => (options as { eventsBase64: string }).eventsBase64), [
       Buffer.from(encodeMacNativeProductEvents([event])).toString('base64'),
-    );
+      Buffer.from(encodeMacNativeProductEvents(nextGroup)).toString('base64'),
+    ]);
     assert.deepEqual(calls.find(({ method }) => method === 'registerNativeProductFileAsset')?.options, {
       assetId: 11,
       assetPath: '/assets/test.wav',

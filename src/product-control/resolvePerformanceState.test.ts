@@ -217,13 +217,13 @@ function expectSoundActionChangesResolvedOutput(
   const snapshot = createCoreProductSnapshot(stateWith({ drumEnabled: true }) as unknown as Record<string, unknown>);
   const context: CoreProductManualAuditionContext = {
     runtime: {
-      audioContext: { state: 'running' } as unknown as AudioContext,
+      renderRunning: true,
       ensureStarted: async () => { callOrder.push('ensureStarted'); },
-      postEvent: (event) => {
-        callOrder.push('postEvent');
-        postedEvents.push(event);
-      },
       resume: async () => { callOrder.push('resume'); },
+    },
+    postEvent: (event) => {
+      callOrder.push('postEvent');
+      postedEvents.push(event);
     },
     assetRegistrar: {
       ensureSampleSlotAssetForNote: async () => {},
@@ -273,13 +273,13 @@ function expectSoundActionChangesResolvedOutput(
     const snapshot = createCoreProductSnapshot(snapshotState as unknown as Record<string, unknown>);
     const context: CoreProductManualAuditionContext = {
       runtime: {
-        audioContext: { state: 'running' } as unknown as AudioContext,
+        renderRunning: true,
         ensureStarted: async () => { callOrder.push('ensureStarted'); },
-        postEvent: (event) => {
-          callOrder.push('postEvent');
-          postedEvents.push(event);
-        },
         resume: async () => { callOrder.push('resume'); },
+      },
+      postEvent: (event) => {
+        callOrder.push('postEvent');
+        postedEvents.push(event);
       },
       assetRegistrar: {
         ensureSampleSlotAssetForNote: async () => {},

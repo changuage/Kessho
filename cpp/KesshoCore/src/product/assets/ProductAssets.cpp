@@ -353,6 +353,7 @@
       SoundscapeTextureRuntime& runtime) const {
   runtime.spatial_enabled = true;
   runtime.spatial_delay_frames = 1u;
+  runtime.spatial_tail_frames = 0u;
   runtime.spatial_center_gain = 1.0f;
   runtime.spatial_side_gain = 0.0f;
   runtime.spatial_left_branch_l = 1.0f;
@@ -404,7 +405,7 @@
   if (slot >= kSoundscapeTextureSlotCount) {
     return;
   }
-  const SoundscapeTextureRuntime& runtime = soundscape_texture_runtimes[slot];
+  SoundscapeTextureRuntime& runtime = soundscape_texture_runtimes[slot];
   if (!runtime.spatial_enabled) {
     return;
   }
@@ -416,6 +417,8 @@
       (soundscape_texture_delay_index[slot] + kSoundscapeTextureHaasDelayMaxFrames - delay_frames) %
       kSoundscapeTextureHaasDelayMaxFrames;
   const float mono = (left + right) * 0.5f;
+  if (mono != 0.0f) runtime.spatial_tail_frames = delay_frames;
+  else if (runtime.spatial_tail_frames > 0u) --runtime.spatial_tail_frames;
   const float delayed = soundscape_texture_delay[slot][read_index];
   soundscape_texture_delay[slot][soundscape_texture_delay_index[slot]] = mono;
   soundscape_texture_delay_index[slot] =

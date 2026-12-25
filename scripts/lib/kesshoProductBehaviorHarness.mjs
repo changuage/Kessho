@@ -333,11 +333,15 @@ export function loadCoreProductHostHarness(options = {}) {
       this.telemetryCallback = null;
       this.visualTelemetryCallback = null;
       this.visualTelemetryActive = false;
+      this.renderRunning = true; // fixture owns an accepting render port
+      this.sequencerUiReceiptsAvailable = false;
       this.ensureStartedCount = 0;
       this.outputGainChanges = [];
       this.variationBankCommits = [];
       runtimeInstances.push(this);
     }
+
+    setControlErrorCallback(callback) { this.controlErrorCallback = callback; }
 
     setTelemetryCallback(callback) {
       this.telemetryCallback = callback;
@@ -1232,6 +1236,7 @@ Object.assign(globalThis, {
   vm.runInNewContext(`${sequencerHomeCaptureEventBridgeJs}
 Object.assign(globalThis, {
   applyCoreProductSequencerHomeCaptureEvent,
+  CoreProductSequencerHomeCaptureReceipts,
 });`, context, { filename: sequencerHomeCaptureEventBridgePath });
 
   const sequencerHomeRestoreBridgePath = 'src/audio/product/host/CoreProductSequencerHomeRestoreBridge.ts';

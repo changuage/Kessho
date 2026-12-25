@@ -866,6 +866,7 @@ function addDynamicSampleSlotKeys(keys) {
       keys.add(`${slotId}${suffix}`);
     }
     const title = `${slotId[0]?.toUpperCase() ?? ''}${slotId.slice(1)}`;
+    keys.add(`dynamics${title}Bus`);
     keys.add(`granular${title}Send`);
     keys.add(`degrade${title}Send`);
     keys.add(`spectralFreeze${title}Send`);

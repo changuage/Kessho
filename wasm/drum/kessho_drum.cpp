@@ -1974,10 +1974,6 @@ void drum_process_block(int block_size) {
         g_trigger_read = (g_trigger_read + 1) % DRUM_TRIGGER_QUEUE_SIZE;
     }
 
-    // Clear scratch buffers
-    memset(g_voice_buf_l, 0, block_size * sizeof(float));
-    memset(g_voice_buf_r, 0, block_size * sizeof(float));
-
     // Render all active voices
     // Accumulate pre-delay dry signal
     float dry_l[DRUM_MAX_BLOCK_SIZE] = {};

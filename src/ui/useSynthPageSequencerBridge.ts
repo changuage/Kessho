@@ -1,3 +1,4 @@
+import type { SequencerHomeCaptureRequest } from './sequencer/evolvedLaneInbox';
 import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
 import { useCallback, useMemo, useRef, type MutableRefObject } from 'react';
 import type { ClockDivision } from '../audio/drumSeqTypes';
@@ -10,7 +11,7 @@ type SynthPageSequencerBridgeOptions = {
   captureProductSynthEuclidLaneHome: (
     laneIdx: number,
     pitchState?: SynthPitchHomeState | null,
-    options?: { stepOverrides?: Partial<StepOverrides>; subLaneStates?: Record<SubLaneKind, SubLaneState>[] },
+    options?: { stepOverrides?: Partial<StepOverrides>; subLaneStates?: Record<SubLaneKind, SubLaneState>[]; homeCaptureRequest?: SequencerHomeCaptureRequest },
   ) => void;
   diceProductSynthEuclidLane: (laneIdx: number, intensity: number) => void;
   resetProductSynthEuclidLaneHome: (laneIdx: number) => void;
@@ -18,7 +19,7 @@ type SynthPageSequencerBridgeOptions = {
   setProductSynthEuclidEvolveConfigs: (configs: EvolveConfig[]) => void;
   setProductSynthEuclidSwings: (swings: number[]) => void;
   setProductSynthPitchSettings: (settings: PitchSettings[]) => void;
-  setProductSynthStepOverrides: (overrides: Partial<StepOverrides>, subLaneStates?: Record<SubLaneKind, SubLaneState>[]) => void;
+  setProductSynthStepOverrides: (overrides: Partial<StepOverrides>, subLaneStates?: Record<SubLaneKind, SubLaneState>[], laneIndices?: readonly number[]) => void;
   setProductSynthSubLaneEnabled: (enabled: Record<string, boolean>[]) => void;
   synthClockDivsRef: MutableRefObject<ClockDivision[] | undefined>;
   synthEvolveConfigsRef: MutableRefObject<EvolveConfig[] | undefined>;
@@ -103,10 +104,12 @@ export function useSynthPageSequencerBridge({
   const onStepOverridesChange = useCallback((
     overrides: StepOverrides,
     subLaneStates?: Record<SubLaneKind, SubLaneState>[],
+    laneIndices?: readonly number[],
   ) => {
     const engineOverrides = synthEngineStepOverrides(overrides);
     engineStepOverridesRef.current = engineOverrides;
-    setProductSynthStepOverrides(engineOverrides, subLaneStates ?? synthSubLaneStatesRef.current);
+    if (laneIndices?.length === 0) return;
+    setProductSynthStepOverrides(engineOverrides, subLaneStates ?? synthSubLaneStatesRef.current, laneIndices);
   }, [setProductSynthStepOverrides, synthSubLaneStatesRef]);
 
   const onClockDivsChange = useCallback((divs: ClockDivision[]) => {
@@ -128,12 +131,13 @@ export function useSynthPageSequencerBridge({
     setProductSynthEuclidEvolveConfigs(configs);
   }, [setProductSynthEuclidEvolveConfigs, synthEvolveConfigsRef]);
 
-  const captureEvolveHome = useCallback((laneIdx: number, pitchState?: { steps?: number; direction?: string; scaleQuantize?: boolean } | null) => {
+  const captureEvolveHome = useCallback((laneIdx: number, pitchState?: { steps?: number; direction?: string; scaleQuantize?: boolean } | null, request?: SequencerHomeCaptureRequest) => {
     captureProductSynthEuclidLaneHome(
       laneIdx,
       pitchState ?? synthSubLaneStatesRef.current?.[laneIdx]?.pitch,
       {
         stepOverrides: engineStepOverridesRef.current,
+        homeCaptureRequest: request,
         subLaneStates: synthSubLaneStatesRef.current,
       },
     );

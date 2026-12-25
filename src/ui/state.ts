@@ -41,6 +41,8 @@ import {
   isPartTimingKey, normalizePartTimingValue, PART_TIMING_DEFAULTS, PART_TIMING_KEYS, type SequencerPartTimingState,
 } from '../audio/sequencerPartTiming';
 import { migrateSynthRandomSlots } from '../presets/synthRandomMigration';
+import { RETIRED_STATE_KEYS } from '../presets/retiredStateKeys';
+export { RETIRED_STATE_KEYS, RETIRED_ARRANGEMENT_STATE_KEYS } from '../presets/retiredStateKeys';
 import {
   SYNTH_RANDOM_STATE_KEYS,
   parseSynthRandomKey,
@@ -81,6 +83,7 @@ import {
   type SampleSelectionMode,
   type SampleVariantMode,
 } from '../audio/sampleLibraries/SampleLibraryTypes';
+import { migrateLegacySampleDynamicsRoutes } from '../audio/sampleLibraries/sampleSlotState';
 import {
   defaultNatureSlotState,
   migrateLegacyNatureSlotState,
@@ -3020,33 +3023,6 @@ const HARMONY_JSON_STATE_KEYS = new Set<keyof SliderState>([
   'drumKits',
 ]);
 
-/** Retired state keys. They are ignored on load and never saved. The chord keys
- * have no decoders. The arrangement keys are decoded exactly once, by the M3
- * behaviour-version step in `synthRandomMigration.ts`, which moves the singleton
- * Random Chords and Random Notes generators into Random slots. */
-/** The singleton generator keys the M3 step folds into Random slots. */
-export const RETIRED_ARRANGEMENT_STATE_KEYS = [
-  'synthChordGeneratorEnabled', 'synthChordGeneratorSource', 'synthChordGeneratorVoiceCount',
-  'leadRandomEnabled', 'leadRandomSource', 'leadRandomClockSource', 'leadRandomSyncPolicy',
-  'leadTensionMode', 'leadTensionValue',
-  'waveSpread', 'synthOctave', 'synthVoiceMask', 'pad2VoiceAssign',
-  'padFitEnvelopeToChord', 'pad2FitEnvelopeToChord',
-  'lead1Density', 'lead1Octave', 'lead1OctaveRange',
-] as const;
-
-export const RETIRED_STATE_KEYS = [
-  'harmonyChordSlots', 'harmonyChordSlotsA', 'harmonyChordSlotsB',
-  'harmonyChordSequence', 'harmonyChordSequenceA', 'harmonyChordSequenceB',
-  'harmonyChordSequenceEnabled', 'harmonyChordSequenceLength', 'harmonyChordSequenceStepIndex',
-  'chordProgressionEnabled', 'chordProgressionPattern', 'chordProgressionSteps', 'chordProgressionHits',
-  'chordProgressionRotation', 'chordProgressionStepEnabled', 'chordProgressionPhraseMultiplier',
-  'chordProgressionClockSource',
-  // The Play chord sequencer is gone; lane ARP lives in Notes-cell articulation.
-  'synthPlayConfigs', 'synthArpConfigs',
-  // The singleton Random Chords and Random Notes generators (now Random slots).
-  ...RETIRED_ARRANGEMENT_STATE_KEYS,
-] as const;
-
 /**
  * Default slider state with conservative values for performance
  */
@@ -5765,6 +5741,7 @@ const LEGACY_STATE_KEY_FALLBACKS = Object.entries(LEGACY_STATE_KEY_ALIASES).redu
 
 export function applyLegacyStateKeyAliases(record: Record<string, unknown>): void {
   deriveMissingWaterLayerEnabledFlags(record);
+  migrateLegacySampleDynamicsRoutes(record);
   // Both the stored-entry decoder and file import pass values and modulation
   // maps through this boundary. Explicit per-pad values always win.
   for (const [legacyKey, suffix] of [

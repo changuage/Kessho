@@ -959,7 +959,7 @@ const App: React.FC = () => {
     [state],
   );
 
-  const { drumEvolvedOverrides, synthEvolvedOverrides } = useProductRuntimeCoordination({
+  const { drumEvolvedOverrides, synthEvolvedOverrides, beginDrumHomeCapture, beginSynthHomeCapture } = useProductRuntimeCoordination({
     activeTab,
     createDefaultPitchSettings,
     drumMorphKeyToVoice,
@@ -2765,6 +2765,7 @@ const App: React.FC = () => {
                 captureEvolveHome={productPageRuntimeSurface.synthPageSequencerBridge.captureEvolveHome}
                 diceLane={productPageRuntimeSurface.synthPageSequencerBridge.diceLane}
                 evolvedOverrides={synthEvolvedOverrides}
+                beginHomeCapture={productRuntimeCore ? beginSynthHomeCapture : undefined}
                 {...productPageRuntimeSurface.synthPageRuntimeProps}
                 onVisualTelemetryActiveChange={setSynthVisualTelemetryActive}
                 onAuditionPresetPreview={productRuntimeManualTriggers.auditionSynthNoteWithState}
@@ -2815,6 +2816,7 @@ const App: React.FC = () => {
                 captureEvolveHome={productPageRuntimeSurface.drumPageSequencerBridge.captureEvolveHome}
                 diceLane={productPageRuntimeSurface.drumPageSequencerBridge.diceLane}
                 evolvedOverrides={drumEvolvedOverrides}
+                beginHomeCapture={productRuntimeCore ? beginDrumHomeCapture : undefined}
                 SliderComponent={Slider}
                 editingVoice={drumEditingVoice}
                 onToggleEditing={(v) => setDrumEditingVoice((prev) => (prev === v ? null : v))}

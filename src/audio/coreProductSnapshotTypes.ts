@@ -61,7 +61,7 @@ export type ProductSourceSnapshot = {
   sampleLoopEnabled: boolean;
   sampleMaxVoices: number;
   sampleVariantMode: number;
-  sampleReserved0: number;
+  sampleDynamicsBus: number;
   padOverrideCount: number;
   padOverrideIndices: number[];
   padOverrideValues: number[];

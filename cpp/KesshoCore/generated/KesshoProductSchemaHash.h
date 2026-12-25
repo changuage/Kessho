@@ -3,8 +3,8 @@
 
 #include <stdint.h>
 
-#define KESSHO_PRODUCT_GENERATED_SCHEMA_VERSION 34u
-#define KESSHO_PRODUCT_GENERATED_SCHEMA_HASH 0xed6fb4abu
+#define KESSHO_PRODUCT_GENERATED_SCHEMA_VERSION 35u
+#define KESSHO_PRODUCT_GENERATED_SCHEMA_HASH 0x4f7aed72u
 #define KESSHO_PRODUCT_GENERATED_VARIATION_VERSION 4u
 #define KESSHO_PRODUCT_GENERATED_VARIATION_DRUM_PROGRAM_BYTES 2056u
 #define KESSHO_PRODUCT_GENERATED_VARIATION_COUNT 4u
@@ -15,9 +15,9 @@
 #ifdef __cplusplus
 namespace kessho::product::generated {
 
-inline constexpr uint32_t KESSHO_PRODUCT_SCHEMA_VERSION = 34u;
-inline constexpr uint32_t KESSHO_PRODUCT_SCHEMA_HASH = 0xed6fb4abu;
-inline constexpr const char* KESSHO_PRODUCT_SCHEMA_HASH_HEX = "ed6fb4abb07b7ddcd1c4958e7209e66d4025679d4f4b5913262b668a73d1255f";
+inline constexpr uint32_t KESSHO_PRODUCT_SCHEMA_VERSION = 35u;
+inline constexpr uint32_t KESSHO_PRODUCT_SCHEMA_HASH = 0x4f7aed72u;
+inline constexpr const char* KESSHO_PRODUCT_SCHEMA_HASH_HEX = "4f7aed7224e6a47ca5e18abf44dc78565534e66dfe1444705ea9e2c17d5055c5";
 
 } // namespace kessho::product::generated
 #endif
