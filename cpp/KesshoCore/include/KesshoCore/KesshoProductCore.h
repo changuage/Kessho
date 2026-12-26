@@ -147,6 +147,10 @@ int32_t kessho_product_copy_sequencer_variation_runtime(
     uint32_t lane_index,
     KesshoProductSequencerVariationRuntime* out_runtime);
 
+// Two bits per synth lane (A=0 through D=3), lane zero in the low bits.
+// For display polling without computing each variation's clock and boundary.
+uint32_t kessho_product_synth_variation_indices(const KesshoProductEngine* engine);
+
 int32_t kessho_product_register_asset_buffer(
     KesshoProductEngine* engine,
     uint32_t asset_id,
@@ -155,6 +159,9 @@ int32_t kessho_product_register_asset_buffer(
     uint32_t frame_count,
     double asset_sample_rate,
     uint32_t flags);
+
+// Off the audio thread, before the first render or an authoritative snapshot.
+int32_t kessho_product_prepare_earth_asset(KesshoProductEngine* engine, uint32_t asset_id);
 
 int32_t kessho_product_unregister_asset_buffer(
     KesshoProductEngine* engine,

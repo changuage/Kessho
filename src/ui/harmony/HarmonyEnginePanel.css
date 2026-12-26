@@ -3,25 +3,17 @@
   --harmony-ice: #B8E0FF;
   --harmony-sage: #7B9A6D;
   --harmony-warm: #E8DCC4;
-  margin-bottom: 8px;
-  padding: 12px;
-  border-radius: var(--radius-md);
-  background: rgba(22, 21, 19, 0.92);
-  border: 1px solid rgba(184, 224, 255, 0.2);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.025), 0 10px 22px rgba(0,0,0,0.12);
   color: var(--harmony-warm);
 }
 
-.harmony-engine-panel .harmony-engine-header,
-.harmony-engine-panel .harmony-popup-header {
+.harmony-engine-panel .harmony-engine-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
-.harmony-engine-panel .harmony-engine-title,
-.harmony-engine-panel .harmony-popup-header span {
+.harmony-engine-panel .harmony-engine-title {
   font-size: var(--k-fs-4);
   font-weight: var(--k-fw-semi);
   letter-spacing: 0.08em;
@@ -29,54 +21,11 @@
   color: var(--harmony-ice);
 }
 
-.harmony-engine-panel .harmony-engine-meta,
-.harmony-engine-panel .harmony-popup-header small {
+.harmony-engine-panel .harmony-engine-meta {
   display: block;
   margin-top: 2px;
   font-size: var(--k-fs-2);
   color: rgba(232, 220, 196, 0.68);
-}
-
-.harmony-engine-panel .harmony-chip,
-.harmony-engine-panel .harmony-subtle-button,
-.harmony-engine-panel .harmony-primary-button,
-.harmony-engine-panel .harmony-stepper button {
-  border: 1px solid rgba(232, 220, 196, 0.14);
-  border-radius: var(--radius-md);
-  background: rgba(255,255,255,0.035);
-  color: rgba(232, 220, 196, 0.76);
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
-}
-
-.harmony-engine-panel .harmony-subtle-button,
-.harmony-engine-panel .harmony-primary-button {
-  min-height: 28px;
-  padding: 5px 10px;
-  font-size: var(--k-fs-2);
-  font-weight: var(--k-fw-semi);
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-
-.harmony-engine-panel .harmony-chip:hover,
-.harmony-engine-panel .harmony-subtle-button:hover,
-.harmony-engine-panel .harmony-stepper button:hover {
-  transform: translateY(-1px);
-  background: rgba(255,255,255,0.075);
-  border-color: rgba(184, 224, 255, 0.28);
-}
-
-.harmony-engine-panel .harmony-chip.active {
-  background: color-mix(in srgb, var(--harmony-ice) 12%, rgba(255,255,255,0.04));
-  border-color: color-mix(in srgb, var(--harmony-ice) 32%, rgba(232,220,196,0.16));
-  color: color-mix(in srgb, var(--harmony-ice) 86%, #fff);
-}
-
-.harmony-engine-panel .harmony-primary-button {
-  background: color-mix(in srgb, var(--harmony-sage) 72%, rgba(255,255,255,0.06));
-  border-color: color-mix(in srgb, var(--harmony-sage) 80%, rgba(255,255,255,0.08));
-  color: #08100a;
 }
 
 .harmony-engine-panel button:disabled,
@@ -85,102 +34,6 @@
   cursor: not-allowed;
   opacity: 0.48;
   transform: none;
-}
-
-.harmony-engine-panel .harmony-stepper span,
-.harmony-engine-panel .harmony-range-control span {
-  display: block;
-  font-size: var(--k-fs-1);
-  font-weight: var(--k-fw-semi);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(232, 220, 196, 0.58);
-}
-
-.harmony-engine-panel .harmony-popup {
-  margin-top: 10px;
-  padding: 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(232, 220, 196, 0.14);
-  background: rgba(14, 14, 13, 0.68);
-  backdrop-filter: blur(10px);
-}
-
-.harmony-engine-panel .harmony-popup:focus {
-  outline: 1px solid rgba(184, 224, 255, 0.35);
-  outline-offset: 2px;
-}
-
-.harmony-engine-panel .harmony-chip span {
-  font-size: var(--k-fs-1);
-  font-weight: var(--k-fw-semi);
-  letter-spacing: 0.08em;
-  color: rgba(232, 220, 196, 0.58);
-}
-
-.harmony-engine-panel .harmony-chip {
-  display: inline-flex;
-  min-height: 30px;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
-  font-size: var(--k-fs-2);
-  font-weight: var(--k-fw-semi);
-}
-
-.harmony-engine-panel .harmony-stepper,
-.harmony-engine-panel .harmony-range-control {
-  display: flex;
-  min-width: 0;
-  min-height: 48px;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 8px;
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(232, 220, 196, 0.1);
-  background: rgba(0,0,0,0.18);
-}
-
-.harmony-engine-panel .harmony-stepper {
-  flex-wrap: wrap;
-}
-
-.harmony-engine-panel .harmony-stepper span,
-.harmony-engine-panel .harmony-range-control span {
-  width: 100%;
-}
-
-.harmony-engine-panel .harmony-stepper strong,
-.harmony-engine-panel .harmony-range-control strong {
-  min-width: 24px;
-  text-align: center;
-  color: rgba(255,255,255,0.88);
-  font-size: var(--k-fs-3);
-}
-
-.harmony-engine-panel .harmony-stepper button {
-  min-width: 26px;
-  min-height: 24px;
-  padding: 3px 7px;
-  font-size: var(--k-fs-2);
-  font-weight: var(--k-fw-semi);
-}
-
-.harmony-engine-panel .harmony-stepper.bass-mode button {
-  flex: 1 1 auto;
-}
-
-.harmony-engine-panel .harmony-stepper button.active {
-  border-color: rgba(123, 154, 109, 0.55);
-  background: rgba(123, 154, 109, 0.18);
-  color: rgba(255,255,255,0.9);
-}
-
-.harmony-engine-panel .harmony-range-control input {
-  min-width: 50px;
-  flex: 1;
-  height: 3px;
-  accent-color: var(--harmony-ice);
 }
 
 .harmony-engine-panel .harmony-summary-card {
@@ -319,341 +172,6 @@
   color: rgba(184, 220, 168, 0.92);
 }
 
-.harmony-engine-panel .harmony-manual-popup {
-  margin-top: 8px;
-}
-
-.harmony-engine-panel .harmony-manual-popup {
-  container-name: harmony-manual;
-  container-type: inline-size;
-}
-
-.harmony-engine-panel .harmony-lock-message {
-  flex: 1 1 100%;
-  padding: 7px 9px;
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(255, 112, 138, 0.2);
-  background: rgba(255, 112, 138, 0.06);
-  color: rgba(255, 200, 210, 0.84);
-  font-size: var(--k-fs-2);
-  line-height: 1.35;
-}
-
-.harmony-engine-panel .harmony-control-cluster > span,
-.harmony-engine-panel .harmony-panel-label {
-  font-size: var(--k-fs-1);
-  font-weight: var(--k-fw-semi);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(232, 220, 196, 0.56);
-}
-
-.harmony-engine-panel .harmony-manual-preview {
-  display: grid;
-  grid-template-columns: auto minmax(90px, 1fr);
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(184, 224, 255, 0.14);
-  background: rgba(184, 224, 255, 0.05);
-}
-
-.harmony-engine-panel .harmony-manual-preview > span {
-  font-size: var(--k-fs-1);
-  font-weight: var(--k-fw-semi);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(184, 224, 255, 0.72);
-}
-
-.harmony-engine-panel .harmony-manual-preview strong {
-  color: rgba(255,255,255,0.94);
-  font-size: var(--k-fs-5);
-}
-
-.harmony-engine-panel .harmony-audition-tools {
-  display: flex;
-  align-items: center;
-  grid-column: 1 / -1;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 6px;
-  min-width: 0;
-}
-
-.harmony-engine-panel .harmony-audition-tools label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.harmony-engine-panel .harmony-audition-tools label span {
-  color: rgba(232, 220, 196, 0.56);
-  font-size: var(--k-fs-1);
-  font-weight: var(--k-fw-semi);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.harmony-engine-panel .harmony-audition-tools select {
-  min-width: 86px;
-  min-height: 28px;
-  padding: 4px 7px;
-  border-radius: var(--radius-sm);
-  border: 1px solid rgba(232, 220, 196, 0.12);
-  background: rgba(255,255,255,0.045);
-  color: rgba(255,255,255,0.9);
-  font-size: var(--k-fs-2);
-  font-weight: var(--k-fw-semi);
-}
-
-.harmony-engine-panel .harmony-manual-workspace {
-  display: grid;
-  grid-template-columns: minmax(290px, 1.25fr) minmax(220px, 0.85fr);
-  gap: 10px;
-  margin-top: 10px;
-}
-
-.harmony-engine-panel .harmony-right-panel,
-.harmony-engine-panel .harmony-modifier-panel {
-  min-width: 0;
-  padding: 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(232, 220, 196, 0.1);
-  background: rgba(0,0,0,0.18);
-}
-
-.harmony-engine-panel .harmony-right-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.harmony-engine-panel .harmony-chord-type-heading {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: baseline;
-  gap: 2px 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid rgba(232, 220, 196, 0.1);
-}
-
-.harmony-engine-panel .harmony-chord-type-heading .harmony-panel-label {
-  grid-column: 1 / -1;
-}
-
-.harmony-engine-panel .harmony-chord-type-heading strong {
-  overflow: hidden;
-  color: rgba(255, 255, 255, 0.94);
-  font-size: var(--k-fs-7);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.harmony-engine-panel .harmony-chord-type-heading small {
-  color: rgba(232, 220, 196, 0.56);
-  font-size: var(--k-fs-1);
-  font-weight: var(--k-fw-semi);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.harmony-engine-panel .harmony-chord-type-heading p {
-  grid-column: 1 / -1;
-  max-width: 52ch;
-  margin: 3px 0 0;
-  color: rgba(232, 220, 196, 0.5);
-  font-size: var(--k-fs-1);
-  line-height: 1.35;
-}
-
-.harmony-engine-panel .harmony-control-cluster {
-  display: grid;
-  gap: 7px;
-  margin-top: 10px;
-}
-
-@container harmony-manual (max-width: 560px) {
-  .harmony-engine-panel .harmony-manual-workspace {
-    grid-template-columns: 1fr;
-  }
-}
-
-.harmony-engine-panel .harmony-chip-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.harmony-engine-panel .harmony-chip em {
-  font-style: normal;
-  color: rgba(232, 220, 196, 0.5);
-}
-
-.harmony-engine-panel .harmony-advanced-disclosure {
-  display: grid;
-  gap: 8px;
-}
-
-.harmony-engine-panel .harmony-disclosure-button {
-  width: 100%;
-  min-height: 30px;
-  border: 1px solid rgba(232, 220, 196, 0.12);
-  border-radius: var(--radius-md);
-  background: rgba(255,255,255,0.035);
-  color: rgba(232, 220, 196, 0.76);
-  font-size: var(--k-fs-2);
-  font-weight: var(--k-fw-semi);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.harmony-engine-panel .harmony-advanced-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.harmony-engine-panel .harmony-checkbox-row {
-  display: flex;
-  grid-column: 1 / -1;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 8px;
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(232, 220, 196, 0.1);
-  color: rgba(232, 220, 196, 0.68);
-  font-size: var(--k-fs-2);
-  font-weight: var(--k-fw-bold);
-}
-
-@media (max-width: 760px) {
-  .harmony-engine-panel .harmony-engine-header,
-  .harmony-engine-panel .harmony-popup-header {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .harmony-engine-panel .harmony-subtle-button,
-.harmony-engine-panel .harmony-primary-button {
-    flex: 1 1 auto;
-  }
-
-  .harmony-engine-panel .harmony-summary-grid,
-.harmony-engine-panel .harmony-manual-workspace {
-    grid-template-columns: 1fr;
-  }
-
-  .harmony-engine-panel .harmony-manual-preview {
-    grid-template-columns: 1fr;
-    align-items: stretch;
-  }
-
-  .harmony-engine-panel .harmony-audition-tools {
-    justify-content: flex-start;
-  }
-
-  .harmony-engine-panel .harmony-tension-strip {
-    grid-template-columns: 1fr;
-  }
-
-  .harmony-engine-panel .harmony-tension-character {
-    justify-content: flex-start;
-  }
-}
-
-@media (max-width: 420px) {
-  .harmony-engine-panel {
-    padding: 8px 9px;
-  }
-
-  .harmony-engine-panel .harmony-tension-label {
-    flex-wrap: wrap;
-  }
-
-  .harmony-engine-panel .harmony-tension-label span {
-    width: 100%;
-  }
-
-  .harmony-engine-panel .harmony-tension-stops {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-}
-
-.harmony-suggestion-dock {
-  margin: 8px 0;
-  padding: 8px;
-  border: 1px solid var(--k-border, rgba(247, 250, 252, .12));
-  border-radius: var(--k-radius-card, 8px);
-  background: var(--k-bg-inset, rgba(0, 0, 0, .2));
-}
-
-.harmony-detail-suggestions > summary,
-.harmony-suggestion-dock-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  color: var(--k-text-soft, rgba(247, 250, 252, .7));
-  font-size: 11px;
-}
-
-.harmony-detail-suggestions > summary {
-  min-height: 28px;
-  padding: 0 3px;
-  cursor: pointer;
-  list-style: none;
-}
-
-.harmony-detail-suggestions > summary::-webkit-details-marker {
-  display: none;
-}
-
-.harmony-detail-suggestions > summary::after {
-  margin-left: auto;
-  color: var(--k-text-muted, rgba(247, 250, 252, .44));
-  content: "▾";
-}
-
-.harmony-detail-suggestions[open] > summary::after {
-  content: "▴";
-}
-
-.harmony-detail-suggestions > summary span,
-.harmony-suggestion-dock-header span {
-  color: var(--k-text-muted, rgba(247, 250, 252, .44));
-}
-
-.harmony-detail-suggestions-body {
-  padding-top: 7px;
-}
-
-.harmony-suggestion-grid-empty {
-  display: grid;
-  min-height: 48px;
-  gap: 2px;
-  padding: 5px;
-  border: 1px dashed var(--k-border-strong, rgba(247, 250, 252, .24));
-  border-radius: var(--k-radius-control, 6px);
-  color: var(--k-text-muted, rgba(247, 250, 252, .44));
-}
-
-.harmony-suggestion-grid-empty kbd {
-  color: var(--k-gold, #d4a520);
-}
-
-.harmony-suggestion-error {
-  margin: 6px 0;
-  color: var(--k-danger, #ff4444);
-  font-size: 11px;
-}
-
-/* ═══════════════ Compact Sequence Strip (below summary) ═══════════════ */
-
 .harmony-engine-panel .harmony-tension-strip {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -664,37 +182,6 @@
   border-radius: var(--radius-md);
   border: 1px solid rgba(232, 220, 196, 0.1);
   background: rgba(0,0,0,0.14);
-}
-
-.harmony-engine-panel .harmony-tension-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-}
-
-.harmony-engine-panel .harmony-tension-label span {
-  font-size: var(--k-fs-1);
-  font-weight: var(--k-fw-semi);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: rgba(232, 220, 196, 0.56);
-  white-space: nowrap;
-}
-
-.harmony-engine-panel .harmony-tension-label input {
-  flex: 1;
-  min-width: 80px;
-  height: 3px;
-  accent-color: var(--harmony-ice);
-}
-
-.harmony-engine-panel .harmony-tension-label strong {
-  min-width: 32px;
-  text-align: right;
-  color: rgba(255,255,255,0.88);
-  font-size: var(--k-fs-2);
 }
 
 .harmony-engine-panel .harmony-tension-character {
@@ -753,6 +240,15 @@
 }
 
 @media (max-width: 760px) {
+  .harmony-engine-panel .harmony-engine-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .harmony-engine-panel .harmony-summary-grid {
+    grid-template-columns: 1fr;
+  }
+
   .harmony-engine-panel .harmony-tension-strip {
     grid-template-columns: 1fr;
   }
@@ -763,12 +259,8 @@
 }
 
 @media (max-width: 420px) {
-  .harmony-engine-panel .harmony-tension-label {
-    flex-wrap: wrap;
-  }
-
-  .harmony-engine-panel .harmony-tension-label span {
-    width: 100%;
+  .harmony-engine-panel {
+    padding: 8px 9px;
   }
 
   .harmony-engine-panel .harmony-tension-stops {
@@ -820,12 +312,4 @@
 
 .harmony-engine-panel .harmony-palette-select--wide select {
   min-width: 110px;
-}
-
-/* ═══════════════ Visual hierarchy: larger primary controls ═══════════════ */
-
-.harmony-engine-panel .harmony-chip {
-  min-height: 36px;
-  padding: 6px 11px;
-  font-size: var(--k-fs-2);
 }

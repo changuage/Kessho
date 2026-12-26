@@ -6,6 +6,7 @@ import type { DualSliderRange } from './DualSlider';
 import type { DualSliderConfig } from './sliderSystem/dualConfigReducer';
 import { applyPreset, type ApplyPresetOptions, USER_PREFERENCE_KEYS } from './presetUtils';
 import { type SavedPreset, type SliderMode, type SliderState } from './state';
+import { alignSynthParts } from './sequencer/synthPartOrder';
 import { collectMorphEndpointStates } from './morphEndpointAssets';
 import type { ProductRuntimeParamUpdateOptions } from './useProductRuntimePresetSurface';
 import { VISUALIZER_PRESET_SCOPE } from './visualizer/visualizerPresetStore';
@@ -278,7 +279,8 @@ export function useMorphSlotLoadRuntimeSurface<TPreset extends SavedPreset>({
       const atEndpoint1 = isAtEndpoint1(morphPosition, true);
       const appliedMidMorph = await applyMidMorphSlotReplacement(morphPresetA, preset);
       if (!appliedMidMorph && (atEndpoint1 || !morphPresetA)) {
-        const result = applyPreset(preset, {
+        const aligned = alignSynthParts(morphPresetA?.state ?? state, preset);
+        const result = applyPreset(aligned, {
           currentState: state,
           normalize: (s) => s,
           ...presetEngineUpdateOptions,

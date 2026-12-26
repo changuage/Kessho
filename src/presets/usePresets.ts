@@ -141,6 +141,8 @@ export interface UsePresetsOptions {
    * ownership buckets.
    */
   customApply?: (state: SliderState, data: Record<string, unknown>) => SliderState;
+  /** Compare exact saved data when recall is owned by the page instead of registry state. */
+  customCanonicalize?: (data: Record<string, unknown>) => Record<string, unknown> | undefined;
 }
 
 /**
@@ -280,7 +282,7 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
       metadata,
       identity: {
         ...identity,
-        ...(SHARED_PRESET_TEST_MODE && identity?.visibility === undefined
+        ...(isSharedPresetCloudOnlyMode() && identity?.visibility === undefined
           ? { visibility: 'public' as const }
           : {}),
       },
@@ -433,7 +435,7 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
     const metadata = {
       ...meta,
       ...(meta.tags !== undefined ? { tags: normalizePresetTags(meta.tags) } : {}),
-      ...(SHARED_PRESET_TEST_MODE && meta.visibility === undefined ? { visibility: 'public' as const } : {}),
+      ...(isSharedPresetCloudOnlyMode() && meta.visibility === undefined ? { visibility: 'public' as const } : {}),
     };
     const target = findActiveNameConflict(presets, name);
     const updateOptions = target

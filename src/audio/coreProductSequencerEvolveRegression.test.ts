@@ -10,8 +10,10 @@ import {
   evolveCoreProductSequencerLaneWithSharedModel,
 } from './product/host/CoreProductSequencerParityEvolveBridge';
 import { applyCoreProductManualSynthDice, createCoreProductManualSynthDiceState } from './product/host/CoreProductManualSynthDiceBridge';
+import { CoreProductSequencerHomeCaptureReceipts } from './product/host/CoreProductSequencerHomeCaptureEventBridge';
 import { reconcileCoreProductSequencerUiState } from './product/host/CoreProductSequencerUiAdapter';
 import { CoreProductSequencerEvolveRuntimeBridge } from './product/host/CoreProductSequencerEvolveRuntimeBridge';
+import { createCoreProductSequencerHomeStore } from './CoreProductHostSequencerHome';
 import { CORE_PRODUCT_DICE_FLAGS, CORE_PRODUCT_EVOLVE_FLAGS, CORE_PRODUCT_SEQUENCER_IDS, CORE_PRODUCT_STEP_VALUE_FIELDS, CORE_PRODUCT_SUBLANE_DIRECTIONS, encodeCoreProductSequencerEvolveTension, type CoreProductEvent } from './coreProductEvents';
 import type { CoreProductTelemetrySnapshot } from './coreProductTelemetry';
 import { KESSHO_PRODUCT_EVENT_IDS } from './generated/kesshoProductEvents';
@@ -177,7 +179,24 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
 
   bridge.tick(telemetry(1, 1));
   bridge.tick(telemetry(0, 0));
-  assert.equal(posted.length, 24, 'visible telemetry changes should only synchronize the remaining seven lane configs, not drive evolve cadence');
+  for (const target of [CORE_PRODUCT_SEQUENCER_IDS.synth, CORE_PRODUCT_SEQUENCER_IDS.drum]) {
+    const configs = posted.filter(event => event.targetId === target && event.paramId === KESSHO_PRODUCT_PARAM_IDS.SequencerEvolveRuntimeConfig);
+    assert.deepEqual(configs.map(event => event.index), [0, 1, 2, 3, 4, 5], 'each part should synchronize exactly once');
+  }
+  assert.equal(posted.length, 36, 'each of twelve lanes needs two seed halves and one config, independent of telemetry ticks');
+}
+
+{
+  const homes = createCoreProductSequencerHomeStore();
+  homes.armManualDice('synth', 5);
+  assert.equal(homes.awaitingManualDice('synth', 5), true);
+  homes.markManualDiceReady('synth', 5);
+  assert.equal(homes.awaitingManualDice('synth', 5), false,
+    'later step updates must not replay the dice swing after the receipt');
+  homes.moveSynthParts([0, 1, 2, 3, 5, 4]);
+  assert.equal(homes.consumeManualDiceIfReady('synth', 5), false);
+  assert.equal(homes.consumeManualDiceIfReady('synth', 4), true);
+  assert.equal(homes.consumeManualDiceIfReady('synth', 4), false);
 }
 
 {
@@ -205,7 +224,7 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
     morph: null,
     distance: null,
   };
-  const revision = reconcileCoreProductSequencerUiState({
+  const options: Parameters<typeof reconcileCoreProductSequencerUiState>[0] = {
     telemetry: {
       ...telemetry(0, 0),
       sequencerUiStateRevision: 7,
@@ -221,10 +240,13 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
         lastChangeKind: 3,
         synthLanes: [lane],
         drumLanes: [],
+        synthLaneChanges: [{ revision: 7, changeKind: 3, homeCaptureToken: 0 }],
+        drumLaneChanges: [],
       },
     },
     lastRevision: 0,
     visibleSynthLaneCount: 4,
+    acceptLaneChange: () => true,
     synthPitchSettings: [{ mode: 'noteRange', root: 60, scale: 'Major' }],
     synthBaseMidi: () => 60,
     drumBaseMidi: () => 36,
@@ -232,20 +254,70 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
     manualSynthDiceChanged: () => false,
     completeManualSynthDice: () => {},
     consumeManualDrumDice: () => false,
-    ensureLaneCache: () => {},
-    getLaneState: () => ({ toggles: [], values: [], configs: [], swing: 0 }),
+    cache: createCoreProductSequencerCacheState(),
     captureLaneHome: () => {},
-    setSynthLaneState: () => {},
-    setDrumLaneState: () => {},
     setLaneSwing: () => {},
     setSynthNoteRangeOverride: (laneIndex, range) => { rangeOverrides[laneIndex] = range; },
     publishNoteRange: (laneIndex, noteMin, noteMax) => noteRangePubs.push({ laneIndex, noteMin, noteMax }),
     publish: (name, laneIndex, payload) => overridePubs.push({ name, laneIndex, payload }),
-  });
+  };
+  const revision = reconcileCoreProductSequencerUiState(options);
   assert.equal(revision, 7, 'Product Core UI reconciliation should consume native noteRange evolve revisions');
   assert.deepEqual(rangeOverrides[0], { min: 65, max: 77 }, 'native noteRange evolve should refresh the host note-range override cache');
   assert.deepEqual(noteRangePubs, [{ laneIndex: 0, noteMin: 65, noteMax: 77 }], 'native noteRange evolve should publish the web-ts note-range callback payload');
   assert.equal(overridePubs[0]?.name, 'synthEvolveOverrides', 'native noteRange evolve should still publish synth evolve overrides');
+
+  // Two synth lanes, a drum lane and a later global update all precede one poll.
+  overridePubs.length = 0;
+  const multi = {
+    ...options.telemetry.sequencerUiState!, revision: 11, lastChangedTargetId: 0,
+    lastChangedLaneIndex: 0xffffffff, lastChangeKind: 5,
+    synthLanes: [lane, { ...lane, swing: 0.1 }, { ...lane, swing: 0.3 }],
+    drumLanes: [lane],
+    synthLaneChanges: [{ revision: 7, changeKind: 3, homeCaptureToken: 0 }, { revision: 8, changeKind: 3, homeCaptureToken: 0 }, { revision: 10, changeKind: 4, homeCaptureToken: 0 }],
+    drumLaneChanges: [{ revision: 9, changeKind: 3, homeCaptureToken: 0 }],
+  };
+  const next = { ...options, lastRevision: revision, telemetry: { ...options.telemetry, sequencerUiStateRevision: 11, sequencerUiState: multi } };
+  assert.equal(reconcileCoreProductSequencerUiState(next), 11);
+  const published = overridePubs.map(({ name, laneIndex }) => [name, laneIndex]);
+  assert.deepEqual(published, [['synthEvolveOverrides', 1], ['drumEvolveOverrides', 0], ['synthEvolveOverrides', 2]]);
+  assert.equal(reconcileCoreProductSequencerUiState({ ...next, lastRevision: 11 }), 11);
+  assert.equal(overridePubs.length, 3, 'same revision must not publish again');
+  const reset = { ...multi, revision: 12, lastChangeKind: 1, synthLaneChanges: [], drumLaneChanges: [] };
+  assert.equal(reconcileCoreProductSequencerUiState({ ...next, lastRevision: 11, telemetry: { ...next.telemetry, sequencerUiStateRevision: 12, sequencerUiState: reset } }), 12);
+  assert.equal(overridePubs.length, 3, 'snapshot must not replay old mutated lanes');
+  const wrapped = { ...multi, revision: 2, synthLaneChanges: [{ revision: 0xffffffff, changeKind: 3, homeCaptureToken: 0 }, { revision: 2, changeKind: 3, homeCaptureToken: 0 }], drumLaneChanges: [] };
+  assert.equal(reconcileCoreProductSequencerUiState({ ...next, lastRevision: 0xfffffffe, telemetry: { ...next.telemetry, sequencerUiStateRevision: 2, sequencerUiState: wrapped } }), 2);
+  assert.deepEqual(overridePubs.slice(3).map(({ name, laneIndex }) => [name, laneIndex]), [['synthEvolveOverrides', 0], ['synthEvolveOverrides', 1]]);
+  // While a newer authored home owns lane 1, an older native Dice cannot
+  // update either its host cache or the raw UI. The adjacent drum still runs.
+  overridePubs.length = 0;
+  const token = 0xfeeddccb >>> 0;
+  let pending = token;
+  const accepted: number[] = [];
+  const gated = {
+    ...next, lastRevision: 11,
+    acceptLaneChange: (sequencer: string, laneIndex: number, receipt: number) => {
+      if (sequencer !== 'synth' || laneIndex !== 1 || pending === 0) return true;
+      if (receipt !== pending) return false;
+      accepted.push(receipt); pending = 0; return true;
+    },
+    telemetry: { ...next.telemetry, sequencerUiStateRevision: 13, sequencerUiState: {
+      ...multi, revision: 13, synthLaneChanges: [{ revision: 7, changeKind: 3, homeCaptureToken: 0 }, { revision: 12, changeKind: 3, homeCaptureToken: 91 }],
+      drumLaneChanges: [{ revision: 13, changeKind: 3, homeCaptureToken: 0 }],
+    } },
+  };
+  assert.equal(reconcileCoreProductSequencerUiState(gated), 13);
+  assert.deepEqual(overridePubs.map(({ name, laneIndex }) => [name, laneIndex]), [['drumEvolveOverrides', 0]]);
+  assert.deepEqual(accepted, []);
+  const acceptedState = { ...gated.telemetry.sequencerUiState!, revision: 15,
+    synthLaneChanges: [{ revision: 7, changeKind: 3, homeCaptureToken: 0 }, { revision: 15, changeKind: 3, homeCaptureToken: token }],
+  };
+  assert.equal(reconcileCoreProductSequencerUiState({ ...gated, lastRevision: 13, telemetry: { ...gated.telemetry, sequencerUiStateRevision: 15, sequencerUiState: acceptedState } }), 15);
+  assert.deepEqual(accepted, [token]);
+  assert.deepEqual(overridePubs.map(({ name, laneIndex }) => [name, laneIndex]), [['drumEvolveOverrides', 0], ['synthEvolveOverrides', 1]]);
+
+
 }
 
 {
@@ -473,10 +545,10 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
     result: any;
   }> = [];
   const configs: SequencerStepValueConfig[] = [
-    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward },
-    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.expression, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward },
-    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.morph, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward },
-    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.distance, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward },
+    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: true },
+    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.expression, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: true },
+    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.morph, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: true },
+    { field: CORE_PRODUCT_STEP_VALUE_FIELDS.distance, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: true },
   ];
   const valueOverrides = [0, 1, 2, 3].map((step) => ({
     step,
@@ -595,6 +667,8 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
       lastChangeKind: 0,
       synthLanes: [uiLane(0.41)],
       drumLanes: [uiLane(0.52)],
+      synthLaneChanges: [],
+      drumLaneChanges: [],
     },
   } as CoreProductTelemetrySnapshot;
   const baseOptions = {
@@ -746,6 +820,8 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
         lastChangeKind: 0,
         synthLanes: [],
         drumLanes: [drumLane],
+        synthLaneChanges: [],
+        drumLaneChanges: [],
       },
     } as CoreProductTelemetrySnapshot,
     synthSubLaneEnabled: [{}, {}, {}, {}] as Record<string, boolean>[],
@@ -803,7 +879,7 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
   };
   const synthCache = selectCoreProductSequencerCache(cache, 'synth');
   synthCache.values[0] = [{ field: CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, step: 0, value: 74 }];
-  synthCache.configs[0] = [{ field: CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, steps: 1, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward }];
+  synthCache.configs[0] = [{ field: CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, steps: 1, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: true }];
 
   const result = evolveCoreProductSequencerLaneWithSharedModel({
     state,
@@ -825,6 +901,8 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
         lastChangeKind: 0,
         synthLanes: [lane],
         drumLanes: [],
+        synthLaneChanges: [],
+        drumLaneChanges: [],
       },
     } as CoreProductTelemetrySnapshot,
     synthSubLaneEnabled: [{ pitch: true }, {}, {}, {}] as Record<string, boolean>[],
@@ -949,6 +1027,7 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
       field: CORE_PRODUCT_STEP_VALUE_FIELDS.expression,
       steps: 3,
       direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.reverse,
+      followTriggerHits: true,
     }],
     swing: 0.2,
   };
@@ -980,7 +1059,7 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
 	  );
 	  assert.deepEqual(
 	    (synthPayload.subLaneStates as any).expression,
-	    { enabled: true, steps: 3, direction: 'reverse', valueMode: 'range', rangeMin: 0.25, rangeMax: 0.85 },
+	    { enabled: true, steps: 3, direction: 'reverse', followTriggerHits: true, valueMode: 'range', rangeMin: 0.25, rangeMax: 0.85 },
     'synth reset-home payload should restore expression as range mode, not sequence mode',
   );
 
@@ -1012,9 +1091,40 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
 	  );
 	  assert.deepEqual(
 	    (drumPayload.subLaneStates as any).expression,
-	    { enabled: true, steps: 3, direction: 'reverse', valueMode: 'range', rangeMin: 0.25, rangeMax: 0.85 },
+	    { enabled: true, steps: 3, direction: 'reverse', followTriggerHits: true, valueMode: 'range', rangeMin: 0.25, rangeMax: 0.85 },
     'drum reset-home payload should restore expression as range mode, not sequence mode',
   );
 }
 
 console.log('core product sequencer evolve regression checks passed');
+
+{
+  const acknowledged: Array<{ name: string; lane: number; payload: Record<string, unknown> }> = [];
+  const markers: CoreProductEvent[] = [];
+  let completed = 0;
+  const receipts = new CoreProductSequencerHomeCaptureReceipts((name, lane, payload) => acknowledged.push({ name, lane, payload }));
+  const marker = (token: number): CoreProductEvent => ({
+    eventKind: KESSHO_PRODUCT_EVENT_IDS.SetSequencerStep, paramId: token, value: 17,
+  });
+  const begin = (token: number, kind: 'synth' | 'drum', lane: number, wait = true) =>
+    receipts.begin(marker(token), kind, lane, wait, () => { completed += 1; }, event => markers.push(event));
+  begin(81, 'synth', 0);
+  begin(82, 'drum', 1);
+  begin(83, 'synth', 0);
+  assert.equal(receipts.accept('synth', 0, 81), false);
+  assert.equal(receipts.accept('drum', 1, 82), true);
+  assert.equal(receipts.accept('synth', 0, 83), true);
+  assert.deepEqual(markers.map(({ paramId, value }) => [paramId, value]), [[81, 0], [82, 0], [83, 0]]);
+  assert.equal(completed, 3);
+  assert.deepEqual(acknowledged.map(({ payload }) => payload.homeCaptureToken), [82, 83]);
+  begin(84, 'drum', 2);
+  begin(85, 'synth', 1);
+  receipts.fail('drum', 2);
+  assert.equal(receipts.accept('synth', 1, 0), false);
+  assert.equal(receipts.accept('synth', 1, 85), true);
+  begin(86, 'synth', 3, false);
+  assert.equal(acknowledged.find(({ payload }) => payload.homeCaptureToken === 84)?.payload.homeCaptureFailed, true);
+  assert.equal(acknowledged[acknowledged.length - 1]?.payload.homeCaptureToken, 86);
+  assert.throws(() => receipts.begin(marker(87), 'drum', 0, true, () => {}, () => { throw new Error('queue refused'); }), /queue refused/);
+  assert.equal(acknowledged[acknowledged.length - 1]?.payload.homeCaptureFailed, true);
+}

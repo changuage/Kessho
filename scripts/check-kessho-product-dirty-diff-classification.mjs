@@ -132,7 +132,7 @@ function makeSnapshot({ laneCount = 4 } = {}) {
       controlStrength: 0,
       activeSource: 0,
       activeStepIndex: -1,
-      manualControlAvailable: true,
+      authoringAvailable: true,
       notePoolCount: 3,
       notePoolMidi: [60, 64, 67, 0, 0, 0, 0, 0],
       bassMidi: -1,

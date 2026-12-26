@@ -22,8 +22,10 @@ uint32_t KesshoProductEngine::dynamicsBusForSource(uint32_t source_id) const {
     case KESSHO_PRODUCT_SOURCE_LEAD2:
       return routing.dynamics_routes[kDynamicsRouteLead2];
     case KESSHO_PRODUCT_SOURCE_SAMPLE1:
-    case KESSHO_PRODUCT_SOURCE_SAMPLE2:
-      return routing.dynamics_routes[kDynamicsRoutePiano];
+    case KESSHO_PRODUCT_SOURCE_SAMPLE2: {
+      const uint32_t explicit_bus = sources[source_id - 1u].sample_dynamics_bus;
+      return explicit_bus == 0u ? routing.dynamics_routes[kDynamicsRoutePiano] : explicit_bus - 1u;
+    }
     case KESSHO_PRODUCT_SOURCE_DRUM:
       return routing.dynamics_routes[kDynamicsRouteDrum];
     case KESSHO_PRODUCT_SOURCE_SOUNDSCAPE:
@@ -122,53 +124,19 @@ void KesshoProductEngine::mixFxBuffer(const float* in_l, const float* in_r, floa
   }
 }
 
-void KesshoProductEngine::renderDegradeSend(float* out_l, float* out_r, uint32_t start, uint32_t frames) {
-  const bool degrade_output_active =
-      fx_graph_rendering ||
-      routing.degrade_return_level > 0.0001f ||
-      routing.degrade_to_reverb > 0.0001f;
-  const bool degrade_fx_active =
-      fx.dynamics_enabled &&
-      degrade_output_active &&
+void KesshoProductEngine::renderDegradeSend(uint32_t start, uint32_t frames) {
+  const bool active = fx.dynamics_enabled &&
       ((fx.dynamics_drift_enabled && fx.dynamics_drift_mix > 0.0001f) ||
        (fx.dynamics_erosion_enabled && fx.dynamics_erosion_mix > 0.0001f));
-  if (dynamics_degrade_send_module == nullptr || frames == 0u || !degrade_fx_active) {
-    return;
-  }
-  float input_peak = 0.0f;
-  for (uint32_t i = 0; i < frames; ++i) {
-    const uint32_t frame = start + i;
-    input_peak = std::max(input_peak, std::max(std::abs(degrade_bus_l[frame]), std::abs(degrade_bus_r[frame])));
-  }
-  if (input_peak <= 1.0e-8f) {
-    return;
-  }
-  std::fill(module_l, module_l + frames, 0.0f);
-  std::fill(module_r, module_r + frames, 0.0f);
+  if (!dynamics_degrade_send_module || frames == 0u || !active) return;
+  std::fill_n(module_l, frames, 0.0f);
+  std::fill_n(module_r, frames, 0.0f);
   dynamics_degrade_send_module->processPlanarStereo(
-      degrade_bus_l + start,
-      degrade_bus_r + start,
-      module_l,
-      module_r,
-      static_cast<int>(frames));
+      degrade_bus_l + start, degrade_bus_r + start, module_l, module_r, static_cast<int>(frames));
   for (uint32_t i = 0; i < frames; ++i) {
     const uint32_t frame = start + i;
-    const float mute_gain = routingMuteGainForFrame(kRoutingMuteRowDegrade, transport.sample_frame + i);
-    const float left = module_l[i] * routing.degrade_return_level * mute_gain;
-    const float right = module_r[i] * routing.degrade_return_level * mute_gain;
-    if (fx_graph_rendering) {
-      fx_node_output_l[kFxNodeDegrade][frame] = module_l[i] * mute_gain;
-      fx_node_output_r[kFxNodeDegrade][frame] = module_r[i] * mute_gain;
-      continue;
-    }
-    if (routing.degrade_to_reverb > 0.0001f) {
-      reverb_bus_l[frame] += module_l[i] * routing.degrade_to_reverb * mute_gain;
-      reverb_bus_r[frame] += module_r[i] * routing.degrade_to_reverb * mute_gain;
-    }
-    routeTerminalSample(routing.dynamics_routes[kDynamicsRouteDegrade], out_l, out_r, frame, left, right);
-    if (captureStems()) {
-      stem_l[KESSHO_PRODUCT_STEM_FX][frame] += left;
-      stem_r[KESSHO_PRODUCT_STEM_FX][frame] += right;
-    }
+    const float mute_gain = fxMuteGain(kFxNodeDegrade, frame, i);
+    fx_node_output_l[kFxNodeDegrade][frame] = module_l[i] * mute_gain;
+    fx_node_output_r[kFxNodeDegrade][frame] = module_r[i] * mute_gain;
   }
 }

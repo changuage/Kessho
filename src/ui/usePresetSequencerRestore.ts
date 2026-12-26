@@ -1,20 +1,17 @@
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 
-import type { SliderState, SerializedStepOverrides } from './state';
+import type { SliderState, SerializedStepOverrides, SerializedSubLaneState } from './state';
 import type { StepOverrides, SubLaneKind, SubLaneState, PitchSettings, EvolveConfig } from './sequencer/useEuclideanSequencer';
-import { normalizeSequencerEvolveConfigs } from './sequencer/useEuclideanSequencer';
+import { normalizeSequencerEvolveConfigs, normalizeSubLaneStates } from './sequencer/useEuclideanSequencer';
 import { stepOverridesForEngineSubLaneState } from './sequencer/engineStepOverrides';
 import { createEmptyStepOverrides, deserializeStepOverrides } from './sequencer/stepOverrideSerialization';
 import { inferLegacySequencerSubLaneStatesFromOverrides } from './sequencer/sequencePresetLane';
-import { clampEuclideanSubLaneSteps } from './sequencer/sequencerLimits';
 import { drumPitchBaseMidiFromState, drumPitchUiValuesToEngineOffsets } from './sequencer/drumPitchSequencer';
-import { SCALES, scaleDegreeToSemitone, type ClockDivision, type PitchBindingMode } from '../audio/drumSeqTypes';
+import { SCALES, scaleDegreeToSemitone, type ClockDivision } from '../audio/drumSeqTypes';
 import { calculateDriftedRoot } from '../audio/harmony';
 import { getScaleByName } from '../audio/scales';
 import { normalizeSequencerClockDivisions } from '../audio/sequencerClockDivisions';
-import { normalizeSequencerLaneDirection } from '../audio/sequencerLaneDirection';
 import { DRUM_EUCLIDEAN_LANE_COUNT, SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
-import { normalizeSequencerPitchBindingModes } from '../audio/sequencerPitchBinding';
 import { normalizeSequencerPitchSettingsArray } from '../audio/sequencerPitchSettings';
 import { normalizeSequencerSwings } from '../audio/sequencerSwing';
 
@@ -30,11 +27,10 @@ type SequencerRestorePreset = {
   synthSwings?: number[];
   drumLinked?: boolean[];
   synthLinked?: boolean[];
-  drumSubLaneStates?: Record<SubLaneKind, SubLaneState>[];
-  synthSubLaneStates?: Record<SubLaneKind, SubLaneState>[];
+  drumSubLaneStates?: Record<string, SerializedSubLaneState>[];
+  synthSubLaneStates?: Record<string, SerializedSubLaneState>[];
   drumPitchSettings?: PitchSettings[];
   synthPitchSettings?: PitchSettings[];
-  synthPitchBindingModes?: PitchBindingMode[];
 };
 
 type PresetSequencerRestoreOptions = {
@@ -66,7 +62,6 @@ type PresetSequencerRestoreOptions = {
   setProductSynthEuclidClockDivs: (clockDivs: ClockDivision[]) => void;
   setProductSynthEuclidEvolveConfigs: (configs: EvolveConfig[]) => void;
   setProductSynthEuclidSwings: (swings: number[]) => void;
-  setProductSynthPitchBindingModes: (modes: PitchBindingMode[]) => void;
   setProductSynthPitchSettings: (settings: PitchSettings[]) => void;
   setProductSynthStepOverrides: (overrides: StepOverrides, subLaneStates?: Record<SubLaneKind, SubLaneState>[]) => void;
   setProductSynthSubLaneEnabled: (enabled: Record<string, boolean>[]) => void;
@@ -74,25 +69,16 @@ type PresetSequencerRestoreOptions = {
   synthClockDivsRef: MutableRefObject<ClockDivision[] | undefined>;
   synthEvolveConfigsRef: MutableRefObject<EvolveConfig[] | undefined>;
   synthLinkedRef: MutableRefObject<boolean[] | undefined>;
-  synthPitchBindingModesRef: MutableRefObject<PitchBindingMode[] | undefined>;
   synthPitchSettingsRef: MutableRefObject<PitchSettings[] | undefined>;
   synthStepOverridesRef: MutableRefObject<StepOverrides | undefined>;
   synthSubLaneStatesRef: MutableRefObject<Record<SubLaneKind, SubLaneState>[] | undefined>;
   synthSwingsRef: MutableRefObject<number[] | undefined>;
 };
 
-const DEFAULT_SYNTH_EUCLIDEAN_CLOCK_DIVS: ClockDivision[] = ['1/8', '1/16', '1/8T', '1/4'];
-const DEFAULT_DRUM_EUCLIDEAN_CLOCK_DIVS: ClockDivision[] = ['1/8', '1/16', '1/8T', '1/4', '1/16', '1/8'];
 const DEFAULT_SYNTH_EUCLIDEAN_SWINGS = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => 0);
 const DEFAULT_DRUM_EUCLIDEAN_SWINGS = Array.from({ length: DRUM_EUCLIDEAN_LANE_COUNT }, () => 0);
 const DEFAULT_SYNTH_EUCLIDEAN_LINKED = Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => false);
 const DEFAULT_DRUM_EUCLIDEAN_LINKED = Array.from({ length: DRUM_EUCLIDEAN_LANE_COUNT }, () => false);
-const DEFAULT_SYNTH_PITCH_BINDING_MODES: PitchBindingMode[] = ['polyrhythmic', 'polyrhythmic', 'polyrhythmic', 'polyrhythmic'];
-const EVOLVED_SUBLANE_RANGE_DEFAULTS: Partial<Record<SubLaneKind, { min: number; max: number }>> = {
-  expression: { min: 0.75, max: 1 },
-  morph: { min: 0.25, max: 0.75 },
-  distance: { min: 0, max: 1 },
-};
 
 const STEP_OVERRIDE_ARRAY_FIELDS = ['probability', 'ratchet', 'trigCondition', 'expression', 'pitch', 'morph', 'distance', 'nudge', 'slice', 'reverse'] as const;
 const STEP_OVERRIDE_DIRECTION_FIELDS = ['expressionDirection', 'morphDirection', 'distanceDirection', 'nudgeDirection', 'pitchDirection', 'sliceDirection', 'reverseDirection'] as const;
@@ -112,24 +98,6 @@ function createDefaultSynthPitchSettings(laneCount: number = SYNTH_EUCLIDEAN_LAN
     root: 60,
     scale: 'Harmony',
   }));
-}
-
-function defaultEvolvedSubLaneState(lane: SubLaneKind): SubLaneState {
-  const range = EVOLVED_SUBLANE_RANGE_DEFAULTS[lane];
-  return {
-    enabled: false,
-    steps: lane === 'pitch' ? 5 : 4,
-    direction: 'forward',
-    ...(lane === 'pitch' ? { scaleQuantize: false } : {}),
-    ...(lane === 'nudge' ? { followTriggerHits: true } : {}),
-    ...(range
-      ? {
-          valueMode: 'sequence' as const,
-          rangeMin: range.min,
-          rangeMax: range.max,
-        }
-      : {}),
-  };
 }
 
 function expandStepOverridesToLaneCount(overrides: StepOverrides, laneCount: number): StepOverrides {
@@ -154,50 +122,14 @@ function clampSequencerUnit(value: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
-function sanitizeSequencerSubLaneState(lane: SubLaneKind, state: Partial<SubLaneState> | undefined): SubLaneState {
-  const fallback = defaultEvolvedSubLaneState(lane);
-  const steps = typeof state?.steps === 'number' && Number.isFinite(state.steps)
-    ? clampEuclideanSubLaneSteps(Math.floor(state.steps), fallback.steps)
-    : fallback.steps;
-  const next: SubLaneState = {
-    ...fallback,
-    enabled: state?.enabled === true,
-    steps,
-    direction: normalizeSequencerLaneDirection(state?.direction, fallback.direction),
-  };
-  if (lane === 'pitch') {
-    next.scaleQuantize = false;
-  }
-  if (lane === 'nudge') {
-    next.followTriggerHits = true;
-  }
-  const rangeFallback = EVOLVED_SUBLANE_RANGE_DEFAULTS[lane];
-  if (rangeFallback) {
-    const min = typeof state?.rangeMin === 'number' && Number.isFinite(state.rangeMin) ? clampSequencerUnit(state.rangeMin) : rangeFallback.min;
-    const max = typeof state?.rangeMax === 'number' && Number.isFinite(state.rangeMax) ? clampSequencerUnit(state.rangeMax) : rangeFallback.max;
-    next.valueMode = state?.valueMode === 'range' ? 'range' : 'sequence';
-    next.rangeMin = Math.min(min, max);
-    next.rangeMax = Math.max(min, max);
-  }
-  return next;
-}
-
 export function sanitizeSequencerSubLaneStates(
   states: Partial<Record<SubLaneKind, Partial<SubLaneState>>>[] | undefined,
 ): Record<SubLaneKind, SubLaneState>[] | undefined {
   if (!states) return undefined;
-  return states.map((state) => {
-    const partial = state && typeof state === 'object' ? (state as Partial<Record<SubLaneKind, Partial<SubLaneState>>>) : {};
-    return {
-      pitch: sanitizeSequencerSubLaneState('pitch', partial.pitch),
-      expression: sanitizeSequencerSubLaneState('expression', partial.expression),
-      morph: sanitizeSequencerSubLaneState('morph', partial.morph),
-      distance: sanitizeSequencerSubLaneState('distance', partial.distance),
-      nudge: sanitizeSequencerSubLaneState('nudge', partial.nudge),
-      slice: sanitizeSequencerSubLaneState('slice', partial.slice),
-      reverse: sanitizeSequencerSubLaneState('reverse', partial.reverse),
-    };
-  });
+  return normalizeSubLaneStates(
+    states.map((state) => (state && typeof state === 'object' ? state : {})) as Record<SubLaneKind, SubLaneState>[],
+    states.length,
+  );
 }
 
 function restoreSequencerSubLaneStates(
@@ -226,9 +158,11 @@ function mapSubLaneStatesToEnabledFlags(
   laneCount: number = SYNTH_EUCLIDEAN_LANE_COUNT,
 ): Record<string, boolean>[] {
   return Array.from({ length: laneCount }, (_, index) => ({
+    probability: states?.[index]?.probability.enabled === true,
+    ratchet: states?.[index]?.ratchet.enabled === true,
+    trigCondition: states?.[index]?.trigCondition.enabled === true,
     pitch: states?.[index]?.pitch.enabled === true,
     expression: states?.[index]?.expression.enabled === true,
-    ratchet: states?.[index]?.expression.enabled === true,
     morph: states?.[index]?.morph.enabled === true,
     distance: states?.[index]?.distance.enabled === true,
     nudge: states?.[index]?.nudge.enabled === true,
@@ -368,7 +302,6 @@ export function usePresetSequencerRestore({
   setProductSynthEuclidClockDivs,
   setProductSynthEuclidEvolveConfigs,
   setProductSynthEuclidSwings,
-  setProductSynthPitchBindingModes,
   setProductSynthPitchSettings,
   setProductSynthStepOverrides,
   setProductSynthSubLaneEnabled,
@@ -376,7 +309,6 @@ export function usePresetSequencerRestore({
   synthClockDivsRef,
   synthEvolveConfigsRef,
   synthLinkedRef,
-  synthPitchBindingModesRef,
   synthPitchSettingsRef,
   synthStepOverridesRef,
   synthSubLaneStatesRef,
@@ -392,10 +324,10 @@ export function usePresetSequencerRestore({
       synthEvolveConfigsRef.current = synthConfigs;
       setProductSynthEuclidEvolveConfigs(synthConfigs);
 
-      const drumClockDivs = normalizeSequencerClockDivisions(preset.drumClockDivs ?? DEFAULT_DRUM_EUCLIDEAN_CLOCK_DIVS, DRUM_EUCLIDEAN_LANE_COUNT);
+      const drumClockDivs = normalizeSequencerClockDivisions(preset.drumClockDivs, DRUM_EUCLIDEAN_LANE_COUNT, 'drum');
       drumClockDivsRef.current = drumClockDivs;
       setProductDrumEuclidClockDivs(drumClockDivs);
-      const synthClockDivs = normalizeSequencerClockDivisions(preset.synthClockDivs ?? DEFAULT_SYNTH_EUCLIDEAN_CLOCK_DIVS, SYNTH_EUCLIDEAN_LANE_COUNT);
+      const synthClockDivs = normalizeSequencerClockDivisions(preset.synthClockDivs, SYNTH_EUCLIDEAN_LANE_COUNT, 'synth');
       synthClockDivsRef.current = synthClockDivs;
       setProductSynthEuclidClockDivs(synthClockDivs);
 
@@ -422,10 +354,6 @@ export function usePresetSequencerRestore({
       setProductSynthSubLaneEnabled(mapSubLaneStatesToEnabledFlags(synthSubLaneStates, SYNTH_EUCLIDEAN_LANE_COUNT));
       setProductDrumPitchSettings(drumPitchSettings);
       setProductSynthPitchSettings(synthPitchSettings);
-
-      const synthPitchBindingModes = normalizeSequencerPitchBindingModes(preset.synthPitchBindingModes ?? DEFAULT_SYNTH_PITCH_BINDING_MODES, SYNTH_EUCLIDEAN_LANE_COUNT);
-      synthPitchBindingModesRef.current = synthPitchBindingModes;
-      setProductSynthPitchBindingModes(synthPitchBindingModes);
 
       const drumStepOverrides = expandStepOverridesToLaneCount(
         deserializeStepOverrides(preset.drumStepOverrides) ?? createEmptyStepOverrides(DRUM_EUCLIDEAN_LANE_COUNT),
@@ -493,7 +421,6 @@ export function usePresetSequencerRestore({
       setProductSynthEuclidClockDivs,
       setProductSynthEuclidEvolveConfigs,
       setProductSynthEuclidSwings,
-      setProductSynthPitchBindingModes,
       setProductSynthPitchSettings,
       setProductSynthStepOverrides,
       setProductSynthSubLaneEnabled,
@@ -501,7 +428,6 @@ export function usePresetSequencerRestore({
       synthClockDivsRef,
       synthEvolveConfigsRef,
       synthLinkedRef,
-      synthPitchBindingModesRef,
       synthPitchSettingsRef,
       synthStepOverridesRef,
       synthSubLaneStatesRef,

@@ -6,8 +6,8 @@ const root = process.cwd();
 
 const schema = JSON.parse(readFileSync(resolve(root, 'cpp/KesshoCore/schema/kessho_product.schema.json'), 'utf8'));
 const authority = schema.harmonyAuthority;
-if (!authority || authority.progressionCapacity !== 64 || authority.liveGestureCapacity !== 8 || authority.takeoverAnchorCount !== 12) {
-  throw new Error('Product Harmony authority schema must define bounded 64/8/12 capacities');
+if (!authority || authority.progressionCapacity !== 64 || authority.liveGestureCapacity !== 8 || authority.playLaneCount !== 6 || authority.gestureScopes.join(',') !== 'harmony-live,chord-entry') {
+  throw new Error('Product Harmony authority schema must define bounded 64 events, 8 notes and 6 parts with live and entry scopes');
 }
 if (JSON.stringify(authority.playbackBehaviors) !== JSON.stringify(['auto', 'relative', 'exact'])) {
   throw new Error('Product Harmony playback behavior schema drifted');

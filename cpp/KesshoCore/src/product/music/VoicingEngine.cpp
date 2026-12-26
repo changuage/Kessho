@@ -1,3 +1,4 @@
+#include "ChordResolver.h"
 #include "../KesshoProductEngineInternal.h"
 
 namespace {
@@ -21,17 +22,6 @@ float pickIndexedNote(const float* notes, int count, uint32_t seed) {
   const uint32_t index = static_cast<uint32_t>(kessho::product::internal::hashUnit(seed) * static_cast<float>(count)) %
       static_cast<uint32_t>(count);
   return notes[index];
-}
-
-bool liveGestureAppliesToLane(const HarmonyState& harmony, uint32_t lane_index) {
-  // Every authored scope is eligible for the single live executor; the target
-  // is the routing authority and prevents a gesture from mutating other lanes.
-  if (harmony.live_gesture_scope > kessho::product::generated::KESSHO_PRODUCT_HARMONY_GESTURE_SCOPE_SEQLIVE) return false;
-  const uint32_t target = harmony.live_gesture_target;
-  if (target <= kessho::product::generated::KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_OVERVIEW) return true;
-  return target >= kessho::product::generated::KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_SEQ1 &&
-      target <= kessho::product::generated::KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_SEQ4 &&
-      target - kessho::product::generated::KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_SEQ1 == (lane_index % 4u);
 }
 
 int collectScaleNotesInRange(
@@ -76,58 +66,6 @@ int nearestOctaveOffset(float center, float root_midi) {
     return clampFloat(lane.midi_note, 0.0f, 127.0f);
   }
 
-  if ((harmony.live_gesture_phase == 0u || harmony.live_gesture_phase == 1u) &&
-      harmony.live_gesture_note_count > 0u && absolute_sample <= harmony.live_gesture_expires_at_frame &&
-      liveGestureAppliesToLane(harmony, lane_index)) {
-    float semantic_notes[8]{};
-    uint32_t semantic_count = 0u;
-    if (harmony.live_gesture_playback_behavior != 2u &&
-        harmony.live_gesture_intent_present != 0u) {
-      float root = harmony.root_midi;
-      if (harmony.live_gesture_intent_root_mode == 0u && harmony.cached_scale_degree_count > 0u) {
-        const uint32_t degree = static_cast<uint32_t>(std::max(0, harmony.live_gesture_intent_degree)) % harmony.cached_scale_degree_count;
-        root = harmony.root_midi + static_cast<float>(harmony.cached_scale_degree_map[degree]);
-      } else if (harmony.live_gesture_intent_root_mode == 2u) {
-        root = harmony.live_gesture_captured_root_midi;
-      } else {
-        root = 60.0f + static_cast<float>(positiveModulo(static_cast<int>(std::round(harmony.live_gesture_intent_root_note)), 12u));
-      }
-      root += static_cast<float>(harmony.live_gesture_intent_octave - 4) * 12.0f;
-      const HarmonyIntentRecipe recipe{
-        harmony.live_gesture_intent_present,
-        harmony.live_gesture_intent_quality,
-        harmony.live_gesture_intent_inversion,
-        harmony.live_gesture_intent_spread,
-        harmony.live_gesture_intent_bass_mode,
-        harmony.live_gesture_intent_bass_note,
-        harmony.live_gesture_intent_extension_mask,
-        harmony.live_gesture_intent_alteration_mask,
-      };
-      semantic_count = buildSemanticHarmonyVoicing(harmony, recipe, root, semantic_notes);
-    }
-    const float* gesture_notes = semantic_count > 0u ? semantic_notes : harmony.live_gesture_notes;
-    const uint32_t gesture_count = semantic_count > 0u ? semantic_count : harmony.live_gesture_note_count;
-    uint32_t best = 0u;
-    float distance = std::abs(gesture_notes[0] - lane.midi_note);
-    for (uint32_t index = 1u; index < gesture_count; ++index) {
-      const float next_distance = std::abs(gesture_notes[index] - lane.midi_note);
-      if (next_distance < distance) { best = index; distance = next_distance; }
-    }
-    return clampFloat(gesture_notes[best], 0.0f, 127.0f);
-  }
-
-  if (harmony.takeover_progress > 0.0f && harmony.takeover_anchor_count > 0u) {
-    uint32_t best = 0u;
-    float distance = std::abs(harmony.takeover_anchor_source[0] - lane.midi_note);
-    for (uint32_t index = 1u; index < harmony.takeover_anchor_count; ++index) {
-      const float next_distance = std::abs(harmony.takeover_anchor_source[index] - lane.midi_note);
-      if (next_distance < distance) { best = index; distance = next_distance; }
-    }
-    const float source = harmony.takeover_anchor_source[best];
-    const float target = harmony.takeover_anchor_target[best];
-    return clampFloat(harmony.takeover_progress < 0.5f ? source : target, 0.0f, 127.0f);
-  }
-
   if (harmony.morph_plan_phase > 0.0f) {
     // The plan chooses a musical handover point (normally 0.5, or the
     // scale-aware point selected by the offline projection). New triggers use
@@ -146,8 +84,9 @@ int nearestOctaveOffset(float center, float root_midi) {
     const float* pair_target = harmony.morph_voice_pair_count > 0u
         ? harmony.morph_voice_pair_target
         : harmony.morph_common_pair_target;
+    const float drift = harmony.pool_fixed ? 0.0f : harmony.root_midi - harmony.morph_plan_root;
     if (pair_count > 0u) {
-    uint32_t best = 0u;
+      uint32_t best = 0u;
       float distance = std::abs(pair_source[0] - lane.midi_note);
       for (uint32_t index = 1u; index < pair_count; ++index) {
         const float next_distance = std::abs(pair_source[index] - lane.midi_note);
@@ -155,7 +94,7 @@ int nearestOctaveOffset(float center, float root_midi) {
       }
       const float source = pair_source[best];
       const float target = pair_target[best];
-      return clampFloat(target_side ? target : source, 0.0f, 127.0f);
+      return clampFloat((target_side ? target : source) + drift, 0.0f, 127.0f);
     }
     if (harmony.morph_unmatched_a_count > 0u || harmony.morph_unmatched_b_count > 0u) {
       // Added/removed voices are not paired by a pitch glide. A removed
@@ -172,7 +111,7 @@ int nearestOctaveOffset(float center, float root_midi) {
         const float next_distance = std::abs(candidates[index] - lane.midi_note);
         if (next_distance < distance) { best = index; distance = next_distance; }
       }
-      return clampFloat(candidates[best], 0.0f, 127.0f);
+      return clampFloat(candidates[best] + drift, 0.0f, 127.0f);
     }
   }
 
@@ -291,4 +230,79 @@ int nearestOctaveOffset(float center, float root_midi) {
     return clampFloat(pickIndexedNote(chord_tones, chord_tone_count, event_seed ^ 0x9e3779b9u), 0.0f, 127.0f);
   }
   return clampFloat(pickIndexedNote(passing_tones, passing_tone_count, event_seed ^ 0x85ebca6bu), 0.0f, 127.0f);
+}
+
+// A resolved key changes future attacks, never a sounding voice or a stored cell.
+void kessho::product::internal::HarmonyState::setEffectiveRoot(float midi) {
+  if (root_midi == midi) return;
+  // Use the absolute root delta. Shortest-interval sums drift a register on
+  // every trip around the circle. Fixed progression pitches are absolute.
+  const float shift = midi - root_midi;
+  root_midi = midi;
+  if (!pool_fixed) {
+    for (uint32_t i = 0; i < note_pool_count; ++i) note_pool_midi[i] = clampFloat(note_pool_midi[i] + shift, 0, 127);
+    for (float& note : chord_midi) note = clampFloat(note + shift, 0, 127);
+    if (bass_midi >= 0) bass_midi = clampFloat(bass_midi + shift, 0, 127);
+  }
+  if (!next_pool_fixed) {
+    for (uint32_t i = 0; i < next_note_pool_count; ++i) next_note_pool_midi[i] = clampFloat(next_note_pool_midi[i] + shift, 0, 127);
+  }
+  refreshLiveVoicing();
+}
+
+// Build both maps on frame/gesture changes. Dispatch needs one lookup, even for
+// dense ratchets. Printed and queued notes remain in the underlying key.
+void kessho::product::internal::HarmonyState::refreshLiveVoicing() {
+  if (!live.part_mask) return;
+  if (!live.destination) {
+    for (int pc = 0; pc < 12; ++pc) live_chord[pc] = live_melody[pc] = live.root_offset;
+    return;
+  }
+  KesshoProductChordNote previous[8]{}, resolved[8]{};
+  const auto count = std::min(note_pool_count, 8u);
+  for (uint32_t i = 0; i < count; ++i) previous[i].midi = note_pool_midi[i] + live.root_offset;
+  const bool fixed = live.chord.behavior == KESSHO_PRODUCT_CHORD_BEHAVIOR_FIXED;
+  const float key = root_midi + live.root_offset;
+  const uint32_t voices = music::resolveChord(live.chord, live.notes, live.note_count,
+      {key, scale_id}, {true, previous, count}, resolved, 8u);
+  int intervals[kMaxScaleNotes]{};
+  const int size = std::max(1, static_cast<int>(scaleIntervals(scale_id, intervals)));
+  const auto interval = [&](int degree) {
+    const int i = (degree % size + size) % size;
+    return intervals[i] + 12 * ((degree - i) / size);
+  };
+  const auto nearestDegree = [&](int semitones) {
+    const int pc = (semitones % 12 + 12) % 12;
+    int best = 0;
+    for (int i = 1; i <= size; ++i) {
+      if (std::abs(interval(i) - pc) < std::abs(interval(best) - pc)) best = i;
+    }
+    return best;
+  };
+  const int home = static_cast<int>(std::lround(root_midi));
+  const int destination = fixed ? nearestDegree(static_cast<int>(std::lround(live.notes[0].midi)) - home)
+                                : live.chord.degree;
+  int steps = (destination - std::max(0, current_degree)) % size;
+  if (steps > size / 2) steps -= size;
+  if (steps < -size / 2) steps += size;
+  for (int pc = 0; pc < 12; ++pc) {
+    const int degree = nearestDegree(pc - home);
+    const int shift = live.root_offset + interval(degree + steps) - interval(degree);
+    live_melody[pc] = static_cast<int8_t>(shift);
+    int closest = 0;
+    for (uint32_t i = 0; i < voices; ++i) {
+      int distance = static_cast<int>(std::lround(resolved[i].midi)) + (fixed ? live.root_offset : 0) - pc - shift;
+      distance = ((distance % 12 + 18) % 12) - 6;
+      if (!i || std::abs(distance) < std::abs(closest)) closest = distance;
+    }
+    live_chord[pc] = static_cast<int8_t>(shift + closest);
+  }
+}
+
+float kessho::product::internal::HarmonyState::livePitch(
+    float midi, uint32_t part, bool follows, uint64_t frame) const {
+  if (part >= generated::KESSHO_PRODUCT_HARMONY_PLAY_LANE_COUNT ||
+      !(live.part_mask & (1u << part)) || frame >= live_release_frame || midi < 0.0f) return midi;
+  const int pc = static_cast<int>(midi + 0.5f) % 12;
+  return clampFloat(midi + (follows ? live_chord[pc] : live_melody[pc]), 0.0f, 127.0f);
 }

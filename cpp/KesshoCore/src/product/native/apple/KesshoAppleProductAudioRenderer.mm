@@ -303,6 +303,10 @@ OSStatus renderProductCoreToAudioBufferList(
   return _runtime->enqueueEvent(*event) == KESSHO_PRODUCT_OK;
 }
 
+- (BOOL)enqueueEvents:(const KesshoProductEvent*)events count:(uint32_t)count {
+  return _runtime != nullptr && _runtime->enqueueEvents(events, count) == KESSHO_PRODUCT_OK;
+}
+
 - (BOOL)copyCaptureClock:(KesshoProductCaptureClock*)clock {
   if (_runtime == nullptr || clock == nullptr) {
     return NO;
@@ -357,7 +361,8 @@ OSStatus renderProductCoreToAudioBufferList(
     if (overflowCount != nullptr) *overflowCount = 0u;
     return nil;
   }
-  std::array<KesshoProductGeneratedSequencerCaptureEvent, 4096> events{};
+  // The drain initializes exactly the records returned below.
+  std::array<KesshoProductGeneratedSequencerCaptureEvent, 4096> events;
   const uint32_t count = _runtime->drainRecordedCaptureEvents(
       events.data(), static_cast<uint32_t>(events.size()), overflowCount);
   return [NSData dataWithBytes:events.data()

@@ -56,13 +56,22 @@ namespace {
 uint64_t boundaryFrameFromPosition(uint64_t sample, double position, double period) {
   if (!std::isfinite(position) || !std::isfinite(period) || period <= 0.0) return sample;
   const double fraction = position - std::floor(position);
-  if (fraction <= 1e-9 || 1.0 - fraction <= 1e-9) return sample;
+  // The render split rounds to a sample. If that rounded up, recomputing
+  // the boundary there must still return this sample, not the next beat.
+  if (fraction * period <= 0.5 + 1e-8) return sample;
   const double target = static_cast<double>(sample) + (1.0 - fraction) * period;
   if (!std::isfinite(target) || target <= static_cast<double>(sample)) return sample;
   return static_cast<uint64_t>(std::llround(target));
 }
 
 } // namespace
+
+uint64_t ProductTransport::gridBoundaryFrameAt(double sample_rate, uint64_t sample, double period) const {
+  if (!std::isfinite(period) || period <= 0.0) return sample;
+  const uint64_t elapsed = sample >= beat_origin_frame ? sample - beat_origin_frame : 0u;
+  const double position = (beat_position_origin * samplesPerBeat(sample_rate) + static_cast<double>(elapsed)) / period;
+  return boundaryFrameFromPosition(sample, position, period);
+}
 
 uint64_t ProductTransport::beatBoundaryFrameAt(double sample_rate, uint64_t sample) const {
   const uint64_t elapsed = sample >= beat_origin_frame ? sample - beat_origin_frame : 0u;

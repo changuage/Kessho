@@ -8,10 +8,41 @@ import {
   normalizeChord,
   previewChordNotes,
   recognizeChord,
+  shapeChordAt,
+  followFromFixed,
+  createFixedChord,
   type Chord,
 } from './chord';
 
 const follow = (patch: Partial<Chord> = {}): Chord => normalizeChord({ behavior: 'follow', ...patch })!;
+
+test('shape entry chooses a scale degree and keeps the selected octave', () => {
+  const shaped = shapeChordAt(64, 'minor', 0, 1);
+  assert.equal(shaped.degree, 2);
+  assert.deepEqual(previewChordNotes(shaped, 0, 1), [64, 67, 71]);
+  assert.equal(shapeChordAt(61, 'major', 0, 1).degree, 0);
+  assert.equal(shapeChordAt(71, 'sus4', 0, 1).degree, 6);
+  assert.equal(shapeChordAt(61, 'diatonic', 1, 1).degree, 0);
+});
+
+test('pinning and returning restores explicit quality, extension and voicing', () => {
+  const authored = follow({ degree: 4, quality: 'major', extensions: ['7', '9'],
+    voicing: { register: 1, inversion: 1, spread: 0.25, bass: 'root' } });
+  const notes = previewChordNotes(authored, 0, 1).map(midi => ({ midi }));
+  assert.deepEqual(followFromFixed({ ...authored, behavior: 'fixed', notes }, 0, 1), authored);
+  assert.equal(followFromFixed(createFixedChord([{ midi: 62 }]), 0, 1).degree, 1);
+});
+
+test('recognition respects bass and key, and never shares mutable extensions', () => {
+  for (let key = 0; key < 12; ++key) {
+    const notes = [60, 64, 67, 71].map(n => n + key);
+    const a = recognizeChord(notes, key, 1)!;
+    assert.deepEqual(a, { degree: 0, quality: 'diatonic', extensions: ['7'] });
+    a.extensions.push('9');
+    assert.deepEqual(recognizeChord(notes, key, 1)?.extensions, ['7']);
+    assert.equal(recognizeChord(notes.slice(0, 2), key, 1), null);
+  }
+});
 
 test('normalizeChord rejects non-objects and clamps fields', () => {
   assert.equal(normalizeChord(null), null);
@@ -90,4 +121,12 @@ test('previewChordNotes voices a Follow chord in the key and round-trips through
   const fixed = normalizeChord({ behavior: 'fixed', notes: [{ midi: 60 }, { midi: 64 }] })!;
   assert.deepEqual(previewChordNotes(fixed, 0, 1), [60, 64]);
   assert.deepEqual(chordDegreeLabels(1), ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']);
+});
+
+test('performance chord names reflect the live key, scale and actual Fixed pitches', async () => {
+  const { soundingChordName, createFollowChord, createFixedChord } = await import('./chord');
+  assert.equal(soundingChordName(createFollowChord(1), 60, 1), 'Dm');
+  assert.equal(soundingChordName(createFollowChord(1), 67, 1), 'Am');
+  assert.equal(soundingChordName(createFollowChord(6), 60, 1), 'B°');
+  assert.equal(soundingChordName(createFixedChord([{ midi: 60 }, { midi: 64 }, { midi: 67 }]), 60, 1), 'C');
 });

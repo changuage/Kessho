@@ -30,6 +30,7 @@ struct SoundscapeTextureRuntime {
   uint32_t recent_offset_count = 0u;
   bool spatial_enabled = false;
   uint32_t spatial_delay_frames = 0u;
+  uint32_t spatial_tail_frames = 0u;
   float spatial_center_gain = 1.0f;
   float spatial_side_gain = 0.0f;
   float spatial_left_branch_l = 1.0f;

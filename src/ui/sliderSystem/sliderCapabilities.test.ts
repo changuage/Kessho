@@ -6,6 +6,9 @@ import { resolveCoreProductRangeTargets } from '../../audio/coreProductEvents';
 import { EARTH_RANGE_PARAM_KEYS } from '../../presets/ParamRegistry';
 import * as dynamicsControlSchema from '../dynamics/dynamicsControlSchema';
 import { EROSION_MOD_MATRIX_KEYS } from '../dynamics/dynamicsPresets';
+import { SYNTH_RANDOM_DUAL_KEYS, SYNTH_RANDOM_SINGLE_KEYS } from '../sequencer/synthRandomSlot';
+import { getRuntimeSliderPosition, mergeRuntimeWalkPositions, subscribeRuntimeSliderKey } from '../runtimeSliderState';
+import { syncRuntimeWalkPositionsForModes } from '../runtimeWalkPositionSync';
 import { ROUTING_SOURCE_REGISTRY } from '../routing/routingSourceRegistry';
 import { DEFAULT_STATE, getParamInfo, getSliderNumericValue, type SliderState } from '../state';
 import {
@@ -37,6 +40,65 @@ function sharedLiteralKeys(): Set<string> {
   visit(uiRoot);
   return keys;
 }
+
+test('Harmony, Synth and Drums use the shared controls and classify every numeric Random key', () => {
+  for (const file of [
+    'global/GlobalPage', 'harmony/chord/ChordEditor', 'drums/DrumPage', 'drums/GroovePanel', 'drums/DrumKitRows',
+    'drums/VoicePresetPair', 'synth/SynthPage', 'synth/Lead4opFMEditorOverlay', 'synth/RandomSlotSurface', 'sequencer/SequencerOverview',
+    'sequencer/OrbitSequencerBody', 'sequencer/AnchorWalkerSequencerBody', 'sequencer/SequencerSlider',
+    'sequencer/SequencerTimingControls', 'sequencer/SequencerPartTiming',
+  ]) {
+    const source = fs.readFileSync(path.join(ROOT, 'src/ui', file + '.tsx'), 'utf8');
+    assert.doesNotMatch(source, /<input\b[^>]*\btype\s*=\s*['"]range['"]/, file);
+  }
+  for (const key of SYNTH_RANDOM_SINGLE_KEYS) assert.equal(getSliderCapability(key), 'single', key);
+  for (const key of SYNTH_RANDOM_DUAL_KEYS) assert.equal(getSliderCapability(key), 'dual', key);
+});
+
+test('all six Random parts address independent engine ranges and telemetry controls', () => {
+  const routes = new Set<string>();
+  const controls = new Set<number>();
+  for (const key of SYNTH_RANDOM_DUAL_KEYS) {
+    const targets = resolveCoreProductRangeTargets(key);
+    assert.equal(targets.length, 1, key);
+    const { targetId, paramId, controlId } = targets[0]!;
+    assert.ok(controlId, key);
+    routes.add(`${targetId}:${paramId}`);
+    controls.add(controlId);
+  }
+  assert.equal(routes.size, 30);
+  assert.equal(controls.size, 30);
+});
+
+test('morph updates and reopening the inspector preserve live walk and shape positions', () => {
+  const key = 'synthEuclid5RandomDensity';
+  const position = () => getRuntimeSliderPosition(key, 'walk');
+  let updates = 0;
+  let close = subscribeRuntimeSliderKey(key, () => { updates++; });
+  try {
+    syncRuntimeWalkPositionsForModes({ [key]: 'walk' });
+    assert.equal(position(), 0.5);
+    mergeRuntimeWalkPositions({ [key]: 0.87 });
+    syncRuntimeWalkPositionsForModes({ [key]: 'walk' });
+    syncRuntimeWalkPositionsForModes({ [key]: 'shape' });
+    assert.equal(position(), 0.87);
+    assert.equal(updates, 2);
+    close();
+    mergeRuntimeWalkPositions({ [key]: 0.25 });
+    close = subscribeRuntimeSliderKey(key, () => { updates++; });
+    syncRuntimeWalkPositionsForModes({ [key]: 'shape' });
+    assert.equal(position(), 0.25);
+    assert.equal(updates, 2);
+    syncRuntimeWalkPositionsForModes({ [key]: 'sampleHold' });
+    assert.equal(position(), undefined);
+    syncRuntimeWalkPositionsForModes({ [key]: 'walk' });
+    syncRuntimeWalkPositionsForModes({ [key]: 'single' });
+    assert.equal(position(), undefined);
+  } finally {
+    close();
+    syncRuntimeWalkPositionsForModes({ [key]: 'single' });
+  }
+});
 
 test('shared literal slider inventory is explicitly classified', () => {
   const unclassified = [...sharedLiteralKeys()]

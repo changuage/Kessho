@@ -262,6 +262,7 @@ export function useProductRuntimeParityProbe({
             CORE_PRODUCT_STEP_VALUE_FIELDS.morph,
             Math.max(1, values.length),
             CORE_PRODUCT_SUBLANE_DIRECTIONS.forward,
+            true,
             enabled,
             CORE_PRODUCT_STEP_TOGGLE_FLAGS.subLaneEnabledState,
           ),

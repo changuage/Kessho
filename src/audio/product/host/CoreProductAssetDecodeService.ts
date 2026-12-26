@@ -55,9 +55,16 @@ export class CoreProductAssetDecodeService {
   }
 
   async ensureSampleAssets(descriptors: readonly SampleAssetDescriptor[]): Promise<void> {
-    await Promise.all(descriptors.map((descriptor) => (
-      this.options.runMobileOperation(() => this.ensureSampleAsset(descriptor, true))
-    )));
+    // A piano can contain more zones than the worklet transfer queue.
+    // Wait for registration before each worker fetches its next zone.
+    let next = 0;
+    const worker = async () => {
+      while (next < descriptors.length) {
+        const descriptor = descriptors[next++]!;
+        await this.options.runMobileOperation(() => this.ensureSampleAsset(descriptor, true));
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(descriptors.length, 6) }, worker));
   }
 
   async ensureSampleAsset(descriptor: SampleAssetDescriptor, requireCurrent = false): Promise<void> {

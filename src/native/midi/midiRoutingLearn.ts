@@ -1,4 +1,4 @@
-import type { SliderState } from '../../ui/state';
+import type { MidiParameterKey } from './midiMappableParams';
 import { getMidiMappableParam } from './midiMappableParams';
 import { detectMidiRoutingConflicts, type MidiRoutingConflict } from './midiRoutingConflicts';
 import {
@@ -10,7 +10,7 @@ import type { KesshoMidiMessage } from './midiTypes';
 
 export function createMidiBindingFromCapturedSourceAndSlider(
   captured: KesshoMidiMessage,
-  targetKey: keyof SliderState,
+  targetKey: MidiParameterKey,
   existingProfile: KesshoMidiRoutingProfileV2,
   options?: {
     replaceExistingTargetBinding?: boolean;

@@ -113,16 +113,7 @@ int32_t kessho_product_enqueue_events(
   if (engine == nullptr) {
     return KESSHO_PRODUCT_ERROR_INVALID_ENGINE;
   }
-  if (events == nullptr && event_count > 0u) {
-    return KESSHO_PRODUCT_ERROR_INVALID_EVENT;
-  }
-  for (uint32_t i = 0; i < event_count; ++i) {
-    const int32_t result = engine->enqueueEvent(events[i]);
-    if (result != KESSHO_PRODUCT_OK) {
-      return result;
-    }
-  }
-  return KESSHO_PRODUCT_OK;
+  return engine->enqueueEvents(events, event_count);
 }
 
 void kessho_product_render(KesshoProductEngine* engine, float* out_l, float* out_r, uint32_t frames) {

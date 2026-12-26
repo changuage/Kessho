@@ -1,12 +1,12 @@
-import type { SliderState } from '../state';
+import type { MidiParameterKey } from '../../native/midi/midiMappableParams';
 import type { KesshoMidiMessage } from '../../native/midi/midiTypes';
 
 export type MidiLearnGlobalState =
   | { mode: 'off' }
   | { mode: 'listening' }
   | { mode: 'captured'; message: KesshoMidiMessage; sourceLabel: string }
-  | { mode: 'assigning'; message: KesshoMidiMessage; targetKey: keyof SliderState; targetLabel: string }
-  | { mode: 'assigned'; bindingID: string; targetKey: keyof SliderState; sourceLabel: string }
+  | { mode: 'assigning'; message: KesshoMidiMessage; targetKey: MidiParameterKey; targetLabel: string }
+  | { mode: 'assigned'; bindingID: string; targetKey: MidiParameterKey; sourceLabel: string }
   | { mode: 'error'; message: string };
 
 export type MidiLearnEvent =
@@ -14,8 +14,8 @@ export type MidiLearnEvent =
   | { type: 'ENABLE_LEARN' }
   | { type: 'DISABLE_LEARN' }
   | { type: 'MIDI_MESSAGE_CAPTURED'; message: KesshoMidiMessage; sourceLabel: string }
-  | { type: 'SLIDER_DRAGGED'; targetKey: keyof SliderState; targetLabel: string }
-  | { type: 'ASSIGNMENT_CREATED'; bindingID: string; targetKey: keyof SliderState }
+  | { type: 'SLIDER_DRAGGED'; targetKey: MidiParameterKey; targetLabel: string }
+  | { type: 'ASSIGNMENT_CREATED'; bindingID: string; targetKey: MidiParameterKey }
   | { type: 'CANCEL_CAPTURED_SOURCE' }
   | { type: 'ERROR'; message: string };
 

@@ -209,7 +209,11 @@ export type ProductDynamicsVisualTelemetry = Readonly<{
   sidechainEvents: ProductDynamicsSidechainVisualEvent[];
 }>;
 
-export type ProductSequencerStepPositionCallback = (steps: number[], hitCounts: number[], arpSteps?: number[]) => void;
+/** Gate lanes see every trigger candidate, even when playback suppresses the note. */
+export type ProductSequencerStepPositionCallback = (
+  steps: number[], hitCounts: number[], arpSteps?: number[], candidateCounts?: number[],
+  attackSteps?: number[],
+) => void;
 
 export type ProductSynthOrbitVisualLaneState = {
   noteCount: number;

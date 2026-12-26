@@ -21,6 +21,8 @@ export interface SequencerSlotModeState {
    * changes its output.
    */
   partId: number;
+  /** Older parts participate unless explicitly muted for live harmony. */
+  respondToBrain?: boolean;
   anchorWalker: AnchorWalkerConfig;
   orbit: OrbitSequencerConfig;
 }
@@ -76,6 +78,7 @@ export function createDefaultSequencerSlotModeState(slotIndex = 0): SequencerSlo
   return {
     mode: 'euclid',
     partId: createSequencerPartId(),
+    respondToBrain: true,
     anchorWalker: createDefaultAnchorWalkerConfig(slotIndex),
     orbit: createDefaultOrbitSequencerConfig(slotIndex),
   };
@@ -104,6 +107,7 @@ export function normalizeSequencerSlotModeState(value: unknown, slotIndex = 0): 
   return {
     mode: enumValue(record.mode, SEQUENCER_MODES, 'euclid'),
     partId: isPartId(record.partId) ? record.partId : migrationSequencerPartId(slotIndex),
+    respondToBrain: record.respondToBrain !== false,
     anchorWalker: normalizeAnchorWalkerConfig(record.anchorWalker, slotIndex),
     orbit: normalizeOrbitSequencerConfig(record.orbit, slotIndex),
   };

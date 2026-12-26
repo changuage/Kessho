@@ -61,6 +61,8 @@ export interface UseJourneyResult {
   // Playback
   play: () => void;
   stop: () => void;
+  paused: boolean;
+  setPaused: (paused: boolean, prepared: boolean) => void;
   projectProductRuntime: (projection: {
     phase: JourneyState['phase'];
     currentNodeId: string | null;
@@ -89,6 +91,9 @@ export function useJourney(
   
   // Runtime state
   const [state, setState] = useState<JourneyState>(INITIAL_JOURNEY_STATE);
+  const [paused, setPausedState] = useState(false);
+  const pausedRef = useRef(false);
+  const projectedRef = useRef(false);
   const [isStarting, setIsStarting] = useState(false);
   const [startupError, setStartupError] = useState<string | null>(null);
   const startupGenerationRef = useRef(0);
@@ -627,18 +632,31 @@ export function useJourney(
   }, [cancelScheduledTick, msPerPhrase, requestMorph, selectNextNode]); // Uses refs to avoid stale closures
 
   const scheduleNextTick = useCallback(() => {
-    if (document.visibilityState !== 'visible') return;
+    if (pausedRef.current || projectedRef.current || document.visibilityState !== 'visible') return;
     animationRef.current = requestAnimationFrame((frameTime) => {
       animationRef.current = null;
       animate(frameTime);
     });
   }, [animate]);
   scheduleTickRef.current = scheduleNextTick;
+
+  const setPaused = useCallback((hold: boolean, prepared: boolean) => {
+    if (pausedRef.current === hold) return;
+    pausedRef.current = hold;
+    setPausedState(hold);
+    cancelScheduledTick();
+    if (!hold && !prepared) {
+      lastTimeRef.current = 0;
+      scheduleNextTick();
+    }
+  }, [cancelScheduledTick, scheduleNextTick]);
   
   /**
    * Start journey playback
    */
   const play = useCallback(async () => {
+    pausedRef.current = projectedRef.current = false;
+    setPausedState(false);
     if (!config || config.nodes.length === 0) return;
     
     // Find the center node
@@ -740,6 +758,8 @@ export function useJourney(
    * Stop journey playback
    */
   const stop = useCallback(() => {
+    pausedRef.current = projectedRef.current = false;
+    setPausedState(false);
     startupGenerationRef.current += 1;
     morphPreparingRef.current = false;
     setIsStarting(false);
@@ -759,6 +779,7 @@ export function useJourney(
     morphProgress: number;
   }) => {
     cancelScheduledTick();
+    projectedRef.current = true;
     setState((previous) => ({
       ...previous,
       ...projection,
@@ -856,6 +877,7 @@ export function useJourney(
     updateConnection,
     play,
     stop,
+    paused, setPaused,
     projectProductRuntime,
     simulatePhraseProgress,
     simulateMorphProgress,

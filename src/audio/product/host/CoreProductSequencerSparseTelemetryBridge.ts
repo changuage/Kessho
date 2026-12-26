@@ -21,7 +21,8 @@ const CONFIG_VALUE_FIELDS: { key: keyof CoreProductSequencerLaneUiState; field: 
 function laneIncludesStepValueConfig(lane: CoreProductSequencerLaneUiState): boolean {
   return typeof lane.stepValueConfigEnabledMask === 'number' ||
     Array.isArray(lane.stepValueConfigSteps) ||
-    Array.isArray(lane.stepValueConfigDirections);
+    Array.isArray(lane.stepValueConfigDirections) ||
+    typeof lane.stepValueConfigFollowTriggerHitsMask === 'number';
 }
 
 function inferCoreProductStepValueConfigsFromDenseLane(
@@ -33,7 +34,7 @@ function inferCoreProductStepValueConfigsFromDenseLane(
     if (field === CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote && !includeMidiNote) continue;
     const values = lane[key];
     if (Array.isArray(values) && values.length > 0) {
-      configs.push({ field, steps: Math.max(1, Math.min(64, values.length)), direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward });
+      configs.push({ field, steps: Math.max(1, Math.min(64, values.length)), direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: true });
     }
   }
   return configs;

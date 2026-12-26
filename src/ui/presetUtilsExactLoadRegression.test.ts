@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { applyPreset } from './presetUtils';
-import { DEFAULT_STATE, RETIRED_STATE_KEYS, type SavedPreset, type SliderState } from './state';
+import { PART_TIMING_KEYS, resolvePartTiming } from '../audio/sequencerPartTiming';
+import { encodeStateToUrl, decodeStateFromUrl, DEFAULT_STATE, RETIRED_STATE_KEYS, type SavedPreset, type SliderState } from './state';
 
 function normalize(state: SliderState): SliderState {
   return state;
@@ -16,6 +17,21 @@ function makePreset(state: Partial<SliderState>): SavedPreset {
     },
   };
 }
+
+const legacyTiming = makePreset({ synthEuclidClockSource: 'globalBeat', drumEuclidJoinPolicy: 'grid' });
+for (const key of PART_TIMING_KEYS) delete (legacyTiming.state as Partial<SliderState>)[key];
+const inherited = applyPreset(legacyTiming, { loadMode: 'exact-as-saved', normalize }).state;
+assert.deepEqual(resolvePartTiming(inherited, 'synth', 6), { source: 'globalBeat', join: 'bar' });
+assert.deepEqual(resolvePartTiming(inherited, 'drum', 5), { source: 'localBeat', join: 'grid' });
+const timed = makePreset({ ...inherited, synthEuclid6ClockSource: 'localBeat', synthEuclid6JoinPolicy: 'grid',
+  drumEuclid5JoinPolicy: 'bar', drumEuclid5ResumeQuantization: 'immediate' });
+const encodedTiming = encodeStateToUrl(applyPreset(timed, { loadMode: 'exact-as-saved', normalize }).state);
+assert.equal(encodedTiming.includes('synthEuclid1JoinPolicy='), false);
+const decodedTiming = decodeStateFromUrl(encodedTiming)!;
+assert.deepEqual(resolvePartTiming(decodedTiming, 'synth', 6), { source: 'localBeat', join: 'grid' });
+assert.deepEqual(resolvePartTiming(decodedTiming, 'drum', 5), { source: 'localBeat', join: 'bar' });
+assert.equal(decodedTiming.drumEuclid5ResumeQuantization, 'immediate');
+assert.equal(decodeStateFromUrl('?synthEuclid1ClockSource=globalPhrase')?.synthEuclid1ClockSource, 'inherit');
 
 const maximalSixLanePreset = makePreset({
   drumEnabled: true,

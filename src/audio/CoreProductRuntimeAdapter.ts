@@ -1,5 +1,7 @@
 import type { CoreProductEvent } from './coreProductEvents';
-import { CORE_PRODUCT_SOURCE_IDS, CORE_PRODUCT_SOUNDSCAPE_MODULE_PARAM_TARGET_BASE, CORE_PRODUCT_SOUNDSCAPE_TEXTURE_ASSET_ID_PARAM_OFFSET, CORE_PRODUCT_SOUNDSCAPE_TEXTURE_ENABLED_PARAM_OFFSET, CORE_PRODUCT_SOUNDSCAPE_TEXTURE_PARAM_TARGET_BASE, createCoreProductHarmonyControlClearManualIntentEvent, createCoreProductHarmonyControlSetManualIntentEvent, createCoreProductHarmonySequenceSetEnabledEvent, createCoreProductHarmonySequenceSetStepEvent, createCoreProductJourneyStateEvent, createCoreProductParamEvent, createCoreProductSequencerLaneParamEvent, createCoreProductSourceOverrideCommitEvent, createCoreProductSourceOverrideSlotEvent, createCoreProductSourcePresetEvent, createCoreProductTransportTransitionEvent } from './coreProductEvents';
+import { KESSHO_PRODUCT_EVENT_IDS } from './generated/kesshoProductEvents';
+import { SYNTH_EUCLIDEAN_LANE_COUNT } from './sequencerLaneCounts';
+import { CORE_PRODUCT_SOURCE_IDS, CORE_PRODUCT_SOUNDSCAPE_MODULE_PARAM_TARGET_BASE, CORE_PRODUCT_SOUNDSCAPE_TEXTURE_ASSET_ID_PARAM_OFFSET, CORE_PRODUCT_SOUNDSCAPE_TEXTURE_ENABLED_PARAM_OFFSET, CORE_PRODUCT_SOUNDSCAPE_TEXTURE_PARAM_TARGET_BASE, createCoreProductHarmonyControlClearManualIntentEvent, createCoreProductHarmonyControlSetManualIntentEvent, createCoreProductHarmonyTimingEvent, createCoreProductHarmonySequenceSetEnabledEvent, createCoreProductHarmonySequenceSetStepEvent, createCoreProductJourneyStateEvent, createCoreProductParamEvent, createCoreProductSequencerLaneParamEvent, createCoreProductSourceOverrideCommitEvent, createCoreProductSourceOverrideSlotEvent, createCoreProductSourcePresetEvent, createCoreProductTransportTransitionEvent } from './coreProductEvents';
 import { usesLegacyGranularRuntimeSeed, type CoreProductSnapshot } from './coreProductSnapshot';
 import {
   appendCoreProductSourcePresetEndpointDiffs,
@@ -12,11 +14,14 @@ import { KESSHO_PRODUCT_PARAM_IDS, KESSHO_PRODUCT_PARAMS } from './generated/kes
 import { KESSHO_PRODUCT_DRUM_PARAM_COUNT, KESSHO_PRODUCT_LEAD_PARAM_COUNT, KESSHO_PRODUCT_PAD_PARAM_COUNT } from './generated/kesshoProductSchema';
 import { HARMONY_QUALITY_IDS, type HarmonyChordQuality } from './CoreProductHarmonyControl';
 import { appendSequencerModeConfigDiffs } from './CoreProductRuntimeAdapterSequencerFaces';
+import { SEQUENCER_MODE_IDS } from './coreProductSequencerFaceSnapshot';
 import type { CoreProductSequencerClockRejoinMask } from './CoreProductHostSequencerClock';
 import { coreProductSequencerAudibilityFlags } from './sequencerResumeQuantization';
 import { SOUNDSCAPE_TEXTURE_PARAM_START, SOUNDSCAPE_TEXTURE_PARAM_STRIDE, SOUNDSCAPE_TEXTURE_SLOT_COUNT } from './coreProductSoundscapesSnapshot';
 
 export const MAX_SNAPSHOT_DIFF_EVENTS = 1024;
+// InitialStartDelaySeconds flags in KesshoProductEvents.h
+const CORE_PRODUCT_JOIN_FLAGS = { grid: 1 << 3, bar: 1 << 4 } as const;
 
 export type SnapshotReloadReason =
   | 'none' | 'initial-snapshot' | 'runtime-start' | 'runtime-bootstrap' | 'manual-sample-asset' | 'explicit-reset-request' | 'asset-reference-change' | 'asset-reference-level-change' | 'soundscape-param-change' | 'harmony-mode-change' | 'source-structure-change' | 'pad-override-change' | 'lead-override-change' | 'drum-override-change' | 'sequencer-structure-change' | 'dirty-diff-event-budget' | 'product-patch';
@@ -31,7 +36,27 @@ export type CoreProductSnapshotDiffOptions = {
   sequencerClockRejoinMask?: CoreProductSequencerClockRejoinMask;
 };
 
-export type CoreProductSnapshotDiffResult = { applied: true; events: CoreProductEvent[] } | { applied: false; reason: SnapshotReloadReason };
+export type CoreProductSnapshotDiffResult = { applied: true; events: CoreProductEvent[]; synthPartOrder?: number[] } | { applied: false; reason: SnapshotReloadReason };
+
+// Only an exact permutation can carry live clocks and bank state. An inserted
+// or replaced part still needs the ordinary snapshot path.
+function synthPartMove(before: ProductLaneSnapshot[], after: ProductLaneSnapshot[]) {
+  if (before.length !== after.length || before.length > SYNTH_EUCLIDEAN_LANE_COUNT ||
+      before.every((lane, i) => lane.random?.partId === after[i]?.random?.partId)) return;
+  const ids = before.map(lane => lane.random?.partId);
+  if (ids.some(id => !id) || new Set(ids).size !== ids.length) return;
+  const order = after.map(lane => ids.indexOf(lane.random?.partId));
+  if (order.includes(-1) || new Set(order).size !== ids.length) return;
+  const lanes = before.slice();
+  const events: CoreProductEvent[] = [];
+  for (const [to, from] of order.entries()) {
+    const position = lanes.indexOf(before[from]!);
+    if (to === position) continue;
+    events.push({ eventKind: KESSHO_PRODUCT_EVENT_IDS.SwapSynthParts, index: to, paramId: position });
+    [lanes[to], lanes[position]] = [lanes[position]!, lanes[to]!];
+  }
+  return { order, lanes, events };
+}
 
 export function shouldForwardCoreProductRngDiffs(latestSliderState: Record<string, unknown> | null, latestTelemetry: CoreProductTelemetrySnapshot | null): boolean {
   if (!latestSliderState) return false;
@@ -42,20 +67,23 @@ export function shouldForwardCoreProductRngDiffs(latestSliderState: Record<strin
 }
 
 class CoreProductRuntimeAdapter {
-  buildSnapshotDiff(previous: CoreProductSnapshot, next: CoreProductSnapshot, options: CoreProductSnapshotDiffOptions = {}): CoreProductSnapshotDiffResult {
-    if (!this.canApplySnapshotDiff(previous, next)) {
+  buildSnapshotDiff(previous: CoreProductSnapshot, next: CoreProductSnapshot, options: CoreProductSnapshotDiffOptions = {}, sceneBoundary = false): CoreProductSnapshotDiffResult {
+    const move = synthPartMove(previous.synthLanes, next.synthLanes);
+    if (move) previous = { ...previous, synthLanes: move.lanes };
+    if (!this.canApplySnapshotDiff(previous, next, sceneBoundary)) {
       return { applied: false, reason: this.classifySnapshotReloadReason(previous, next) };
     }
 
-    const events: CoreProductEvent[] = [];
+    const events: CoreProductEvent[] = move?.events ?? [];
     this.appendTransportDiffs(events, previous, next);
-    this.appendHarmonyDiffs(events, previous, next);
+    this.appendHarmonyDiffs(events, previous, next, sceneBoundary);
     this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.HarmonyVoicingSpread,
       previous.harmony.voicingSpread, next.harmony.voicingSpread);
     this.appendJourneyDiffs(events, previous, next);
     this.appendSourceParamDiffs(events, previous.sources, next.sources);
     this.appendSoundscapeParamDiffs(events, previous, next);
-    appendCoreProductSourcePresetEndpointDiffs(events, previous.sources, next.sources); this.appendSourceOverrideDiffs(events, previous.sources, next.sources);
+    appendCoreProductSourcePresetEndpointDiffs(events, previous.sources, next.sources);
+    this.appendSourceOverrideDiffs(events, previous.sources, next.sources);
     this.appendSequencerLaneDiffs(events, 'synth', previous.synthLanes, next.synthLanes, options.sequencerClockRejoinMask?.synth ?? 0);
     this.appendSequencerLaneDiffs(events, 'drum', previous.drumLanes, next.drumLanes, options.sequencerClockRejoinMask?.drum ?? 0);
     const runningBpmTransition = previous.transport.running && next.transport.running && this.valuesDiffer(previous.transport.bpm, next.transport.bpm);
@@ -66,7 +94,7 @@ class CoreProductRuntimeAdapter {
     if (events.length > MAX_SNAPSHOT_DIFF_EVENTS) {
       return { applied: false, reason: 'dirty-diff-event-budget' };
     }
-    return { applied: true, events };
+    return move ? { applied: true, events, synthPartOrder: move.order } : { applied: true, events };
   }
 
   private classifySnapshotReloadReason(previous: CoreProductSnapshot, next: CoreProductSnapshot): SnapshotReloadReason {
@@ -75,6 +103,7 @@ class CoreProductRuntimeAdapter {
     if (!soundscapeFadeCanCoverAssetRemoval && !canonicalSoundscapePatch && this.assetRefsChanged(previous.assetRefs, next.assetRefs)) return 'asset-reference-change';
     if (!soundscapeFadeCanCoverAssetRemoval && !canonicalSoundscapePatch && this.assetRefLevelsChanged(previous.assetRefLevels, next.assetRefLevels)) return 'asset-reference-level-change';
     if (!this.canApplySoundscapeParamDiff(previous, next)) return 'soundscape-param-change';
+    if (previous.harmony.scaleMode !== next.harmony.scaleMode) return 'harmony-mode-change';
     if (previous.harmony.chordMode !== next.harmony.chordMode) return 'harmony-mode-change';
     if (previous.harmony.voicingMode !== next.harmony.voicingMode) return 'harmony-mode-change';
     if (previous.sources.length !== next.sources.length) return 'source-structure-change';
@@ -103,18 +132,18 @@ class CoreProductRuntimeAdapter {
     return 'product-patch';
   }
 
-  private canApplySnapshotDiff(previous: CoreProductSnapshot, next: CoreProductSnapshot): boolean {
+  private canApplySnapshotDiff(previous: CoreProductSnapshot, next: CoreProductSnapshot, sceneBoundary: boolean): boolean {
     const soundscapeFadeCanCoverAssetRemoval = this.soundscapeFadeCanCoverAssetRemoval(previous, next);
     const canonicalSoundscapePatch = this.canonicalSoundscapePatch(previous, next);
     if (!soundscapeFadeCanCoverAssetRemoval && !canonicalSoundscapePatch && this.assetRefsChanged(previous.assetRefs, next.assetRefs)) return false;
     if (!soundscapeFadeCanCoverAssetRemoval && !canonicalSoundscapePatch && this.assetRefLevelsChanged(previous.assetRefLevels, next.assetRefLevels)) return false;
     if (!this.canApplySoundscapeParamDiff(previous, next)) return false;
+    if (!sceneBoundary && previous.harmony.scaleMode !== next.harmony.scaleMode) return false;
     if (previous.harmony.chordMode !== next.harmony.chordMode) return false;
     if (previous.harmony.voicingMode !== next.harmony.voicingMode) return false;
-    // Harmony authority fields are consumed by the native cache as one atomic
-    // snapshot.  Do not emit a partial dirty diff that would leave the audio
-    // thread with stale semantic/playback/gesture inputs.
-    if (this.harmonyAuthorityFieldsChanged(previous.harmony, next.harmony)) return false;
+    // Live edits need an atomic snapshot. Prepared scenes stage complete
+    // canonical banks separately and validate both before adoption.
+    if (!sceneBoundary && this.harmonyAuthorityFieldsChanged(previous.harmony, next.harmony)) return false;
     if (previous.sources.length !== next.sources.length) return false;
     for (let index = 0; index < next.sources.length; index += 1) {
       const previousSource = previous.sources[index];
@@ -123,14 +152,17 @@ class CoreProductRuntimeAdapter {
       if (previousSource.sourceId !== nextSource.sourceId) return false;
       if (previousSource.assetId !== nextSource.assetId && !(canonicalSoundscapePatch && nextSource.sourceId === CORE_PRODUCT_SOURCE_IDS.soundscape)) return false;
       if (this.legacyExactBridgeFieldsPresent(previousSource) || this.legacyExactBridgeFieldsPresent(nextSource)) return false;
-      if (this.sourcePresetEndpointBodyChanged(previousSource, nextSource)) return false;
+      // A prepared scene applies the whole endpoint and override block before
+      // the next sample. Individual live edits still require a body reload.
+      const canRebuild = sceneBoundary && this.canApplySourceOverrideDiff(previousSource, nextSource);
+      if (!canRebuild && this.sourcePresetEndpointBodyChanged(previousSource, nextSource)) return false;
       if (
         coreProductSourcePresetEndpointIdsChanged(previousSource, nextSource) &&
         !canApplyCoreProductSourcePresetEndpointIdDiff(previousSource, nextSource)
       ) return false;
       const soundscapeFadeCanCoverPatchRemoval =
         soundscapeFadeCanCoverAssetRemoval && nextSource.sourceId === CORE_PRODUCT_SOURCE_IDS.soundscape;
-      if (!soundscapeFadeCanCoverPatchRemoval) {
+      if (!canRebuild && !soundscapeFadeCanCoverPatchRemoval) {
         if (this.padOverrideChanged(previousSource, nextSource)) return false;
         if (this.leadOverrideChanged(previousSource, nextSource)) return false;
         if (this.drumOverrideChanged(previousSource, nextSource)) return false;
@@ -257,7 +289,6 @@ class CoreProductRuntimeAdapter {
       const previousLane = previous[index];
       const nextLane = next[index];
       if (!previousLane || !nextLane) return false;
-      if (previousLane.barReset !== nextLane.barReset) return false;
       if (previousLane.phraseReset !== nextLane.phraseReset) return false;
       if (previousLane.manualStepMaskLow !== nextLane.manualStepMaskLow) return false;
       if (previousLane.manualStepMaskHigh !== nextLane.manualStepMaskHigh) return false;
@@ -279,7 +310,7 @@ class CoreProductRuntimeAdapter {
       previous.transport.beatsPerBar !== next.transport.beatsPerBar ||
       previous.transport.barsPerPhrase !== next.transport.barsPerPhrase ||
       this.valuesDiffer(previous.transport.phraseSeconds, next.transport.phraseSeconds);
-    if (timingChanged && previous.transport.running && next.transport.running) {
+    if (timingChanged) {
       events.push(createCoreProductTransportTransitionEvent({
         bpm: next.transport.bpm,
         beatsPerBar: next.transport.beatsPerBar,
@@ -298,10 +329,33 @@ class CoreProductRuntimeAdapter {
     events: CoreProductEvent[],
     previous: CoreProductSnapshot,
     next: CoreProductSnapshot,
+    sceneBoundary: boolean,
   ): void {
+    if (this.valuesDiffer(previous.harmony.phraseLengthSeconds, next.harmony.phraseLengthSeconds) ||
+        this.valuesDiffer(previous.harmony.chordIntervalSeconds, next.harmony.chordIntervalSeconds) ||
+        this.valuesDiffer(previous.harmony.progressionPhraseSeconds, next.harmony.progressionPhraseSeconds) ||
+        previous.harmony.syncPolicy !== next.harmony.syncPolicy) {
+      events.push(createCoreProductHarmonyTimingEvent(next.harmony));
+    }
+    const before = previous.harmony;
+    const after = next.harmony;
+    const resetKey = before.cofEnabled !== after.cofEnabled || before.cofHomeRoot !== after.cofHomeRoot ||
+      before.cofCurrentStep !== after.cofCurrentStep;
+    if (resetKey || before.cofDriftRate !== after.cofDriftRate || before.cofDriftRange !== after.cofDriftRange ||
+        before.cofDriftDirection !== after.cofDriftDirection) {
+      events.push({
+        eventKind: KESSHO_PRODUCT_EVENT_IDS.SetHarmonyKeyMotion,
+        targetId: after.cofDriftDirection,
+        flags: Number(after.cofEnabled) | (resetKey ? 2 : 0),
+        value: after.cofHomeRoot, value2: after.cofDriftRate, value3: after.cofDriftRange, value4: after.cofCurrentStep,
+      });
+    }
     this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.HarmonyRootMidi, previous.harmony.rootMidi, next.harmony.rootMidi);
     this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.HarmonyScaleId, previous.harmony.scaleId, next.harmony.scaleId);
     this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.HarmonyTension, previous.harmony.tension, next.harmony.tension);
+    // A prepared bank resolves its own current step on the running clock.
+    // Sending a legacy preview here would also truncate event indices at 8.
+    if (sceneBoundary && (before.canonicalProgressionEnabled || after.canonicalProgressionEnabled)) return;
     if (this.harmonyPoolFrameChanged(previous.harmony, next.harmony)) {
       if (next.harmony.activeSource === 3) {
         events.push(createCoreProductHarmonyControlSetManualIntentEvent({
@@ -338,16 +392,10 @@ class CoreProductRuntimeAdapter {
     const scalarKeys = [
       'canonicalProgressionEnabled', 'canonicalProgressionEventCount',
       'canonicalProgressionCurrentEvent', 'canonicalProgressionBarsPerPhrase',
-      'liveGestureRevision', 'liveGestureScope', 'liveGestureTarget', 'liveGesturePhase',
-      'liveGesturePlaybackBehavior', 'liveGestureIntentQuality', 'liveGestureIntentRootMode',
-      'liveGestureIntentDegree', 'liveGestureIntentRootNote', 'liveGestureCapturedRootMidi',
-      'liveGestureCapturedScaleId', 'liveGestureNoteCount', 'liveGestureExpiresAtFrame',
-      'takeoverAnchorCount', 'takeoverTargetRootMidi', 'takeoverTargetScaleId', 'takeoverProgress',
     ] as const;
     const arrayKeys = [
       'canonicalProgressionSource', 'canonicalProgressionDurationUnit',
-      'canonicalProgressionDurationValue', 'liveGestureNotes', 'takeoverAnchorSource', 'takeoverAnchorTarget',
-      'takeoverAnchorWeight',
+      'canonicalProgressionDurationValue',
     ] as const;
     if (
       JSON.stringify([previous.canonicalProgressionChord, previous.canonicalProgressionNoteCount, previous.canonicalProgressionNotes]) !==
@@ -408,7 +456,7 @@ class CoreProductRuntimeAdapter {
       this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.SourceMorph, previous.morph, next.morph, targetId);
       if (
         previous.presetId !== next.presetId &&
-        (!isPadOrLeadEndpointSource(targetId) || coreProductSourcePresetEndpointIdsChanged(previous, next))
+        !isPadOrLeadEndpointSource(targetId)
       ) {
         events.push(createCoreProductSourcePresetEvent(targetId, next.presetId));
       }
@@ -453,6 +501,7 @@ class CoreProductRuntimeAdapter {
     this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.SourceSampleLoopEnabled, previous.sampleLoopEnabled, next.sampleLoopEnabled, targetId);
     this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.SourceSampleMaxVoices, previous.sampleMaxVoices, next.sampleMaxVoices, targetId);
     this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.SourceSampleVariantMode, previous.sampleVariantMode, next.sampleVariantMode, targetId);
+    this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.SourceSampleDynamicsBus, previous.sampleDynamicsBus, next.sampleDynamicsBus, targetId);
   }
 
   private appendSourceOverrideDiffs(events: CoreProductEvent[], previousSources: ProductSourceSnapshot[], nextSources: ProductSourceSnapshot[]): void {
@@ -462,10 +511,12 @@ class CoreProductRuntimeAdapter {
       if (!previous || !next || !this.canApplySourceOverrideDiff(previous, next)) continue;
       const endpointChanged = coreProductSourcePresetEndpointIdsChanged(previous, next);
       const morphAnchor = endpointChanged ? next.morph : undefined;
-      if (this.padOverrideChanged(previous, next)) {
+      // Changing a preset clears its old overrides even if the two presets
+      // happen to use the same sparse values.
+      if (this.padOverrideChanged(previous, next) || (endpointChanged && next.padOverrideCount > 0)) {
         this.appendOverrideBlockEvents(events, next.sourceId, next.padOverrideCount, next.padOverrideIndices, next.padOverrideValues, morphAnchor);
       }
-      if (this.leadOverrideChanged(previous, next)) {
+      if (this.leadOverrideChanged(previous, next) || (endpointChanged && next.leadOverrideCount > 0)) {
         this.appendOverrideBlockEvents(events, next.sourceId, next.leadOverrideCount, next.leadOverrideIndices, next.leadOverrideValues, morphAnchor);
       }
       if (this.drumOverrideChanged(previous, next)) {
@@ -498,11 +549,21 @@ class CoreProductRuntimeAdapter {
       const previous = previousLanes[laneIndex];
       const next = nextLanes[laneIndex];
       if (!previous || !next) continue;
+      if (sequencer === 'drum') {
+        appendDrumBytes(events, laneIndex, KESSHO_PRODUCT_EVENT_IDS.SetDrumKitSteps, previous.kitSteps, next.kitSteps);
+        appendDrumBytes(events, laneIndex, KESSHO_PRODUCT_EVENT_IDS.SetGrooveProgram, previous.grooveProgram, next.grooveProgram);
+      }
       const nextInitialDelay = next.initialStartDelaySeconds ?? -1;
-      const previousInitialDelay = previous.initialStartDelaySeconds ?? -1;
+      // A wall-clock sample is taken for the entire snapshot. Only the
+      // requested lanes should consume that sample and reset their phase.
+      const clocked = next.sequencerMode === SEQUENCER_MODE_IDS.euclid ||
+        (next.sequencerMode === SEQUENCER_MODE_IDS.anchorWalker && next.anchorWalker.triggerMode !== 0);
       const laneClockRejoin = (clockRejoinMask & (1 << laneIndex)) !== 0;
-      if ((laneClockRejoin && next.enabled) || (nextInitialDelay >= 0 && this.valuesDiffer(previousInitialDelay, nextInitialDelay))) {
-        events.push(createCoreProductSequencerLaneParamEvent(sequencer, laneIndex, KESSHO_PRODUCT_PARAM_IDS.SequencerLaneInitialStartDelaySeconds, nextInitialDelay));
+      if (clocked && (previous.barReset !== next.barReset || (next.enabled && (laneClockRejoin || !previous.enabled)))) {
+        events.push(createCoreProductSequencerLaneParamEvent(
+          sequencer, laneIndex, KESSHO_PRODUCT_PARAM_IDS.SequencerLaneInitialStartDelaySeconds,
+          nextInitialDelay, next.barReset ? CORE_PRODUCT_JOIN_FLAGS.bar : CORE_PRODUCT_JOIN_FLAGS.grid,
+        ));
       }
       this.appendLaneParamDiff(events, sequencer, laneIndex, KESSHO_PRODUCT_PARAM_IDS.SequencerLaneEnabled, previous.enabled, next.enabled);
       if (previous.muted !== next.muted) {
@@ -561,12 +622,26 @@ class CoreProductRuntimeAdapter {
           next.routing.fxRouteAmount[edge] ?? 0,
           edge,
         );
-        this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMode,
-          previous.routing.fxRouteMode[edge] ?? 0, next.routing.fxRouteMode[edge] ?? 0, edge);
-        this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMin,
-          previous.routing.fxRouteMin[edge] ?? 0, next.routing.fxRouteMin[edge] ?? 0, edge);
-        this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMax,
-          previous.routing.fxRouteMax[edge] ?? 0, next.routing.fxRouteMax[edge] ?? 0, edge);
+        const previousMode = previous.routing.fxRouteMode[edge] ?? 0;
+        const nextMode = next.routing.fxRouteMode[edge] ?? 0;
+        this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMode, previousMode, nextMode, edge);
+        // A fixed send uses Amount only. Reposting its redundant bounds
+        // resets the DSP's effective gain and defeats the existing send ramp.
+        if (nextMode !== 0) {
+          const min = next.routing.fxRouteMin[edge] ?? 0;
+          const max = next.routing.fxRouteMax[edge] ?? 0;
+          if (previousMode === 0) {
+            // Fixed sends do not maintain the unused wire bounds. Send both
+            // defining values when entering a variable route.
+            events.push(createCoreProductParamEvent(KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMin, min, edge));
+            events.push(createCoreProductParamEvent(KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMax, max, edge));
+          } else {
+            this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMin,
+              previous.routing.fxRouteMin[edge] ?? 0, min, edge);
+            this.appendParamDiff(events, KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMax,
+              previous.routing.fxRouteMax[edge] ?? 0, max, edge);
+          }
+        }
       }
     }
     for (let from = 0; from < nodeCount; from += 1) {
@@ -773,4 +848,24 @@ const runtimeAdapter = new CoreProductRuntimeAdapter();
 
 export function buildCoreProductSnapshotDiff(previous: CoreProductSnapshot, next: CoreProductSnapshot, options: CoreProductSnapshotDiffOptions = {}): CoreProductSnapshotDiffResult {
   return runtimeAdapter.buildSnapshotDiff(previous, next, options);
+}
+
+export function buildCoreProductSceneDiff(previous: CoreProductSnapshot, next: CoreProductSnapshot): CoreProductSnapshotDiffResult {
+  return runtimeAdapter.buildSnapshotDiff(previous, next, {}, true);
+}
+
+// Four exact uint16 values per event. Clear trailing records when reducing
+// a take so switching back to a longer variation can't resurrect old hits.
+function appendDrumBytes(events: CoreProductEvent[], targetId: number, eventKind: CoreProductEvent['eventKind'],
+  before?: Uint8Array, after?: Uint8Array) {
+  if (before === after) return;
+  const length = Math.max(before?.length ?? 0, after?.length ?? 0);
+  const pair = (step: number) => (after?.[step] ?? 0) | ((after?.[step + 1] ?? 0) << 8);
+  for (let step = 0; step < length; ++step) {
+    if ((before?.[step] ?? 0) === (after?.[step] ?? 0)) continue;
+    const i = step & ~7;
+    events.push({ eventKind, targetId, index: i / 8,
+      value: pair(i), value2: pair(i + 2), value3: pair(i + 4), value4: pair(i + 6) });
+    step = i + 7;
+  }
 }

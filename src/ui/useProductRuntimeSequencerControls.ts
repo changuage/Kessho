@@ -1,8 +1,8 @@
+import type { SequencerHomeCaptureRequest } from './sequencer/evolvedLaneInbox';
 import { useCallback, type MutableRefObject } from 'react';
 import {
   createCoreProductSequencerClockDivisionEvents,
   createCoreProductSequencerDiceEvent,
-  createCoreProductSequencerPitchBindingModeEvents,
   createCoreProductSequencerPitchSettingEvents,
   createCoreProductSequencerResetHomeEvent,
   createCoreProductSequencerSwingEvents,
@@ -17,6 +17,7 @@ import {
 import {
   createCoreProductDrumSequencerStepOverrideEvents,
   createCoreProductSynthSequencerStepOverrideEvents,
+  createCoreProductSynthSequencerLaneStepOverrideEvents,
 } from '../audio/product/ProductSequencerStepOverrideEvents';
 import { createCoreProductSequencerSubLaneEnabledEvents } from '../audio/product/ProductSequencerSubLaneEnabledEvents';
 import type { SequencerSubLaneConfigState } from '../audio/CoreProductHostSequencerAdapter';
@@ -29,6 +30,7 @@ import type { ProductRuntimeReferenceAdapterSurface } from './productRuntimeCons
 type ProductRuntimeSequencerPitchState = { steps?: number; direction?: string; scaleQuantize?: boolean } | null;
 type ProductRuntimeSequencerLaneHomeCaptureOptions = {
   stepOverrides?: unknown;
+  homeCaptureRequest?: SequencerHomeCaptureRequest;
   subLaneStates?: readonly (SequencerSubLaneConfigState | null | undefined)[];
 };
 type ProductRuntimeSequencerPresetHomeSnapshotOptions = {
@@ -49,14 +51,15 @@ type ProductRuntimeSequencerControls = {
   setProductSynthSubLaneEnabled: (states: Record<string, boolean>[]) => void;
   setProductDrumPitchSettings: (settings: readonly unknown[]) => void;
   setProductSynthPitchSettings: (settings: readonly unknown[]) => void;
-  setProductSynthPitchBindingModes: (modes: readonly unknown[]) => void;
   setProductDrumStepOverrides: (
     overrides: unknown,
     subLaneStates?: readonly (SequencerSubLaneConfigState | null | undefined)[],
+    laneIndices?: readonly number[],
   ) => void;
   setProductSynthStepOverrides: (
     overrides: unknown,
     subLaneStates?: readonly (SequencerSubLaneConfigState | null | undefined)[],
+    laneIndices?: readonly number[],
   ) => void;
   setProductSequencerPresetHomeSnapshots: (
     drumPitchSettings?: readonly unknown[],
@@ -101,6 +104,7 @@ function commitCoreProductSequencerEvents(
   stateRef: MutableRefObject<SliderState>,
   patch: Readonly<Record<string, unknown>>,
   events: readonly ProductEvent[],
+  onFailure?: () => void,
 ): void {
   void commitProductControlActionForProduct(
     productEngine,
@@ -115,8 +119,12 @@ function commitCoreProductSequencerEvents(
       triggerCritical: true,
       productEvents: events,
       applyMode: 'event',
+      // A lane event owns only its lane settings. During preset restore the
+      // visible UI may still be one render behind the committed sound.
+      syncVisibleSliders: false,
     },
   ).catch((error) => {
+    onFailure?.();
     console.warn('Product sequencer control commit failed:', error);
   });
 }
@@ -260,21 +268,10 @@ export function useProductRuntimeSequencerControls({
     );
   }, [productRuntimeActive, stateRef]);
 
-  const setProductSynthPitchBindingModes = useCallback((modes: readonly unknown[]): void => {
-    if (!productRuntimeActive) {
-      runReferenceSequencerAction((adapter) => adapter.setSynthPitchBindingModes(modes));
-      return;
-    }
-    commitCoreProductSequencerEvents(
-      stateRef,
-      sequencerPatch('synthPitchBindingModes', modes),
-      createCoreProductSequencerPitchBindingModeEvents(modes),
-    );
-  }, [productRuntimeActive, stateRef]);
-
   const setProductDrumStepOverrides = useCallback((
     overrides: unknown,
     subLaneStates?: readonly (SequencerSubLaneConfigState | null | undefined)[],
+    laneIndices?: readonly number[],
   ): void => {
     if (!productRuntimeActive) {
       runReferenceSequencerAction((adapter) => adapter.setDrumStepOverrides(overrides, subLaneStates));
@@ -283,22 +280,23 @@ export function useProductRuntimeSequencerControls({
     commitCoreProductSequencerEvents(
       stateRef,
       sequencerPatch('drumStepOverrides', overrides),
-      createCoreProductDrumSequencerStepOverrideEvents(overrides, subLaneStates),
+      createCoreProductDrumSequencerStepOverrideEvents(overrides, subLaneStates, laneIndices),
     );
   }, [productRuntimeActive, stateRef]);
 
   const setProductSynthStepOverrides = useCallback((
     overrides: unknown,
     subLaneStates?: readonly (SequencerSubLaneConfigState | null | undefined)[],
+    laneIndices?: readonly number[],
   ): void => {
     if (!productRuntimeActive) {
-      runReferenceSequencerAction((adapter) => adapter.setSynthStepOverrides(overrides));
+      runReferenceSequencerAction((adapter) => adapter.setSynthStepOverrides(overrides, subLaneStates));
       return;
     }
     commitCoreProductSequencerEvents(
       stateRef,
       sequencerPatch('synthStepOverrides', overrides),
-      createCoreProductSynthSequencerStepOverrideEvents(overrides, subLaneStates),
+      createCoreProductSynthSequencerStepOverrideEvents(overrides, subLaneStates, laneIndices),
     );
   }, [productRuntimeActive, stateRef]);
 
@@ -347,19 +345,21 @@ export function useProductRuntimeSequencerControls({
     options?: ProductRuntimeSequencerLaneHomeCaptureOptions,
   ): void => {
     if (!productRuntimeActive) {
+      options?.homeCaptureRequest?.cancel();
       runReferenceSequencerAction((adapter) => adapter.captureSynthEuclidLaneHome(laneIndex, pitchState));
       return;
     }
     const events = [
       ...(options?.stepOverrides
-        ? createCoreProductSynthSequencerStepOverrideEvents(options.stepOverrides, options.subLaneStates)
+        ? createCoreProductSynthSequencerLaneStepOverrideEvents(laneIndex, options.stepOverrides, options.subLaneStates)
         : []),
-      createCoreProductSequencerLaneHomeCaptureEvent('synth', laneIndex, pitchState),
+      createCoreProductSequencerLaneHomeCaptureEvent('synth', laneIndex, pitchState, options?.homeCaptureRequest?.token),
     ];
     commitCoreProductSequencerEvents(
       stateRef,
       sequencerPatch('synthEuclidLaneHomeAction', { type: 'capture', laneIndex, pitchState }),
       events,
+      options?.homeCaptureRequest?.cancel,
     );
   }, [productRuntimeActive, stateRef]);
 
@@ -394,19 +394,21 @@ export function useProductRuntimeSequencerControls({
     options?: ProductRuntimeSequencerLaneHomeCaptureOptions,
   ): void => {
     if (!productRuntimeActive) {
+      options?.homeCaptureRequest?.cancel();
       runReferenceSequencerAction((adapter) => adapter.captureDrumEuclidLaneHome(laneIndex, pitchSettings, pitchState));
       return;
     }
     const events = [
       ...(options?.stepOverrides
-        ? createCoreProductDrumSequencerStepOverrideEvents(options.stepOverrides, options.subLaneStates)
+        ? createCoreProductDrumSequencerStepOverrideEvents(options.stepOverrides, options.subLaneStates, [laneIndex])
         : []),
-      createCoreProductSequencerLaneHomeCaptureEvent('drum', laneIndex, pitchState),
+      createCoreProductSequencerLaneHomeCaptureEvent('drum', laneIndex, pitchState, options?.homeCaptureRequest?.token),
     ];
     commitCoreProductSequencerEvents(
       stateRef,
       sequencerPatch('drumEuclidLaneHomeAction', { type: 'capture', laneIndex, pitchSettings, pitchState }),
       events,
+      options?.homeCaptureRequest?.cancel,
     );
   }, [productRuntimeActive, stateRef]);
 
@@ -433,7 +435,6 @@ export function useProductRuntimeSequencerControls({
     setProductSynthSubLaneEnabled,
     setProductDrumPitchSettings,
     setProductSynthPitchSettings,
-    setProductSynthPitchBindingModes,
     setProductDrumStepOverrides,
     setProductSynthStepOverrides,
     setProductSequencerPresetHomeSnapshots,

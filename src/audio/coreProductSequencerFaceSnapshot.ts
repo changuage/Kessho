@@ -1,5 +1,6 @@
 import { normalizeSynthSequencerFaceState, type SequencerMode } from '../ui/sequencer/sequencerModeTypes';
-import type { AnchorWalkerConfig, AnchorWalkerLayerConfig, SnapSource, WalkerBoundaryMode, WalkerPlayMode, WalkerTriggerMode } from '../ui/sequencer/anchorWalkerTypes';
+import type { AnchorWalkerConfig, AnchorWalkerLayerConfig, SnapSource, WalkFeel, WalkRate, WalkerBoundaryMode, WalkerPlayMode, WalkerTriggerMode } from '../ui/sequencer/anchorWalkerTypes';
+import { walkerPlayModeForTrigger } from '../ui/sequencer/anchorWalkerTypes';
 import type { OrbitNoteConfig, OrbitSequencerConfig } from '../ui/sequencer/orbitSequencerTypes';
 import type { ProductAnchorWalkerLayerSnapshot, ProductAnchorWalkerSnapshot, ProductOrbitNoteSnapshot, ProductOrbitSequencerSnapshot } from './coreProductSnapshotTypes';
 import { clamp } from './coreProductSnapshotState';
@@ -42,6 +43,22 @@ const WALKER_TRIGGER_MODE_IDS: Record<WalkerTriggerMode, number> = {
   gestureHold: 0,
   stepGrid: 1,
   autoClock: 2,
+};
+
+const WALK_RATE_IDS: Record<WalkRate, number> = {
+  off: 0,
+  '1/1': 1,
+  '1/2': 2,
+  '1/4': 3,
+  '1/8': 4,
+  '1/16': 5,
+  '1/32': 6,
+};
+
+const WALK_FEEL_IDS: Record<WalkFeel, number> = {
+  straight: 0,
+  dotted: 1,
+  triplet: 2,
 };
 
 const WALKER_BOUNDARY_MODE_IDS: Record<WalkerBoundaryMode, number> = {
@@ -156,7 +173,9 @@ export function productAnchorWalkerFromConfig(
   targetSourceId = config.targetSourceId,
 ): ProductAnchorWalkerSnapshot {
   const snapSource = config.snapSource === 'customPitchClasses' ? 'customPitchClasses' : 'harmonyEngine';
-  const triggerMode = config.playMode === 'gridPattern' ? 'stepGrid' : 'gestureHold';
+  const triggerMode = config.triggerMode;
+  // Native also reads the rate as Hold's repeat rate; only Auto sends it, so Hold keeps stepping once per press.
+  const autoClock = triggerMode === 'autoClock';
   const layers = Array.from({ length: 4 }, (_, index) => productAnchorWalkerLayer(
     config.layers[index] ?? config.layers[0] ?? {
       id: `fallback-${index}`,
@@ -176,7 +195,7 @@ export function productAnchorWalkerFromConfig(
   return {
     enabled: config.enabled,
     mode: ANCHOR_WALKER_MODE_IDS[config.mode] ?? 0,
-    playMode: WALKER_PLAY_MODE_IDS[config.playMode] ?? 0,
+    playMode: WALKER_PLAY_MODE_IDS[walkerPlayModeForTrigger(triggerMode)] ?? 0,
     targetSourceId: productSourceId(targetSourceId),
     anchorSource: ANCHOR_SOURCE_IDS[config.anchorSource] ?? 0,
     manualAnchorMidi: clamp(config.manualAnchorMidi, 0, 127),
@@ -186,13 +205,16 @@ export function productAnchorWalkerFromConfig(
     boundaryMode: WALKER_BOUNDARY_MODE_IDS[config.boundaryMode] ?? 0,
     keyboardRange: 0,
     showLinkedOutputs: false,
-    autoRate: 0,
-    autoFeel: 0,
+    autoRate: autoClock ? WALK_RATE_IDS[config.autoRate] ?? 0 : 0,
+    autoFeel: autoClock ? WALK_FEEL_IDS[config.autoFeel] ?? 0 : 0,
     swing: 0,
     leadMode: false,
     mwToVelocity: false,
     pitchWheelWalk: false,
-    gesturePattern: fixedPattern(config.gesturePattern, config.gesturePatternLength),
+    gesturePattern: fixedPattern(
+      config.gesturePattern.map((delta) => delta * Math.max(1, Math.round(config.movementStride || 1))),
+      config.gesturePatternLength,
+    ),
     gesturePatternLength: Math.round(clamp(config.gesturePatternLength, 1, 16)),
     activePadDelta: Math.round(clamp(config.activePadDelta, -7, 7)),
     layerPreset: WALKER_LAYER_PRESET_IDS[config.layerPreset] ?? 0,

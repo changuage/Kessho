@@ -1,10 +1,10 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { createCoreProductSnapshot } from '../src/audio/coreProductSnapshot';
 import type { CoreProductSnapshot } from '../src/audio/coreProductSnapshotTypes';
 import { compileProductSceneProgram } from '../src/audio/product/scene/compileProductSceneProgram';
-import { DEFAULT_STATE, MOBILE_STATE } from '../src/ui/state';
+import { DEFAULT_STATE, MOBILE_STATE, migratePreset } from '../src/ui/state';
 
 const hardEntryCap = 1024;
 const hardCommandCap = 512;
@@ -87,6 +87,11 @@ function maximumControlFixture(base: CoreProductSnapshot): CoreProductSnapshot {
   return snapshot;
 }
 
+// Exercise a real web pair with different source patches, two Random parts
+// and sequencer trigger masks, in addition to the synthetic control fixtures.
+(globalThis as { window?: unknown }).window ??= { location: { origin: 'http://localhost' } };
+const stringWaves = migratePreset(JSON.parse(readFileSync('public/presets/StringWaves.json', 'utf8')));
+const stringSnapshot = createCoreProductSnapshot({ ...DEFAULT_STATE, ...stringWaves.state });
 const defaultSnapshot = createCoreProductSnapshot(DEFAULT_STATE);
 const mobileSnapshot = createCoreProductSnapshot(MOBILE_STATE);
 const sampleHeavy = createCoreProductSnapshot({
@@ -110,6 +115,8 @@ const maximumControl = maximumControlFixture(defaultSnapshot);
 
 const corpus = [
   ['default-to-mobile', defaultSnapshot, mobileSnapshot],
+  ['string-waves-to-current', stringSnapshot, defaultSnapshot],
+  ['current-to-string-waves', mobileSnapshot, stringSnapshot],
   ['maximum-cpu', defaultSnapshot, maximumControl],
   ['maximum-memory', defaultSnapshot, soundscapeHeavy],
   ['sample-heavy', defaultSnapshot, sampleHeavy],
@@ -123,8 +130,11 @@ let observedEntries = 0;
 let observedCommands = 0;
 for (const [label, a, b] of corpus) {
   const program = compileProductSceneProgram(a, b);
-  if (program.unsupportedKeys.length > 0) {
-    throw new Error(`${label} scene fixture has unsupported fields: ${program.unsupportedKeys.join(', ')}`);
+  // The checked-in capacity is the output of this measurement, not an
+  // input limit. Keep the hard caps and every semantic rejection below.
+  const unsupported = program.unsupportedKeys.filter(key => !/^capacity:(entries|commands):/.test(key));
+  if (unsupported.length > 0) {
+    throw new Error(label + ' scene fixture has unsupported fields ' + unsupported.join(', '));
   }
   observedEntries = Math.max(observedEntries, program.entries.length);
   observedCommands = Math.max(observedCommands, program.boundaryCommands.length);

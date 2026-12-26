@@ -60,19 +60,19 @@ function subLaneEvent(field: number, enabled: boolean): CoreProductEvent {
 }
 
 check(
-  'ratchet-gated-by-expression-key',
-  coreProductStepValueFieldSubLaneKey(CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet) === 'expression',
-  'ratchet step values must be gated by the expression sublane',
+  'ratchet-gated-by-own-key',
+  coreProductStepValueFieldSubLaneKey(CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet) === 'ratchet',
+  'ratchet step values must be gated by the ratchet lane, not the expression lane',
 );
 check(
-  'ratchet-disabled-when-expression-off',
-  coreProductStepValueFieldEnabled([{ expression: false }], [{}], 'synth', 0, CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet) === false,
-  'ratchet field should be disabled when expression sublane is off',
+  'ratchet-disabled-when-ratchet-off',
+  coreProductStepValueFieldEnabled([{ expression: true, ratchet: false }], [{}], 'synth', 0, CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet) === false,
+  'ratchet field should be disabled when the ratchet lane is off, even with expression on',
 );
 check(
-  'ratchet-enabled-when-expression-on',
-  coreProductStepValueFieldEnabled([{ expression: true }], [{}], 'synth', 0, CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet) === true,
-  'ratchet field should be enabled when expression sublane is on',
+  'ratchet-enabled-when-ratchet-on',
+  coreProductStepValueFieldEnabled([{ expression: false, ratchet: true }], [{}], 'synth', 0, CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet) === true,
+  'ratchet field should be enabled when the ratchet lane is on',
 );
 
 const cache = createCoreProductSequencerCacheState();
@@ -82,8 +82,8 @@ cache.synth.values[0] = [
   { step: 0, field: CORE_PRODUCT_STEP_VALUE_FIELDS.expression, value: 0.75 },
 ];
 cache.synth.configs[0] = [
-  { field: CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward },
-  { field: CORE_PRODUCT_STEP_VALUE_FIELDS.expression, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward },
+  { field: CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: false },
+  { field: CORE_PRODUCT_STEP_VALUE_FIELDS.expression, steps: 4, direction: CORE_PRODUCT_SUBLANE_DIRECTIONS.forward, followTriggerHits: true },
 ];
 
 const expressionOffEvents: CoreProductEvent[] = [];
@@ -91,25 +91,25 @@ syncCoreProductSequencerStepState({
   sequencer: 'synth',
   cache,
   forceClear: true,
-  synthSubLaneEnabled: [{ expression: false }],
+  synthSubLaneEnabled: [{ expression: true, ratchet: false }],
   drumSubLaneEnabled: [{}],
   post: (event) => expressionOffEvents.push(event),
 });
 
 check(
-  'expression-off-clears-lane',
+  'ratchet-off-clears-lane',
   expressionOffEvents.some((event) => ((event.flags ?? 0) & CORE_PRODUCT_STEP_TOGGLE_FLAGS.clearLane) !== 0),
-  'expression-off resync must clear stale Product runtime step state',
+  'ratchet-off resync must clear stale Product runtime step state',
 );
 check(
-  'expression-off-posts-no-ratchet-values',
+  'ratchet-off-posts-no-ratchet-values',
   !expressionOffEvents.some((event) => isStepValueField(event, CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet)),
-  'expression-off resync must not repost ratchet step values',
+  'ratchet-off resync must not repost ratchet step values',
 );
 check(
-  'expression-off-posts-no-ratchet-config',
+  'ratchet-off-posts-no-ratchet-config',
   !expressionOffEvents.some((event) => isConfigField(event, CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet)),
-  'expression-off resync must not repost ratchet sublane config',
+  'ratchet-off resync must not repost ratchet sublane config',
 );
 
 const expressionOnEvents: CoreProductEvent[] = [];
@@ -117,45 +117,34 @@ syncCoreProductSequencerStepState({
   sequencer: 'synth',
   cache,
   forceClear: true,
-  synthSubLaneEnabled: [{ expression: true }],
+  synthSubLaneEnabled: [{ expression: false, ratchet: true }],
   drumSubLaneEnabled: [{}],
   post: (event) => expressionOnEvents.push(event),
 });
 check(
-  'expression-on-posts-ratchet-values',
+  'ratchet-on-posts-ratchet-values',
   expressionOnEvents.some((event) => isStepValueField(event, CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet)),
-  'expression-on resync should explicitly repost saved ratchet step values',
+  'ratchet-on resync should explicitly repost saved ratchet step values',
 );
 check(
-  'expression-on-posts-ratchet-config',
+  'ratchet-on-posts-ratchet-config',
   expressionOnEvents.some((event) => isConfigField(event, CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet)),
-  'expression-on resync should explicitly repost saved ratchet sublane config',
-);
-
-const expressionEventResult = applyCoreProductSequencerSubLaneEnabledEvent({
-  event: subLaneEvent(CORE_PRODUCT_STEP_VALUE_FIELDS.expression, false),
-  sequencer: 'synth',
-  laneIndex: 0,
-  synthSubLaneEnabled: [{ expression: true }],
-  drumSubLaneEnabled: [{}],
-});
-check(
-  'expression-toggle-updates-shared-gate',
-  expressionEventResult.handled === true && expressionEventResult.synthSubLaneEnabled[0]?.expression === false,
-  'expression sublane toggle must update the shared expression/ratchet gate',
+  'ratchet-on resync should explicitly repost saved ratchet sublane config',
 );
 
 const ratchetEventResult = applyCoreProductSequencerSubLaneEnabledEvent({
   event: subLaneEvent(CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet, false),
   sequencer: 'synth',
   laneIndex: 0,
-  synthSubLaneEnabled: [{ expression: true }],
+  synthSubLaneEnabled: [{ expression: true, ratchet: true }],
   drumSubLaneEnabled: [{}],
 });
 check(
-  'ratchet-toggle-updates-expression-gate',
-  ratchetEventResult.handled === true && ratchetEventResult.synthSubLaneEnabled[0]?.expression === false,
-  'ratchet sublane toggle must also update the expression gate for compatibility',
+  'ratchet-toggle-updates-only-ratchet-gate',
+  ratchetEventResult.handled === true &&
+    ratchetEventResult.synthSubLaneEnabled[0]?.ratchet === false &&
+    ratchetEventResult.synthSubLaneEnabled[0]?.expression === true,
+  'ratchet lane toggle must update the ratchet gate and leave expression alone',
 );
 
 export default checks;

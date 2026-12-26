@@ -386,6 +386,8 @@ static void render_note(LeadNote& note, float* out_l, float* out_r, int block_si
 
     const LeadPresetParams& p = g_params;
 
+    const float unison_scale = 1.0f / sqrtf((float)note.num_unison);
+
     for (int n = 0; n < block_size; n++) {
         note.age += 1;
         note.samples_since_trigger += 1;
@@ -458,6 +460,7 @@ static void render_note(LeadNote& note, float* out_l, float* out_r, int block_si
         float carrier_sum_x = 0; // X channel (carrier1)
         float carrier_sum_y = 0; // Y channel (carrier2)
 
+        const float pitch_env = pitch_env_ratio(p, note);
         for (int u = 0; u < note.num_unison; u++) {
             UnisonVoice& uv = note.unison[u];
 
@@ -466,7 +469,6 @@ static void render_note(LeadNote& note, float* out_l, float* out_r, int block_si
             if (p.lfo_target == LEAD_FM_LFO_PITCH) {
                 pitch_mod = lfo_val * note.base_freq * 0.02f;
             }
-            const float pitch_env = pitch_env_ratio(p, note);
             float detune_mod = 0;
             if (p.lfo_target == LEAD_FM_LFO_DETUNE) {
                 detune_mod = lfo_val * note.base_freq * 0.01f;
@@ -619,7 +621,6 @@ static void render_note(LeadNote& note, float* out_l, float* out_r, int block_si
         }
 
         // Scale by unison count
-        float unison_scale = 1.0f / sqrtf((float)note.num_unison);
         carrier_sum_x *= unison_scale;
         carrier_sum_y *= unison_scale;
 

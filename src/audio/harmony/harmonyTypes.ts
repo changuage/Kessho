@@ -90,7 +90,7 @@ export interface ResolvedHarmonyFrame {
   nextSource: HarmonyControlSource | null;
   nextStepIndex: number | null;
   morphPercent: number;
-  manualControlAvailable: boolean;
+  authoringAvailable: boolean;
 }
 
 export interface L4HarmonyStateExtension {

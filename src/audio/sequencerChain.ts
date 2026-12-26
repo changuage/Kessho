@@ -4,7 +4,8 @@ import {
   defaultSynthEuclidPattern,
   resolveEuclidPatternParams,
 } from './euclideanPatterns';
-import { sequencerClockDivisionToNumericValue } from './sequencerClockDivisions';
+import { getEffectiveSequencerBpm } from './transport';
+import { defaultSequencerDivisionValue, sequencerClockDivisionToNumericValue } from './sequencerClockDivisions';
 
 export type SequencerChainKind = 'synth' | 'drum';
 
@@ -94,19 +95,6 @@ function booleanFromState(state: Record<string, unknown> | null | undefined, key
   return typeof value === 'boolean' ? value : fallback;
 }
 
-function defaultClockDivision(laneNumber: number): number {
-  return [8, 16, 12, 4, 8, 16][laneNumber - 1] ?? 4;
-}
-
-function effectiveSequencerBpm(state: Record<string, unknown> | null | undefined): number {
-  const storedBpm = Math.max(1, numberFromState(state, 'sequencerMasterBPM', 120));
-  if (state?.transportPrimaryClock !== 'seconds') return storedBpm;
-  const beatsPerBar = Math.max(1, numberFromState(state, 'transportBeatsPerBar', 4));
-  const barsPerPhrase = Math.max(1, numberFromState(state, 'transportBarsPerPhrase', 4));
-  const phraseSeconds = Math.max(0.001, numberFromState(state, 'phraseLength', 16));
-  return Math.max(1, (barsPerPhrase * beatsPerBar * 60) / phraseSeconds);
-}
-
 export function sequencerChainStateKey(kind: SequencerChainKind): 'synthSequencerChain' | 'drumSequencerChain' {
   return kind === 'synth' ? 'synthSequencerChain' : 'drumSequencerChain';
 }
@@ -146,13 +134,13 @@ export function sequencerChainLaneDurationSeconds(
     numberFromState(state, `${prefix}Hits`, defaults.hits),
     numberFromState(state, `${prefix}Rotation`, defaults.rotation),
   );
-  const bpm = effectiveSequencerBpm(state);
+  const bpm = Math.min(400, Math.max(1, getEffectiveSequencerBpm(state ?? {})));
   const tempo = kind === 'synth'
     ? Math.max(0.25, Math.min(12, numberFromState(state, 'synthEuclideanTempo', 1)))
     : Math.max(0.25, Math.min(4, numberFromState(state, 'drumEuclidTempo', 1)));
   const clockDivision = sequencerClockDivisionToNumericValue(
     state?.[`${prefix}ClockDivision`],
-    defaultClockDivision(laneNumber),
+    defaultSequencerDivisionValue(laneIndex, kind),
   );
   return Math.max(0.001, resolved.steps * (60 / bpm) * 4 / Math.max(1, clockDivision) / tempo);
 }

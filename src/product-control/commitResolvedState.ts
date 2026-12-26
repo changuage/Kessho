@@ -69,7 +69,9 @@ export type ResolveVisibleSliderStateCommitOptions = {
   readonly presetId?: string;
 };
 
-export type ProductControlPatchCommitOptions = Omit<ResolveVisibleSliderStateCommitOptions, 'revision'>;
+export type ProductControlPatchCommitOptions = Omit<ResolveVisibleSliderStateCommitOptions, 'revision'> & {
+  readonly scopeToChangedSliders?: boolean;
+};
 
 export type ProductControlActionTriggerOptions = ProductControlPatchCommitOptions & {
   readonly syncVisibleSliders?: boolean;
@@ -332,7 +334,10 @@ export async function commitProductControlPatchForProduct(
       ...(options.productEvents ? { productEvents: options.productEvents } : {}),
       ...(applyMode ? { applyMode } : {}),
     });
-    const receipt = await commitResolvedStateForProduct(productEngine, resolved);
+    const receipt = await commitResolvedStateForProduct(productEngine, options.scopeToChangedSliders ? {
+      ...resolved,
+      productPatch: Object.fromEntries(Object.keys(hydratedPatch).map(key => [key, resolved.productPatch[key]])),
+    } : resolved);
     if (receipt.applied) {
       productControlStateByEngine.set(productEngine, nextControlState);
     }

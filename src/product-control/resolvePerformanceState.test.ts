@@ -27,6 +27,9 @@ import {
   type CoreProductManualAuditionContext,
 } from '../audio/product/host/CoreProductManualAuditionBridge';
 import type { ProductEnginePort } from '../audio/product/ProductEnginePort';
+import { buildCoreProductSnapshotDiff } from '../audio/CoreProductRuntimeAdapter';
+import { collectChangedStatePatch } from '../ui/audioEngineStatePatch';
+import { resetProductControlStateForProductEngine } from './commitResolvedState';
 import type { ProductResolvedStateCommit } from '../audio/product/ProductEngineTypes';
 import { DEFAULT_STATE, type SliderState } from '../ui/state';
 import {
@@ -214,13 +217,13 @@ function expectSoundActionChangesResolvedOutput(
   const snapshot = createCoreProductSnapshot(stateWith({ drumEnabled: true }) as unknown as Record<string, unknown>);
   const context: CoreProductManualAuditionContext = {
     runtime: {
-      audioContext: { state: 'running' } as unknown as AudioContext,
+      renderRunning: true,
       ensureStarted: async () => { callOrder.push('ensureStarted'); },
-      postEvent: (event) => {
-        callOrder.push('postEvent');
-        postedEvents.push(event);
-      },
       resume: async () => { callOrder.push('resume'); },
+    },
+    postEvent: (event) => {
+      callOrder.push('postEvent');
+      postedEvents.push(event);
     },
     assetRegistrar: {
       ensureSampleSlotAssetForNote: async () => {},
@@ -270,13 +273,13 @@ function expectSoundActionChangesResolvedOutput(
     const snapshot = createCoreProductSnapshot(snapshotState as unknown as Record<string, unknown>);
     const context: CoreProductManualAuditionContext = {
       runtime: {
-        audioContext: { state: 'running' } as unknown as AudioContext,
+        renderRunning: true,
         ensureStarted: async () => { callOrder.push('ensureStarted'); },
-        postEvent: (event) => {
-          callOrder.push('postEvent');
-          postedEvents.push(event);
-        },
         resume: async () => { callOrder.push('resume'); },
+      },
+      postEvent: (event) => {
+        callOrder.push('postEvent');
+        postedEvents.push(event);
       },
       assetRegistrar: {
         ensureSampleSlotAssetForNote: async () => {},
@@ -1201,6 +1204,35 @@ function expectSoundActionChangesResolvedOutput(
     /was not committed before trigger/,
     'trigger-critical resolved state should block when commit receipt is not applied',
   );
+}
+
+{
+  let revision = 16;
+  const sent: ProductResolvedStateCommit[] = [];
+  const product = {
+    getCommittedStateRevision: () => revision,
+    async commitResolvedState(commit: ProductResolvedStateCommit) {
+      sent.push(commit);
+      revision = commit.revision;
+      return { applied: true, mode: 'dirty-diff', revision };
+    },
+  } as unknown as ProductEnginePort;
+  const stale = stateWith({ scaleMode: 'auto', rootNote: 4 });
+  const a = stateWith({ scaleMode: 'manual', manualScale: 'Major (Ionian)', rootNote: 2 });
+  const b: SliderState = { ...a, manualScale: 'Dorian', rootNote: 4 };
+  resetProductControlStateForProductEngine(product, stale);
+  await commitProductControlPatchForProduct(product, a, collectChangedStatePatch(a, a, true), { reason: 'journey-morph-change' });
+  assert.equal(sent[sent.length - 1]?.patch.scaleMode, 'manual');
+  assert.equal(sent[sent.length - 1]?.patch.rootNote, 2);
+  assert.equal(sent[sent.length - 1]?.patch.manualScale, 'Major (Ionian)');
+  await commitProductControlPatchForProduct(product, b, collectChangedStatePatch(a, b, true), { reason: 'journey-morph-change' });
+  await commitProductControlPatchForProduct(product, b, { lead1Level: b.lead1Level }, { reason: 'transport-change' });
+  assert.equal(sent[sent.length - 1]?.patch.scaleMode, 'manual');
+  assert.equal(sent[sent.length - 1]?.patch.manualScale, 'Dorian');
+  assert.equal(sent[sent.length - 1]?.patch.rootNote, 4);
+  const manual = createCoreProductSnapshot({ scaleMode: 'manual', manualScale: 'Dorian' });
+  const sameScaleButAuto = { ...manual, harmony: { ...manual.harmony, scaleMode: 0 } };
+  assert.deepEqual(buildCoreProductSnapshotDiff(sameScaleButAuto, manual), { applied: false, reason: 'harmony-mode-change' });
 }
 
 console.log('Resolved performance state tests passed');

@@ -24,6 +24,8 @@ import {
   useProductRuntimeShell,
 } from './ui/useProductRuntimeSession';
 import { useHarmonyWorkspaceController } from './ui/harmony/useHarmonyWorkspaceController';
+import { PerformanceSession } from './ui/performanceSession';
+import './ui/performanceSwitch.css';
 import { useHarmonyLiveProjection } from './ui/harmony/useHarmonyLiveProjection';
 import { DrumVoiceType as DrumPresetVoice } from './audio/drumPresets';
 import { morphWaterPresets, WATER_MORPH_PARAM_KEYS, INSECT_ENGINE_DEFAULTS, getWaterPresetDualRanges, getWaterPresetSliderModes } from './audio/waterPresets';
@@ -40,6 +42,7 @@ import {
   type DawOutputRoutingConfig,
 } from './audio/dawOutputRouting';
 import { getEffectivePhraseDuration } from './audio/transport';
+import { ModulationControls } from './ui/sliderSystem/ModulationSourceEditor';
 import { NATURE_SLOT_KEYS } from './audio/natureSlots';
 import {
   applyMorphToState,
@@ -60,13 +63,17 @@ import { useProductCoreDebugSummary } from './ui/useProductCoreDebugSummary';
 import { useProductRuntimeParityProbe } from './ui/useProductRuntimeParityProbe';
 import {
   resetRuntimeWalkPositionsForKeys,
-  resetRuntimeWalkPositionsForModes,
+  syncRuntimeWalkPositionsForModes,
 } from './ui/runtimeWalkPositionSync';
 import { VISUALIZER_PRESET_SCOPE } from './ui/visualizer/visualizerPresetStore';
 import { getGranularPresetData, getGranularPresetSliderModes, isGranularDelayBStateKey } from './ui/granular/granularPresets';
 import SnowflakeUI from './ui/SnowflakeUI';
 import { SnowflakePresetLoader } from './ui/SnowflakePresetLoader';
 import { SliderHelpProvider } from './ui/SliderHelpOverlay';
+import { isGrooveAxis, type MidiParameterKey } from './native/midi/midiMappableParams';
+import { SynthTakeSession } from './ui/synth/useSynthTake';
+import { GrooveTakeSession } from './ui/drums/useGrooveTake';
+import { applyGrooveAxis } from './ui/drums/drumKits';
 import { MidiLearnProvider } from './ui/midiLearn/MidiLearnProvider';
 import { CircleOfFifths } from './ui/CircleOfFifths';
 import { useJourney } from './ui/journeyState';
@@ -116,7 +123,7 @@ import {
   enableRandomNotesSourceForEdit,
   randomNotesLanesWithoutSource,
 } from './ui/sequencer/randomSlotSources';
-import { type ClockDivision, type PitchBindingMode } from './audio/drumSeqTypes';
+import { type ClockDivision } from './audio/drumSeqTypes';
 import {
   getRoutingSourceDef,
   getRoutingSourceToggleKeys,
@@ -127,7 +134,6 @@ import {
   type RoutingMuteGroupsState,
 } from './ui/routing';
 import type { SynthKeyboardUiState, SynthPresetPoolSource } from './ui/synth/SynthPage';
-import type { SynthSequenceVariationBank } from './ui/sequencer/synthSequenceVariations';
 import { usePlatformRuntimeCapabilities } from './ui/usePlatformRuntimeCapabilities';
 import { usePresetLibraryRuntimeSurface } from './ui/usePresetLibraryRuntimeSurface';
 import { useCloudSharedPresetRuntimeSurface } from './ui/useCloudSharedPresetRuntimeSurface';
@@ -217,7 +223,6 @@ import { useProductDrumMorphOverrides } from './app/useProductDrumMorphOverrides
 import { useProductDawOutputSync } from './app/useProductDawOutputSync';
 import { useRoutingMuteGroupRuntimeLevelSync } from './app/useRoutingMuteGroupRuntimeLevelSync';
 import { useRoutingMuteGroupSystem } from './app/useRoutingMuteGroupSystem';
-import { useDrumScatterRuntimeState } from './app/useDrumScatterRuntimeState';
 import { useDrumMorphPresetInterpolationSync } from './app/useDrumMorphPresetInterpolationSync';
 import {
   applyRoutingActivationForSliderValue,
@@ -428,7 +433,6 @@ const App: React.FC = () => {
     setProductSynthSubLaneEnabled,
     setProductDrumPitchSettings,
     setProductSynthPitchSettings,
-    setProductSynthPitchBindingModes,
     setProductDrumStepOverrides,
     setProductSynthStepOverrides,
     setProductSequencerPresetHomeSnapshots,
@@ -473,7 +477,6 @@ const App: React.FC = () => {
     transportDebug: null,
   });
   const playbackIsRunning = engineState.isRunning;
-  const { harmonyProjection, handleHarmonyLiveLayerChange } = useHarmonyLiveProjection(state, engineState);
 
   const {
     resetProductCofDrift: resetCofDrift,
@@ -663,7 +666,6 @@ const App: React.FC = () => {
 
   const {
     activeTab,
-    activeTabRef,
     activeTabStyle,
     activePageAccentStyle,
     setActiveTab,
@@ -752,11 +754,10 @@ const App: React.FC = () => {
     playbackIsRunning,
     productRuntimeAutoStop,
     runtimeComparison: globalRuntimeComparison,
-    onResetCofDrift: resetCofDrift,
     recordingProps: globalRecordingProps,
   });
   const [drumEditingVoice, setDrumEditingVoice] = useState<string | null>(null);
-  const drumViewModeRef = useRef<SequencerViewMode>('detail');
+  const drumViewModeRef = useRef<SequencerViewMode>('part');
   const drumStepOverridesRef = useRef<StepOverrides | undefined>(undefined);
   const drumSubLaneStatesRef = useRef<Record<SubLaneKind, SubLaneState>[] | undefined>(undefined);
   const drumEvolveConfigsRef = useRef<EvolveConfig[] | undefined>(undefined);
@@ -764,32 +765,13 @@ const App: React.FC = () => {
   const drumSwingsRef = useRef<number[] | undefined>(undefined);
   const drumLinkedRef = useRef<boolean[] | undefined>(undefined);
   const drumPitchSettingsRef = useRef<PitchSettings[] | undefined>(undefined);
-  const {
-    drumSeqSimpleStateRef,
-    drumSeqScatterState,
-    handleDrumSeqScatterStateChange,
-    handleDrumSeqSimpleStateChange,
-    restoreDrumScatterState,
-    getDrumScatterPresetState,
-    drumScatterRuntimePulses,
-  } = useDrumScatterRuntimeState({
-    activeTab,
-    activeTabRef,
-    playbackIsRunning,
-    state,
-    stateRef,
-    triggerDrumVoice: productRuntimeManualTriggers.triggerDrumVoice,
-    productRuntimeCore,
-  });
-
-  const synthViewModeRef = useRef<SequencerViewMode>('detail');
+  const synthViewModeRef = useRef<SequencerViewMode>('part');
   const synthStepOverridesRef = useRef<StepOverrides | undefined>(undefined);
   const synthSubLaneStatesRef = useRef<Record<SubLaneKind, SubLaneState>[] | undefined>(undefined);
   const synthClockDivsRef = useRef<ClockDivision[] | undefined>(undefined);
   const synthSwingsRef = useRef<number[] | undefined>(undefined);
   const synthLinkedRef = useRef<boolean[] | undefined>(undefined);
   const synthPitchSettingsRef = useRef<PitchSettings[] | undefined>(undefined);
-  const synthPitchBindingModesRef = useRef<PitchBindingMode[] | undefined>(undefined);
   const synthKeyboardUiStateRef = useRef<SynthKeyboardUiState | undefined>(undefined);
   const synthEvolveConfigsRef = useRef<EvolveConfig[] | undefined>(undefined);
 
@@ -824,7 +806,6 @@ const App: React.FC = () => {
     setProductSynthEuclidClockDivs,
     setProductSynthEuclidEvolveConfigs,
     setProductSynthEuclidSwings,
-    setProductSynthPitchBindingModes,
     setProductSynthPitchSettings,
     setProductSynthStepOverrides,
     setProductSynthSubLaneEnabled,
@@ -832,7 +813,6 @@ const App: React.FC = () => {
     synthClockDivsRef,
     synthEvolveConfigsRef,
     synthLinkedRef,
-    synthPitchBindingModesRef,
     synthPitchSettingsRef,
     synthStepOverridesRef,
     synthSubLaneStatesRef,
@@ -842,7 +822,7 @@ const App: React.FC = () => {
     setDualSliderConfigs,
     setSliderModes,
   });
-  const restoreEvolveConfigs = useCallback((preset: SavedPreset) => { restoreSequencerPresetMetadata(preset); restoreDrumScatterState(preset.drumScatterState); }, [restoreDrumScatterState, restoreSequencerPresetMetadata]);
+  const restoreEvolveConfigs = restoreSequencerPresetMetadata;
 
   const getStatePresetSaveMetadata = useCallback(
     () =>
@@ -867,8 +847,6 @@ const App: React.FC = () => {
           drumPitchSettings: drumPitchSettingsRef.current,
           synthPitchSettings: synthPitchSettingsRef.current,
         }),
-        synthPitchBindingModes: synthPitchBindingModesRef.current,
-        drumScatterState: getDrumScatterPresetState(),
         presetPool: activePresetPool,
         refs: visualizerPresetName
           ? {
@@ -880,7 +858,7 @@ const App: React.FC = () => {
             }
           : undefined,
       }),
-    [activePresetPool, dualConfigs, dualSliderRanges, getDrumScatterPresetState, routingMuteGroups, sliderModes, stateRef, visualizerPresetName],
+    [activePresetPool, dualConfigs, dualSliderRanges, routingMuteGroups, sliderModes, stateRef, visualizerPresetName],
   );
 
   const restoreRoutingMuteGroupsFromPreset = useCallback((value: SavedPreset['routingMuteGroups']) => {
@@ -948,6 +926,11 @@ const App: React.FC = () => {
     clearPresetModulation: applyDualRangesFromPreset,
     setIsJourneyPlaying,
   });
+  const { harmonyProjection, handleHarmonyLiveLayerChange } = useHarmonyLiveProjection(
+    state, engineState, isJourneyPlaying && !journey.paused && journey.state?.phase === 'morphing',
+    backgroundJourney.morphProjection?.position ?? (morphPresetA || morphPresetB ? morphPosition : undefined),
+    backgroundJourney.runtimeProjectionActive,
+  );
   const projectedMorphPresetA = backgroundJourney.morphProjection?.presetA ?? morphPresetA;
   const projectedMorphPresetB = backgroundJourney.morphProjection?.presetB ?? morphPresetB;
   const stopJourneyForEdit = useCallback(() => {
@@ -976,7 +959,7 @@ const App: React.FC = () => {
     [state],
   );
 
-  const { drumEvolvedOverrides, synthEvolvedOverrides } = useProductRuntimeCoordination({
+  const { drumEvolvedOverrides, synthEvolvedOverrides, beginDrumHomeCapture, beginSynthHomeCapture } = useProductRuntimeCoordination({
     activeTab,
     createDefaultPitchSettings,
     drumMorphKeyToVoice,
@@ -1361,6 +1344,15 @@ const App: React.FC = () => {
     [handleParameterChange],
   );
 
+  const handleMidiParameter = useCallback((key: MidiParameterKey, value: number) => {
+    if (!isGrooveAxis(key)) return handleRoutingParamChange(key, value);
+    hasUserInteractedRef.current = true;
+    setState(previous => {
+      const drumKits = applyGrooveAxis(previous.drumKits, key, value);
+      return drumKits === previous.drumKits ? previous : { ...previous, drumKits };
+    });
+  }, [handleRoutingParamChange, setState]);
+
   const handleRoutingBooleanParamChange = useCallback(
     (key: keyof SliderState, value: boolean) => {
       hasUserInteractedRef.current = true;
@@ -1646,20 +1638,6 @@ const App: React.FC = () => {
     },
     [applyMorphEndpointStatePatch, dispatchDrumMorphProductControlAction, getCurrentDrumMorphOverrideState],
   );
-  const updateSynthSequenceVariationBank = useCallback((
-    laneIndex: number,
-    updater: (bank: SynthSequenceVariationBank | null) => SynthSequenceVariationBank | null,
-  ): void => {
-    if (!Number.isInteger(laneIndex) || laneIndex < 0 || laneIndex >= 4) return;
-    handleStateChange((previous) => {
-      const banks = previous.synthSequenceVariationBanks ?? [];
-      const nextBanks = Array.from({ length: Math.max(4, banks.length) }, (_, index) => banks[index] ?? null);
-      const nextBank = updater(banks[laneIndex] ?? null);
-      if (nextBanks[laneIndex] === nextBank) return previous;
-      nextBanks[laneIndex] = nextBank;
-      return { ...previous, synthSequenceVariationBanks: nextBanks };
-    });
-  }, [handleStateChange]);
   const harmonyWorkspaceController = useHarmonyWorkspaceController(state, handleStateChange);
 
   useEffect(() => {
@@ -1742,6 +1720,7 @@ const App: React.FC = () => {
   usePointCloudsEngineBridge({ runtime: { applyDualRangesFromPreset, handleStart, handleStop, loadBundledPresetByName, loadCloudAutoStartPresetStrict, morphPosition, playbackIsRunning, primeProductRuntimeAudio, productRuntimeTelemetry, restoreEvolveConfigs, restoreRoutingMuteGroupsFromPreset, setMorphPresetA, setProductVisualTelemetryActive, statePresetName }, stateRef, hasLoadedPresetRef, setState, setStatePresetName, setMorphPosition });
 
   const { requestSequencerPlaybackStart } = useLazySequencerTransport({
+    hasUserInteractedRef,
     activeTab,
     uiMode,
     playbackIsRunning,
@@ -1814,14 +1793,12 @@ const App: React.FC = () => {
       setProductSynthEuclidClockDivs,
       setProductSynthEuclidEvolveConfigs,
       setProductSynthEuclidSwings,
-      setProductSynthPitchBindingModes,
       setProductSynthPitchSettings,
       setProductSynthStepOverrides,
       setProductSynthSubLaneEnabled,
       synthClockDivsRef,
       synthEvolveConfigsRef,
       synthLinkedRef,
-      synthPitchBindingModesRef,
       synthPitchSettingsRef,
         synthStepOverridesRef,
       synthSubLaneStatesRef,
@@ -1955,7 +1932,7 @@ const App: React.FC = () => {
     setMorphCountdown,
     lerpPresets,
     resetCofDrift,
-    resetRuntimeWalkPositionsForModes,
+    syncRuntimeWalkPositionsForModes,
     scheduleProductRuntimeParamUpdate,
     isEngineRunning: engineState.isRunning,
     productRuntimeActive: productRuntimeCore, productAutoCycleRuntime,
@@ -2114,13 +2091,14 @@ const App: React.FC = () => {
     journeyMorphDirectionRef,
     phraseLength: state.phraseLength,
     currentCofStep: engineState.cofCurrentStep,
+    effectiveRoot: engineState.harmonyState?.effectiveRoot,
+    paused: journey.paused,
     resolveSavedPresetByName,
     handleLoadPresetFromList,
     lastAppliedPresetLoadRef,
     prepareMorphSceneAssets,
     startJourneyPlayback,
     lerpPresets,
-    resetCofDrift,
     scheduleProductRuntimeParamUpdate,
     startJourneyMorphClock,
     stopJourneyMorphClock,
@@ -2156,13 +2134,6 @@ const App: React.FC = () => {
     setActiveJourneyValidation,
     setActiveJourneyHasBackup,
   });
-
-  // Cleanup journey animation on unmount
-  useEffect(() => {
-    return () => {
-      stopJourneyMorphPlayback(false);
-    };
-  }, [stopJourneyMorphPlayback]);
 
   const renderJourneyOverridePrompt = () => {
     if (!journeyOverridePrompt) return null;
@@ -2317,7 +2288,7 @@ const App: React.FC = () => {
     </PresetPoolProvider>
   );
   const journeyStatusPill = isJourneyPlaying && journey.state && journey.config
-    ? <JourneyStatusPill state={journey.state} config={journey.config} morphPosition={backgroundJourney.morphProjection?.position ?? morphPosition} />
+    ? <JourneyStatusPill paused={journey.paused} onTogglePause={backgroundJourney.togglePause} state={journey.state} config={journey.config} morphPosition={backgroundJourney.morphProjection?.position ?? morphPosition} />
     : null;
 
   if (POINT_CLOUDS_ENGINE_MODE) return <div aria-hidden="true" style={{ width: 1, height: 1, overflow: 'hidden' }} />;
@@ -2503,9 +2474,10 @@ const App: React.FC = () => {
   // Render advanced UI
   return (
     <PresetPoolProvider value={activePresetPool} onChange={setActivePresetPool}>
+      <ModulationControls.Provider value={{ state, onChange: handleSelectChange }}>
       <SliderHelpProvider activePage={activeTab === 'visualizer' ? 'global' : activeTab}>
         <MidiLearnProvider
-        onParamChange={handleRoutingParamChange}
+        onParamChange={handleMidiParameter}
         onMidiMessage={pushProductMidiMessage}
         onLiveNoteEvent={handleMidiLiveNoteEvent}
         onOpenMidiPage={() => {
@@ -2665,6 +2637,9 @@ const App: React.FC = () => {
 
         {/* Parameter Grid */}
         <div className="app-grid" style={{ ...styles.grid, ...m?.grid }}>
+          <PerformanceSession page={activeTab} open={setActiveTab} synthVersion={synthPresetVersion} drumVersion={drumPresetVersion}>
+          <SynthTakeSession state={state} presetVersion={synthPresetVersion} isRunning={playbackIsRunning}
+            onStateChange={handleStateChange} {...productPageRuntimeSurface.synthPageRuntimeProps}>
           <React.Suspense fallback={LAZY_PAGE_FALLBACK}>
             {/* === GLOBAL TAB === */}
             {activeTab === 'global' && (
@@ -2771,8 +2746,6 @@ const App: React.FC = () => {
                 onSubLaneStatesChange={productPageRuntimeSurface.synthPageSequencerBridge.onSubLaneStatesChange}
                 initialPitchSettings={synthPitchSettingsRef.current}
                 onPitchSettingsChange={productPageRuntimeSurface.synthPageSequencerBridge.onPitchSettingsChange}
-                initialPitchBindingModes={synthPitchBindingModesRef.current}
-                onPitchBindingModesChange={productPageRuntimeSurface.synthPageSequencerBridge.onPitchBindingModesChange}
                 initialKeyboardUiState={synthKeyboardUiStateRef.current}
                 onKeyboardUiStateChange={(keyboardState) => {
                   synthKeyboardUiStateRef.current = keyboardState;
@@ -2792,12 +2765,13 @@ const App: React.FC = () => {
                 captureEvolveHome={productPageRuntimeSurface.synthPageSequencerBridge.captureEvolveHome}
                 diceLane={productPageRuntimeSurface.synthPageSequencerBridge.diceLane}
                 evolvedOverrides={synthEvolvedOverrides}
+                beginHomeCapture={productRuntimeCore ? beginSynthHomeCapture : undefined}
                 {...productPageRuntimeSurface.synthPageRuntimeProps}
-                onSynthSequenceVariationBankChange={updateSynthSequenceVariationBank}
                 onVisualTelemetryActiveChange={setSynthVisualTelemetryActive}
                 onAuditionPresetPreview={productRuntimeManualTriggers.auditionSynthNoteWithState}
                 harmonyState={engineState.harmonyState}
                 harmonyProjection={harmonyProjection}
+                onHarmonyLiveLayerChange={handleHarmonyLiveLayerChange}
                 presetPoolRequest={synthPresetPoolRequest}
                 onPresetPoolRequestClose={closeSynthPresetPoolFromPatch}
                 />
@@ -2819,8 +2793,10 @@ const App: React.FC = () => {
             )}
 
             {/* === DRUMS TAB === */}
-            {activeTab === 'drums' && (
+            <GrooveTakeSession presetVersion={drumPresetVersion} kits={state.drumKits} onChange={handleStateChange}>
+            {grooveTake => activeTab === 'drums' && (
               <DrumPage
+                grooveTake={grooveTake}
                 state={state}
                 drumLaneEnableTouchedRef={drumLaneEnableTouchedRef}
                 isMobile={isMobile}
@@ -2840,6 +2816,7 @@ const App: React.FC = () => {
                 captureEvolveHome={productPageRuntimeSurface.drumPageSequencerBridge.captureEvolveHome}
                 diceLane={productPageRuntimeSurface.drumPageSequencerBridge.diceLane}
                 evolvedOverrides={drumEvolvedOverrides}
+                beginHomeCapture={productRuntimeCore ? beginDrumHomeCapture : undefined}
                 SliderComponent={Slider}
                 editingVoice={drumEditingVoice}
                 onToggleEditing={(v) => setDrumEditingVoice((prev) => (prev === v ? null : v))}
@@ -2863,13 +2840,9 @@ const App: React.FC = () => {
                 onSwingsChange={productPageRuntimeSurface.drumPageSequencerBridge.onSwingsChange}
                 initialLinked={drumLinkedRef.current}
                 onLinkedChange={productPageRuntimeSurface.drumPageSequencerBridge.onLinkedChange}
-                initialSeqSimpleState={drumSeqSimpleStateRef.current}
-                onSeqSimpleStateChange={handleDrumSeqSimpleStateChange}
-                initialSeqScatterState={drumSeqScatterState}
-                onSeqScatterStateChange={handleDrumSeqScatterStateChange}
-                scatterRuntimeActivePulses={drumScatterRuntimePulses}
               />
             )}
+            </GrooveTakeSession>
 
             {/* === GRANULAR TAB (was Looper tab) === */}
             {activeTab === 'granular' && (
@@ -2956,6 +2929,8 @@ const App: React.FC = () => {
               />
             )}
           </React.Suspense>
+          </SynthTakeSession>
+          </PerformanceSession>
         </div>
 
         <AppDebugPanel
@@ -2982,6 +2957,7 @@ const App: React.FC = () => {
       </div>
       </MidiLearnProvider>
     </SliderHelpProvider>
+    </ModulationControls.Provider>
     </PresetPoolProvider>
   );
 };

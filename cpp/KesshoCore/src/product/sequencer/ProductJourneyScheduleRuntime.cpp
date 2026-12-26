@@ -65,6 +65,8 @@ void KesshoProductEngine::setJourneyScheduleEntryHold(const KesshoProductEvent& 
 void KesshoProductEngine::setJourneyScheduleEntryMorph(const KesshoProductEvent& event) {
   ProductJourneyScheduleBuffer& staging = journey_schedule_runtime.buffers[journey_schedule_runtime.staging_buffer];
   if (!staging.upload_open || event.index >= staging.entry_count) return;
+  staging.entries[event.index].arrival_root = static_cast<int32_t>(event.target_id) - 1;
+  staging.entries[event.index].arrival_drift = event.param_id;
   staging.entries[event.index].morph_frames = decodeFrameChunks(event);
   staging.entries[event.index].morph_set = true;
 }
@@ -78,6 +80,7 @@ void KesshoProductEngine::beginJourneyTransitionProgram(const KesshoProductEvent
   program.entry_count = static_cast<uint32_t>(std::lround(event.value));
   program.command_count = static_cast<uint32_t>(std::lround(event.value2));
   program.revision = event.flags;
+  program.progression_pair = event.param_id;
   program.upload_open = program.entry_count <= kProductSceneMaxEntries &&
       program.command_count <= kProductSceneMaxCommands;
 }
@@ -92,7 +95,8 @@ void KesshoProductEngine::setJourneyTransitionEntry(const KesshoProductEvent& ev
   ProductSceneEntry& entry = program.entries[slot];
   entry.event_kind = static_cast<uint32_t>(std::lround(event.value4));
   entry.target_id = event.target_id;
-  entry.index = event.flags >> KESSHO_PRODUCT_SCENE_ENTRY_INDEX_SHIFT;
+  entry.index = (event.flags >> KESSHO_PRODUCT_SCENE_ENTRY_INDEX_SHIFT) & KESSHO_PRODUCT_SCENE_ENTRY_INDEX_MASK;
+  entry.item_index = static_cast<uint8_t>(event.flags >> KESSHO_PRODUCT_SCENE_ENTRY_ITEM_SHIFT);
   entry.param_id = event.param_id;
   entry.value_a = event.value;
   entry.value_b = event.value2;
@@ -162,7 +166,8 @@ void KesshoProductEngine::commitJourneySchedule() {
     return;
   }
   for (uint32_t index = 0u; index < staging.program_count; ++index) {
-    if (!staging.programs[index].committed) {
+    if (!staging.programs[index].committed ||
+        !sceneProgressionsReady(staging.programs[index].progression_pair, staging.progressions)) {
       telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_EVENT;
       return;
     }
@@ -197,8 +202,72 @@ void KesshoProductEngine::commitJourneySchedule() {
   telemetry.last_error_code = KESSHO_PRODUCT_OK;
 }
 
+void KesshoProductEngine::setJourneyMovement(bool moving) {
+  if (moving == harmony.journey_moving) return;
+  harmony.journey_moving = moving;
+  if (moving) {
+    harmony.clearLive();
+    auto& runtime = journey_schedule_runtime;
+    runtime.departure_root = static_cast<int32_t>(std::lround(harmony.root_midi)) % 12;
+    runtime.departure_position = runtime.scene_position;
+  } else {
+    // Let a held blend drift relative to its resolved key. Do not write to the preset.
+    harmony.cof_home_root = static_cast<int32_t>(std::lround(harmony.root_midi)) % 12;
+    harmony.cof_current_step = 0;
+    harmony.cof_phrase_counter = 0;
+  }
+}
+
+void KesshoProductEngine::setJourneySchedulePaused(bool paused) {
+  auto& runtime = journey_schedule_runtime;
+  if (!runtime.running || runtime.paused == paused) return;
+  if (paused) {
+    // Capture the exact boundary before suspending the schedule, even for
+    // controls inside a render block.
+    scheduleJourneyRuntime();
+    if (!runtime.running) return;
+    runtime.paused = true;
+    runtime.paused_frame = transport.sample_frame;
+    setJourneyMovement(false);
+    return;
+  }
+  runtime.paused = false;
+  const auto elapsed = transport.sample_frame - std::min(runtime.paused_frame, transport.sample_frame);
+  runtime.phase_start_frame += elapsed;
+  runtime.phase_end_frame += elapsed;
+  if (runtime.phase == ProductJourneyPhase::Morph) setJourneyMovement(true);
+}
+
+void KesshoProductEngine::updateJourneyRoot(float position) {
+  const auto& runtime = journey_schedule_runtime;
+  const auto& entry = runtime.buffers[runtime.active_buffer].entries[runtime.schedule_index];
+  if (entry.arrival_root < 0) return;
+  // Same shortest fifths path and segment rounding as getMorphedRootNote.
+  const int from = runtime.departure_root;
+  const int clockwise = ((entry.arrival_root - from + 12) * 7) % 12;
+  const int steps = clockwise <= 6 ? clockwise : clockwise - 12;
+  const double progress = (position - runtime.departure_position) /
+      std::max(1.0e-9, 1.0 - static_cast<double>(runtime.departure_position));
+  const int travelled = std::min(std::abs(steps), static_cast<int>(std::floor(progress * (std::abs(steps) + 1) + 0.5)));
+  const int next = (from + (steps < 0 ? -7 : 7) * travelled + 48) % 12;
+  const int current = static_cast<int>(std::lround(harmony.root_midi)) % 12;
+  if (next != current) {
+    harmony.setEffectiveRoot(static_cast<float>(60 + next));
+    configureFxModules(kFxConfigurationGranular);
+  }
+  if (position == 1.0f) {
+    harmony.cof_home_root = entry.arrival_root;
+    harmony.cof_enabled = (entry.arrival_drift & 1u) != 0u;
+    harmony.cof_drift_direction = std::min(2u, (entry.arrival_drift >> 1u) & 3u);
+    harmony.cof_drift_rate = clampU32((entry.arrival_drift >> 3u) & 15u, 1u, 8u);
+    harmony.cof_drift_range = clampU32((entry.arrival_drift >> 7u) & 7u, 1u, 6u);
+  }
+}
+
 void KesshoProductEngine::setJourneyScheduleEnabled(bool enabled) {
   ProductJourneyScheduleRuntimeState& runtime = journey_schedule_runtime;
+  runtime.paused = false;
+  setJourneyMovement(false);
   if (!enabled) {
     runtime.running = false;
     runtime.phase = ProductJourneyPhase::Off;
@@ -244,7 +313,7 @@ void KesshoProductEngine::completeJourneySchedule() {
 
 void KesshoProductEngine::scheduleJourneyRuntime() {
   ProductJourneyScheduleRuntimeState& runtime = journey_schedule_runtime;
-  if (!runtime.running || !transport.running) return;
+  if (!runtime.running || runtime.paused || !transport.running) return;
   ProductJourneyScheduleBuffer& active = runtime.buffers[runtime.active_buffer];
   if (runtime.schedule_index >= active.entry_count) return;
 
@@ -259,6 +328,7 @@ void KesshoProductEngine::scheduleJourneyRuntime() {
     if (next_position != runtime.scene_position) {
       runtime.previous_scene_position = runtime.scene_position;
       runtime.scene_position = next_position;
+      updateJourneyRoot(next_position);
       runtime.scene_apply_pending = runtime.active_program_index != kProductJourneyNoIndex &&
           runtime.active_program_index != kProductJourneyNoProgram;
     }
@@ -276,6 +346,7 @@ void KesshoProductEngine::scheduleJourneyRuntime() {
         runtime.active_program_index = entry.transition_program_index;
         runtime.previous_scene_position = 0.0f;
         runtime.scene_position = 0.0f;
+        setJourneyMovement(true);
         runtime.scene_apply_pending = entry.transition_program_index != kProductJourneyNoProgram;
         runtime.program_changed = runtime.scene_apply_pending;
         journey_phase = 0.0f;
@@ -289,6 +360,11 @@ void KesshoProductEngine::scheduleJourneyRuntime() {
       journey_phase = 1.0f;
     }
 
+    if (!entry.morph_frames && entry.arrival_root >= 0) {
+      runtime.departure_position = 0;
+      updateJourneyRoot(1.0f);
+    }
+    setJourneyMovement(false);
     ++runtime.transition_count;
     uint32_t next_index = runtime.schedule_index + 1u;
     if (next_index >= active.entry_count) {
@@ -309,7 +385,7 @@ void KesshoProductEngine::scheduleJourneyRuntime() {
 }
 
 uint64_t KesshoProductEngine::nextJourneyScheduleFrame() const {
-  if (!journey_schedule_runtime.running || !transport.running ||
+  if (!journey_schedule_runtime.running || journey_schedule_runtime.paused || !transport.running ||
       journey_schedule_runtime.phase == ProductJourneyPhase::FinalHold) {
     return std::numeric_limits<uint64_t>::max();
   }

@@ -10,7 +10,7 @@
 #include "ProductSourcePresetPatch.h"
 #include "ProductArrangementState.h"
 #include "ProductSequencerState.h"
-#include "ProductScatterRuntimeState.h"
+#include "ProductGrooveRuntime.h"
 #include "ProductSceneProgramRuntimeState.h"
 #include "ProductJourneyScheduleRuntimeState.h"
 #include "ProductAutoCycleRuntimeState.h"
@@ -50,7 +50,6 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   // while the musical transport is stopped.
   uint64_t audio_render_sample_frame = 0u;
   ProductSonicRuntimeState sonic_runtime{};
-  ProductScatterRuntimeState scatter_runtime{};
   ProductSceneProgramRuntimeState scene_program_runtime{};
   std::unique_ptr<ProductJourneyScheduleRuntimeState> journey_schedule_runtime_storage;
   ProductJourneyScheduleRuntimeState& journey_schedule_runtime;
@@ -59,10 +58,16 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   HarmonyState harmony{};
   bool harmony_preview_active = false;
   SourceState sources[kSourceCount]{};
+  // Owned by the engine before any render callback. A rejected snapshot
+  // cannot touch live source/module state or cancel an accepted timing edit.
+  KesshoProductSnapshotV2 snapshot_load_scratch{};
+  SourceState snapshot_source_scratch[kSourceCount]{};
+  kessho::core::KesshoSourcePresetPatch snapshot_source_patch_scratch[kSourceCount]{};
   std::unique_ptr<kessho::product::internal::SequencerVariationStorage> sequencer_variation_storage;
   std::unique_ptr<kessho::product::internal::RandomSlotPendingStorage> random_slot_pending_storage;
   LaneState synth_lanes[kMaxLaneCount]{};
   LaneState drum_lanes[kMaxLaneCount]{};
+  GrooveRuntime groove_kits[kGrooveKitCount]{};
   uint32_t synth_lane_count = 6; uint32_t drum_lane_count = 8;
   AssetSlot assets[kessho::product::generated::KESSHO_PRODUCT_MAX_ASSETS]{};
   Voice voices[kessho::product::generated::KESSHO_PRODUCT_MAX_VOICES]{};
@@ -91,19 +96,19 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   uint16_t drum_source_modulation_route_indices[DRUM_NUM_VOICE_TYPES][kSourceModulationParamSlotCount]{};
   uint16_t drum_runtime_modulation_route_indices[DRUM_NUM_VOICE_TYPES][kProductDrumRuntimeParamCount]{};
   ProductFxSampleHoldOwner fx_sample_hold_owners[kProductSampleHoldTriggerReverb + 1]{};
-  QueuedProductEvent control_events[kessho::product::generated::KESSHO_PRODUCT_MAX_CONTROL_EVENTS]{};
+  KesshoProductEvent control_events[kessho::product::generated::KESSHO_PRODUCT_MAX_CONTROL_EVENTS]{};
   uint32_t control_event_count = 0;
-  uint32_t next_control_sequence = 1;
   // One coalesced clock-division, tempo-multiplier, and swing edit per lane.
   static constexpr uint32_t kMaxPendingPhraseTimingEvents = kMaxLaneCount * 2u * 3u;
   KesshoProductEvent pending_phrase_timing_events[kMaxPendingPhraseTimingEvents]{};
   uint32_t pending_phrase_timing_event_count = 0u;
   uint64_t pending_phrase_timing_apply_frame = 0u;
   KesshoProductGeneratedSequencerCaptureConfig generated_sequencer_capture_config{};
-  // Keep the capture ring off the aggregate so direct core test fixtures and
-  // native stack callers do not cross the platform stack limit when the event
-  // ABI grows.
-  std::unique_ptr<kessho::product::GeneratedSequencerCaptureRing<2048>> generated_sequencer_capture_ring;
+  // Heap allocation keeps stack fixtures small as the event ABI grows.
+  using CaptureRing = kessho::product::GeneratedSequencerCaptureRing<2048>;
+  std::unique_ptr<CaptureRing> generated_sequencer_capture_ring;
+  // Synth re-arm must preserve pending drum events, including split end markers.
+  std::unique_ptr<CaptureRing> groove_capture_ring;
   uint64_t generated_sequencer_capture_event_counter = 1u;
   uint64_t generated_sequencer_capture_attack_counter = 1u;
   bool snapshot_loaded_once = false;
@@ -148,7 +153,9 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   float fx_node_output_l[kFxNodeCount][kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES]{};
   float fx_node_output_r[kFxNodeCount][kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES]{};
   uint32_t fx_node_tail_frames[kFxNodeCount]{};
-  bool fx_graph_rendering = false;
+  bool fx_mute_gains_prepared = false;
+  uint64_t fx_graph_transport_frame = 0u;
+  float fx_mute_gains[kFxNodeCount][kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES]{};
   float diffuse_bus_l[kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES]{};
   float diffuse_bus_r[kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES]{};
   float reverb_pre_comp_gain = 1.0f;
@@ -168,13 +175,8 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   float granular_reverb_comp_release_coeff = 0.0f;
   double granular_reverb_comp_coeff_sample_rate = 0.0;
   float granular_mix_gain = 0.0f;
-  float granular_reverb_send_gain = 0.0f;
-  float granular_delay_a_send_gain = 0.0f;
-  float granular_delay_b_send_gain = 0.0f;
-  float granular_degrade_send_gain = 0.0f;
   float granular_control_smooth_coeff = 0.999f;
   double granular_control_smooth_coeff_sample_rate = 0.0;
-  uint64_t granular_return_gain_frame = UINT64_MAX;
   ProductBiquadFilterState diffuse_highpass{};
   ProductBiquadFilterState diffuse_lowpass{};
   ProductTerminalEqState dynamics_eq1_state{};
@@ -212,6 +214,8 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   uint32_t sequencer_ui_last_changed_target_id = 0u;
   uint32_t sequencer_ui_last_changed_lane_index = 0xffffffffu;
   uint32_t sequencer_ui_last_change_kind = 0u;
+  KesshoProductSequencerLaneUiChange sequencer_ui_synth_changes[KESSHO_PRODUCT_SEQUENCER_UI_STATE_LANES]{};
+  KesshoProductSequencerLaneUiChange sequencer_ui_drum_changes[KESSHO_PRODUCT_SEQUENCER_UI_STATE_LANES]{};
   float evolution_amount = 0.0f;
   uint32_t evolution_state = 0u;
   bool journey_running = false;
@@ -240,10 +244,9 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   void updateGranularControlSmoothCoeff();
   void updateGranularReverbCompressorCoeffs();
   bool sourceRuntimeActive(uint32_t source_id) const;
-  void snapGranularReturnGainsToTargets();
   void primeGranularControlsForSourceStart(uint32_t source_id);
   float granularSendGainForFrame(uint32_t source_id, float target, uint64_t absolute_frame);
-  void advanceGranularReturnGains(uint64_t absolute_frame);
+  void advanceGranularReturnGain();
   void setMasterLimiterCeilingDb(float value);
   void resetMasterTelemetryState();
 #include "ProductInteractionMethods.inc"
@@ -261,7 +264,7 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   uint32_t dynamicsBusForSoundscapeLayer(uint32_t layer) const;
   void routeTerminalSample(uint32_t bus, float* out_l, float* out_r, uint32_t frame, float left, float right);
   void renderDynamicsBuses(float* out_l, float* out_r, uint32_t start, uint32_t frames);
-  void renderDynamicsNode(uint8_t node, float* out_l, float* out_r, uint32_t start, uint32_t frames);
+  void renderDynamicsNode(uint8_t node, float* out_l, float* out_r, uint32_t start, uint32_t frames, float input_peak);
   void loadDefaults();
   void reset();
   void setHostPosition(uint64_t sample_frame, double beat_position, double beats_per_bar,
@@ -273,7 +276,7 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
                          uint32_t fallback_source, bool preserve_running_runtime = false);
   int32_t enqueueEvent(const KesshoProductEvent& event);
   int32_t validateEvent(const KesshoProductEvent& event) const;
-  void sortControlEvents();
+  int32_t enqueueEvents(const KesshoProductEvent* events, uint32_t count);
   float manualNoteHoldSeconds(uint32_t source_id, float requested_seconds) const;
   void applyControlEvent(const KesshoProductEvent& event);
   void applyPendingTransportTransition();
@@ -292,11 +295,12 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   void copySequencerVariationRuntime(uint32_t sequencer_id, uint32_t lane_index,
       KesshoProductSequencerVariationRuntime& out) const;
   void bindSequencerVariationRuntimes();
+  void swapSynthParts(uint32_t first, uint32_t second);
   bool isSequencerLaneTimingEvent(const KesshoProductEvent& event) const;
   void stageNextPhraseTimingEvent(const KesshoProductEvent& event);
   uint32_t resolveMidiTargetSource(const KesshoProductEvent& event, uint32_t status) const;
   void applyMidiEvent(const KesshoProductEvent& event);
-  void clearStepOverride(LaneState& lane, uint32_t step);
+  void clearStepOverride(LaneStepState& lane, uint32_t step);
   void clearPendingRatchets(LaneState& lane);
   void clearPendingArpRatchets(LaneState& lane, uint64_t from_sample = 0u);
   void resetSequencerLaneRuntime(LaneState& lane, bool wait_for_join_boundary = true,
@@ -312,7 +316,7 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
       uint32_t sample_seed) const;
   uint32_t stepU32Value(uint32_t step, uint32_t low, uint32_t high,
       const uint32_t values[64], uint32_t fallback) const;
-  void setStepOverride(LaneState& lane, uint32_t step, bool enabled);
+  void setStepOverride(LaneStepState& lane, uint32_t step, bool enabled);
   void clearLaneStepOverrides(LaneState& lane);
   uint32_t stepFieldId(uint32_t field) const;
   bool validStepFieldId(uint32_t field_id) const;
@@ -373,6 +377,9 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   bool applyRuntimeSourceOverrideParam(uint32_t source_id, uint32_t param_index, float value);
   bool sourceOverrideStorage(SourceState& source, uint32_t source_id, uint32_t*& count, uint32_t*& indices, float*& values) const;
   bool activeSequencerEndpointMorphAnchor(uint32_t source_id, SourceState& source, float& morph_anchor) const;
+  bool prepareStructuredSourcePatch(const SourceState& source, float morph, float distance,
+                                    kessho::core::KesshoSourcePresetPatch& patch) const;
+  void commitStructuredSourcePatch(SourceState& source, const kessho::core::KesshoSourcePresetPatch& patch);
   bool applyStructuredSourceOverridesToModule(uint32_t source_id);
   bool applyStructuredSourceOverridesToModuleAtMorph(uint32_t source_id, float morph);
   bool applyStructuredSourceOverridesToModuleAtMorphAndDistance(uint32_t source_id, float morph, float distance);
@@ -408,8 +415,9 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   float resolveHarmonyMidi(const LaneState& lane, uint32_t lane_index,
       uint32_t step_id,
       uint64_t absolute_sample) const;
-  void rebuildHarmonyAuthorityCache();
+  void rebuildHarmonyAuthorityCache(bool load_morph = false);
   void updateHarmonyTelemetry(uint64_t absolute_sample);
+  void setHarmonyTiming(const KesshoProductEvent& event);
   void resetHarmonyClock();
   void advanceHarmonyClock();
   void stageNextHarmonyPreview();
@@ -423,7 +431,7 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
       float max_value) const;
   void generateLaneEvents(LaneState* lanes, uint32_t lane_count, uint32_t frames,
       SequencerBuffer& out);
-  void generateSequencerEvents(uint32_t frames, bool include_inactive_sources = false);
+  void generateSequencerEvents(uint32_t frames);
   void resetArrangementRuntime();
   void resetRandomSlotRuntime(uint32_t lane_index); void armRandomSlot(uint32_t lane_index);
   void requestRandomChordRetrigger(); void applyRandomSlotParamEvent(LaneState& lane, const KesshoProductEvent& event);
@@ -532,14 +540,12 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   void processVoicePostChain(Voice& voice, float& left, float& right);
   void updateProductBiquadCoefficients(ProductBiquadFilterState& filter, float cutoff_hz, uint32_t type);
   float processProductBiquadSample(const ProductBiquadFilterState& filter, BiquadState& state, float input) const;
-  void mixPadSourceBuffer(uint32_t source_id, const float* dry_l, const float* dry_r,
-      const float* send_l, const float* send_r,
-      float* out_l, float* out_r, uint32_t start,
-      uint32_t frames);
+  void mixSourceFxSends(uint32_t frame, float left, float right,
+                       float reverb, float delay_a, float delay_b, float granular, float degrade, float freeze);
+  void mixSourceDiffuseSend(uint32_t frame, float left, float right, float amount);
   void recordSourceGraphTaps(uint32_t source_id, uint32_t frame, const SourceState& source,
-      float dry_left, float dry_right, float ducked_left, float ducked_right,
-      float send_left, float send_right,
-      float effective_granular_send);
+                            float dry_l, float dry_r, float send_l, float send_r,
+                            float granular_send, bool sends_active);
   void triggerSequencerEvent(const KesshoSequencerEvent& event);
   uint32_t sampleFadeFrames(double seconds, uint32_t limit_frames) const;
   uint32_t loopCrossfadeFrames(const AssetSlot& asset) const;
@@ -589,31 +595,24 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
       uint32_t frames,
       float gain,
       uint32_t sidechain_target);
-  float reverbPreCompressorGainDbForLevel(float level_db) const;
+
   float reverbPreconditionerSoftLimit(float value) const;
   void processReverbPreconditioner(uint32_t start, uint32_t frames, float input_peak);
-  void renderDelayModule(
-      kessho::core::IKesshoModule* module,
-      float* input_l,
-      float* input_r,
-      float* cross_l,
-      float* cross_r,
-      float* out_l,
-      float* out_r,
-      uint32_t start,
-      uint32_t frames);
+  void renderDelayModule(kessho::core::IKesshoModule* module, float* input_l, float* input_r,
+                         float* cross_l, float* cross_r, uint32_t start, uint32_t frames);
+  void captureFxMuteGains(uint32_t start, uint32_t frames);
+  float fxMuteGain(uint8_t node, uint32_t frame, uint32_t local_frame);
   float granularCompressorGainDbForLevel(float level_db) const;
-  void renderGranular(float* out_l, float* out_r, uint32_t start, uint32_t frames);
-  void renderReverb(float* out_l, float* out_r, uint32_t start, uint32_t frames);
-  bool prepareReverbInput(uint32_t start, uint32_t frames);
-  void renderFx(float* out_l, float* out_r, uint32_t start, uint32_t frames);
+  void renderGranular(uint32_t start, uint32_t frames);
+  void renderReverb(uint32_t start, uint32_t frames);
+  bool prepareReverbInput(uint32_t start, uint32_t frames, float reverb_input_peak);
   void renderFxGraph(float* out_l, float* out_r, uint32_t start, uint32_t frames);
   float resolveFxRouteAmount(uint8_t from, uint8_t to);
   void renderDiffuseBus(float* out_l, float* out_r, uint32_t frames);
   void renderSampleVoices(float* out_l, float* out_r, uint32_t start, uint32_t frames);
   void renderSegment(float* out_l, float* out_r, uint32_t start, uint32_t frames);
-  void renderSpectralFreeze(float* out_l, float* out_r, uint32_t start, uint32_t frames, bool send_to_reverb);
-  void renderDegradeSend(float* out_l, float* out_r, uint32_t start, uint32_t frames);
+  void renderSpectralFreeze(uint32_t start, uint32_t frames);
+  void renderDegradeSend(uint32_t start, uint32_t frames);
   void renderDynamics(float* out_l, float* out_r, uint32_t frames);
   void applyMaster(float* out_l, float* out_r, uint32_t frames);
   void clearAudioOutput(float* out_l, float* out_r, uint32_t frames);

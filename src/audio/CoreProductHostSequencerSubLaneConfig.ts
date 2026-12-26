@@ -6,14 +6,15 @@ import {
 } from './coreProductEvents';
 
 export type SequencerSubLaneConfigState = Partial<Record<
-  'pitch' | 'expression' | 'morph' | 'distance' | 'nudge' | 'slice' | 'reverse',
-  { enabled?: unknown; steps?: unknown; direction?: unknown }
+  'probability' | 'ratchet' | 'trigCondition' | 'pitch' | 'expression' | 'morph' | 'distance' | 'nudge' | 'slice' | 'reverse',
+  { enabled?: unknown; steps?: unknown; direction?: unknown; followTriggerHits?: unknown }
 >>;
 
 export type SequencerStepValueConfig = {
   field: CoreProductStepValueField;
   steps: number;
   direction: CoreProductSubLaneDirection;
+  followTriggerHits: boolean;
 };
 
 export function addSubLaneStateConfigs(
@@ -38,6 +39,7 @@ export function addSubLaneStateConfigs(
           ? Math.max(1, Math.min(64, Math.floor(subLane.steps)))
           : 1,
         direction: normalizeSubLaneDirection(subLane.direction),
+        followTriggerHits: subLane.followTriggerHits !== false,
       });
     }
   }
@@ -55,6 +57,9 @@ const SUB_LANE_STATE_CONFIG_FIELDS: {
   field: CoreProductStepValueField;
   midiNote?: boolean;
 }[] = [
+  { lane: 'probability', field: CORE_PRODUCT_STEP_VALUE_FIELDS.probability },
+  { lane: 'ratchet', field: CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet },
+  { lane: 'trigCondition', field: CORE_PRODUCT_STEP_VALUE_FIELDS.trigCondition },
   { lane: 'pitch', field: CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote, midiNote: true },
   { lane: 'expression', field: CORE_PRODUCT_STEP_VALUE_FIELDS.expression },
   { lane: 'morph', field: CORE_PRODUCT_STEP_VALUE_FIELDS.morph },

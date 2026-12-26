@@ -33,6 +33,10 @@ type CaptureOptions = {
   manualTriggerDelayMs?: number;
   manualWarmup?: boolean;
   telemetrySampleIntervalMs?: number;
+  runtimeWalkRanges?: Record<string, { min: number; max: number }>;
+  onTelemetry?: (debug: unknown) => void;
+  /** Optional benchmark boundary after setup and before capture flushing. */
+  onPlaybackBoundary?: (boundary: 'start' | 'end', audioTime: number) => Promise<void>;
   captureStems?: boolean;
 };
 
@@ -534,6 +538,7 @@ export function installSonicParityHarness({ getState }: InstallOptions): void {
         if (!getDebugState) return;
         requestTelemetry?.();
         latestDebugState = getDebugState();
+        options.onTelemetry?.(latestDebugState);
         const telemetry = objectRecord(objectRecord(latestDebugState)?.latestTelemetry);
         if (!telemetry) return;
         for (const field of TELEMETRY_PEAK_FIELDS) {
@@ -544,6 +549,7 @@ export function installSonicParityHarness({ getState }: InstallOptions): void {
       };
 
       await engine.start(state);
+      if (options.runtimeWalkRanges) engine.setRuntimeWalkRanges?.(options.runtimeWalkRanges);
       if (options.captureStems) engine.setVisualTelemetryActive?.(true);
       const productGraphCaptureHost = getProductGraphCaptureHost(engine, trackId);
       const engineContext = engine.getAudioContext();
@@ -694,7 +700,9 @@ export function installSonicParityHarness({ getState }: InstallOptions): void {
           triggerEndContextTime = ctx.currentTime;
         }
         scheduleStateEvents();
+        if (options.onPlaybackBoundary) await options.onPlaybackBoundary('start', ctx.currentTime);
         await delay(durationMs);
+        if (options.onPlaybackBoundary) await options.onPlaybackBoundary('end', ctx.currentTime);
         if (productGraphCaptureHost && productGraphTapId !== null) {
           capturedChunks = await productGraphCaptureHost.stopSonicParityGraphCapture!(productGraphTapId);
           productGraphCaptureStopped = true;
@@ -704,6 +712,7 @@ export function installSonicParityHarness({ getState }: InstallOptions): void {
         }
         collectTelemetryPeaks();
       } finally {
+        if (options.runtimeWalkRanges) engine.setRuntimeWalkRanges?.({});
         if (options.captureStems) engine.setVisualTelemetryActive?.(false);
         if (telemetrySampler !== null) {
           window.clearInterval(telemetrySampler);

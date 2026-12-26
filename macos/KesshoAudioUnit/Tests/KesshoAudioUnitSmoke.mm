@@ -148,6 +148,17 @@ int main() {
     pull(kMasterBus, first);
     require(peak(first) > 1e-5f, @"MIDI note did not reach the master output");
     pull(kPad1Bus, first);
+    // Reject unidentified future/duplicate bus pulls without advancing the
+    // real engine or invalidating the cached valid host quantum.
+    AudioTimeStamp invalidTimestamp{};
+    AudioUnitRenderActionFlags invalidFlags = 0;
+    second.frameLength = kFrames;
+    require(render(&invalidFlags, &invalidTimestamp, kFrames, kPad1Bus, second.mutableAudioBufferList, nil) != noErr,
+        @"host pull without valid sample time must fail");
+    invalidTimestamp.mFlags = kAudioTimeStampSampleTimeValid;
+    invalidTimestamp.mSampleTime = hostSample + 0.5;
+    require(render(&invalidFlags, &invalidTimestamp, kFrames, kMasterBus, second.mutableAudioBufferList, nil) != noErr,
+        @"fractional render sample time must fail");
     pull(kPad1Bus, second);
     require(peak(first) > 1e-5f, @"MIDI note did not reach the Pad 1 stem");
     for (uint32_t channel = 0; channel < 2; ++channel) {

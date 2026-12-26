@@ -1,4 +1,4 @@
-import { DEFAULT_STATE, getParamInfo, type SliderState } from '../../ui/state';
+import { DEFAULT_STATE, type SliderState } from '../../ui/state';
 import {
   applyMidiCurve,
   createMidiID,
@@ -14,7 +14,7 @@ import {
 } from './midiTypes';
 import {
   getMidiMappableParam,
-  inferMidiParamGroup,
+  type MidiParameterKey,
   type MidiMappableParam,
   type MidiMappableParamGroup,
 } from './midiMappableParams';
@@ -35,7 +35,7 @@ export type KesshoMidiBindingV2 = {
     endpointName?: string | null;
   };
   target: {
-    key: keyof SliderState;
+    key: MidiParameterKey;
     label: string;
     group: MidiMappableParamGroup;
   };
@@ -103,7 +103,7 @@ export function createEmptyMidiRoutingProfileV2(name = 'Default MIDI Profile'): 
 
 export function createMidiBindingFromMessage(
   message: KesshoMidiMessage,
-  targetKey: keyof SliderState,
+  targetKey: MidiParameterKey,
 ): KesshoMidiBindingV2 | null {
   const target = getMidiMappableParam(targetKey);
   if (!target || message.kind !== 'controlChange') return null;
@@ -152,7 +152,7 @@ export function createMidiBindingFromCapturedSource(
 export function routeMidiMessageToParameter(
   message: KesshoMidiMessage,
   binding: KesshoMidiBindingV2,
-): { key: keyof SliderState; value: number } | null {
+): { key: MidiParameterKey; value: number } | null {
   if (!binding.enabled || !bindingMatchesMessage(binding, message)) return null;
   const target = getMidiMappableParam(binding.target.key);
   if (!target) return null;
@@ -162,11 +162,9 @@ export function routeMidiMessageToParameter(
   const minimumValue = finiteOr(binding.transform.minimumValue, target.min);
   const maximumValue = finiteOr(binding.transform.maximumValue, target.max);
   const rawValue = minimumValue + curved * (maximumValue - minimumValue);
-  const info = getParamInfo(binding.target.key);
-  if (!info) return null;
-  const stepSize = Math.max(info.step, 1e-9);
-  const clamped = Math.max(info.min, Math.min(info.max, rawValue));
-  const quantized = info.min + Math.round((clamped - info.min) / stepSize) * stepSize;
+  const stepSize = Math.max(target.step ?? 0, 1e-9);
+  const clamped = Math.max(target.min, Math.min(target.max, rawValue));
+  const quantized = target.min + Math.round((clamped - target.min) / stepSize) * stepSize;
   return { key: binding.target.key, value: quantized };
 }
 
@@ -279,8 +277,8 @@ function parseMidiBindingV2(value: unknown): KesshoMidiBindingV2 | null {
   if (!value || typeof value !== 'object') return null;
   const record = value as Partial<KesshoMidiBindingV2>;
   const key = record.target?.key;
-  if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(DEFAULT_STATE, key)) return null;
-  const target = getMidiMappableParam(key as keyof SliderState);
+  if (typeof key !== 'string') return null;
+  const target = getMidiMappableParam(key);
   if (!target) return null;
   const source = parseMidiSource(record.source);
   if (!source) return null;
@@ -292,7 +290,7 @@ function parseMidiBindingV2(value: unknown): KesshoMidiBindingV2 | null {
     target: {
       key: target.key,
       label: typeof record.target?.label === 'string' && record.target.label ? record.target.label : target.label,
-      group: record.target?.group ?? inferMidiParamGroup(target.key),
+      group: target.group,
     },
     transform: {
       minimumValue: finiteOr(record.transform?.minimumValue, target.min),

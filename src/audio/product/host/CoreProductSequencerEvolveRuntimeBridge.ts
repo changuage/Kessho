@@ -1,3 +1,4 @@
+import { euclideanLaneCount } from '../../sequencerLaneCounts';
 import {
   CORE_PRODUCT_EVOLVE_FLAGS,
   createCoreProductSequencerLaneParamEvent,
@@ -45,9 +46,29 @@ export class CoreProductSequencerEvolveRuntimeBridge {
     this.syncAll(hostTelemetry);
   }
 
+  moveSynthParts(order: readonly number[]): void {
+    this.lastConfigKeys.synth = order.map(from => this.lastConfigKeys.synth[from] ?? '');
+  }
+
+  private seed(telemetry: CoreProductTelemetrySnapshot | null): number {
+    const fallback = this.options.latestProductSnapshot()?.rng.seed ?? 1;
+    return coreProductSequencerEvolveRngSeed(this.options.latestSliderState(),
+      telemetry ?? ({ rngSeed: fallback } as CoreProductTelemetrySnapshot), fallback) >>> 0;
+  }
+
+  private configs(sequencer: SequencerKind) {
+    const key = sequencer === 'synth' ? 'synthEuclidEvolveConfigs' : 'drumEuclidEvolveConfigs';
+    return normalizeEvolveConfigs(this.options.adapterState()[key], sequencer);
+  }
+
   syncAll(telemetry: CoreProductTelemetrySnapshot | null = this.options.latestTelemetry()): void {
+    if (!this.options.runtimeReady()) return;
+    const seed = this.seed(telemetry);
     for (const sequencer of ['synth', 'drum'] as const) {
-      for (let laneIndex = 0; laneIndex < 4; laneIndex += 1) this.syncLane(sequencer, laneIndex, telemetry);
+      const configs = this.configs(sequencer);
+      for (let laneIndex = 0; laneIndex < euclideanLaneCount(sequencer); laneIndex += 1) {
+        this.postConfig(sequencer, laneIndex, configs[laneIndex] ?? disabledConfig(), seed);
+      }
     }
   }
 
@@ -56,23 +77,17 @@ export class CoreProductSequencerEvolveRuntimeBridge {
     laneIndex: number,
     telemetry: CoreProductTelemetrySnapshot | null = this.options.latestTelemetry(),
   ): void {
-    if (!this.options.runtimeReady() || laneIndex < 0 || laneIndex >= 4) return;
-    const stateKey = sequencer === 'synth' ? 'synthEuclidEvolveConfigs' : 'drumEuclidEvolveConfigs';
-    const configs = normalizeEvolveConfigs(this.options.adapterState()[stateKey], sequencer);
-    const config = configs[laneIndex] ?? disabledConfig();
+    if (!this.options.runtimeReady() || laneIndex < 0 || laneIndex >= euclideanLaneCount(sequencer)) return;
+    this.postConfig(sequencer, laneIndex, this.configs(sequencer)[laneIndex] ?? disabledConfig(), this.seed(telemetry));
+  }
+
+  private postConfig(sequencer: SequencerKind, laneIndex: number, config: NormalizedSequencerEvolveConfig, seed: number) {
     const nativeFlags = nativeEvolveFlagsForEvolveConfig(config, sequencer);
-    const fallbackSeed = this.options.latestProductSnapshot()?.rng.seed ?? 1;
-    const seedTelemetry = telemetry ?? ({ rngSeed: fallbackSeed } as CoreProductTelemetrySnapshot);
-    const seed = coreProductSequencerEvolveRngSeed(
-      this.options.latestSliderState(),
-      seedTelemetry,
-      fallbackSeed,
-    ) >>> 0;
     const enabled = config.enabled && config.evolution > 0 && nativeFlags !== 0;
     const flags = enabled
       ? nativeFlags + CORE_PRODUCT_EVOLVE_FLAGS.modeParity + CORE_PRODUCT_EVOLVE_FLAGS.rngStream
       : 0;
-    const key = JSON.stringify({ config, enabled, flags, seed });
+    const key = `${seed}/${flags}/${config.evolution}/${config.everyBars}/${nativeWriteOffset(config)}`;
     if (this.lastConfigKeys[sequencer][laneIndex] === key) return;
     this.lastConfigKeys[sequencer][laneIndex] = key;
 

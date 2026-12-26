@@ -207,6 +207,7 @@ export function normalizeSequencerStepValueConfigs(
         field,
         steps: Math.max(1, Math.min(64, laneValues.length)),
         direction: normalizeSubLaneDirection(directions[laneIndex]),
+        followTriggerHits: true,
       });
     }
   };

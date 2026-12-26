@@ -562,6 +562,7 @@ void recordDrainedRatchet(
   const KesshoSequencerEvent& event = pending.event;
   if (pending.hit_count_phase != 0u && pending.grid_origin_sample == lane.sequencer_start_sample_frame) {
     lane.audible_hit_count = pending.hit_count_phase;
+    lane.audible_trigger_step = pending.step_index;
   }
   if (pending.arp_step_index != UINT32_MAX) {
     lane.arp.current_step = pending.arp_step_index %
@@ -606,6 +607,74 @@ void pushPendingRatchet(
     lane.pending_ratchet_drop_count += 1u;
   }
   lane.pending_ratchets[lane.pending_ratchet_count++] = pending;
+}
+
+// Resolve a Groove step once, just before its earliest possible humanized
+// onset. The existing pending queue owns the hits across render blocks.
+void scheduleGrooveStep(KesshoProductEngine& engine, LaneState& lane, uint32_t index,
+                        uint32_t step, uint64_t relative, uint32_t count,
+                        double anchor, double duration, uint64_t block_start) {
+  auto& kit = engine.groove_kits[index];
+  const auto hits = kit.next(engine, index, step, static_cast<uint32_t>(relative / count),
+      !lane.muted && !lane.chain_muted);
+  const uint32_t selected = lane.kit_steps[step] & 127u;
+  uint32_t remaining = 0;
+  const bool edited = !kit.live() && (lane.kit_steps[step] & 128u);
+  bool played = false;
+  auto emit = [&](const GrooveHit& hit, uint32_t mask) {
+    if (!mask) return;
+    played = true;
+    const double spacing = duration / hit.ratchet;
+    const double onset = anchor + duration * (int(hit.nudge) - 100) / 200.;
+    const float color = (int(hit.color) - 127) / 127.f;
+    for (; mask; mask &= mask - 1) {
+      const auto voice = static_cast<uint32_t>(__builtin_ctz(mask));
+      for (uint32_t r = 0; r < hit.ratchet; ++r) {
+        PendingRatchetEvent pending{};
+        pending.parent_step_id = relative;
+        pending.hit_count_phase = lane.emitted_hit_count + 1;
+        pending.grid_origin_sample = lane.sequencer_start_sample_frame;
+        pending.absolute_sample = std::max(block_start, roundedSampleFrame(onset + spacing * r));
+        pending.lane_index = index;
+        pending.step_index = step;
+        pending.ratchet_index = r;
+        pending.ratchet_count = hit.ratchet;
+        auto& e = pending.event;
+        e.source_id = KESSHO_PRODUCT_SOURCE_DRUM;
+        e.lane_id = static_cast<uint16_t>(index);
+        e.step_id = static_cast<uint16_t>(step);
+        e.event_kind = KESSHO_PRODUCT_EVENT_KIND_MANUAL_NOTE_ON;
+        e.midi_note = midiNoteForDrumVoice(voice);
+        e.frequency_hz = midiToFrequency(e.midi_note);
+        e.velocity = lane.velocity * (hit.velocity / 255.f) * (r ? .7f : 1.f);
+        e.hold_seconds = lane.hold_seconds;
+        e.morph = lane.morph;
+        e.distance = clampFloat(lane.distance + color * .05f, 0.f, 1.f);
+        e.expression = lane.expression;
+        e.send_granular = color * .05f;
+        e.send_delay_a = hit.ratchet > 1 ? static_cast<float>(spacing / engine.sample_rate * .8) : 1.e10f;
+        e.send_delay_b = hit.ratchet > 1 ? static_cast<float>(spacing / engine.sample_rate * .15) : 1.e10f;
+        e.flags = r | (voice << 8u);
+        pushPendingRatchet(lane, pending);
+      }
+    }
+  };
+  if (edited) {
+    // A skipped role still owns its voices. Only explicit additions need
+    // fallback hits. Layered roles keep their own dynamics.
+    remaining = selected;
+    const auto* cell = kit.program + 8 + step * 32;
+    for (const auto& hit : hits.roles) {
+      emit(hit, hit.voices & selected);
+      remaining &= ~uint32_t(cell[0]);
+      cell += 8;
+    }
+  } else {
+    for (const auto& hit : hits.roles) emit(hit, hit.voices);
+  }
+  if (remaining) emit(GrooveHit{0, 204, 100, 1, 127}, remaining);
+  ++lane.candidate_hit_count;
+  if (played) ++lane.emitted_hit_count;
 }
 
 bool drainPendingRatchets(
@@ -1408,10 +1477,8 @@ bool generateAnchorWalkerLaneEvents(
         ? block_start
         : (wait_for_join_boundary
             ? sequencerLaneStartSampleFrame(engine.transport, lane, engine.sample_rate, block_start, samples_per_period)
-            : sequencerAlignForwardFromOrigin(
-                block_start,
-                engine.transport.beat_origin_frame,
-                samples_per_period));
+            : engine.transport.gridBoundaryFrameAt(engine.sample_rate, block_start, samples_per_period));
+    lane.initial_start_delay_seconds = -1.0f;
     lane.sequencer_start_sample_frame = start_sample;
     lane.sequencer_runtime_initialized = true;
     lane.sequencer_join_pending = false;
@@ -1489,7 +1556,7 @@ bool generateAnchorWalkerLaneEvents(
       }
     }
   } else if (auto_clock) {
-    const double swing_samples = samples_per_period * 0.5 * clampFloat(walker.swing, 0.0f, 0.75f);
+    const double swing_samples = sequencerSwingSamples(engine.transport, lane, samples_per_period);
     uint32_t scheduled_ticks = 0u;
     while (walker.next_walk_sample < block_end && scheduled_ticks < 64u) {
       const uint64_t tick_index = lane.emitted_hit_count;
@@ -1537,19 +1604,26 @@ bool generateAnchorWalkerLaneEvents(
       if (event_sample < block_start || event_sample >= block_end) {
         continue;
       }
+      const uint64_t gate_phase = lane.candidate_hit_count++;
       if (!engine.trigConditionPass(lane.trig_condition, event_sample)) {
         continue;
       }
-      if (!engine.stepTrigConditionPass(lane, step_id, relative_step)) {
+      const uint64_t tick_index = lane.emitted_hit_count;
+      const uint32_t trig_condition_step_id = engine.subLaneStepForField(
+          lane,
+          KESSHO_PRODUCT_STEP_FIELD_TRIG_CONDITION,
+          step_id,
+          relative_step,
+          gate_phase);
+      if (!engine.stepTrigConditionPass(lane, trig_condition_step_id, relative_step)) {
         continue;
       }
-      const uint64_t tick_index = lane.emitted_hit_count;
       const uint32_t probability_step_id = engine.subLaneStepForField(
           lane,
           KESSHO_PRODUCT_STEP_FIELD_PROBABILITY,
           step_id,
           relative_step,
-          tick_index);
+          gate_phase);
       const float probability = engine.stepFloatValue(
           probability_step_id,
           lane.probability_override_set_low,
@@ -1559,7 +1633,7 @@ bool generateAnchorWalkerLaneEvents(
       const uint32_t probability_seed = lane.seed ^
           static_cast<uint32_t>(relative_step * 2654435761ull) ^
           (lane_index * 16777619u);
-      if (hashUnit(probability_seed) > clampFloat(probability, 0.0f, 1.0f)) {
+      if (probability <= 0.0f || hashUnit(probability_seed) > clampFloat(probability, 0.0f, 1.0f)) {
         continue;
       }
       const uint32_t pattern_index = static_cast<uint32_t>(tick_index % pattern_length);
@@ -2065,10 +2139,8 @@ void KesshoProductEngine::generateLaneEvents(
               sample_rate,
               block_start,
               samples_per_step)
-          : sequencerAlignForwardFromOrigin(
-              block_start,
-              transport.beat_origin_frame,
-              samples_per_step);
+          : transport.gridBoundaryFrameAt(sample_rate, block_start, samples_per_step);
+      lane.initial_start_delay_seconds = -1.0f;
       lane.sequencer_runtime_initialized = true;
       lane.sequencer_join_pending = false;
       if (variation != nullptr && lane.variation_runtime.next_boundary_frame == UINT64_MAX &&
@@ -2096,10 +2168,13 @@ void KesshoProductEngine::generateLaneEvents(
       lane.sequencer_runtime_sample_frame = block_end;
       continue;
     }
-    const double swing_samples = sequencerSwingSamples(transport, lane, samples_per_step);
-    const bool nudge_active = nudgeSchedulingActive(*this, lane);
+    const double swing_samples = variation != nullptr
+        ? samples_per_step * 0.5 * variation->swing
+        : sequencerSwingSamples(transport, lane, samples_per_step);
+    const bool groove = lanes == drum_lanes && lane_index < kGrooveKitCount && groove_kits[lane_index].active();
+    const bool nudge_active = !groove && nudgeSchedulingActive(*this, lane);
     const uint32_t nudge_active_count = nudge_active ? activeTriggerCount(*this, lane) : 0u;
-    const int64_t nudge_scan_padding = variation != nullptr || nudge_active_count > 0u
+    const int64_t nudge_scan_padding = groove || variation != nullptr || nudge_active_count > 0u
         ? 1
         : 0;
     const int64_t first_step = variation_preactivated
@@ -2114,6 +2189,13 @@ void KesshoProductEngine::generateLaneEvents(
         continue;
       }
       const uint32_t step_id = static_cast<uint32_t>(relative_step % static_cast<int64_t>(step_count));
+      if (groove) {
+        const double anchor = sequencerAnchorSample(lane, relative_step, samples_per_step, 0.);
+        const auto due = roundedSampleFrame(anchor - (relative_step ? samples_per_step * .5 : 0.));
+        if (due >= block_start && due < block_end && step_id < 64)
+          scheduleGrooveStep(*this, lane, lane_index, step_id, relative_step, step_count, anchor, samples_per_step, block_start);
+        continue;
+      }
       if (step_id == 0u && relative_step > 0 && !lane.muted && !lane.chain_muted) {
         const uint64_t boundary_sample = roundedSampleFrame(
             sequencerAnchorSample(lane, relative_step, samples_per_step, swing_samples));
@@ -2147,23 +2229,35 @@ void KesshoProductEngine::generateLaneEvents(
       if (scheduling_sample < block_start || scheduling_sample >= block_end) {
         continue;
       }
+      const uint64_t gate_phase = lane.candidate_hit_count++;
+      if (variation != nullptr) {
+        lane.last_candidate_grid_frame = roundedSampleFrame(
+            sequencerAnchorSample(lane, relative_step, samples_per_step, 0.0));
+      }
       if (!trigConditionPass(lane.trig_condition, event_sample)) {
         continue;
       }
-      if (!stepTrigConditionPass(lane, step_id, relative_step)) {
+      const uint64_t hit_count_phase = lane.emitted_hit_count;
+      const uint32_t trig_condition_step_id = subLaneStepForField(
+          lane,
+          KESSHO_PRODUCT_STEP_FIELD_TRIG_CONDITION,
+          step_id,
+          relative_step,
+          gate_phase);
+      if (!stepTrigConditionPass(lane, trig_condition_step_id, relative_step)) {
         continue;
       }
-      const uint64_t hit_count_phase = lane.emitted_hit_count;
       const uint32_t probability_seed = lane.seed ^ static_cast<uint32_t>(relative_step * 2654435761ull) ^ (lane_index * 16777619u);
-      const float drum_midi_note = drum_lane
-          ? selectedDrumVoiceMidi(lane, hit_count_phase, probability_seed)
-          : lane.midi_note;
+      const uint32_t kit = drum_lane && step_id < 64u ? lane.kit_steps[step_id] : 0u;
+      const uint32_t voices = (kit & 128u) ? kit & 127u : 0u;
+      const float drum_midi_note = voices ? midiNoteForDrumVoice(static_cast<uint32_t>(__builtin_ctz(voices)))
+          : drum_lane ? selectedDrumVoiceMidi(lane, hit_count_phase, probability_seed) : lane.midi_note;
       const uint32_t probability_step_id = subLaneStepForField(
           lane,
           KESSHO_PRODUCT_STEP_FIELD_PROBABILITY,
           step_id,
           relative_step,
-          hit_count_phase);
+          gate_phase);
       const float probability_base = variationStepFloatValue(
           variation,
           KESSHO_PRODUCT_STEP_FIELD_PROBABILITY,
@@ -2184,7 +2278,7 @@ void KesshoProductEngine::generateLaneEvents(
           probability_base >= 0.999f ? 0.0f : 0.35f,
           0.0f,
           1.0f);
-      if (hashUnit(probability_seed) > probability) {
+      if (probability <= 0.0f || hashUnit(probability_seed) > probability) {
         continue;
       }
       const uint32_t ratchet_step_id = subLaneStepForField(
@@ -2266,7 +2360,7 @@ void KesshoProductEngine::generateLaneEvents(
       // Keep the sequencer-only fallback telemetry for sessions that have not
       // received a live Harmony gesture. LiveChordGesture events update this
       // same telemetry at their control-event dispatch point and take priority.
-      if (!drum_lane && trigger_midi_note >= 0.0f && harmony.live_gesture_revision == 0u) {
+      if (!drum_lane && trigger_midi_note >= 0.0f && !harmony.live.part_mask) {
         harmony.harmony_play_dispatch_count += 1u;
         harmony.harmony_play_last_dispatch_frame = event_sample;
         harmony.harmony_play_last_dispatch_latency_ms = event_sample >= transport.sample_frame
@@ -2506,6 +2600,10 @@ void KesshoProductEngine::generateLaneEvents(
             sequencerPadVoiceEventFlags(pad_voice_index) |
             ratchet_index |
             (voice_ordinal << 8u);
+        if (!drum_lane && (variation_step
+                ? harmony_based || variation_step->kind == KESSHO_PRODUCT_SEQUENCER_NOTES_CELL_FOLLOW
+                : lane.pitch_mode != kSequencerPitchModeNoteRange && sequenced_midi_note == lane_pitch_note))
+          event.flags |= kSequencerEventHarmonyVoiceFlag;
         PendingRatchetEvent pending{};
         pending.parent_step_id = static_cast<uint64_t>(relative_step);
         pending.hit_count_phase = hit_count_phase + 1u;
@@ -2663,7 +2761,12 @@ void KesshoProductEngine::generateLaneEvents(
         for (uint32_t ratchet_index = 0; ratchet_index < ratchet; ++ratchet_index) {
           // Harmony morphs can intentionally return a negative sentinel for
           // a removed voice. Never turn that rest into MIDI 0.
-          if (trigger_midi_note >= 0.0f) {
+          if (voices) {
+            for (uint32_t remaining = voices; remaining; remaining &= remaining - 1u) {
+              const auto voice = static_cast<uint32_t>(__builtin_ctz(remaining));
+              enqueueSequencerNote(midiNoteForDrumVoice(voice), 1.0f, 0.0f, voice, ratchet_index);
+            }
+          } else if (trigger_midi_note >= 0.0f) {
             enqueueSequencerNote(trigger_midi_note, 1.0f, 0.0f, 0u, ratchet_index);
           }
         }
@@ -2677,7 +2780,7 @@ void KesshoProductEngine::generateLaneEvents(
   }
 }
 
-void KesshoProductEngine::generateSequencerEvents(uint32_t frames, bool include_inactive_sources) {
+void KesshoProductEngine::generateSequencerEvents(uint32_t frames) {
   sequencer_events.clear();
   if (!transport.running) {
     // Realtime Anchor Walker gestures are playable independently of transport.
@@ -2706,7 +2809,6 @@ void KesshoProductEngine::generateSequencerEvents(uint32_t frames, bool include_
   }
   generateLaneEvents(synth_lanes, synth_lane_count, frames, sequencer_events);
   generateLaneEvents(drum_lanes, drum_lane_count, frames, sequencer_events);
-  scheduleScatterEvents(frames, sequencer_events, include_inactive_sources);
   sequencer_events.sortByOffset();
 }
 
@@ -2715,6 +2817,11 @@ void KesshoProductEngine::triggerSequencerEvent(const KesshoSequencerEvent& even
   if (!transient_audition && !sequencerTargetSourceEnabled(*this, event.source_id)) {
     return;
   }
+  const uint32_t part = event.lane_id == 0xfffeu
+      ? ((event.flags >> kRandomEventPartShift) & 0xffu) - 1u : event.lane_id;
+  const float sounding_midi = !transient_audition && event.source_id != KESSHO_PRODUCT_SOURCE_DRUM && harmony.live.part_mask
+      ? harmony.livePitch(event.midi_note, part, event.flags & kSequencerEventHarmonyVoiceFlag, transport.sample_frame)
+      : event.midi_note;
   // Arrangement notes used to enter Product Core through the host manual-note
   // path. Preserve those trigger semantics after moving their clock into the
   // render thread: source envelope ownership, unscaled velocity, and the
@@ -2729,7 +2836,7 @@ void KesshoProductEngine::triggerSequencerEvent(const KesshoSequencerEvent& even
     }
     const uint32_t triggered_voice = triggerVoice(
         event.source_id,
-        event.midi_note,
+        sounding_midi,
         event.velocity,
         manualNoteHoldSeconds(event.source_id, event.hold_seconds),
         -1.0f,
@@ -2744,7 +2851,8 @@ void KesshoProductEngine::triggerSequencerEvent(const KesshoSequencerEvent& even
         padVoiceIndexFromSequencerEventFlags(event.flags));
     if (triggered_voice != kProductInvalidVoiceIndex) {
       emitVoiceInteractionEvent(event.source_id, KESSHO_PRODUCT_INTERACTION_ORIGIN_ARRANGEMENT,
-          transport.sample_frame, event.midi_note, event.velocity);
+          transport.sample_frame, sounding_midi, event.velocity,
+          (event.flags >> kRandomEventPartShift) & 0xffu);
     }
     return;
   }
@@ -2752,7 +2860,7 @@ void KesshoProductEngine::triggerSequencerEvent(const KesshoSequencerEvent& even
       rng_seed ^
       (static_cast<uint32_t>(event.lane_id) * 16777619u) ^
       (static_cast<uint32_t>(event.step_id) * 2246822519u) ^
-      (event.flags * 3266489917u) ^
+      ((event.flags & ~kSequencerEventHarmonyVoiceFlag) * 3266489917u) ^
       static_cast<uint32_t>(transport.sample_frame));
   if (transient_audition) {
     // Keep the output gate open for this ephemeral voice's envelope without
@@ -2762,7 +2870,7 @@ void KesshoProductEngine::triggerSequencerEvent(const KesshoSequencerEvent& even
   }
   const uint32_t triggered_voice = triggerVoice(
       event.source_id,
-      event.midi_note,
+      sounding_midi,
       event.velocity,
       event.hold_seconds,
       event.morph,
@@ -2779,6 +2887,7 @@ void KesshoProductEngine::triggerSequencerEvent(const KesshoSequencerEvent& even
       transient_audition);
   if (triggered_voice != kProductInvalidVoiceIndex) {
     emitVoiceInteractionEvent(event.source_id, KESSHO_PRODUCT_INTERACTION_ORIGIN_SEQUENCER,
-        transport.sample_frame, event.midi_note, event.velocity);
+        transport.sample_frame, sounding_midi, event.velocity,
+        event.source_id == KESSHO_PRODUCT_SOURCE_DRUM ? 0u : event.lane_id + 1u);
   }
 }

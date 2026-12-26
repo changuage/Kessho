@@ -10,7 +10,7 @@ import { getPresetStore } from './PresetStore';
 import { extractPresetVersionMetadata, isPresetCompatibleWithSlot, presetValuesEqual } from './presetUtils';
 import { getPresetDisplayLabel } from './catalog';
 import { getVersionData } from './codec';
-import { PRESET_DELETE_ENABLED, SHARED_PRESET_TEST_MODE } from './sharedMode';
+import { PRESET_DELETE_ENABLED, SHARED_PRESET_TEST_MODE, canSharePresets, isSharedPresetCloudOnlyMode } from './sharedMode';
 import { PresetRatingStars } from './PresetRatingStars';
 import { PresetPoolPopup } from './PresetPoolPopup';
 import { PresetTagEditor } from './PresetTagEditor';
@@ -213,7 +213,9 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   const [saveName, setSaveName] = useState('');
   const [saveNote, setSaveNote] = useState('');
   const [saveTags, setSaveTags] = useState<string[]>([]);
-  const [savePublic, setSavePublic] = useState(SHARED_PRESET_TEST_MODE);
+  const shareEnabled = canSharePresets();
+  const sharedCloudOnly = isSharedPresetCloudOnlyMode();
+  const [savePublic, setSavePublic] = useState(sharedCloudOnly);
   const [selectedName, setSelectedName] = useState(currentName || '');
   const [loadedEntry, setLoadedEntry] = useState<PresetEntry | null>(null);
   const [loadedData, setLoadedData] = useState<Record<string, unknown> | null>(null);
@@ -268,7 +270,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     () => formatRecoveryWarning(loadedEntry?.recoveryWarnings ?? []),
     [loadedEntry],
   );
-  const canChangeVisibility = !SHARED_PRESET_TEST_MODE && selectedPresetSummary?.library !== 'stock';
+  const canChangeVisibility = shareEnabled && !sharedCloudOnly && selectedPresetSummary?.library !== 'stock';
   const isSelectedPresetPublic = selectedPresetSummary?.visibility === 'public';
   const canRenameSelectedPreset = Boolean(
     selectedName
@@ -277,9 +279,8 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   );
 
   const canonicalizeLoadedData = useCallback((data: Record<string, unknown>) => {
-    const canonicalState = apply(DEFAULT_STATE, data);
-    return extract(canonicalState);
-  }, [apply, extract]);
+    return presetOptions?.customCanonicalize?.(data) ?? extract(apply(DEFAULT_STATE, data));
+  }, [apply, extract, presetOptions]);
 
   const applyLoadedData = useCallback((data: Record<string, unknown>) => {
     onStateChange?.((currentState) => apply(currentState, data));
@@ -457,10 +458,10 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     setSaveName(selectedName || defaultSaveName || `My ${scope || level} Preset`);
     setSaveNote('');
     setSaveTags(selectedPresetSummary?.tags ?? loadedEntry?.tags ?? []);
-    setSavePublic(SHARED_PRESET_TEST_MODE || selectedPresetSummary?.visibility === 'public');
+    setSavePublic(sharedCloudOnly || selectedPresetSummary?.visibility === 'public');
     setSaveError('');
     setShowSaveDialog(true);
-  }, [defaultSaveName, selectedName, scope, level, selectedPresetSummary, loadedEntry]);
+  }, [defaultSaveName, selectedName, scope, level, selectedPresetSummary, loadedEntry, sharedCloudOnly]);
 
   // Confirm save
   const handleSaveConfirm = useCallback(async () => {
@@ -479,7 +480,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
       };
       if (!currentDualMetadata.dualRanges) delete mergedMetadata.dualRanges;
       if (!currentDualMetadata.sliderModes) delete mergedMetadata.sliderModes;
-      const visibility = SHARED_PRESET_TEST_MODE || savePublic ? 'public' : 'private';
+      const visibility = shareEnabled && (sharedCloudOnly || savePublic) ? 'public' : 'private';
       const savedEntry = await save(
         trimmedName,
         state,
@@ -502,7 +503,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     } finally {
       setSaveBusy(false);
     }
-  }, [saveName, saveNote, saveTags, savePublic, state, save, loadedEntry, getSelectedVersion, extractCurrentDualMetadata, extract, canonicalizeLoadedData]);
+  }, [saveName, saveNote, saveTags, savePublic, shareEnabled, sharedCloudOnly, state, save, loadedEntry, getSelectedVersion, extractCurrentDualMetadata, extract, canonicalizeLoadedData]);
 
   const handleRenameConfirm = useCallback(async () => {
     if (!canRenameSelectedPreset || !selectedName) return;
@@ -878,7 +879,9 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
               suggestions={tagSuggestions}
               accentColor={accentColor}
             />
-            {SHARED_PRESET_TEST_MODE ? (
+            {!shareEnabled ? (
+              <div style={{ fontSize: '0.8rem', color: '#999', marginTop: 4 }}>Saved on this device.</div>
+            ) : sharedCloudOnly ? (
               <div style={{ fontSize: '0.8rem', color: '#999', marginTop: 4 }}>
                 Shared testing mode: saves are public for everyone.
               </div>

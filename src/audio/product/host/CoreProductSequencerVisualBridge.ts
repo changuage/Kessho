@@ -1,7 +1,8 @@
+import type { ProductSequencerStepPositionCallback } from '../ProductEngineTypes';
 import type { CoreProductSnapshot } from '../../coreProductSnapshot';
 import type { CoreProductAnchorWalkerVisualLaneState, CoreProductOrbitVisualLaneState, CoreProductTelemetrySnapshot } from '../../coreProductTelemetry';
 import { currentCoreProductSynthAnchorWalkerVisualState, currentCoreProductSynthOrbitVisualState, publishCoreProductSequencerVisuals, publishCoreProductSynthAnchorWalkerVisualState, publishCoreProductSynthOrbitVisualState } from '../../CoreProductHostSequencerVisuals';
-import { selectCoreProductSequencerCache, type CoreProductSequencerCacheState } from './CoreProductSequencerCacheBridge';
+import type { CoreProductSequencerCacheState } from './CoreProductSequencerCacheBridge';
 import { CoreProductSequencerMorphFeedbackBridge } from './CoreProductSequencerMorphFeedbackBridge';
 
 type CoreProductStepVisualCallbackName = 'synthStepPosition' | 'drumStepPosition';
@@ -33,14 +34,13 @@ export class CoreProductSequencerVisualBridge {
       publishCoreProductSequencerVisuals({
         telemetry,
         snapshot: this.options.latestProductSnapshot(),
-        state: latestSliderState ? { ...latestSliderState, ...this.options.adapterState() } : this.options.adapterState(),
-        synthToggles: selectCoreProductSequencerCache(this.options.sequencerCache(), 'synth').toggles,
-        drumToggles: selectCoreProductSequencerCache(this.options.sequencerCache(), 'drum').toggles,
+        state: latestSliderState,
+        overrides: this.options.adapterState(),
         synthVisibleLaneCount: this.options.synthVisibleLaneCount,
         drumVisibleLaneCount: this.options.drumVisibleLaneCount,
         sampleRate,
         hasCallback: (name) => this.options.hasCallback(name),
-        publish: (name, steps, hitCounts, arpSteps) => this.options.publish(name, steps, hitCounts, arpSteps),
+        publish: (name, ...values) => this.options.publish(name, ...values),
       });
     }
     publishCoreProductSynthOrbitVisualState({
@@ -58,7 +58,7 @@ export class CoreProductSequencerVisualBridge {
   }
 
   publishStepCallbackRegistration(
-    callback: ((steps: number[], hitCounts: number[], arpSteps?: number[]) => void) | null,
+    callback: ProductSequencerStepPositionCallback | null,
     running: boolean,
     telemetry: CoreProductTelemetrySnapshot | null,
     laneCount: number,
@@ -68,7 +68,7 @@ export class CoreProductSequencerVisualBridge {
       if (telemetry) this.publish(telemetry);
       return;
     }
-    callback(this.zeroLaneValues(laneCount), this.zeroLaneValues(laneCount), this.zeroLaneValues(laneCount));
+    callback(this.zeroLaneValues(laneCount), this.zeroLaneValues(laneCount), this.zeroLaneValues(laneCount), this.zeroLaneValues(laneCount));
   }
 
   currentSynthOrbitVisualState(telemetry: CoreProductTelemetrySnapshot | null): Array<CoreProductOrbitVisualLaneState | null> {

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type React from 'react';
 import type { SliderState } from '../state';
-import type { HarmonyProjection, HarmonyLiveLayer } from '../../audio/harmony/harmonyProjection';
+import type { HarmonyProjection } from '../../audio/harmony/harmonyProjection';
 import { analyzePlayingAndPreview, type TonalContextDisplay } from '../../audio/harmony/tonalContextAnalysis';
 import type { Chord } from '../../audio/harmony/chord';
 import type { HarmonyEvidenceEvent } from '../../audio/harmony/harmonyEvidence';
@@ -16,10 +16,8 @@ import {
   type HarmonyAuthoredSnapshot,
   type HarmonyAuthoredCommand,
   type HarmonyWorkspaceHistoryState,
-  type HarmonyWorkspaceView,
 } from './harmonyWorkspaceState';
 
-const VIEW_STORAGE_KEY = 'kessho.harmony.workspace.view';
 const HARMONY_KEYS = [
   'rootNote', 'scaleMode', 'manualScale', 'tension', 'cofDriftEnabled', 'cofDriftRate', 'cofDriftDirection', 'cofDriftRange', 'cofCurrentStep',
   'harmonyProgression', 'harmonyProgressionA', 'harmonyProgressionB', 'harmonyPalette',
@@ -43,10 +41,9 @@ function eventFromChord(chord: Chord, timestampMs: number, engineRootPitchClass:
 }
 
 function eventFromLiveLayer(
-  layer: HarmonyLiveLayer | null | undefined,
+  frame: HarmonyProjection['activeFrame'] | null,
   timestampMs: number,
 ): HarmonyEvidenceEvent | null {
-  const frame = layer?.frame;
   if (!frame) return null;
   const notes = notesFromUnknown(frame.currentNotePool);
   if (notes.length === 0) return null;
@@ -75,7 +72,7 @@ export function deriveHarmonyWorkspaceTonalContext(projection: HarmonyProjection
   }
   const baselineNotes = projection.underlyingFrame.currentNotePool.slice(0, 8);
   playingEvidence.push({ kind: 'baseline', scope: 'playing', notes: baselineNotes, rootPitchClass: projection.engine.effectiveRootNote, strength: 1, audible: true, timestampMs: nowMs });
-  const previewEvent = eventFromLiveLayer(projection.liveLayer, nowMs);
+  const previewEvent = eventFromLiveLayer(projection.liveLayer ? projection.activeFrame : null, nowMs);
   return analyzePlayingAndPreview({
     engine: { rootPitchClass: projection.engine.effectiveRootNote, scaleId: projection.engine.scaleId, scaleName: projection.engine.scaleName },
     playingEvidence,
@@ -93,19 +90,7 @@ function mergeSnapshot(value: SliderState, next: HarmonyAuthoredSnapshot): Slide
   return { ...(value as unknown as Record<string, unknown>), ...next } as unknown as SliderState;
 }
 
-function readInitialView(): HarmonyWorkspaceView {
-  if (typeof window === 'undefined') return 'simple';
-  try {
-    const value = window.sessionStorage.getItem(VIEW_STORAGE_KEY);
-    return value === 'detail' || value === 'overview' || value === 'simple' ? value : 'simple';
-  } catch {
-    return 'simple';
-  }
-}
-
 export interface HarmonyWorkspaceController {
-  view: HarmonyWorkspaceView;
-  setView: (view: HarmonyWorkspaceView) => void;
   history: HarmonyWorkspaceHistoryState;
   canUndo: boolean;
   canRedo: boolean;
@@ -122,14 +107,8 @@ export function useHarmonyWorkspaceController(
   state: SliderState,
   onStateChange?: React.Dispatch<React.SetStateAction<SliderState>>,
 ): HarmonyWorkspaceController {
-  const [view, setViewState] = useState<HarmonyWorkspaceView>(readInitialView);
   const [history, setHistory] = useState(() => createHarmonyWorkspaceHistory(snapshot(state)));
 
-  useEffect(() => {
-    try { window.sessionStorage.setItem(VIEW_STORAGE_KEY, view); } catch { /* preference storage is optional */ }
-  }, [view]);
-
-  const setView = useCallback((next: HarmonyWorkspaceView) => setViewState(next), []);
   const dispatch = useCallback<React.Dispatch<React.SetStateAction<SliderState>>>((updater) => {
     if (!onStateChange) return;
     onStateChange((previous) => {
@@ -160,7 +139,7 @@ export function useHarmonyWorkspaceController(
   }, [onStateChange]);
 
   const commitCommand = useCallback((command: HarmonyAuthoredCommand) => {
-    if (!onStateChange || command.type === 'held-notes' || command.type === 'preview' || command.type === 'focus' || command.type === 'view/select') return;
+    if (!onStateChange || command.type === 'held-notes' || command.type === 'preview' || command.type === 'focus') return;
     setHistory((current) => {
       const next = reduceHarmonyWorkspaceHistory(current, command);
       if (next !== current) onStateChange((previous) => mergeSnapshot(previous, next.present));
@@ -179,7 +158,7 @@ export function useHarmonyWorkspaceController(
     });
   }, [onStateChange]);
 
-  return useMemo(() => ({ view, setView, history, canUndo: harmonyHistoryCanUndo(history), canRedo: harmonyHistoryCanRedo(history), onStateChange: dispatch, onTransientStateChange: onStateChange, undo, redo, commitCommand, commitAuthoredStateChange }), [commitAuthoredStateChange, commitCommand, dispatch, history, onStateChange, redo, setView, undo, view]);
+  return useMemo(() => ({ history, canUndo: harmonyHistoryCanUndo(history), canRedo: harmonyHistoryCanRedo(history), onStateChange: dispatch, onTransientStateChange: onStateChange, undo, redo, commitCommand, commitAuthoredStateChange }), [commitAuthoredStateChange, commitCommand, dispatch, history, onStateChange, redo, undo]);
 }
 
 export { snapshot as captureHarmonyAuthoredSnapshot };

@@ -46,3 +46,16 @@ test('whole-preset morphs leave Steps slots and stopped Random slots to the morp
   assert.equal(preserved.synthEuclid1Enabled, false, 'a Steps slot is morphed, not preserved');
   assert.equal(preserved.synthEuclid5Enabled, true, 'a stopped Random slot takes the morph');
 });
+
+test('a running Random route follows its part across a slot swap', () => {
+  const current = withRandomSlots({ ...DEFAULT_STATE, synthEuclid5Enabled: true, synthEuclid5Source: 'lead2' }, [5]);
+  const next = structuredClone(current);
+  next.synthSequencerFaces.slots.splice(4, 2, current.synthSequencerFaces.slots[5]!, current.synthSequencerFaces.slots[4]!);
+  next.synthEuclid5Enabled = next.synthEuclid6Enabled = false;
+  next.synthEuclid5Source = next.synthEuclid6Source = 'pad1';
+  const result = preserveRunningRandomSlots(next, current);
+  assert.equal(result.synthEuclid6Enabled, true);
+  assert.equal(result.synthEuclid6Source, 'lead2');
+  assert.equal(result.synthEuclid5Enabled, false);
+  assert.equal(result.synthEuclid5Source, 'pad1');
+});

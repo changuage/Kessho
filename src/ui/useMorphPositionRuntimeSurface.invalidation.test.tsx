@@ -165,7 +165,7 @@ test('endpoint replacement cancels stale morph work and allows the same position
       resetCofDrift: () => {
         cofResets += 1;
       },
-      resetRuntimeWalkPositionsForModes: () => undefined,
+      syncRuntimeWalkPositionsForModes: () => undefined,
       scheduleProductRuntimeParamUpdate: (nextState, options) => {
         appliedStates.push(nextState);
         submissions.push({ state: nextState, options });
@@ -305,6 +305,7 @@ test('endpoint replacement cancels stale morph work and allows the same position
     const beforeEndpointLerpCalls = lerpCalls;
     const beforeEndpointDualApplications = dualRuntimeApplications;
     const beforeEndpointCofResets = cofResets;
+    const beforeEndpointSubmissions = submissions.length;
     requireApi().handleMorphPositionChange(0, { flush: true });
     assert.equal(lerpCalls, beforeEndpointLerpCalls + 1);
     assert.equal(latestSubmission()?.state.masterVolume, 0.6);
@@ -313,7 +314,9 @@ test('endpoint replacement cancels stale morph work and allows the same position
       immediate: true,
     });
     assert.equal(dualRuntimeApplications, beforeEndpointDualApplications + 1, 'endpoint flush applies dual runtime state once');
-    assert.equal(cofResets, beforeEndpointCofResets + 1, 'endpoint flush resets CoF drift once');
+    assert.equal(latestSubmission()?.state.cofDriftEnabled, false, 'the exact endpoint carries disabled drift in its canonical state');
+    assert.equal(submissions.length, beforeEndpointSubmissions + 1, 'Product endpoint publishes exactly one resolved update');
+    assert.equal(cofResets, beforeEndpointCofResets, 'Product endpoint does not issue a second full host reset');
 
     presetA = null;
     capturedStateRef.current = { ...DEFAULT_STATE, masterVolume: 0.1 };

@@ -1,3 +1,4 @@
+import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
 import { useCallback, useEffect, useMemo, useState, type MutableRefObject } from 'react';
 import {
   createCoreProductAnchorWalkerPerformanceEvent,
@@ -23,7 +24,7 @@ export type ProductRuntimeSynthPageEvents = {
   recordedNoteCaptureAvailable: boolean;
   getRecordedNoteCaptureClockBeat: () => number | null;
   activeSynthSequenceVariationIndices: readonly (number | null)[];
-  commitSynthSequenceVariationBank: (laneIndex: number, bank: SynthSequenceVariationBank) => Promise<boolean>;
+  commitSynthSequenceVariationBank: (laneIndex: number, bank: SynthSequenceVariationBank | null) => Promise<boolean>;
   getProductArpAudibleTelemetry: () => { steps: readonly number[]; midis: readonly number[] };
 };
 
@@ -83,7 +84,7 @@ export function useProductRuntimeSynthPageEvents(
 
   const commitSynthSequenceVariationBank = useCallback((
     laneIndex: number,
-    bank: SynthSequenceVariationBank,
+    bank: SynthSequenceVariationBank | null,
   ): Promise<boolean> => {
     if (!productRuntimeActive) {
       return Promise.reject(new Error('Product runtime is unavailable for synth variation bank commit'));
@@ -94,12 +95,12 @@ export function useProductRuntimeSynthPageEvents(
   const [activeSynthSequenceVariationIndices, setActiveSynthSequenceVariationIndices] = useState<readonly (number | null)[]>(
     () => productRuntimeActive
       ? productEngine.getActiveSynthSequenceVariationIndices()
-      : [null, null, null, null],
+      : Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => null),
   );
 
   useEffect(() => {
     if (!productRuntimeActive) {
-      setActiveSynthSequenceVariationIndices([null, null, null, null]);
+      setActiveSynthSequenceVariationIndices(Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, () => null));
       return undefined;
     }
     return productEngine.subscribeSynthSequenceVariationRuntime((next) => {

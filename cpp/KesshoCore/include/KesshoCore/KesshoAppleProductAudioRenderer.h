@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)reset;
 - (BOOL)loadSnapshot:(const KesshoProductSnapshotV2*)snapshot;
 - (BOOL)enqueueEvent:(const KesshoProductEvent*)event;
+- (BOOL)enqueueEvents:(const KesshoProductEvent*)events count:(uint32_t)count;
 - (BOOL)copyCaptureClock:(KesshoProductCaptureClock*)clock;
 - (int32_t)setSequencerVariationBank:(uint32_t)sequencerId
                             laneIndex:(uint32_t)laneIndex

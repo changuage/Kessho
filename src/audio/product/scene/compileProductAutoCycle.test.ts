@@ -55,3 +55,13 @@ test('projects all runtime phase labels without owning timing', () => {
     ['Hold', 'Morph → A', 'Playing A', 'Morph A→B', 'Playing B', 'Morph B→A'],
   );
 });
+
+test('maps full hashes onto the exact 24-bit Auto-Cycle wire range', () => {
+  for (const revision of [0xffffff, 0x1000000, 0xff012345, 0xffffffff]) {
+    const event = createCoreProductAutoCycleEvent({
+      enabled: true, initialPosition: 0.5, playPhrases: 4, transitionPhrases: 2, revision,
+    });
+    assert.ok(event.value4 && event.value4 <= 0xffffff);
+    assert.equal(event.value4, Math.fround(event.value4));
+  }
+});

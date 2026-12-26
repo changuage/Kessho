@@ -1,9 +1,7 @@
 #include "../KesshoProductEngineInternal.h"
 
-float KesshoProductEngine::reverbPreCompressorGainDbForLevel(float level_db) const {
-  const float threshold = clampFloat(fx.reverb_pre_comp_threshold, -60.0f, 0.0f);
-  const float knee = clampFloat(fx.reverb_pre_comp_knee, 0.0f, 40.0f);
-  const float ratio = clampFloat(fx.reverb_pre_comp_ratio, 1.0f, 20.0f);
+namespace {
+float reverbPreCompressorGainDbForLevel(float level_db, float threshold, float knee, float ratio) {
   if (ratio <= 1.0f) return 0.0f;
   constexpr float strength = 0.04f;
   if (knee <= 0.0f) {
@@ -21,6 +19,8 @@ float KesshoProductEngine::reverbPreCompressorGainDbForLevel(float level_db) con
   const float x = level_db - lower;
   return ((1.0f / ratio) - 1.0f) * x * x / (2.0f * knee) * strength;
 }
+
+} // namespace
 
 float KesshoProductEngine::reverbPreconditionerSoftLimit(float value) const {
   constexpr float limit = 1.047f;
@@ -53,7 +53,8 @@ void KesshoProductEngine::processReverbPreconditioner(uint32_t start, uint32_t f
   const float release_coeff = std::exp(-1.0f / std::max(1.0f, release_ms * 0.001f * static_cast<float>(sample_rate)));
   const float ratio = clampFloat(fx.reverb_pre_comp_ratio, 1.0f, 20.0f);
   const float knee = clampFloat(fx.reverb_pre_comp_knee, 0.0f, 40.0f);
-  const float lower_gain = dbToGain(clampFloat(fx.reverb_pre_comp_threshold, -60.0f, 0.0f) - knee * 0.5f);
+  const float threshold = clampFloat(fx.reverb_pre_comp_threshold, -60.0f, 0.0f);
+  const float lower_gain = dbToGain(threshold - knee * 0.5f);
   const float ratio_depth = clampFloat((ratio - 1.0f) / 4.0f, 0.0f, 1.0f);
   const float native_auto_makeup = 1.0f + ratio_depth * 0.18f;
   const float input_makeup = clampFloat(fx.reverb_pre_comp_makeup, 0.5f, 4.0f);
@@ -65,7 +66,7 @@ void KesshoProductEngine::processReverbPreconditioner(uint32_t start, uint32_t f
     const float detector = std::max(std::max(std::abs(left), std::abs(right)), 1.0e-9f);
     const float target_gain = detector <= lower_gain
         ? 1.0f
-        : std::pow(10.0f, reverbPreCompressorGainDbForLevel(20.0f * std::log10(detector)) / 20.0f);
+        : std::pow(10.0f, reverbPreCompressorGainDbForLevel(20.0f * std::log10(detector), threshold, knee, ratio) / 20.0f);
     const float coeff = target_gain < reverb_pre_comp_gain ? attack_coeff : release_coeff;
     reverb_pre_comp_gain = target_gain + (reverb_pre_comp_gain - target_gain) * coeff;
     const float gain = reverb_pre_comp_gain * native_auto_makeup * input_makeup;

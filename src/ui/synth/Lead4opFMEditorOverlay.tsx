@@ -861,18 +861,10 @@ export function Lead4opFMEditorOverlay({
             >
               {sequencePlaying ? 'Stop seq' : 'Play seq'}
             </button>
-            <label className="lead-editor-seq-bpm">
-              <span>BPM</span>
-              <input
-                type="range"
-                min={60}
-                max={180}
-                step={1}
-                value={sequenceBpm}
-                onChange={(event) => setSequenceBpm(Number(event.currentTarget.value))}
-              />
-              <strong>{sequenceBpm}</strong>
-            </label>
+            <div className="lead-editor-seq-bpm">
+              <NumberControl label="BPM" value={sequenceBpm} min={60} max={180} step={1}
+                compact onChange={setSequenceBpm} />
+            </div>
           </div>
           <div className="lead-editor-seq-patterns">
             {SEQUENCE_PATTERNS.map((pattern) => (

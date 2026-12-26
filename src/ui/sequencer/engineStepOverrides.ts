@@ -1,16 +1,16 @@
-import type { StepOverrides, SubLaneKind, SubLaneState } from './useEuclideanSequencer';
+import type { StepOverrides, SubLaneKind, SubLaneState, ValueSubLaneKind } from './useEuclideanSequencer';
 import { clampEuclideanSubLaneSteps } from './sequencerLimits';
 import { triggerClipToLegacyEuclideanParams } from './triggerClipLegacyBridge';
 import { clampNudge } from './nudgeTiming';
 
-const SUB_LANE_VALUE_FIELDS: SubLaneKind[] = ['pitch', 'expression', 'morph', 'distance', 'nudge', 'slice', 'reverse'];
+const SUB_LANE_VALUE_FIELDS: ValueSubLaneKind[] = ['pitch', 'expression', 'morph', 'distance', 'nudge', 'slice', 'reverse'];
 const SUB_LANE_RANGE_FIELDS = {
   expression: 'expressionRanges',
   morph: 'morphRanges',
   distance: 'distanceRanges',
 } as const;
 
-const SUB_LANE_DEFAULT_VALUES: Record<SubLaneKind, number> = {
+const SUB_LANE_DEFAULT_VALUES: Record<ValueSubLaneKind, number> = {
   pitch: 0,
   expression: 1,
   morph: 0,
@@ -26,7 +26,7 @@ function visibleSubLaneSteps(state: SubLaneState | undefined, fallback: number):
 }
 
 function engineLaneValues(
-  lane: SubLaneKind,
+  lane: ValueSubLaneKind,
   values: number[] | null | undefined,
   state: SubLaneState | undefined,
 ): number[] | null {
@@ -41,10 +41,10 @@ function engineLaneValues(
 
 function engineRatchetValues(
   values: number[] | null | undefined,
-  expressionState: SubLaneState | undefined,
+  ratchetState: SubLaneState | undefined,
 ): number[] | null {
-  if (!expressionState?.enabled || !Array.isArray(values)) return null;
-  const steps = visibleSubLaneSteps(expressionState, values.length || 1);
+  if (!ratchetState?.enabled || !Array.isArray(values)) return null;
+  const steps = visibleSubLaneSteps(ratchetState, values.length || 1);
   const next = values.slice(0, steps);
   if (next.length < steps) {
     next.push(...Array.from({ length: steps - next.length }, () => 1));
@@ -71,7 +71,14 @@ export function stepOverridesForEngineSubLaneState(
     next.triggerClips = undefined;
   }
   next.ratchet = overrides.ratchet.map((values, laneIndex) =>
-    engineRatchetValues(values, subLaneStates[laneIndex]?.expression)
+    engineRatchetValues(values, subLaneStates[laneIndex]?.ratchet)
+  );
+  // A Probability or trig-condition lane that is off keeps its values but has no effect.
+  next.probability = overrides.probability.map((values, laneIndex) =>
+    subLaneStates[laneIndex]?.probability?.enabled === true ? values : null
+  );
+  next.trigCondition = overrides.trigCondition.map((values, laneIndex) =>
+    subLaneStates[laneIndex]?.trigCondition?.enabled === true ? values : null
   );
   for (const lane of SUB_LANE_VALUE_FIELDS) {
     const source = overrides[lane];

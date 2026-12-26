@@ -6,28 +6,35 @@ import {
   createCoreProductHarmonyLiveChordGestureEvents,
 } from './coreProductEvents';
 
-test('HarmonyLiveChordGesture emits one bounded header and at most eight note records', () => {
-  const events = createCoreProductHarmonyLiveChordGestureEvents({
-    kind: 'draft-live',
-    scope: 'suggestion',
-    target: 'seq3',
-    latched: false,
-    frame: { currentNotePool: [60, 64, 67, 71, 74, 77, 81, 84, 90] } as never,
-  }, 9);
+import { createFixedChord, createFollowChord } from './harmony/chord';
+
+const flags = CORE_PRODUCT_HARMONY_LIVE_GESTURE_FLAGS;
+const layer = { kind: 'harmony-live' as const, rootOffset: -2, latched: true, destination: null };
+
+test('bounded Fixed gesture tags every record with the same revision and part mask', () => {
+  const destination = createFixedChord(Array.from({ length: 10 }, (_, i) => ({ midi: 60 + i })));
+  const events = createCoreProductHarmonyLiveChordGestureEvents({ ...layer, destination }, 9, 33);
   assert.equal(events.length, 9);
-  assert.equal(events[0]?.eventKind, KESSHO_PRODUCT_EVENT_IDS.HarmonyLiveChordGesture);
-  assert.equal(events[0]?.flags, CORE_PRODUCT_HARMONY_LIVE_GESTURE_FLAGS.header);
-  assert.equal(events[0]?.targetId, 5);
-  assert.equal(events[0]?.index, 2);
-  assert.equal(events[0]?.value3, 8);
-  assert.equal(events[8]?.flags, CORE_PRODUCT_HARMONY_LIVE_GESTURE_FLAGS.note);
-  assert.equal(events[8]?.value, 84);
+  assert.ok(events.every(e => e.paramId === 9 && e.targetId === 33 && e.eventKind === KESSHO_PRODUCT_EVENT_IDS.HarmonyLiveChordGesture));
+  assert.equal(events[0]!.flags, flags.header | flags.latch | flags.fixed);
+  assert.equal(events[0]!.value3, 8);
+  assert.equal(events[8]!.value, 67);
+  assert.throws(() => createCoreProductHarmonyLiveChordGestureEvents(layer, 9, 64));
 });
 
-test('HarmonyLiveChordGesture clear is a single bounded event', () => {
-  const [event] = createCoreProductHarmonyLiveChordGestureEvents(null, 10);
-  assert.equal(event?.eventKind, KESSHO_PRODUCT_EVENT_IDS.HarmonyLiveChordGesture);
-  assert.equal(event?.flags, CORE_PRODUCT_HARMONY_LIVE_GESTURE_FLAGS.header | CORE_PRODUCT_HARMONY_LIVE_GESTURE_FLAGS.clear);
-  assert.equal(event?.value, 2);
-  assert.equal(event?.value3, 0);
+test('Follow sends a compact intent, independent of the current sounding frame', () => {
+  const destination = createFollowChord(4, 'minor');
+  destination.extensions = ['7'];
+  const events = createCoreProductHarmonyLiveChordGestureEvents({ ...layer, destination }, 12);
+  assert.equal(events.length, 2);
+  assert.equal(events[0]!.value, -2);
+  assert.equal(events[1]!.flags, flags.intent);
+  assert.equal(events[1]!.value, 4);
+  assert.equal(events[1]!.value3, 2);
+  assert.equal(createCoreProductHarmonyLiveChordGestureEvents(layer, 13).length, 1);
+});
+
+test('Return quantizes and Keep clears immediately', () => {
+  assert.equal(createCoreProductHarmonyLiveChordGestureEvents(null, 2)[0]!.flags, flags.header | flags.clear);
+  assert.equal(createCoreProductHarmonyLiveChordGestureEvents(null, 3, 63, true)[0]!.flags, flags.header | flags.clear | flags.immediate);
 });

@@ -45,8 +45,52 @@ function pitchSubLaneSparkIndex() {
   return subLaneSparkIndex('pitch');
 }
 
+const STACK_LANE_LABELS = Object.freeze({
+  pitch: 'Pitch',
+  expression: 'Expression',
+  morph: 'Morph',
+  distance: 'Distance',
+  nudge: 'Nudge',
+  probability: 'Probability',
+  ratchet: 'Ratchet',
+  trigCondition: 'Trig conditions',
+});
+const EDITOR_DRAG_NUM = '.seq-lane-panel .lane-settings-row .seq-drag-num';
+const EDITOR_DIRECTION_BUTTON = '.seq-lane-panel .lane-settings-row .chord-segment[aria-label$="direction"] button[aria-pressed="true"]';
+
+function stackLaneStrip(page, lane) {
+  return page.getByRole('button', { name: new RegExp(`^${STACK_LANE_LABELS[lane]} lane,`) });
+}
+
 function sparkStrip(page, sparkIndex) {
-  return page.locator('.seq-spark-strip:visible').nth(sparkIndex);
+  return stackLaneStrip(page, visibleSubLaneOrder()[sparkIndex]);
+}
+
+async function openStackAddMenu(page) {
+  const list = page.locator('#seq-lane-add-list');
+  if ((await list.count()) === 0) await page.getByRole('button', { name: 'Add lane', exact: true }).click({ timeout: 5000 });
+  return list;
+}
+
+/** turn a lane on through the Add lane menu when it has no summary row yet. Returns its row. */
+async function enableStackLane(page, lane) {
+  const strip = stackLaneStrip(page, lane);
+  if ((await strip.count()) === 0) {
+    const list = await openStackAddMenu(page);
+    await list.getByRole('button', { name: STACK_LANE_LABELS[lane], exact: true }).click({ timeout: 5000 });
+    await page.waitForTimeout(250);
+  }
+  await strip.waitFor({ timeout: 10000 });
+  return strip;
+}
+
+/** make the lane's detail panel the open one. */
+async function openStackLane(page, lane) {
+  const strip = await enableStackLane(page, lane);
+  if ((await page.locator(`.seq-lane-panel[data-lane="${lane}"]`).count()) === 0) {
+    await strip.click({ timeout: 5000 });
+    await page.waitForTimeout(250);
+  }
 }
 
 function visibleSubLaneOrder() {
@@ -476,14 +520,16 @@ async function triggerStepActive(page, stepIndex) {
 }
 
 async function triggerProbabilityPercent(page, stepIndex) {
-  const text = String(await page.locator('.seq-trigger-always .prob-label').nth(stepIndex).textContent());
+  await openStackLane(page, 'probability');
+  const text = String(await page.locator('.seq-trigger-always .prob-label, .seq-lane-panel[data-lane="probability"] .prob-label').nth(stepIndex).textContent());
   const value = Number.parseInt(text.trim().replace('%', ''), 10);
   assert(Number.isFinite(value), `Could not read trigger probability for step ${stepIndex} from ${text}`);
   return value;
 }
 
 async function triggerConditionText(page, stepIndex) {
-  const text = String(await page.locator('.seq-trigger-always .seq-trig-cond').nth(stepIndex).textContent()).trim();
+  await openStackLane(page, 'trigCondition');
+  const text = String(await page.locator('.seq-trigger-always .seq-trig-cond, .seq-lane-panel[data-lane="trigCondition"] .seq-trig-cond').nth(stepIndex).textContent()).trim();
   assert(/^\d+:\d+$/.test(text), `Could not read trigger condition for step ${stepIndex} from ${text}`);
   return text;
 }
@@ -503,7 +549,8 @@ async function setTriggerProbabilityPercent(page, stepIndex, desired, engineMode
 }
 
 async function setTriggerConditionToText(page, stepIndex, desired, engineMode, tab) {
-  const conditionButton = page.locator('.seq-trigger-always .seq-trig-cond').nth(stepIndex);
+  await openStackLane(page, 'trigCondition');
+  const conditionButton = page.locator('.seq-trigger-always .seq-trig-cond, .seq-lane-panel[data-lane="trigCondition"] .seq-trig-cond').nth(stepIndex);
   await conditionButton.waitFor({ timeout: 5000 });
   for (let attempt = 0; attempt < 12; attempt += 1) {
     const current = await triggerConditionText(page, stepIndex);
@@ -536,7 +583,8 @@ async function proofTriggerStepControls(page, engineMode, tab, stepIndex) {
     `${engineMode}/${tab}: trigger probability did not restore for step ${stepIndex} (${beforeProbability} -> ${changedProbability} -> ${restoredProbability})`,
   );
 
-  const conditionButton = page.locator('.seq-trigger-always .seq-trig-cond').nth(stepIndex);
+  await openStackLane(page, 'trigCondition');
+  const conditionButton = page.locator('.seq-trigger-always .seq-trig-cond, .seq-lane-panel[data-lane="trigCondition"] .seq-trig-cond').nth(stepIndex);
   const beforeCondition = await triggerConditionText(page, stepIndex);
   await conditionButton.click({ timeout: 5000 });
   await page.waitForTimeout(250);
@@ -590,13 +638,22 @@ async function readTriggerControlNumber(page, controlIndex) {
   return value;
 }
 
+/**
+ * The box to drag on, after scrolling the control into view. Synth's Part lane stack makes the page taller than
+ * the viewport, and a coordinate drag outside it never reaches the control.
+ */
+async function onScreenBox(locator) {
+  await locator.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
+  return locator.boundingBox();
+}
+
 async function setTriggerControlViaDrag(page, controlIndex, desiredValue, engineMode, tab, label) {
   const control = page.locator('.seq-trigger-always .seq-drag-num').nth(controlIndex);
   await control.waitFor({ timeout: 5000 });
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const current = await readTriggerControlNumber(page, controlIndex);
     if (current === desiredValue) return;
-    const box = await control.boundingBox();
+    const box = await onScreenBox(control);
     assert(box, `${engineMode}/${tab}: could not locate ${label} control for drag`);
     const startX = box.x + box.width / 2;
     const startY = box.y + box.height / 2;
@@ -653,8 +710,8 @@ async function ensureSequencerDetailMode(page, engineMode, tab) {
   if ((await clockSelect.count()) > 0 && await clockSelect.isVisible().catch(() => false)) return;
 
   const detailLocators = [
-    page.locator('.seq-view-btn').filter({ hasText: /^Detail$/ }),
-    page.locator('button').filter({ hasText: /^Detail$/ }),
+    page.locator('.seq-view-btn').filter({ hasText: /^Part$/ }),
+    page.locator('button').filter({ hasText: /^Part$/ }),
   ];
   for (let attempt = 0; attempt < 8; attempt += 1) {
     for (const locator of detailLocators) {
@@ -681,7 +738,7 @@ async function ensureSequencerDetailMode(page, engineMode, tab) {
       if ((await clockSelect.count()) > 0 && await clockSelect.isVisible().catch(() => false)) return;
     }
   }
-  throw new Error(`${engineMode}/${tab}: could not open sequencer Detail view for timing controls`);
+  throw new Error(`${engineMode}/${tab}: could not open sequencer Part view for timing controls`);
 }
 
 async function ensureTriggerKeyboardLane(page, engineMode, tab) {
@@ -721,24 +778,11 @@ async function setSelectedTriggerStep(page, desiredStep, engineMode, tab) {
 }
 
 async function ensureSparklineEnabled(page, sparkIndex) {
-  const strip = sparkStrip(page, sparkIndex);
-  await strip.waitFor({ timeout: 10000 });
-  const className = String(await strip.getAttribute('class'));
-  if (className.includes('disabled')) {
-    await strip.locator('.seq-spark-badge').click({ timeout: 5000 });
-    await page.waitForTimeout(250);
-  }
-  const updatedClassName = String(await strip.getAttribute('class'));
-  if (!updatedClassName.includes('expanded')) {
-    await strip.click({ timeout: 5000 });
-    await page.waitForTimeout(250);
-  }
+  await openStackLane(page, visibleSubLaneOrder()[sparkIndex]);
 }
 
 async function readSubLaneEnabled(page, sparkIndex) {
-  const strip = sparkStrip(page, sparkIndex);
-  await strip.waitFor({ timeout: 10000 });
-  return !String(await strip.getAttribute('class')).includes('disabled');
+  return (await sparkStrip(page, sparkIndex).count()) > 0;
 }
 
 function parseEditorDragNumberText(text, label) {
@@ -755,16 +799,17 @@ function parseEditorDragNumberText(text, label) {
 }
 
 async function setSubLaneEnabled(page, sparkIndex, desired, engineMode, tab, label) {
-  const strip = sparkStrip(page, sparkIndex);
-  await strip.waitFor({ timeout: 10000 });
-  const before = await readSubLaneEnabled(page, sparkIndex);
-  if (before !== desired) {
-    await strip.locator('.seq-spark-badge').click({ timeout: 5000 });
+  const lane = visibleSubLaneOrder()[sparkIndex];
+  if (desired) {
+    await enableStackLane(page, lane);
+  } else if ((await sparkStrip(page, sparkIndex).count()) > 0) {
+    await openStackLane(page, lane);
+    await page.getByRole('button', { name: 'Turn lane off', exact: true }).click({ timeout: 5000 });
     await page.waitForTimeout(400);
   }
-  const after = await readSubLaneEnabled(page, sparkIndex);
-  assert(after === desired, `${engineMode}/${tab}: ${label} sub-lane did not become ${desired ? 'enabled' : 'disabled'}`);
-  return after;
+  const enabled = await readSubLaneEnabled(page, sparkIndex);
+  assert(enabled === desired, `${engineMode}/${tab}: ${label} sub-lane did not become ${desired ? 'enabled' : 'disabled'}`);
+  return enabled;
 }
 
 async function ensureExpressionSparklineEnabled(page) {
@@ -782,7 +827,7 @@ async function ensureAuditedSubLaneSparklinesEnabled(page) {
 }
 
 async function editorSteps(page) {
-  const button = page.locator('.seq-lane-editor-wrap:visible .seq-drag-num').first();
+  const button = page.locator(EDITOR_DRAG_NUM).first();
   await button.waitFor({ timeout: 5000 });
   const text = String(await button.textContent());
   const value = Number.parseInt(text.trim(), 10);
@@ -808,7 +853,7 @@ async function waitForEditorStepCount(page, expectedSteps, engineMode, tab, labe
 async function readEditorDragNumber(page, controlIndex, label) {
   const control = label === 'pitch root'
     ? page.locator('.seq-lane-editor-wrap:visible .seq-drag-num-label').filter({ hasText: /^Root$/ }).locator('..').locator('.seq-drag-num').first()
-    : page.locator('.seq-lane-editor-wrap:visible .seq-drag-num').nth(controlIndex);
+    : page.locator(EDITOR_DRAG_NUM).nth(controlIndex);
   const text = String(await control.textContent());
   const rawValue = await control.getAttribute('data-drag-value');
   if (rawValue !== null) {
@@ -823,12 +868,12 @@ async function readEditorDragNumber(page, controlIndex, label) {
 async function setEditorControlViaDrag(page, controlIndex, desiredValue, engineMode, tab, label) {
   const control = label === 'pitch root'
     ? page.locator('.seq-lane-editor-wrap:visible .seq-drag-num-label').filter({ hasText: /^Root$/ }).locator('..').locator('.seq-drag-num').first()
-    : page.locator('.seq-lane-editor-wrap:visible .seq-drag-num').nth(controlIndex);
+    : page.locator(EDITOR_DRAG_NUM).nth(controlIndex);
   await control.waitFor({ timeout: 5000 });
   for (let attempt = 0; attempt < 30; attempt += 1) {
     const current = await readEditorDragNumber(page, controlIndex, label);
     if (current === desiredValue) return;
-    const box = await control.boundingBox();
+    const box = await onScreenBox(control);
     assert(box, `${engineMode}/${tab}: could not locate ${label} control for drag`);
     const startX = box.x + box.width / 2;
     const startY = box.y + box.height / 2;
@@ -865,15 +910,8 @@ async function setEditorSteps(page, desiredSteps) {
 }
 
 async function setEditorDirection(page, targetSymbol) {
-  const button = page.locator('.seq-lane-editor-wrap:visible .seq-spark-ctrl-btn').first();
-  await button.waitFor({ timeout: 5000 });
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const current = String(await button.textContent()).trim();
-    if (current === targetSymbol) return;
-    await button.click({ timeout: 5000 });
-    await page.waitForTimeout(200);
-  }
-  assert(String(await button.textContent()).trim() === targetSymbol, `Editor direction did not reach ${targetSymbol}`);
+  await page.locator('.seq-lane-panel .lane-settings-row .chord-segment[aria-label$="direction"] button').filter({ hasText: targetSymbol }).click({ timeout: 5000 });
+  await page.waitForTimeout(200);
 }
 
 async function setRangeSubLaneValueMode(page, mode) {
@@ -903,25 +941,6 @@ async function visiblePitchModeSelects(page) {
   return editor.locator('.seq-lane-pitch select.seq-pitch-mode:visible');
 }
 
-async function waitForVisiblePitchModeSelects(page, minimumCount, context) {
-  const selects = await visiblePitchModeSelects(page);
-  let count = await selects.count();
-  for (let attempt = 0; attempt < 20 && count < minimumCount; attempt += 1) {
-    await page.waitForTimeout(100);
-    count = await selects.count();
-  }
-  assert(count >= minimumCount, `${context}: expected at least ${minimumCount} visible pitch mode selectors, got ${count}`);
-  return selects;
-}
-
-async function setPitchBindingMode(page, mode) {
-  const selects = await waitForVisiblePitchModeSelects(page, 2, 'Pitch binding mode');
-  const select = selects.nth(1);
-  await select.selectOption(mode, { timeout: 5000 });
-  await page.waitForTimeout(450);
-  assert(await select.inputValue({ timeout: 5000 }) === mode, `Pitch binding mode did not reach ${mode}`);
-}
-
 async function setPitchScale(page, scale) {
   const select = page.locator('.seq-lane-editor-wrap:visible select.seq-pitch-scale').first();
   await select.waitFor({ timeout: 5000 });
@@ -940,7 +959,7 @@ async function dragRangeSliderHandle(page, sliderSelector, index, targetPercent,
   await handle.waitFor({ timeout: 5000 });
   const currentPercent = Number(await handle.getAttribute('aria-valuenow'));
   const rail = page.locator(`${sliderSelector} .sl-slider-rail`).first();
-  const box = await rail.boundingBox();
+  const box = await onScreenBox(rail);
   assert(box, `${label}: range slider rail was not measurable`);
   const y = box.y + box.height / 2;
   const railX = (percent) => box.x + Math.min(box.width - 1, Math.max(1, (percent / 100) * box.width));
@@ -991,7 +1010,7 @@ async function readRangeSubLaneEditorState(page, lane) {
   await ensureSparklineEnabled(page, sparkIndex);
   const modeSelect = page.locator('.seq-lane-editor-wrap:visible select.seq-pitch-mode').first();
   const steps = await editorSteps(page);
-  const direction = String(await page.locator('.seq-lane-editor-wrap:visible .seq-spark-ctrl-btn').first().textContent()).trim();
+  const direction = String(await page.locator(EDITOR_DIRECTION_BUTTON).first().textContent()).trim();
   const mode = await modeSelect.inputValue();
   const bodyText = String(await page.locator('.seq-lane-editor-wrap:visible').textContent());
   const badgeSteps = String(await sparkStrip(page, sparkIndex).locator('.seq-spark-badge-steps').first().textContent()).trim();
@@ -1002,13 +1021,12 @@ async function readPitchSubLaneEditorState(page) {
   await ensurePitchSparklineEnabled(page);
   const modeSelects = await visiblePitchModeSelects(page);
   const mode = await modeSelects.first().inputValue();
-  const bindingMode = (await modeSelects.count()) >= 2 ? await modeSelects.nth(1).inputValue() : undefined;
   const scaleSelect = page.locator('.seq-lane-editor-wrap:visible .seq-lane-pitch select.seq-pitch-scale').first();
   const scale = (await scaleSelect.count()) > 0 ? await scaleSelect.inputValue() : undefined;
   const steps = await editorSteps(page);
-  const rootControlCount = await page.locator('.seq-lane-editor-wrap:visible .seq-drag-num').count();
-  const root = rootControlCount >= 2 ? await readEditorDragNumber(page, 1, 'pitch root') : undefined;
-  const direction = String(await page.locator('.seq-lane-editor-wrap:visible .seq-spark-ctrl-btn').first().textContent()).trim();
+  const rootControlCount = await page.locator('.seq-lane-editor-wrap:visible .seq-drag-num-label').filter({ hasText: /^Root$/ }).count();
+  const root = rootControlCount > 0 ? await readEditorDragNumber(page, 1, 'pitch root') : undefined;
+  const direction = String(await page.locator(EDITOR_DIRECTION_BUTTON).first().textContent()).trim();
   const bodyText = String(await page.locator('.seq-lane-editor-wrap:visible').textContent());
   const pitchSparkIndex = pitchSubLaneSparkIndex();
   const badgeSteps = String(await sparkStrip(page, pitchSparkIndex).locator('.seq-spark-badge-steps').first().textContent()).trim();
@@ -1024,7 +1042,6 @@ async function readPitchSubLaneEditorState(page) {
     steps,
     direction,
     mode,
-    bindingMode,
     root,
     scale,
     noteMinLabel: noteRangeLabels[0],
@@ -1060,9 +1077,6 @@ function assertPitchSubLaneState(actual, expected, context) {
   assert(actual.badgeSteps === String(expected.steps), `${context}: pitch badge did not show ${expected.steps}, got ${actual.badgeSteps}`);
   assert(actual.direction === expected.direction, `${context}: expected pitch direction ${expected.direction}, got ${actual.direction}`);
   assert(actual.mode === expected.mode, `${context}: expected pitch mode ${expected.mode}, got ${actual.mode}`);
-  if (expected.bindingMode) {
-    assert(actual.bindingMode === expected.bindingMode, `${context}: expected pitch binding ${expected.bindingMode}, got ${actual.bindingMode}`);
-  }
   if (expected.root !== undefined) {
     assert(actual.root === expected.root, `${context}: expected pitch root ${expected.root}, got ${actual.root}`);
   }
@@ -1096,7 +1110,6 @@ async function setRangeSubLaneState(page, lane, options) {
 
 async function setPitchSubLaneState(page, engineMode, tab, options) {
   await ensurePitchSparklineEnabled(page);
-  if (tab === 'synth') await setPitchBindingMode(page, 'polyrhythmic');
   await setPitchSubLaneMode(page, options.mode);
   await setEditorSteps(page, options.steps);
   await setEditorDirection(page, options.direction);
@@ -1105,7 +1118,6 @@ async function setPitchSubLaneState(page, engineMode, tab, options) {
   if (options.mode === 'noteRange' && options.noteMin !== undefined && options.noteMax !== undefined) {
     await setPitchNoteRange(page, options.noteMin, options.noteMax, engineMode, tab);
   }
-  if (tab === 'synth' && options.bindingMode) await setPitchBindingMode(page, options.bindingMode);
   await page.waitForTimeout(350);
 }
 
@@ -1113,13 +1125,16 @@ async function setExpressionSequenceState(page, options) {
   await setRangeSubLaneState(page, 'expression', options);
 }
 
+// Drums edits ratchet in the Expression lane; Synth has a Ratchet lane of its own.
 async function ratchetLineCount(page, stepIndex) {
+  await openStackLane(page, 'ratchet');
   const ratchet = page.locator('.seq-lane-editor-wrap:visible .seq-step-ratchet').nth(stepIndex);
   await ratchet.waitFor({ timeout: 5000 });
   return ratchet.locator('.ratch-line').count();
 }
 
 async function setExpressionRatchetLineCount(page, stepIndex, desired, engineMode, tab) {
+  await openStackLane(page, 'ratchet');
   const ratchet = page.locator('.seq-lane-editor-wrap:visible .seq-step-ratchet').nth(stepIndex);
   await ratchet.waitFor({ timeout: 5000 });
   for (let attempt = 0; attempt < 10; attempt += 1) {
@@ -1227,6 +1242,7 @@ async function proofExpressionRatchetControl(page, engineMode, tab) {
   await ensureSparklineEnabled(page, rangeSubLaneSparkIndex('expression'));
   await setRangeSubLaneValueMode(page, 'sequence');
   await setEditorSteps(page, 4);
+  await openStackLane(page, 'ratchet');
   const stepIndex = 0;
   const ratchet = page.locator('.seq-lane-editor-wrap:visible .seq-step-ratchet').nth(stepIndex);
   const before = await ratchetLineCount(page, stepIndex);
@@ -1251,7 +1267,6 @@ async function prepareSubLaneCursorAnimationProof(page, engineMode, tab) {
     root: 60,
     scale: 'Major',
     scaleQuantize: false,
-    ...(tab === 'synth' ? { bindingMode: 'polyrhythmic' } : {}),
   });
   for (const lane of RANGE_SUB_LANES) {
     await setRangeSubLaneState(page, lane, {
@@ -1364,7 +1379,19 @@ async function ensureEvolveAdvancedOpen(page, engineMode, tab) {
   );
 }
 
-async function setRangeInputValue(input, value) {
+// Swing uses the shared slider. Some drum evolution controls still use native inputs.
+async function readRangeValue(input, unitScale = 1) {
+  if (await input.getAttribute('role') !== 'slider') return Number(await input.inputValue());
+  return Number.parseFloat(await input.getAttribute('aria-valuetext')) / unitScale;
+}
+
+async function setRangeInputValue(input, value, step = 1) {
+  if (await input.getAttribute('role') === 'slider') {
+    await input.press('Home');
+    const ticks = Math.round(value / step);
+    for (let tick = 0; tick < ticks; tick++) await input.press('ArrowRight');
+    return;
+  }
   await input.evaluate((node, nextValue) => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
     setter?.call(node, String(nextValue));
@@ -1386,7 +1413,7 @@ async function setEvolveEveryBars(page, panel, desiredValue, engineMode, tab) {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const current = await readEvolveEveryBars(panel);
     if (current === desiredValue) return;
-    const box = await control.boundingBox();
+    const box = await onScreenBox(control);
     assert(box, `${engineMode}/${tab}: could not locate evolve every-bars control for drag`);
     const startX = box.x + box.width / 2;
     const startY = box.y + box.height / 2;
@@ -1444,12 +1471,12 @@ async function readEvolveEditorState(page, engineMode, tab) {
   await ensureEvolveAdvancedOpen(page, engineMode, tab);
   const panel = page.locator('.seq-evolve-panel.open:visible').first();
   const everyBars = Number.parseInt(String(await panel.locator('.seq-evolve-row .seq-drag-num').first().textContent()).trim(), 10);
-  const evolutionPercent = Number(await panel.locator('.seq-evolve-zone-wrap input[type="range"]').first().inputValue());
+  const evolutionPercent = await readRangeValue(panel.locator('.seq-evolve-zone-wrap :is(input[type="range"], [role="slider"])').first());
   const writeRow = panel.locator('.seq-evolve-advanced-row').nth(0);
   const writeMode = await activeModeButtonText(writeRow);
-  const writeOffsetInput = writeRow.locator('input[type="range"]').first();
+  const writeOffsetInput = writeRow.locator(':is(input[type="range"], [role="slider"])').first();
   const writeOffset = writeMode === 'Manual' && (await writeOffsetInput.count()) > 0
-    ? Number(await writeOffsetInput.inputValue())
+    ? await readRangeValue(writeOffsetInput)
     : 'auto';
   const mutationMode = await activeModeButtonText(panel.locator('.seq-evolve-advanced-row').nth(1));
   const methods = await readNamedCheckboxStates(page, '.seq-evolve-checks');
@@ -1471,7 +1498,7 @@ async function setEvolveEditorState(page, engineMode, tab, expected) {
   if (expected.everyBars !== undefined) {
     await setEvolveEveryBars(page, panel, expected.everyBars, engineMode, tab);
   }
-  await setRangeInputValue(panel.locator('.seq-evolve-zone-wrap input[type="range"]').first(), expected.evolutionPercent);
+  await setRangeInputValue(panel.locator('.seq-evolve-zone-wrap :is(input[type="range"], [role="slider"])').first(), expected.evolutionPercent, 5);
   await page.waitForTimeout(250);
 
   const writeRow = panel.locator('.seq-evolve-advanced-row').nth(0);
@@ -1480,7 +1507,7 @@ async function setEvolveEditorState(page, engineMode, tab, expected) {
   } else {
     await writeRow.locator('.seq-evolve-mode-btn').filter({ hasText: /^Manual$/ }).first().click({ timeout: 5000 });
     await page.waitForTimeout(200);
-    await setRangeInputValue(writeRow.locator('input[type="range"]').first(), expected.writeOffset);
+    await setRangeInputValue(writeRow.locator(':is(input[type="range"], [role="slider"])').first(), expected.writeOffset);
   }
   await page.waitForTimeout(250);
 
@@ -1533,8 +1560,8 @@ function assertEvolveEditorState(actual, expected, context) {
 
 async function readLaneTimingEditorState(page) {
   const clockDiv = await page.locator('.seq-clock-select:visible').first().inputValue();
-  const swing = Number(await page.locator('.seq-swing-range:visible').first().inputValue());
-  const swingLabel = String(await page.locator('.seq-swing-val:visible').first().textContent()).trim();
+  const swing = await readRangeValue(page.locator('.seq-swing-slider [role="slider"]:visible').first(), 100);
+  const swingLabel = String(await page.locator('.seq-swing-slider .sl-slider-value:visible').first().textContent()).trim();
   return { clockDiv, swing, swingLabel };
 }
 
@@ -1547,9 +1574,9 @@ async function setLaneTimingEditorState(page, expected) {
       await page.waitForTimeout(250);
     }
 
-    const swingRange = page.locator('.seq-swing-range:visible').first();
-    if (Math.abs(Number(await swingRange.inputValue()) - expected.swing) >= 0.001) {
-      await setRangeInputValue(swingRange, expected.swing);
+    const swingRange = page.locator('.seq-swing-slider [role="slider"]:visible').first();
+    if (Math.abs(await readRangeValue(swingRange, 100) - expected.swing) >= 0.001) {
+      await setRangeInputValue(swingRange, expected.swing, 0.05);
     }
     await page.waitForTimeout(350);
 
@@ -1585,8 +1612,16 @@ function countPlayheadTransitions(samples) {
 
 async function sampleTriggerPlayheadCadence(page, durationMs = 2200, intervalMs = 85) {
   // Keep polling in the browser so runner round trips cannot undersample fast clocks.
-  const samples = await page.evaluate(async ({ durationMs, intervalMs }) => {
+  const { samples, runtime } = await page.evaluate(async ({ durationMs, intervalMs }) => {
     const samples = [];
+    const readClock = () => {
+      const active = [...document.querySelectorAll('.seq-slot-strip .seq-tab')].findIndex(tab => tab.classList.contains('active'));
+      const telemetry = window.__kesshoProductRuntimeProbe?.readProductStateProbe()?.telemetry;
+      const lane = telemetry?.sequencerUiState?.synthLanes?.[active];
+      return { active, bpm: telemetry?.transportBpm, frame: telemetry?.absoluteSampleTime,
+        division: lane?.clockDivision, swing: lane?.swing, step: telemetry?.synthSequencerCurrentSteps?.[active] };
+    };
+    const start = readClock();
     const deadline = performance.now() + durationMs;
     while (performance.now() < deadline) {
       samples.push(Array.from(document.querySelectorAll('.seq-trigger-always .seq-step-cell'))
@@ -1595,11 +1630,12 @@ async function sampleTriggerPlayheadCadence(page, durationMs = 2200, intervalMs 
         .join(','));
       await new Promise((resolve) => window.setTimeout(resolve, intervalMs));
     }
-    return samples;
+    return { samples, runtime: { start, end: readClock() } };
   }, { durationMs, intervalMs });
   const activeSamples = samples.filter(Boolean);
   return {
     samples,
+    runtime,
     transitions: countPlayheadTransitions(samples),
     uniquePositions: new Set(activeSamples).size,
   };
@@ -1659,7 +1695,7 @@ async function proofClockDivisionAffectsTriggerCadence(page, engineMode, tab) {
   assert(slow.uniquePositions >= 2, `${engineMode}/${tab}: slow clock did not advance enough to measure timing (${slow.samples.join(' | ')}); runtime=${JSON.stringify(slowFailureState)}`);
   assert(
     fast.transitions > slow.transitions || fast.uniquePositions > slow.uniquePositions,
-    `${engineMode}/${tab}: fast clock did not increase trigger playhead cadence (slow ${slow.transitions}/${slow.uniquePositions}, fast ${fast.transitions}/${fast.uniquePositions})`,
+    `${engineMode}/${tab}: fast clock did not increase trigger playhead cadence ${JSON.stringify({ slow, fast })}`,
   );
 
   return {
@@ -1708,13 +1744,11 @@ async function proofSequencePresetRoundTrip(page, engineMode, tab) {
     mode: 'semitones',
     root: 57,
     scale: 'Minor',
-    ...(tab === 'synth' ? { bindingMode: 'polyrhythmic' } : {}),
   };
   const changedPitchState = {
     steps: changedPitchSteps,
     direction: '\u2192',
     mode: 'notes',
-    ...(tab === 'synth' ? { bindingMode: 'linked' } : {}),
   };
   const savedEvolveState = {
     everyBars: 4,
@@ -1904,7 +1938,7 @@ async function ensureEvolvePanelOpen(page, engineMode, tab) {
     }
     await page.waitForTimeout(500);
   }
-  assert(evolveButton, `${engineMode}/${tab}: evolve control did not recover after restoring Detail view`);
+  assert(evolveButton, `${engineMode}/${tab}: evolve control did not recover after restoring Part view`);
 
   let panelOpen = false;
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -1919,7 +1953,7 @@ async function ensureEvolvePanelOpen(page, engineMode, tab) {
     }
     evolveButton = page.locator('.seq-evolve-btn:visible').first();
   }
-  assert(panelOpen, `${engineMode}/${tab}: evolve panel did not open after Detail view recovery`);
+  assert(panelOpen, `${engineMode}/${tab}: evolve panel did not open after Part view recovery`);
 
   const diceButton = page.locator('.seq-evolve-dice:visible').first();
   const resetButton = page.locator('.seq-evolve-reset:visible').first();
@@ -2037,43 +2071,13 @@ async function ensureDrumLinkedBadges(page, engineMode = 'sequencer') {
   return { expectedHits, badgeSteps };
 }
 
-async function ensureSynthLinkedPitchBadge(page, engineMode = 'sequencer') {
-  const expectedHits = await expectedVisibleHits(page);
-  const pitchStrip = sparkStrip(page, pitchSubLaneSparkIndex());
-  await pitchStrip.waitFor({ timeout: 10000 });
-  if (String(await pitchStrip.getAttribute('class')).includes('disabled')) {
-    await pitchStrip.locator('.seq-spark-badge').click({ timeout: 5000 });
-    await page.waitForTimeout(250);
-  }
-  if (!String(await pitchStrip.getAttribute('class')).includes('expanded')) {
-    await pitchStrip.click({ timeout: 5000 });
-    await page.waitForTimeout(250);
-  }
-  const selects = await waitForVisiblePitchModeSelects(page, 2, 'Synth linked pitch badge');
-  const changed = await selects.evaluateAll((nodes) => {
-    const binding = nodes.find((select) =>
-      Array.from(select.options).some((option) => option.value === 'linked')
-    );
-    if (!binding) return false;
-    binding.value = 'linked';
-    binding.dispatchEvent(new Event('change', { bubbles: true }));
-    return true;
-  });
-  assert(changed, 'Synth pitch binding mode selector with Linked option was not found');
-  await page.waitForTimeout(450);
-  const badgeSteps = await assertLinkedBadgeSteps(page, 1, expectedHits, engineMode, 'synth', 'synth pitch');
-  return { expectedHits, badgeSteps };
-}
-
 async function proofLinkedHitCountBadgeTracksHits(page, engineMode, tab) {
   await setTriggerStepsViaKeyboard(page, 12, engineMode, tab);
-  const initial = tab === 'drums'
-    ? await ensureDrumLinkedBadges(page, engineMode)
-    : await ensureSynthLinkedPitchBadge(page, engineMode);
+  const initial = await ensureDrumLinkedBadges(page, engineMode);
   const initialHits = await readTriggerControlNumber(page, 1);
   const firstHits = initialHits === 4 ? 6 : 4;
   const secondHits = firstHits === 6 ? 3 : 6;
-  const badgeCount = tab === 'drums' ? 4 : 1;
+  const badgeCount = 4;
 
   await setTriggerControlViaDrag(page, 1, firstHits, engineMode, tab, 'linked trigger hits');
   await page.waitForTimeout(450);
@@ -2099,9 +2103,8 @@ async function proofLinkedHitCountBadgeTracksHits(page, engineMode, tab) {
 
 async function proofLinkedHitCountBadgeTracksTriggerToggle(page, engineMode, tab) {
   await setTriggerStepsViaKeyboard(page, 12, engineMode, tab);
-  if (tab === 'drums') await ensureDrumLinkedBadges(page, engineMode);
-  else await ensureSynthLinkedPitchBadge(page, engineMode);
-  const badgeCount = tab === 'drums' ? 4 : 1;
+  await ensureDrumLinkedBadges(page, engineMode);
+  const badgeCount = 4;
   const beforeHits = await expectedVisibleHits(page);
   const beforeBadges = await assertLinkedBadgeSteps(page, badgeCount, beforeHits, engineMode, tab, 'before keyboard toggle');
   const pattern = await triggerPatternState(page);
@@ -2138,42 +2141,19 @@ async function proofLinkedHitCountBadgeTracksTriggerToggle(page, engineMode, tab
 async function proofLinkedSequencePresetRoundTrip(page, engineMode, tab) {
   const presetName = `__sequencer_audit_${engineMode}_${tab}_linked`;
   await setTriggerStepsViaKeyboard(page, 12, engineMode, tab);
-  if (tab === 'drums') {
-    const before = await ensureDrumLinkedBadges(page, engineMode);
-    await saveActiveSequencePreset(page, presetName);
-    await setDrumLinkedState(page, false, engineMode);
-    await loadActiveSequencePreset(page, presetName);
-    const restoredLinked = await readDrumLinkedState(page);
-    assert(restoredLinked === true, `${engineMode}/drums: linked sequence preset did not restore drum link state`);
-    const restoredHits = await expectedVisibleHits(page);
-    const restoredBadges = await assertLinkedBadgeSteps(page, 4, restoredHits, engineMode, tab, 'loaded linked sequence preset');
-    return {
-      presetName,
-      beforeHits: before.expectedHits,
-      beforeBadges: before.badgeSteps,
-      restoredLinked,
-      restoredHits,
-      restoredBadges,
-    };
-  }
-
-  const before = await ensureSynthLinkedPitchBadge(page, engineMode);
+  const before = await ensureDrumLinkedBadges(page, engineMode);
   await saveActiveSequencePreset(page, presetName);
-  await ensurePitchSparklineEnabled(page);
-  await setPitchBindingMode(page, 'polyrhythmic');
-  const changed = await readPitchSubLaneEditorState(page);
-  assert(changed.bindingMode === 'polyrhythmic', `${engineMode}/synth: pitch binding did not change before linked preset load`);
+  await setDrumLinkedState(page, false, engineMode);
   await loadActiveSequencePreset(page, presetName);
-  const restored = await readPitchSubLaneEditorState(page);
-  assert(restored.bindingMode === 'linked', `${engineMode}/synth: linked sequence preset did not restore pitch binding`);
+  const restoredLinked = await readDrumLinkedState(page);
+  assert(restoredLinked === true, `${engineMode}/drums: linked sequence preset did not restore drum link state`);
   const restoredHits = await expectedVisibleHits(page);
-  const restoredBadges = await assertLinkedBadgeSteps(page, 1, restoredHits, engineMode, tab, 'loaded linked pitch preset');
+  const restoredBadges = await assertLinkedBadgeSteps(page, 4, restoredHits, engineMode, tab, 'loaded linked sequence preset');
   return {
     presetName,
     beforeHits: before.expectedHits,
     beforeBadges: before.badgeSteps,
-    changedBinding: changed.bindingMode,
-    restoredBinding: restored.bindingMode,
+    restoredLinked,
     restoredHits,
     restoredBadges,
   };
@@ -2187,7 +2167,6 @@ async function proofSynthNoteRangeSequencePresetRoundTrip(page, engineMode) {
     mode: 'noteRange',
     noteMin: 48,
     noteMax: 67,
-    bindingMode: 'polyrhythmic',
   };
   const changedPitchState = {
     steps: 5,
@@ -2195,7 +2174,6 @@ async function proofSynthNoteRangeSequencePresetRoundTrip(page, engineMode) {
     mode: 'noteRange',
     noteMin: 72,
     noteMax: 84,
-    bindingMode: 'polyrhythmic',
   };
 
   await setPitchSubLaneState(page, engineMode, 'synth', savedPitchState);
@@ -2238,7 +2216,6 @@ async function proofSequencePresetStepValueRoundTrip(page, engineMode, tab) {
     mode: 'semitones',
     root: 60,
     scale: 'Major',
-    ...(tab === 'synth' ? { bindingMode: 'polyrhythmic' } : {}),
   };
   const expressionState = {
     steps: 4,
@@ -2623,9 +2600,11 @@ async function proofRuntime(browser, baseUrl, engineMode, tab) {
       .click({ timeout: 10000 });
     await page.waitForTimeout(900);
 
-	    markStep('detail mode');
+	    markStep('part mode');
 	    await ensureSequencerDetailMode(page, engineMode, tab);
 	    await page.waitForTimeout(600);
+	    markStep('turn on audited lanes');
+	    for (const lane of visibleSubLaneOrder()) await enableStackLane(page, lane);
 	
 	    markStep('keyboard transport');
 	    const keyboardTransport = await proofKeyboardOnlyTransportStartStop(page, engineMode, tab);
@@ -2643,11 +2622,12 @@ async function proofRuntime(browser, baseUrl, engineMode, tab) {
     markStep('euclidean controls');
     const euclideanPatternControls = await proofEuclideanTriggerPatternControls(page, engineMode, tab);
     markStep('linked hit badge');
-    const linkedHitCountBadge = await proofLinkedHitCountBadgeTracksHits(page, engineMode, tab);
+    // Link is a Drums-only concept; Synth pitch no longer has a linked binding (it is Advance).
+    const linkedHitCountBadge = tab === 'drums' ? await proofLinkedHitCountBadgeTracksHits(page, engineMode, tab) : null;
     markStep('linked trigger badge');
-    const linkedTriggerToggleBadge = await proofLinkedHitCountBadgeTracksTriggerToggle(page, engineMode, tab);
+    const linkedTriggerToggleBadge = tab === 'drums' ? await proofLinkedHitCountBadgeTracksTriggerToggle(page, engineMode, tab) : null;
     markStep('linked sequence preset round trip');
-    const linkedSequencePresetRoundTrip = await proofLinkedSequencePresetRoundTrip(page, engineMode, tab);
+    const linkedSequencePresetRoundTrip = tab === 'drums' ? await proofLinkedSequencePresetRoundTrip(page, engineMode, tab) : null;
     markStep('synth note range sequence preset round trip');
     const synthNoteRangeSequencePresetRoundTrip = tab === 'synth'
       ? await proofSynthNoteRangeSequencePresetRoundTrip(page, engineMode)
@@ -2688,6 +2668,8 @@ async function proofRuntime(browser, baseUrl, engineMode, tab) {
     evolveFeedback.push(await exerciseEvolveReset(page, engineMode, tab, 'running'));
 
     markStep('clock division timing');
+    // Measure a fixed grid. The previous exercise leaves automatic swing drift enabled.
+    await setEvolveEnabled(page, false);
     const clockDivisionTiming = await proofClockDivisionAffectsTriggerCadence(page, engineMode, tab);
 	    let triggerSamples = clockDivisionTiming.fast.samples;
 	    let subLaneSparkSamples = [];
@@ -2706,6 +2688,10 @@ async function proofRuntime(browser, baseUrl, engineMode, tab) {
 	    }
 	
 	    markStep('stop transport');
+	    // Leave the timing editor. Space belongs to a focused select or slider.
+	    await page.evaluate(() => {
+	      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+	    });
 	    await page.keyboard.press('Space');
 	    await page.waitForTimeout(600);
 	    assert((await transport.textContent())?.trim() === '\u25b6', `${engineMode}/${tab}: Space did not stop transport`);
@@ -2769,7 +2755,8 @@ async function proofRuntimeWithTimeoutRetry(browser, baseUrl, engineMode, tab) {
     return await proofRuntime(browser, baseUrl, engineMode, tab);
   } catch (error) {
     if (!isTransientBrowserTimeout(error)) throw error;
-    process.stderr.write(`[retry] ${engineMode}/${tab}: ${error.message.split('\n')[0]}\n`);
+    // Keep Playwright's call log: its first line never names the locator that timed out.
+    process.stderr.write(`[retry] ${engineMode}/${tab}: ${error.message.split('\n').slice(0, 8).join('\n  ')}\n`);
     return proofRuntime(browser, baseUrl, engineMode, tab);
   }
 }

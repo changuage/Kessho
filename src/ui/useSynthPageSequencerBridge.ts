@@ -1,6 +1,7 @@
+import type { SequencerHomeCaptureRequest } from './sequencer/evolvedLaneInbox';
+import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
 import { useCallback, useMemo, useRef, type MutableRefObject } from 'react';
-
-import type { ClockDivision, PitchBindingMode } from '../audio/drumSeqTypes';
+import type { ClockDivision } from '../audio/drumSeqTypes';
 import type { StepOverrides, SubLaneKind, SubLaneState, PitchSettings, EvolveConfig } from './sequencer/useEuclideanSequencer';
 import { sanitizeSequencerSubLaneStates } from './usePresetSequencerRestore';
 
@@ -10,21 +11,19 @@ type SynthPageSequencerBridgeOptions = {
   captureProductSynthEuclidLaneHome: (
     laneIdx: number,
     pitchState?: SynthPitchHomeState | null,
-    options?: { stepOverrides?: Partial<StepOverrides>; subLaneStates?: Record<SubLaneKind, SubLaneState>[] },
+    options?: { stepOverrides?: Partial<StepOverrides>; subLaneStates?: Record<SubLaneKind, SubLaneState>[]; homeCaptureRequest?: SequencerHomeCaptureRequest },
   ) => void;
   diceProductSynthEuclidLane: (laneIdx: number, intensity: number) => void;
   resetProductSynthEuclidLaneHome: (laneIdx: number) => void;
   setProductSynthEuclidClockDivs: (divs: ClockDivision[]) => void;
   setProductSynthEuclidEvolveConfigs: (configs: EvolveConfig[]) => void;
   setProductSynthEuclidSwings: (swings: number[]) => void;
-  setProductSynthPitchBindingModes: (modes: PitchBindingMode[]) => void;
   setProductSynthPitchSettings: (settings: PitchSettings[]) => void;
-  setProductSynthStepOverrides: (overrides: Partial<StepOverrides>, subLaneStates?: Record<SubLaneKind, SubLaneState>[]) => void;
+  setProductSynthStepOverrides: (overrides: Partial<StepOverrides>, subLaneStates?: Record<SubLaneKind, SubLaneState>[], laneIndices?: readonly number[]) => void;
   setProductSynthSubLaneEnabled: (enabled: Record<string, boolean>[]) => void;
   synthClockDivsRef: MutableRefObject<ClockDivision[] | undefined>;
   synthEvolveConfigsRef: MutableRefObject<EvolveConfig[] | undefined>;
   synthLinkedRef: MutableRefObject<boolean[] | undefined>;
-  synthPitchBindingModesRef: MutableRefObject<PitchBindingMode[] | undefined>;
   synthPitchSettingsRef: MutableRefObject<PitchSettings[] | undefined>;
   synthStepOverridesRef: MutableRefObject<StepOverrides | undefined>;
   synthSubLaneStatesRef: MutableRefObject<Record<SubLaneKind, SubLaneState>[] | undefined>;
@@ -34,13 +33,12 @@ type SynthPageSequencerBridgeOptions = {
 function subLaneEnabledFlags(
   states: Record<SubLaneKind, SubLaneState>[] | undefined,
 ): Record<string, boolean>[] {
-  return Array.from({ length: 4 }, (_, laneIndex) => {
+  return Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, (_, laneIndex) => {
     const state = states?.[laneIndex];
     const out: Record<string, boolean> = {};
     for (const [key, value] of Object.entries(state ?? {})) {
       out[key] = value.enabled;
     }
-    out.ratchet = out.expression === true;
     return out;
   });
 }
@@ -75,14 +73,12 @@ export function useSynthPageSequencerBridge({
   setProductSynthEuclidClockDivs,
   setProductSynthEuclidEvolveConfigs,
   setProductSynthEuclidSwings,
-  setProductSynthPitchBindingModes,
   setProductSynthPitchSettings,
   setProductSynthStepOverrides,
   setProductSynthSubLaneEnabled,
   synthClockDivsRef,
   synthEvolveConfigsRef,
   synthLinkedRef,
-  synthPitchBindingModesRef,
   synthPitchSettingsRef,
   synthStepOverridesRef,
   synthSubLaneStatesRef,
@@ -101,11 +97,6 @@ export function useSynthPageSequencerBridge({
     setProductSynthPitchSettings(settings);
   }, [setProductSynthPitchSettings, synthPitchSettingsRef]);
 
-  const onPitchBindingModesChange = useCallback((modes: PitchBindingMode[]) => {
-    synthPitchBindingModesRef.current = modes;
-    setProductSynthPitchBindingModes(modes);
-  }, [setProductSynthPitchBindingModes, synthPitchBindingModesRef]);
-
   const onRawStepOverridesChange = useCallback((raw: StepOverrides) => {
     synthStepOverridesRef.current = raw;
   }, [synthStepOverridesRef]);
@@ -113,10 +104,12 @@ export function useSynthPageSequencerBridge({
   const onStepOverridesChange = useCallback((
     overrides: StepOverrides,
     subLaneStates?: Record<SubLaneKind, SubLaneState>[],
+    laneIndices?: readonly number[],
   ) => {
     const engineOverrides = synthEngineStepOverrides(overrides);
     engineStepOverridesRef.current = engineOverrides;
-    setProductSynthStepOverrides(engineOverrides, subLaneStates ?? synthSubLaneStatesRef.current);
+    if (laneIndices?.length === 0) return;
+    setProductSynthStepOverrides(engineOverrides, subLaneStates ?? synthSubLaneStatesRef.current, laneIndices);
   }, [setProductSynthStepOverrides, synthSubLaneStatesRef]);
 
   const onClockDivsChange = useCallback((divs: ClockDivision[]) => {
@@ -138,12 +131,13 @@ export function useSynthPageSequencerBridge({
     setProductSynthEuclidEvolveConfigs(configs);
   }, [setProductSynthEuclidEvolveConfigs, synthEvolveConfigsRef]);
 
-  const captureEvolveHome = useCallback((laneIdx: number, pitchState?: { steps?: number; direction?: string; scaleQuantize?: boolean } | null) => {
+  const captureEvolveHome = useCallback((laneIdx: number, pitchState?: { steps?: number; direction?: string; scaleQuantize?: boolean } | null, request?: SequencerHomeCaptureRequest) => {
     captureProductSynthEuclidLaneHome(
       laneIdx,
       pitchState ?? synthSubLaneStatesRef.current?.[laneIdx]?.pitch,
       {
         stepOverrides: engineStepOverridesRef.current,
+        homeCaptureRequest: request,
         subLaneStates: synthSubLaneStatesRef.current,
       },
     );
@@ -155,7 +149,6 @@ export function useSynthPageSequencerBridge({
     onClockDivsChange,
     onEvolveConfigsChange,
     onLinkedChange,
-    onPitchBindingModesChange,
     onPitchSettingsChange,
     onRawStepOverridesChange,
     onStepOverridesChange,
@@ -168,7 +161,6 @@ export function useSynthPageSequencerBridge({
     onClockDivsChange,
     onEvolveConfigsChange,
     onLinkedChange,
-    onPitchBindingModesChange,
     onPitchSettingsChange,
     onRawStepOverridesChange,
     onStepOverridesChange,

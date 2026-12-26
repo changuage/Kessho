@@ -41,15 +41,6 @@ bool KesshoProductEngine::sourceRuntimeActive(uint32_t source_id) const {
   return hasActiveSourceVoice(source_id);
 }
 
-void KesshoProductEngine::snapGranularReturnGainsToTargets() {
-  granular_mix_gain = clampFloat(fx.granular_mix, 0.0f, 4.0f);
-  granular_reverb_send_gain = clampFloat(routing.granular_to_reverb, 0.0f, 4.0f);
-  granular_delay_a_send_gain = clampFloat(routing.granular_to_delay_a, 0.0f, 1.0f);
-  granular_delay_b_send_gain = clampFloat(routing.granular_to_delay_b, 0.0f, 1.0f);
-  granular_degrade_send_gain = clampFloat(routing.granular_to_degrade, 0.0f, 1.0f);
-  granular_return_gain_frame = UINT64_MAX;
-}
-
 void KesshoProductEngine::primeGranularControlsForSourceStart(uint32_t source_id) {
   if (source_id < 1u || source_id > kSourceCount) return;
   SourceState& source = sources[source_id - 1u];
@@ -60,16 +51,11 @@ void KesshoProductEngine::primeGranularControlsForSourceStart(uint32_t source_id
     source.granular_send_gain_frame = UINT64_MAX;
   }
 
-  const bool output_armed =
-      fx.granular_mix > 0.0001f ||
-      routing.granular_to_reverb > 0.0001f ||
-      routing.granular_to_delay_a > 0.0001f ||
-      routing.granular_to_delay_b > 0.0001f ||
-      routing.granular_to_degrade > 0.0001f;
+  const bool output_armed = fx.granular_mix > 0.0001f || routing.fx_edge_mask[kFxNodeGranular] != 0u;
   if (!output_armed) return;
   const bool granular_idle = granular_module == nullptr || granular_module->activeGrainCount() <= 0;
   if (granular_idle) {
-    snapGranularReturnGainsToTargets();
+    granular_mix_gain = clampFloat(fx.granular_mix, 0.0f, 4.0f);
   }
 }
 
@@ -86,28 +72,8 @@ float KesshoProductEngine::granularSendGainForFrame(uint32_t source_id, float ta
   return source.granular_send_gain;
 }
 
-void KesshoProductEngine::advanceGranularReturnGains(uint64_t absolute_frame) {
-  if (granular_return_gain_frame == absolute_frame) return;
+void KesshoProductEngine::advanceGranularReturnGain() {
   updateGranularControlSmoothCoeff();
   granular_mix_gain = smoothedGranularControlCached(
-      granular_mix_gain,
-      clampFloat(fx.granular_mix, 0.0f, 4.0f),
-      granular_control_smooth_coeff);
-  granular_reverb_send_gain = smoothedGranularControlCached(
-      granular_reverb_send_gain,
-      clampFloat(routing.granular_to_reverb, 0.0f, 4.0f),
-      granular_control_smooth_coeff);
-  granular_delay_a_send_gain = smoothedGranularControlCached(
-      granular_delay_a_send_gain,
-      clampFloat(routing.granular_to_delay_a, 0.0f, 1.0f),
-      granular_control_smooth_coeff);
-  granular_delay_b_send_gain = smoothedGranularControlCached(
-      granular_delay_b_send_gain,
-      clampFloat(routing.granular_to_delay_b, 0.0f, 1.0f),
-      granular_control_smooth_coeff);
-  granular_degrade_send_gain = smoothedGranularControlCached(
-      granular_degrade_send_gain,
-      clampFloat(routing.granular_to_degrade, 0.0f, 1.0f),
-      granular_control_smooth_coeff);
-  granular_return_gain_frame = absolute_frame;
+      granular_mix_gain, clampFloat(fx.granular_mix, 0.0f, 4.0f), granular_control_smooth_coeff);
 }

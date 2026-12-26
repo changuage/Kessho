@@ -500,10 +500,9 @@ async function testEuclideanStepOverridesAffectOnlyEuclideanChildHash(): Promise
       enabledSubLanes: ['pitch'],
     }],
     synthSubLaneStates: [{
-      pitch: { enabled: true, steps: 7, direction: 'reverse' },
+      pitch: { enabled: true, steps: 7, direction: 'reverse', followTriggerHits: false },
     }],
     synthPitchSettings: [{ mode: 'notes', root: 62, scale: 'Dorian' }],
-    synthPitchBindingModes: ['sequence', 'polyrhythmic', 'linked', 'polyrhythmic'],
     drumStepOverrides: {
       triggerToggles: [[], [{ step: 7, value: true }], [], []],
     },

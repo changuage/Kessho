@@ -1,3 +1,4 @@
+import { getMorphedRootNote } from './CircleOfFifths';
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { isAtEndpoint0, isAtEndpoint1 } from '../audio/morphUtils';
 import type { DualSliderRange } from './DualSlider';
@@ -53,6 +54,8 @@ type UseJourneyMorphRuntimeSurfaceOptions<TPreset extends JourneyMorphPreset> = 
   journeyMorphDirectionRef: MutableRefObject<'toB' | 'toA'>;
   phraseLength: number | undefined;
   currentCofStep: number;
+  effectiveRoot?: number;
+  paused?: boolean;
   resolveSavedPresetByName: (presetName: string) => Promise<TPreset | null>;
   handleLoadPresetFromList: (
     preset: TPreset,
@@ -77,7 +80,6 @@ type UseJourneyMorphRuntimeSurfaceOptions<TPreset extends JourneyMorphPreset> = 
     capturedStartRoot?: number,
     direction?: 'toA' | 'toB',
   ) => JourneyMorphResult;
-  resetCofDrift: () => void;
   scheduleProductRuntimeParamUpdate: (nextState: SliderState, options?: ProductRuntimeParamUpdateOptions) => void;
   startJourneyMorphClock: (callback: (now: number) => void) => void;
   stopJourneyMorphClock: () => void;
@@ -96,6 +98,12 @@ type JourneyMorphRuntimeSurface = {
   handleJourneyLoadPreset: (presetName: string, isCurrent: () => boolean) => Promise<void>;
   handleJourneyMorphTo: (targetPresetName: string, durationPhrases: number, durationMs: number, getProgress: () => number) => Promise<void>;
 };
+
+export function continueJourneyRoot(startRoot: number, targetRoot: number, from: number, to: number, position: number) {
+  const progress = from === to ? 1 : Math.max(0, Math.min(1, (position - from) / (to - from)));
+  const { currentRoot: effectiveRoot, cofStep, totalSteps } = getMorphedRootNote(startRoot, targetRoot, 100 * progress);
+  return { isMorphing: true, startRoot, targetRoot, effectiveRoot, cofStep, totalSteps };
+}
 
 export function useJourneyMorphRuntimeSurface<TPreset extends JourneyMorphPreset>({
   journeyPresetARef,
@@ -120,13 +128,14 @@ export function useJourneyMorphRuntimeSurface<TPreset extends JourneyMorphPreset
   journeyMorphDirectionRef,
   phraseLength,
   currentCofStep,
+  effectiveRoot,
+  paused = false,
   resolveSavedPresetByName,
   handleLoadPresetFromList,
   lastAppliedPresetLoadRef,
   prepareMorphSceneAssets,
   startJourneyPlayback,
   lerpPresets,
-  resetCofDrift,
   scheduleProductRuntimeParamUpdate,
   startJourneyMorphClock,
   stopJourneyMorphClock,
@@ -134,6 +143,14 @@ export function useJourneyMorphRuntimeSurface<TPreset extends JourneyMorphPreset
   onPresetPoolLoad,
 }: UseJourneyMorphRuntimeSurfaceOptions<TPreset>): JourneyMorphRuntimeSurface {
   const morphGenerationRef = useRef(0);
+  const liveRoot = useRef(effectiveRoot);
+  liveRoot.current = effectiveRoot;
+  const pausedRef = useRef(paused);
+  const resumeCount = useRef(0);
+  useEffect(() => {
+    if (pausedRef.current && !paused) resumeCount.current++;
+    pausedRef.current = paused;
+  }, [paused]);
   useEffect(() => () => {
     morphGenerationRef.current += 1;
     stopJourneyMorphClock();
@@ -297,20 +314,30 @@ export function useJourneyMorphRuntimeSurface<TPreset extends JourneyMorphPreset
           return;
         }
 
+        let departureRoot = liveRoot.current;
+        let departurePosition = startPosition;
+        let resumes = resumeCount.current;
         let lastUIUpdate = 0;
         let lastRuntimeUpdate = -Infinity;
         let lastPosition: number | null = null;
 
         const animateMorph = (now: number) => {
-          if (generation !== morphGenerationRef.current) return;
+          if (generation !== morphGenerationRef.current || pausedRef.current) return;
           const progress = Math.max(0, Math.min(1, getProgress()));
 
           const eased = progress < 0.5 ? 2 * progress * progress : 1 - Math.pow(-2 * progress + 2, 2) / 2;
           const rawPosition = startPosition + (endPosition - startPosition) * eased;
           const newPosition = Math.round(rawPosition * 10) / 10;
 
+          if (resumes !== resumeCount.current) {
+            resumes = resumeCount.current;
+            departureRoot = liveRoot.current ?? journeyLastAppliedStateRef.current?.rootNote;
+            departurePosition = lastPosition ?? startPosition;
+            lastPosition = null;
+          }
           if (now - lastRuntimeUpdate < 33 && progress < 1) return;
           if (newPosition === lastPosition && progress < 1) return;
+          const previousPosition = lastPosition;
           lastRuntimeUpdate = now;
           lastPosition = newPosition;
 
@@ -319,11 +346,20 @@ export function useJourneyMorphRuntimeSurface<TPreset extends JourneyMorphPreset
             animPresetB,
             newPosition,
             currentCofStep,
-            undefined,
+            departureRoot,
             direction,
           );
+          // Keep the original A/B weights. Only the remaining circle route
+          // restarts from the effective key reached while paused.
+          if (departurePosition !== startPosition && departureRoot !== undefined) {
+            const target = preset.state.rootNote ?? morphResult.state.rootNote;
+            const route = continueJourneyRoot(departureRoot, target, departurePosition, endPosition, newPosition);
+            morphResult.state.rootNote = route.effectiveRoot;
+            morphResult.morphCoFInfo = route;
+          }
 
-          const stateWithPrefs = prepareSpectralFreezeCaptureForMorph(morphResult.state, journeyLastAppliedStateRef.current ?? stateRef.current);
+          const previousSound = journeyLastAppliedStateRef.current ?? stateRef.current;
+          const stateWithPrefs = prepareSpectralFreezeCaptureForMorph(morphResult.state, previousSound);
           const currentState = stateRef.current;
           for (const key of USER_PREFERENCE_KEYS) {
             (stateWithPrefs as unknown as Record<string, unknown>)[key] = currentState[key];
@@ -338,7 +374,12 @@ export function useJourneyMorphRuntimeSurface<TPreset extends JourneyMorphPreset
           journeyLastMorphPositionRef.current = newPosition;
           journeyLastMorphCoFVizRef.current = nextMorphCoFViz;
 
-          scheduleProductRuntimeParamUpdate(stateWithPrefs, { reason: 'journey-morph-change' });
+          const publishHarmony = previousPosition === null || progress >= 1 || (previousPosition < 50) !== (newPosition < 50) ||
+            previousSound.scaleMode !== stateWithPrefs.scaleMode || previousSound.manualScale !== stateWithPrefs.manualScale;
+          scheduleProductRuntimeParamUpdate(stateWithPrefs, {
+            reason: 'journey-morph-change',
+            ...(publishHarmony ? { immediate: true } : {}),
+          });
 
           const isVisible = document.visibilityState === 'visible';
           const shouldUpdateUI = isVisible && (now - lastUIUpdate >= 66 || progress >= 1);
@@ -348,9 +389,6 @@ export function useJourneyMorphRuntimeSurface<TPreset extends JourneyMorphPreset
             applyJourneyDualSnapshot(morphResult.dualModes, morphResult.dualRanges, morphResult.dualConfigs);
             setMorphPosition(newPosition);
             setMorphCoFViz(nextMorphCoFViz);
-            if (atEndpoint) {
-              resetCofDrift();
-            }
           }
 
           if (progress >= 1) {
@@ -389,7 +427,6 @@ export function useJourneyMorphRuntimeSurface<TPreset extends JourneyMorphPreset
       lerpPresets,
       onPresetPoolLoad,
       phraseLength,
-      resetCofDrift,
       resolveSavedPresetByName,
       scheduleProductRuntimeParamUpdate,
       setMorphCoFViz,

@@ -42,6 +42,7 @@ export interface RecordedNoteCaptureView {
   readonly originBeat: number;
   readonly passDurationBeats: number;
   readonly gridSteps: number;
+  readonly waitingForClock: boolean;
   readonly currentClockBeat: number;
   readonly receivedEventId: number;
   readonly finalEventId: number | null;
@@ -53,6 +54,8 @@ export interface RecordedNoteCaptureView {
 export interface UseRecordedNoteCaptureArgs {
   readonly activeLaneIndex: number;
   readonly activeSource: RecordedNoteSource;
+  /** Receive live clocks and notes separately. The owner sees session and phase changes. */
+  readonly onPreview?: (preview: RecordedNoteCaptureView | null) => void;
   readonly defaultDurationBeats?: number;
   readonly defaultGridSteps?: number;
   /** Bar length in beats, used to find the next bar for fixed captures. */
@@ -79,6 +82,8 @@ export interface RecordedNoteCaptureApi {
     sourceId?: number,
     metadata?: Pick<RecordedNote, 'chordGroupId'>,
   ) => number | null;
+  /** Close held keys at focus loss even if the recorder remains mounted. */
+  readonly releaseKeys: (clockBeat?: number) => void;
   readonly recordNoteOff: (input: { inputId?: string; id?: number; clockBeat?: number }) => boolean;
   /** Feed one atomic runtime batch, including empty batches during silence. */
   readonly ingestBatch: (batch: RecordedNoteCaptureBatch) => void;
@@ -116,6 +121,7 @@ interface ActiveCapture {
   readonly gridSteps: number;
   readonly token: string;
   readonly seenEventIds: Set<number>;
+  waitingForClock: boolean;
   currentClockBeat: number;
   receivedEventId: number;
   finalEventId: number | null;
@@ -213,6 +219,7 @@ function scratchClip(active: ActiveCapture): RecordedNoteClip | null {
 export function useRecordedNoteCapture({
   activeLaneIndex,
   activeSource,
+  onPreview,
   defaultDurationBeats = 4,
   defaultGridSteps = 16,
   beatsPerBar = 4,
@@ -221,6 +228,13 @@ export function useRecordedNoteCapture({
   getCaptureClockBeat,
 }: UseRecordedNoteCaptureArgs): RecordedNoteCaptureApi {
   const [view, setView] = useState<RecordedNoteCaptureView | null>(null);
+  const recordingToken = useRef<string | null>(null);
+  const emit = useCallback((next: RecordedNoteCaptureView | null) => {
+    onPreview?.(next);
+    const token = next?.recorder.phase === 'recording' ? next.recorder.token : null;
+    if (!onPreview || !token || recordingToken.current !== token || next?.recorder.error) setView(next);
+    recordingToken.current = token;
+  }, [onPreview]);
   const activeRef = useRef<ActiveCapture | null>(null);
   const currentClockRef = useRef(0);
   const ingestRef = useRef<(batch: RecordedNoteCaptureBatch) => void>(() => undefined);
@@ -246,6 +260,7 @@ export function useRecordedNoteCapture({
       originBeat: active.originBeat,
       passDurationBeats: active.passDurationBeats,
       gridSteps: active.gridSteps,
+      waitingForClock: active.waitingForClock,
       currentClockBeat: active.currentClockBeat,
       receivedEventId: active.receivedEventId,
       finalEventId: active.finalEventId,
@@ -291,7 +306,7 @@ export function useRecordedNoteCapture({
     if (!active) {
       cancelPreviewTask(true);
       nextPreviewAtRef.current = 0;
-      setView(null);
+      emit(null);
       return;
     }
     // An old async receipt may finish after a re-arm or cancel. It can never
@@ -300,7 +315,7 @@ export function useRecordedNoteCapture({
     pendingPreviewRef.current = active;
     if (typeof window === 'undefined') {
       pendingPreviewRef.current = undefined;
-      setView(buildView(active));
+      emit(buildView(active));
       return;
     }
 
@@ -308,7 +323,7 @@ export function useRecordedNoteCapture({
       cancelPreviewTask(false);
       pendingPreviewRef.current = undefined;
       nextPreviewAtRef.current = nowMs() + RECORDED_CAPTURE_PREVIEW_INTERVAL_MS;
-      setView(buildView(active));
+      emit(buildView(active));
       return;
     }
     if (!documentVisibleRef.current || previewHandleRef.current !== null) return;
@@ -321,9 +336,9 @@ export function useRecordedNoteCapture({
       pendingPreviewRef.current = undefined;
       if (!latest || activeRef.current !== latest || !documentVisibleRef.current) return;
       nextPreviewAtRef.current = nowMs() + RECORDED_CAPTURE_PREVIEW_INTERVAL_MS;
-      setView(buildView(latest));
+      emit(buildView(latest));
     }, delay);
-  }, [buildView, cancelPreviewTask]);
+  }, [buildView, cancelPreviewTask, emit]);
 
   useEffect(() => () => {
     cancelPreviewTask(true);
@@ -357,7 +372,10 @@ export function useRecordedNoteCapture({
       active.pendingBoundary ??= { kind: 'auto' };
       sendControlRef.current?.(controlRequest(active, 'finish'));
     }
-    if (active.runtimePhase === 'finishing' && active.controller.getPhase() === 'recording') {
+    // A fixed take can drain in one render block. No intermediate
+    // 'finishing' heartbeat is guaranteed before the final batch.
+    if ((active.runtimePhase === 'finishing' || active.runtimePhase === 'ready')
+      && active.controller.getPhase() === 'recording') {
       active.controller.finishLoop(Number.NEGATIVE_INFINITY);
       active.snapshotDirty = true;
       active.pendingBoundary ??= { kind: 'finish' };
@@ -419,7 +437,10 @@ export function useRecordedNoteCapture({
         active.snapshotDirty = true;
       }
     }
-    if (finite(batch.clockBeat)) active.currentClockBeat = batch.clockBeat;
+    if (finite(batch.clockBeat)) {
+      active.currentClockBeat = batch.clockBeat;
+      if (finite(batch.originBeat)) active.waitingForClock = false;
+    }
     currentClockRef.current = active.currentClockBeat;
 
     const scratchEvents: SynthVariationCaptureNote[] = [];
@@ -556,6 +577,7 @@ export function useRecordedNoteCapture({
         gridSteps: state.draft?.grid.steps ?? request.gridSteps ?? defaultGridSteps,
         token: `invalid-${Date.now()}`,
         seenEventIds: new Set(),
+        waitingForClock: false,
         currentClockBeat: originBeat,
         receivedEventId: 0,
         finalEventId: null,
@@ -590,7 +612,10 @@ export function useRecordedNoteCapture({
       gridSteps: state.draft?.grid.steps ?? request.gridSteps ?? defaultGridSteps,
       token,
       seenEventIds: new Set(),
-      currentClockBeat: originBeat,
+      // A fresh start has no correlated audio clock yet. Do not advertise
+      // recording or stamp a key at beat zero while waiting for the first bar.
+      waitingForClock: policy === 'fixed' && request.originBeat === undefined,
+      currentClockBeat: request.originBeat ?? clockOriginBeat,
       receivedEventId: 0,
       finalEventId: null,
       overflowCount: 0,
@@ -604,7 +629,7 @@ export function useRecordedNoteCapture({
     };
     captureScratch?.start(originBeat, []);
     activeRef.current = active;
-    currentClockRef.current = originBeat;
+    currentClockRef.current = active.currentClockBeat;
     sendControl(active, 'start');
     publish(active, true);
   }, [activeLaneIndex, activeSource, beatsPerBar, defaultDurationBeats, defaultGridSteps, getCaptureClockBeat, publish, sendControl]);
@@ -649,12 +674,12 @@ export function useRecordedNoteCapture({
     active.snapshotDirty = true;
     activeRef.current = null;
     cancelPreviewTask(true);
-    setView(buildView(active));
-  }, [buildView, cancelPreviewTask, sendControl]);
+    emit(buildView(active));
+  }, [buildView, cancelPreviewTask, emit, sendControl]);
 
   const recordNoteOn = useCallback((inputId: string, pitch: number, velocity: number, clockBeat?: number, sourceId?: number, metadata?: Pick<RecordedNote, 'chordGroupId'>) => {
     const active = activeRef.current;
-    if (!active || active.source !== 'keyboard') return null;
+    if (!active || active.waitingForClock || active.source !== 'keyboard') return null;
     const correlatedClockBeat = getCaptureClockBeat?.();
     const nextClockBeat = finite(clockBeat ?? Number.NaN)
       ? clockBeat!
@@ -691,6 +716,21 @@ export function useRecordedNoteCapture({
     return id;
   }, [getCaptureClockBeat, publish]);
 
+  const releaseKeys = useCallback((clockBeat?: number) => {
+    const active = activeRef.current;
+    if (!active || active.source !== 'keyboard' || active.policy !== 'fixed') return;
+    const beat = clockBeat ?? getCaptureClockBeat?.() ?? active.currentClockBeat;
+    const elapsed = Math.min(active.passDurationBeats, Math.max(0, beat - active.originBeat));
+    if (active.controller.releaseAll(elapsed)) {
+      active.snapshotDirty = true;
+      publish(active, true);
+    }
+  }, [getCaptureClockBeat, publish]);
+
+  useEffect(() => {
+    if (!documentVisible) releaseKeys();
+  }, [documentVisible, releaseKeys]);
+
   const recordNoteOff = useCallback((input: { inputId?: string; id?: number; clockBeat?: number }) => {
     const active = activeRef.current;
     if (!active) return false;
@@ -722,6 +762,7 @@ export function useRecordedNoteCapture({
     stopNow,
     cancel,
     recordNoteOn,
+    releaseKeys,
     recordNoteOff,
     ingestBatch,
   };

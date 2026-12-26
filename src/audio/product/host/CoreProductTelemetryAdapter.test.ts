@@ -20,7 +20,7 @@ test('tracks autonomy changes monotonically across resetting native counters', (
     controlQueueDepth: 0,
     assetMissingCount: 0,
     lastErrorCode: 0,
-    scatterPulseCount: 11,
+    grooveLoopPositions: 11,
     routingMuteGroupTraceRevision: 7,
     autoCycleTransitionCount: 5,
     transportTransitionRevision: 3,
@@ -32,7 +32,7 @@ test('tracks autonomy changes monotonically across resetting native counters', (
   assert.equal(telemetry.sonicAutonomyFingerprint, deriveCoreProductSonicAutonomyFingerprint(telemetry));
   const resetTelemetry = enrichCoreProductHostTelemetry({
     ...telemetry,
-    scatterPulseCount: 0,
+    grooveLoopPositions: 0,
     routingMuteGroupTraceRevision: 0,
     autoCycleTransitionCount: 0,
     transportTransitionRevision: 0,
@@ -51,7 +51,7 @@ test('tracks autonomy changes monotonically across resetting native counters', (
   assert.equal(repeatedTelemetry.sonicAutonomyRevision, 1);
   assert.notEqual(
     deriveCoreProductSonicAutonomyFingerprint(telemetry),
-    deriveCoreProductSonicAutonomyFingerprint({ ...telemetry, scatterPulseCount: 12 }),
+    deriveCoreProductSonicAutonomyFingerprint({ ...telemetry, grooveLoopPositions: 12 }),
   );
   assert.equal(
     deriveCoreProductSonicAutonomyFingerprint(telemetry),
@@ -83,7 +83,7 @@ test('fingerprints every completed sonic-autonomy workstream without hashing wal
     harmonyNextNotePoolMidi: [62, 64, 67],
     synthArpCurrentSteps: [1],
     synthArpCurrentMidis: [64],
-    scatterPulseCount: 2,
+    grooveLoopPositions: 2,
     sceneProgramRevision: 3,
     scenePosition: 0.5,
     routingMuteGroupTraceRevision: 4,
@@ -100,7 +100,7 @@ test('fingerprints every completed sonic-autonomy workstream without hashing wal
     { ...base, harmonyNotePoolMidi: [60, 63, 64] },
     { ...base, synthArpCurrentSteps: [2] },
     { ...base, synthArpCurrentMidis: [67] },
-    { ...base, scatterPulseCount: 3 },
+    { ...base, grooveLoopPositions: 3 },
     { ...base, scenePosition: 0.75 },
     { ...base, routingMuteGroupTraceRevision: 5 },
     { ...base, autoCycleTransitionCount: 6 },

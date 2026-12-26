@@ -2,7 +2,6 @@
 
 #include <array>
 #include <cmath>
-#include <memory>
 
 namespace {
 bool generatedPadEndpointPatchValid(const KesshoProductSourceSnapshot& source) {
@@ -93,7 +92,8 @@ bool migrateLegacyPadSnapshotSource(KesshoProductSourceSnapshot& source) {
 bool loadFxGraphSnapshot(
     kessho::product::internal::RoutingState& routing,
     const KesshoProductRoutingSnapshot& snapshot,
-    const KesshoProductFxSnapshot& fx) {
+    const KesshoProductFxSnapshot& fx,
+    bool keep_running_send_gains) {
   using namespace kessho::product::internal;
   static_assert(KESSHO_PRODUCT_FX_NODE_COUNT == kFxNodeCount, "FX snapshot node count drifted from runtime graph");
   RoutingState next = routing;
@@ -115,6 +115,21 @@ bool loadFxGraphSnapshot(
   const auto add_legacy = [&next](uint8_t from, uint8_t to, float amount) {
     if (!std::isfinite(amount) || amount <= 0.0001f) return;
     (void)next.setFxRoute(from, to, clampFloat(amount, 0.0f, 4.0f), true);
+  };
+  const auto commit = [&]() {
+    if (keep_running_send_gains) {
+      for (uint8_t from = 0u; from < kFxNodeCount; ++from) {
+        for (uint8_t to = 0u; to < kFxNodeCount; ++to) {
+          if (!next.fxEdgeEnabled(from, to)) continue;
+          // The renderer owns the last audible gain. An atomic state update
+          // must not replace its ramp source with the new target.
+          next.fx_route_effective_amount[from][to] = routing.fxEdgeEnabled(from, to)
+              ? routing.fx_route_effective_amount[from][to] : 0.0f;
+        }
+      }
+    }
+    routing = next;
+    return true;
   };
   if (snapshot.fx_graph_version == 0u) {
     // Preserve the old forward render order. Any reverse edge that would close
@@ -143,23 +158,24 @@ bool loadFxGraphSnapshot(
     next.fx_dynamics_bus[kFxNodeDegrade] = clampU32(snapshot.dynamics_degrade_bus, kDynamicsBusSkip, kDynamicsBusSidechain);
     next.fx_dynamics_bus[kFxNodeReverb] = clampU32(snapshot.dynamics_reverb_bus, kDynamicsBusSkip, kDynamicsBusSidechain);
     load_restricted_delay_feedback();
-    next.syncLegacyFxRoutes();
-    routing = next;
-    return true;
+    return commit();
   }
   if (snapshot.fx_graph_version != KESSHO_PRODUCT_FX_GRAPH_VERSION) return false;
 
   constexpr uint32_t valid_mask = (1u << kFxNodeCount) - 1u;
+  bool same_topology = true;
   for (uint8_t from = 0u; from < kFxNodeCount; ++from) {
     const uint32_t mask = snapshot.fx_edge_mask[from];
     if ((mask & ~valid_mask) != 0u || (mask & (1u << from)) != 0u) return false;
+    same_topology = same_topology && mask == routing.fx_edge_mask[from];
+    next.fx_edge_mask[from] = static_cast<uint16_t>(mask);
     next.fx_dynamics_bus[from] = clampU32(snapshot.fx_dynamics_bus[from], kDynamicsBusSkip, kDynamicsBusSidechain);
     for (uint8_t to = 0u; to < kFxNodeCount; ++to) {
       const uint32_t edge = from * kFxNodeCount + to;
       const float amount = snapshot.fx_route_amount[edge];
       if (!std::isfinite(amount) || amount < 0.0f || amount > 4.0f) return false;
       if ((mask & (1u << to)) == 0u) continue;
-      if (!next.setFxRoute(from, to, amount, true)) return false;
+      next.fx_route_amount[from][to] = amount;
       const uint32_t modulation = snapshot.fx_route_modulation[edge];
       const uint8_t mode = static_cast<uint8_t>(modulation & 0x3u);
       const float min_value = static_cast<float>((modulation >> 2u) & 0x7fffu) * (4.0f / 32767.0f);
@@ -168,13 +184,22 @@ bool loadFxGraphSnapshot(
       next.setFxRouteModulation(from, to, mode, min_value, max_value);
     }
   }
+  // The pending graph is private: construct and validate its entire topology
+  // once rather than rebuilding the order for every individual edge.
+  if (same_topology) {
+    for (uint8_t i = 0u; i < kFxNodeCount; ++i) next.fx_render_order[i] = routing.fx_render_order[i];
+  } else if (!next.rebuildFxRenderOrder()) {
+    return false;
+  }
   load_restricted_delay_feedback();
-  next.syncLegacyFxRoutes();
-  routing = next;
-  return true;
+  return commit();
 }
 
 struct SequencerLaneRuntimePhase {
+  uint64_t candidate_hit_count = 0u;
+  uint64_t last_candidate_grid_frame = 0u;
+  uint64_t audible_hit_count = 0u;
+  uint32_t audible_trigger_step = 0u;
   uint64_t emitted_hit_count = 0u;
   uint64_t sequencer_runtime_sample_frame = 0u;
   int64_t sequencer_start_sample_frame = 0;
@@ -246,126 +271,9 @@ void decodeProgressionChord(const KesshoProductHarmonySnapshot& in, HarmonyState
 }
 
 
-namespace {
-
-void appendUniqueInterval(float* intervals, uint32_t& count, float value) {
-  for (uint32_t index = 0u; index < count; ++index) {
-    if (intervals[index] == value) return;
-  }
-  if (count < 8u) intervals[count++] = value;
-}
-
-void replaceOrAppendInterval(
-    float* intervals,
-    uint32_t& count,
-    float first,
-    float second,
-    float replacement) {
-  for (uint32_t index = 0u; index < count; ++index) {
-    if (intervals[index] != first && intervals[index] != second) continue;
-    intervals[index] = replacement;
-    return;
-  }
-  appendUniqueInterval(intervals, count, replacement);
-}
-
-} // namespace
-
-uint32_t buildSemanticHarmonyVoicing(
-    const HarmonyState& harmony,
-    const HarmonyIntentRecipe& recipe,
-    float root_midi,
-    float* output) {
-  if (recipe.present == 0u) return 0u;
-  float intervals[8] = {0.0f, 4.0f, 7.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-  uint32_t count = 3u;
-  switch (recipe.quality) {
-    case 0u: {
-      const uint32_t scale_count = std::max(1u, harmony.cached_scale_degree_count);
-      const uint32_t degrees[4] = {0u, 2u, 4u, harmony.tension > 0.5f ? 6u : 7u};
-      count = 4u;
-      for (uint32_t index = 0u; index < count; ++index) {
-        const uint32_t degree = degrees[index];
-        intervals[index] = static_cast<float>(harmony.cached_scale_degree_map[degree % scale_count]) +
-            (degree >= 7u ? 12.0f : 0.0f);
-      }
-      break;
-    }
-    case 1u: intervals[1] = 3.0f; intervals[2] = 6.0f; break; // dim
-    case 2u: intervals[1] = 3.0f; break; // min
-    case 4u: intervals[1] = 5.0f; intervals[2] = 7.0f; break; // sus
-    case 5u: intervals[3] = 11.0f; count = 4u; break; // maj7
-    case 6u: intervals[1] = 3.0f; intervals[3] = 10.0f; count = 4u; break; // min7
-    case 7u: intervals[3] = 10.0f; count = 4u; break; // dom7
-    case 8u: intervals[3] = 14.0f; count = 4u; break; // add9
-    case 9u: intervals[3] = 9.0f; count = 4u; break; // six
-    case 10u: intervals[3] = 9.0f; intervals[4] = 14.0f; count = 5u; break;
-    case 11u: intervals[3] = 10.0f; intervals[4] = 14.0f; count = 5u; break;
-    case 12u: intervals[1] = 5.0f; intervals[2] = 10.0f; intervals[3] = 15.0f; count = 4u; break; // quartal
-    case 13u: intervals[1] = 1.0f; intervals[2] = 2.0f; intervals[3] = 4.0f; count = 4u; break; // cluster
-    default: break;
-  }
-  const auto addExtension = [&](uint32_t bit, std::initializer_list<float> values) {
-    if ((recipe.extension_mask & (1u << bit)) == 0u) return;
-    for (const float value : values) appendUniqueInterval(intervals, count, value);
-  };
-  addExtension(0u, {9.0f});
-  addExtension(1u, {10.0f});
-  addExtension(2u, {11.0f});
-  addExtension(3u, {14.0f});
-  addExtension(4u, {14.0f, 17.0f});
-  addExtension(5u, {14.0f, 21.0f});
-  addExtension(6u, {9.0f});
-  addExtension(7u, {10.0f});
-  addExtension(8u, {10.0f});
-  addExtension(9u, {14.0f});
-  addExtension(10u, {14.0f});
-  addExtension(11u, {9.0f, 14.0f});
-  addExtension(12u, {21.0f});
-
-  const uint32_t alterations = recipe.alteration_mask;
-  if ((alterations & (1u << 0u)) != 0u) replaceOrAppendInterval(intervals, count, 7.0f, 8.0f, 6.0f);
-  if ((alterations & (1u << 1u)) != 0u) replaceOrAppendInterval(intervals, count, 7.0f, 6.0f, 8.0f);
-  if ((alterations & (1u << 2u)) != 0u) replaceOrAppendInterval(intervals, count, 14.0f, 15.0f, 13.0f);
-  if ((alterations & (1u << 3u)) != 0u) replaceOrAppendInterval(intervals, count, 14.0f, 13.0f, 15.0f);
-  if ((alterations & (1u << 4u)) != 0u) replaceOrAppendInterval(intervals, count, 17.0f, 17.0f, 18.0f);
-  if ((alterations & (1u << 5u)) != 0u) replaceOrAppendInterval(intervals, count, 21.0f, 21.0f, 20.0f);
-  if ((alterations & (1u << 6u)) != 0u) for (uint32_t i = 0u; i < count; ++i) if (intervals[i] == 3.0f || intervals[i] == 4.0f) intervals[i] = -100.0f;
-  if ((alterations & (1u << 7u)) != 0u) for (uint32_t i = 0u; i < count; ++i) if (intervals[i] >= 6.0f && intervals[i] <= 8.0f) intervals[i] = -100.0f;
-
-  uint32_t output_count = 0u;
-  if (recipe.bass_mode == 1u) output[output_count++] = root_midi - 12.0f;
-  if (recipe.bass_mode == 2u) output[output_count++] = root_midi - 5.0f;
-  if (recipe.bass_mode == 3u && recipe.bass_note >= 0.0f) output[output_count++] = recipe.bass_note;
-  for (uint32_t index = 0u; index < count && output_count < 8u; ++index) {
-    if (intervals[index] < -50.0f) continue;
-    output[output_count++] = root_midi + intervals[index] + (index >= 3u && recipe.spread > 0.66f ? 12.0f : 0.0f);
-  }
-  std::sort(output, output + output_count);
-  if (recipe.inversion > 0) {
-    for (int32_t index = 0; index < recipe.inversion && output_count > 1u; ++index) {
-      const float moved = output[0];
-      for (uint32_t note = 1u; note < output_count; ++note) output[note - 1u] = output[note];
-      output[output_count - 1u] = moved + 12.0f;
-    }
-  } else if (recipe.inversion < 0) {
-    for (int32_t index = 0; index < -recipe.inversion && output_count > 1u; ++index) {
-      const float moved = output[output_count - 1u];
-      for (uint32_t note = output_count - 1u; note > 0u; --note) output[note] = output[note - 1u];
-      output[0] = moved - 12.0f;
-    }
-  }
-  std::sort(output, output + output_count);
-  uint32_t unique_count = 0u;
-  for (uint32_t index = 0u; index < output_count; ++index) {
-    if (unique_count == 0u || output[index] != output[unique_count - 1u]) output[unique_count++] = output[index];
-  }
-  return unique_count;
-}
-
 } // namespace kessho::product::internal
 
-void KesshoProductEngine::rebuildHarmonyAuthorityCache() {
+void KesshoProductEngine::rebuildHarmonyAuthorityCache(bool load_morph) {
   harmony.authority_revision += 1u;
   int intervals[kMaxScaleNotes]{};
   harmony.cached_scale_degree_count = std::min<uint32_t>(scaleIntervals(harmony.scale_id, intervals), 7u);
@@ -374,7 +282,7 @@ void KesshoProductEngine::rebuildHarmonyAuthorityCache() {
         ? static_cast<uint32_t>(std::max(0, intervals[index]))
         : 0u;
   }
-  if (harmony.morph_endpoint_count >= 2u) {
+  if (load_morph && harmony.morph_endpoint_count >= 2u) {
     const float phase = clampFloat(harmony.morph_plan_phase, 0.0f, 1.0f);
     harmony.root_midi = phase < 0.5f
         ? harmony.morph_endpoint_root_midi[0]
@@ -398,24 +306,14 @@ void KesshoProductEngine::rebuildHarmonyAuthorityCache() {
       harmony.cached_scale_degree_map[index] = static_cast<uint32_t>(std::max(0, intervals[index]));
     }
   }
-  if (harmony.takeover_anchor_count == 0u) {
-    harmony.takeover_anchor_count = std::min<uint32_t>(std::min(harmony.note_pool_count, harmony.next_note_pool_count), 12u);
-    for (uint32_t index = 0u; index < 12u; ++index) {
-      harmony.takeover_anchor_source[index] = index < harmony.takeover_anchor_count ? harmony.note_pool_midi[index] : 0.0f;
-      harmony.takeover_anchor_target[index] = index < harmony.takeover_anchor_count ? harmony.next_note_pool_midi[index] : 0.0f;
-      harmony.takeover_anchor_weight[index] = index < harmony.takeover_anchor_count
-          ? 1.0f / std::max(1.0f, std::abs(harmony.takeover_anchor_target[index] - harmony.takeover_anchor_source[index])) : 0.0f;
-    }
-  }
+  harmony.refreshLiveVoicing();
 }
 
 int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incoming_snapshot) {
   // Stored snapshots may carry the retired 52-value Pad exact block. Convert
   // it before the current-count and sparse-block validators run.
-  auto normalized_snapshot = std::make_unique<KesshoProductSnapshotV2>(incoming_snapshot);
-  KesshoProductSnapshotV2& snapshot = *normalized_snapshot;
-  pending_phrase_timing_event_count = 0u;
-  pending_phrase_timing_apply_frame = 0u;
+  snapshot_load_scratch = incoming_snapshot;
+  KesshoProductSnapshotV2& snapshot = snapshot_load_scratch;
   if (snapshot.version != KESSHO_PRODUCT_SNAPSHOT_VERSION) {
     telemetry.last_error_code = KESSHO_PRODUCT_ERROR_UNSUPPORTED_SNAPSHOT_VERSION;
     return KESSHO_PRODUCT_ERROR_UNSUPPORTED_SNAPSHOT_VERSION;
@@ -446,6 +344,11 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
       return KESSHO_PRODUCT_ERROR_INVALID_SOURCE;
     }
     if (!validSourcePresetForSource(source.source_id, source.preset_id)) {
+      telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
+      return KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
+    }
+    if (source.sample_dynamics_bus > kDynamicsBusSidechain + 1u ||
+        (!isSampleProductSource(source.source_id) && source.sample_dynamics_bus != 0u)) {
       telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
       return KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
     }
@@ -545,6 +448,195 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
   const bool was_transport_running = transport.running;
   const bool preserve_running_sequencer_runtime =
       snapshot_loaded_once && was_transport_running && snapshot.transport.running != 0u;
+  // Prepare every potentially rejecting department before live mutation.
+  RoutingState next_routing = routing;
+  if (!loadFxGraphSnapshot(next_routing, snapshot.routing, snapshot.fx, preserve_running_sequencer_runtime)) {
+    telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
+    return KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
+  }
+  const bool first_snapshot = !snapshot_loaded_once;
+  for (uint32_t i = 0; i < kSourceCount; ++i) {
+    const KesshoProductSourceSnapshot& source = snapshot.sources[i];
+    snapshot_source_scratch[i] = sources[i];
+    SourceState& next_source = snapshot_source_scratch[i];
+    next_source.source_id = source.source_id;
+    setSourceEnabled(next_source, source.enabled != 0u, first_snapshot);
+    next_source.preset_id = source.preset_id;
+    next_source.asset_id = source.asset_id;
+    if (next_source.last_missing_asset_id != source.asset_id) {
+      next_source.last_missing_asset_id = 0u;
+    }
+    next_source.level = clampFloat(source.level, 0.0f, 1.5f);
+    next_source.morph = clampFloat(source.morph, 0.0f, 1.0f);
+    next_source.distance = clampFloat(source.distance, 0.0f, 1.0f);
+    next_source.expression = clampFloat(source.expression, 0.0f, 1.0f);
+    next_source.dry_gain = clampFloat(source.dry_gain, 0.0f, 2.0f);
+    next_source.reverb_send = clampFloat(source.reverb_send, 0.0f, 2.0f);
+    next_source.delay_a_send = clampFloat(source.delay_a_send, 0.0f, 2.0f);
+    next_source.delay_b_send = clampFloat(source.delay_b_send, 0.0f, 2.0f);
+    next_source.granular_send = clampFloat(source.granular_send, 0.0f, 2.0f);
+    next_source.degrade_send = clampFloat(source.degrade_send, 0.0f, 2.0f);
+    next_source.spectral_freeze_send = clampFloat(source.spectral_freeze_send, 0.0f, 2.0f);
+    if (first_snapshot) {
+      next_source.granular_send_gain = next_source.granular_send;
+      next_source.granular_send_gain_frame = UINT64_MAX;
+    }
+    next_source.diffuse_send = clampFloat(source.diffuse_send, 0.0f, 2.0f);
+    next_source.post_lpf_hz = source.post_lpf_hz > 0.0f && std::isfinite(source.post_lpf_hz)
+        ? clampFloat(source.post_lpf_hz, 20.0f, 20000.0f)
+        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_POST_LPF_HZ;
+    next_source.stereo_width = std::isfinite(source.stereo_width)
+        ? clampFloat(source.stereo_width, 0.0f, 1.0f)
+        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_STEREO_WIDTH;
+    next_source.post_lpf_key_tracking = std::isfinite(source.post_lpf_key_tracking)
+        ? clampFloat(source.post_lpf_key_tracking, 0.0f, 1.0f)
+        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_POST_LPF_KEY_TRACKING;
+    next_source.lead_vibrato_depth = std::isfinite(source.lead_vibrato_depth)
+        ? clampFloat(source.lead_vibrato_depth, 0.0f, 1.0f)
+        : 0.0f;
+    next_source.lead_vibrato_rate = std::isfinite(source.lead_vibrato_rate)
+        ? clampFloat(source.lead_vibrato_rate, 0.0f, 1.0f)
+        : 0.0f;
+    next_source.lead_glide = std::isfinite(source.lead_glide)
+        ? clampFloat(source.lead_glide, 0.0f, 1.0f)
+        : 0.0f;
+    const bool lead_source =
+        source.source_id == KESSHO_PRODUCT_SOURCE_LEAD1 ||
+        source.source_id == KESSHO_PRODUCT_SOURCE_LEAD2;
+    const bool extended_envelope_source =
+        isPadProductSource(source.source_id) || lead_source || isSampleProductSource(source.source_id);
+    next_source.attack_seconds = source.attack_seconds > 0.0f && std::isfinite(source.attack_seconds)
+        ? clampFloat(source.attack_seconds, 0.001f, extended_envelope_source ? 16.0f : 2.0f)
+        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_ATTACK_SECONDS;
+    next_source.decay_seconds = source.decay_seconds > 0.0f && std::isfinite(source.decay_seconds)
+        ? clampFloat(source.decay_seconds, 0.01f, extended_envelope_source ? 8.0f : 4.0f)
+        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_DECAY_SECONDS;
+    next_source.sustain = std::isfinite(source.sustain)
+        ? clampFloat(source.sustain, 0.0f, 1.0f)
+        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_SUSTAIN;
+    next_source.hold_seconds = std::isfinite(source.hold_seconds)
+        ? clampFloat(source.hold_seconds, 0.0f, lead_source ? 44.0f : 20.0f)
+        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_HOLD_SECONDS;
+    next_source.release_seconds = source.release_seconds > 0.0f && std::isfinite(source.release_seconds)
+        ? clampFloat(source.release_seconds, 0.01f, extended_envelope_source ? 30.0f : 8.0f)
+        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_RELEASE_SECONDS;
+    next_source.sample_dynamics_bus = source.sample_dynamics_bus;
+    next_source.sample_library_id = source.sample_library_id == 0u ? kSampleLibraryPiano : source.sample_library_id;
+    next_source.sample_role_id = source.sample_role_id;
+    next_source.sample_articulation_id = source.sample_articulation_id;
+    next_source.sample_selection_mode =
+        source.sample_selection_mode <= KESSHO_PRODUCT_SAMPLE_SELECTION_EXACT
+            ? source.sample_selection_mode
+            : KESSHO_PRODUCT_SAMPLE_SELECTION_NEAREST;
+    next_source.sample_dynamic_mode =
+        source.sample_dynamic_mode <= KESSHO_PRODUCT_SAMPLE_DYNAMIC_LEGACY_PIANO_PARITY
+            ? source.sample_dynamic_mode
+            : KESSHO_PRODUCT_SAMPLE_DYNAMIC_VELOCITY;
+    next_source.sample_fixed_dynamic_id =
+        source.sample_fixed_dynamic_id == 0u ? kSampleDynamicRegular : source.sample_fixed_dynamic_id;
+    next_source.sample_loop_enabled = source.sample_loop_enabled != 0u;
+    next_source.sample_max_voices = clampU32(source.sample_max_voices, 1u, 64u);
+    next_source.sample_variant_mode =
+        source.sample_variant_mode <= KESSHO_PRODUCT_SAMPLE_VARIANT_ROUND_ROBIN
+            ? source.sample_variant_mode
+            : KESSHO_PRODUCT_SAMPLE_VARIANT_STABLE;
+    const bool pad_source =
+        source.source_id == KESSHO_PRODUCT_SOURCE_PAD1 ||
+        source.source_id == KESSHO_PRODUCT_SOURCE_PAD2;
+    next_source.pad_override_count = pad_source ? source.pad_override_count : 0u;
+    for (uint32_t param_index = 0; param_index < kessho::product::generated::KESSHO_PRODUCT_GENERATED_PAD_PARAM_COUNT; ++param_index) {
+      const uint32_t override_index = source.pad_override_indices[param_index];
+      next_source.pad_override_indices[param_index] =
+          param_index < next_source.pad_override_count
+              ? override_index
+              : 0u;
+      next_source.pad_override_values[param_index] =
+          param_index < next_source.pad_override_count && std::isfinite(source.pad_override_values[param_index])
+              ? source.pad_override_values[param_index]
+              : 0.0f;
+    }
+    next_source.lead_override_count = lead_source ? source.lead_override_count : 0u;
+    for (uint32_t param_index = 0; param_index < kessho::product::generated::KESSHO_PRODUCT_GENERATED_LEAD_PARAM_COUNT; ++param_index) {
+      const uint32_t override_index = source.lead_override_indices[param_index];
+      next_source.lead_override_indices[param_index] =
+          param_index < next_source.lead_override_count
+              ? override_index
+              : 0u;
+      next_source.lead_override_values[param_index] =
+          param_index < next_source.lead_override_count && std::isfinite(source.lead_override_values[param_index])
+              ? source.lead_override_values[param_index]
+              : 0.0f;
+    }
+    const bool drum_source = source.source_id == KESSHO_PRODUCT_SOURCE_DRUM;
+    next_source.drum_override_count = drum_source ? source.drum_override_count : 0u;
+    for (uint32_t param_index = 0; param_index < kessho::product::generated::KESSHO_PRODUCT_GENERATED_DRUM_PARAM_COUNT; ++param_index) {
+      const uint32_t override_index = source.drum_override_indices[param_index];
+      next_source.drum_override_indices[param_index] =
+          param_index < next_source.drum_override_count
+              ? override_index
+              : 0u;
+      next_source.drum_override_values[param_index] =
+          param_index < next_source.drum_override_count && std::isfinite(source.drum_override_values[param_index])
+              ? source.drum_override_values[param_index]
+              : 0.0f;
+    }
+    if (next_source.source_id == KESSHO_PRODUCT_SOURCE_SOUNDSCAPE) {
+      next_source.soundscape_texture_param_count =
+          std::min<uint32_t>(snapshot.soundscape_texture_param_count, kSoundscapeTextureParamCount);
+      for (uint32_t param_index = 0; param_index < kSoundscapeTextureParamCount; ++param_index) {
+        next_source.soundscape_texture_params[param_index] =
+            param_index < next_source.soundscape_texture_param_count
+                ? (std::isfinite(snapshot.soundscape_texture_params[param_index])
+                      ? snapshot.soundscape_texture_params[param_index]
+                      : 0.0f)
+                : 0.0f;
+      }
+      next_source.soundscape_module_param_count =
+          std::min<uint32_t>(snapshot.soundscape_module_param_count, kSoundscapeProductModuleParamCount);
+      for (uint32_t param_index = 0; param_index < kSoundscapeProductModuleParamCount; ++param_index) {
+        next_source.soundscape_module_params[param_index] =
+            param_index < next_source.soundscape_module_param_count
+                ? (std::isfinite(snapshot.soundscape_module_params[param_index])
+                      ? snapshot.soundscape_module_params[param_index]
+                      : 0.0f)
+                : 0.0f;
+      }
+    }
+    for (uint32_t voice_index = 0; voice_index < kessho::product::generated::KESSHO_PRODUCT_GENERATED_DRUM_VOICE_COUNT; ++voice_index) {
+      next_source.drum_voice_preset_a_ids[voice_index] = source.drum_voice_preset_a_ids[voice_index];
+      next_source.drum_voice_preset_b_ids[voice_index] = source.drum_voice_preset_b_ids[voice_index];
+      next_source.drum_voice_morphs[voice_index] = std::isfinite(source.drum_voice_morphs[voice_index])
+          ? clampFloat(source.drum_voice_morphs[voice_index], 0.0f, 1.0f)
+          : 0.0f;
+    }
+    next_source.source_preset_a_id = source.source_preset_a_id;
+    next_source.source_preset_b_id = source.source_preset_b_id;
+    next_source.lead_envelope_override_enabled = source.lead_envelope_override_enabled != 0u;
+    next_source.lead_algorithm_preset_a_enabled = source.lead_algorithm_preset_a_enabled != 0u;
+    compileSourcePresetRuntime(next_source);
+    compileSourcePresetEndpoints(next_source);
+    if (pad_source || lead_source || drum_source) {
+      if (!prepareStructuredSourcePatch(next_source, next_source.morph, next_source.distance,
+                                        snapshot_source_patch_scratch[i])) {
+        telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
+        return KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
+      }
+    }
+  }
+  // Commit starts here: all graph and source patches are resolved and valid.
+  pending_phrase_timing_event_count = 0u;
+  pending_phrase_timing_apply_frame = 0u;
+  const float next_harmony_interval = std::isfinite(snapshot.harmony.chord_interval_seconds)
+      ? clampFloat(snapshot.harmony.chord_interval_seconds, 0.0f, 4096.0f)
+      : 0.0f;
+  const float next_harmony_phrase_seconds = clampFloat(snapshot.harmony.phrase_length_seconds, 0.001f, 4096.0f);
+  const float next_progression_phrase_seconds = clampFloat(snapshot.harmony.progression_phrase_seconds, 0.001f, 4096.0f);
+  const bool preserve_running_harmony_clock =
+      preserve_running_sequencer_runtime &&
+      harmony.control_mode == snapshot.harmony.control_mode &&
+      std::fabs(harmony.chord_interval_seconds - next_harmony_interval) <= 0.0001f &&
+      std::fabs(harmony.phrase_length_seconds - next_harmony_phrase_seconds) <= 0.0001f &&
+      std::fabs(harmony.progression_phrase_seconds - next_progression_phrase_seconds) <= 0.0001f;
   transport.running = snapshot.transport.running != 0u;
   transport.bpm = clampFloat(snapshot.transport.bpm, 1.0f, 400.0f);
   transport.beats_per_bar = clampU32(snapshot.transport.beats_per_bar, 1u, 32u);
@@ -569,7 +661,7 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
   harmony.control_strength = snapshot.harmony.control_strength;
   harmony.active_source = snapshot.harmony.active_source;
   harmony.active_step_index = snapshot.harmony.active_step_index;
-  harmony.manual_control_available = snapshot.harmony.manual_control_available != 0u;
+  harmony.authoring_available = snapshot.harmony.authoring_available != 0u;
   harmony.note_pool_count = std::min<uint32_t>(snapshot.harmony.note_pool_count, 8u);
   for (uint32_t i = 0; i < 8u; ++i) {
     harmony.note_pool_midi[i] = i < harmony.note_pool_count
@@ -585,18 +677,19 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
   }
   harmony.next_source = snapshot.harmony.next_source;
   harmony.next_step_index = snapshot.harmony.next_step_index;
-  harmony.chord_interval_seconds = std::isfinite(snapshot.harmony.chord_interval_seconds)
-      ? clampFloat(snapshot.harmony.chord_interval_seconds, 0.0f, 4096.0f)
-      : 0.0f;
+  if (!preserve_running_harmony_clock) harmony.pending_phrase_seconds = 0.0f;
+  harmony.chord_interval_seconds = next_harmony_interval;
   std::memcpy(harmony.seed_material, snapshot.harmony.seed_material, sizeof(harmony.seed_material));
   harmony.seed_material[sizeof(harmony.seed_material) - 1u] = '\0';
-  harmony.next_phrase_index = static_cast<uint64_t>(snapshot.harmony.next_phrase_index_low) |
-      (static_cast<uint64_t>(snapshot.harmony.next_phrase_index_high) << 32u);
-  harmony.next_phrase_index = std::max<uint64_t>(1u, harmony.next_phrase_index);
-  harmony.next_progression_phrase_index = static_cast<uint64_t>(snapshot.harmony.next_progression_phrase_index_low) |
-      (static_cast<uint64_t>(snapshot.harmony.next_progression_phrase_index_high) << 32u);
-  harmony.phrase_length_seconds = clampFloat(snapshot.harmony.phrase_length_seconds, 0.001f, 4096.0f);
-  harmony.progression_phrase_seconds = clampFloat(snapshot.harmony.progression_phrase_seconds, 0.001f, 4096.0f);
+  if (!preserve_running_harmony_clock) {
+    harmony.next_phrase_index = static_cast<uint64_t>(snapshot.harmony.next_phrase_index_low) |
+        (static_cast<uint64_t>(snapshot.harmony.next_phrase_index_high) << 32u);
+    harmony.next_phrase_index = std::max<uint64_t>(1u, harmony.next_phrase_index);
+    harmony.next_progression_phrase_index = static_cast<uint64_t>(snapshot.harmony.next_progression_phrase_index_low) |
+        (static_cast<uint64_t>(snapshot.harmony.next_progression_phrase_index_high) << 32u);
+  }
+  harmony.phrase_length_seconds = next_harmony_phrase_seconds;
+  harmony.progression_phrase_seconds = next_progression_phrase_seconds;
   harmony.voicing_spread = clampFloat(snapshot.harmony.voicing_spread, 0.0f, 1.0f);
   harmony.requested_voicing_spread = harmony.voicing_spread;
   harmony.detune_cents = clampFloat(snapshot.harmony.detune_cents, 0.0f, 100.0f);
@@ -623,39 +716,6 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
     const uint32_t duration = snapshot.harmony.canonical_progression_duration_value[index];
     harmony.canonical_progression_duration_value[index] = duration == 2u || duration == 4u || duration == 8u ? duration : 1u;
   }
-  harmony.live_gesture_revision = snapshot.harmony.live_gesture_revision;
-  harmony.live_gesture_scope = snapshot.harmony.live_gesture_scope;
-  harmony.live_gesture_target = snapshot.harmony.live_gesture_target;
-  harmony.live_gesture_phase = snapshot.harmony.live_gesture_phase;
-  harmony.live_gesture_playback_behavior = snapshot.harmony.live_gesture_playback_behavior;
-  harmony.live_gesture_intent_present = snapshot.harmony.live_gesture_intent_present == 0u ? 0u : 1u;
-  harmony.live_gesture_intent_quality = snapshot.harmony.live_gesture_intent_quality;
-  harmony.live_gesture_intent_root_mode = snapshot.harmony.live_gesture_intent_root_mode;
-  harmony.live_gesture_intent_degree = snapshot.harmony.live_gesture_intent_degree;
-  harmony.live_gesture_intent_root_note = clampFloat(snapshot.harmony.live_gesture_intent_root_note, 0.0f, 11.0f);
-  harmony.live_gesture_intent_inversion = std::max(-4, std::min(4, snapshot.harmony.live_gesture_intent_inversion));
-  harmony.live_gesture_intent_spread = clampFloat(snapshot.harmony.live_gesture_intent_spread, 0.0f, 1.0f);
-  harmony.live_gesture_intent_octave = std::max(0, std::min(8, snapshot.harmony.live_gesture_intent_octave));
-  harmony.live_gesture_intent_bass_mode = std::min<uint32_t>(snapshot.harmony.live_gesture_intent_bass_mode, 3u);
-  harmony.live_gesture_intent_bass_note = clampFloat(snapshot.harmony.live_gesture_intent_bass_note, -1.0f, 127.0f);
-  harmony.live_gesture_intent_extension_mask = snapshot.harmony.live_gesture_intent_extension_mask;
-  harmony.live_gesture_intent_alteration_mask = snapshot.harmony.live_gesture_intent_alteration_mask;
-  harmony.live_gesture_captured_root_midi = clampFloat(snapshot.harmony.live_gesture_captured_root_midi, 0.0f, 127.0f);
-  harmony.live_gesture_captured_scale_id = snapshot.harmony.live_gesture_captured_scale_id;
-  harmony.live_gesture_revision = snapshot.harmony.live_gesture_revision;
-  harmony.live_gesture_note_count = std::min<uint32_t>(snapshot.harmony.live_gesture_note_count, 8u);
-  for (uint32_t index = 0u; index < 8u; ++index) harmony.live_gesture_notes[index] = index < harmony.live_gesture_note_count ? snapshot.harmony.live_gesture_notes[index] : 0.0f;
-  harmony.live_gesture_expires_at_frame = static_cast<uint64_t>(snapshot.harmony.live_gesture_expires_at_frame_low) |
-      (static_cast<uint64_t>(snapshot.harmony.live_gesture_expires_at_frame_high) << 32u);
-  harmony.takeover_anchor_count = std::min<uint32_t>(snapshot.harmony.takeover_anchor_count, 12u);
-  harmony.takeover_progress = clampFloat(snapshot.harmony.takeover_progress, 0.0f, 1.0f);
-  harmony.takeover_target_root_midi = clampFloat(snapshot.harmony.takeover_target_root_midi, 0.0f, 127.0f);
-  harmony.takeover_target_scale_id = snapshot.harmony.takeover_target_scale_id == 0u ? 1u : snapshot.harmony.takeover_target_scale_id;
-  for (uint32_t index = 0u; index < 12u; ++index) {
-    harmony.takeover_anchor_source[index] = snapshot.harmony.takeover_anchor_source[index];
-    harmony.takeover_anchor_target[index] = snapshot.harmony.takeover_anchor_target[index];
-    harmony.takeover_anchor_weight[index] = snapshot.harmony.takeover_anchor_weight[index];
-  }
   harmony.morph_endpoint_count = std::min<uint32_t>(snapshot.harmony.morph_endpoint_count, 2u);
   for (uint32_t index = 0u; index < 2u; ++index) {
     harmony.morph_endpoint_root_midi[index] = clampFloat(snapshot.harmony.morph_endpoint_root_midi[index], 0.0f, 127.0f);
@@ -680,8 +740,11 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
   harmony.morph_scale_handover_from = snapshot.harmony.morph_scale_handover_from == 0u ? 1u : snapshot.harmony.morph_scale_handover_from;
   harmony.morph_scale_handover_to = snapshot.harmony.morph_scale_handover_to == 0u ? 1u : snapshot.harmony.morph_scale_handover_to;
   harmony.morph_scale_handover_at = clampFloat(snapshot.harmony.morph_scale_handover_at, 0.0f, 1.0f);
-  rebuildHarmonyAuthorityCache();
+  rebuildHarmonyAuthorityCache(true);
   harmony.progression_enabled = harmony.canonical_progression_enabled;
+  harmony.morph_plan_root = harmony.root_midi;
+  harmony.pool_fixed = harmony.fixedEvent(harmony.progression_step);
+  harmony.next_pool_fixed = harmony.next_step_index >= 0 && harmony.fixedEvent(static_cast<uint32_t>(harmony.next_step_index));
   arrangement.pad_euclid_owned_voice_mask = snapshot.arrangement.pad_euclid_owned_voice_mask & 0xffu;
   for (uint32_t source_index = 0u; source_index < 8u; ++source_index) {
     arrangement.source_hold_seconds[source_index] = clampFloat(
@@ -691,7 +754,8 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
   setMasterLimiterCeilingDb(snapshot.master.limiter_ceiling_db);
   rng_seed = snapshot.rng.seed == 0u ? 1u : snapshot.rng.seed;
   rng_state = snapshot.rng.state == 0u ? rng_seed : snapshot.rng.state;
-  resetHarmonyClock();
+  // An audible parameter refresh must not keep pushing the next chord forward.
+  if (!preserve_running_harmony_clock) resetHarmonyClock();
   sequencer_evolve_rng_stream_seed = 0u;
   sequencer_evolve_rng_stream_state = 0u;
   sequencer_evolve_rng_stream_initialized = false;
@@ -1010,10 +1074,7 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
   fx.sidechain_targets[kSidechainDelayB] = clampFloat(snapshot.fx.sidechain_delay_b_target, 0.0f, 1.0f);
   fx.sidechain_targets[kSidechainReverb] = clampFloat(snapshot.fx.sidechain_reverb_target, 0.0f, 1.0f);
   resetSidechainRuntime();
-  if (!loadFxGraphSnapshot(routing, snapshot.routing, snapshot.fx)) {
-    telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
-    return KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
-  }
+  routing = next_routing;
   routing.degrade_return_level = clampFloat(snapshot.routing.degrade_return_level, 0.0f, 1.0f);
   routing.dynamics_routes[kDynamicsRoutePad1] = normalizedDynamicsBus(static_cast<float>(snapshot.routing.dynamics_pad1_bus));
   routing.dynamics_routes[kDynamicsRoutePad2] = normalizedDynamicsBus(static_cast<float>(snapshot.routing.dynamics_pad2_bus));
@@ -1034,177 +1095,14 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
   resetGranularPhraseRuntime();
   configureFxModules();
 
-  const bool first_snapshot = !snapshot_loaded_once;
   if (first_snapshot) {
     granular_mix_gain = fx.granular_mix;
-    granular_reverb_send_gain = routing.granular_to_reverb;
-    granular_delay_a_send_gain = routing.granular_to_delay_a;
-    granular_delay_b_send_gain = routing.granular_to_delay_b;
-    granular_degrade_send_gain = routing.granular_to_degrade;
-    granular_return_gain_frame = UINT64_MAX;
   }
   for (uint32_t i = 0; i < kSourceCount; ++i) {
-    const KesshoProductSourceSnapshot& source = snapshot.sources[i];
-    sources[i].source_id = source.source_id;
-    setSourceEnabled(sources[i], source.enabled != 0u, first_snapshot);
-    sources[i].preset_id = source.preset_id;
-    sources[i].asset_id = source.asset_id;
-    if (sources[i].last_missing_asset_id != source.asset_id) {
-      sources[i].last_missing_asset_id = 0u;
-    }
-    sources[i].level = clampFloat(source.level, 0.0f, 1.5f);
-    sources[i].morph = clampFloat(source.morph, 0.0f, 1.0f);
-    sources[i].distance = clampFloat(source.distance, 0.0f, 1.0f);
-    sources[i].expression = clampFloat(source.expression, 0.0f, 1.0f);
-    sources[i].dry_gain = clampFloat(source.dry_gain, 0.0f, 2.0f);
-    sources[i].reverb_send = clampFloat(source.reverb_send, 0.0f, 2.0f);
-    sources[i].delay_a_send = clampFloat(source.delay_a_send, 0.0f, 2.0f);
-    sources[i].delay_b_send = clampFloat(source.delay_b_send, 0.0f, 2.0f);
-    sources[i].granular_send = clampFloat(source.granular_send, 0.0f, 2.0f);
-    sources[i].degrade_send = clampFloat(source.degrade_send, 0.0f, 2.0f);
-    sources[i].spectral_freeze_send = clampFloat(source.spectral_freeze_send, 0.0f, 2.0f);
-    if (first_snapshot) {
-      sources[i].granular_send_gain = sources[i].granular_send;
-      sources[i].granular_send_gain_frame = UINT64_MAX;
-    }
-    sources[i].diffuse_send = clampFloat(source.diffuse_send, 0.0f, 2.0f);
-    sources[i].post_lpf_hz = source.post_lpf_hz > 0.0f && std::isfinite(source.post_lpf_hz)
-        ? clampFloat(source.post_lpf_hz, 20.0f, 20000.0f)
-        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_POST_LPF_HZ;
-    sources[i].stereo_width = std::isfinite(source.stereo_width)
-        ? clampFloat(source.stereo_width, 0.0f, 1.0f)
-        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_STEREO_WIDTH;
-    sources[i].post_lpf_key_tracking = std::isfinite(source.post_lpf_key_tracking)
-        ? clampFloat(source.post_lpf_key_tracking, 0.0f, 1.0f)
-        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_POST_LPF_KEY_TRACKING;
-    sources[i].lead_vibrato_depth = std::isfinite(source.lead_vibrato_depth)
-        ? clampFloat(source.lead_vibrato_depth, 0.0f, 1.0f)
-        : 0.0f;
-    sources[i].lead_vibrato_rate = std::isfinite(source.lead_vibrato_rate)
-        ? clampFloat(source.lead_vibrato_rate, 0.0f, 1.0f)
-        : 0.0f;
-    sources[i].lead_glide = std::isfinite(source.lead_glide)
-        ? clampFloat(source.lead_glide, 0.0f, 1.0f)
-        : 0.0f;
-    const bool lead_source =
-        source.source_id == KESSHO_PRODUCT_SOURCE_LEAD1 ||
-        source.source_id == KESSHO_PRODUCT_SOURCE_LEAD2;
-    const bool extended_envelope_source =
-        isPadProductSource(source.source_id) || lead_source || isSampleProductSource(source.source_id);
-    sources[i].attack_seconds = source.attack_seconds > 0.0f && std::isfinite(source.attack_seconds)
-        ? clampFloat(source.attack_seconds, 0.001f, extended_envelope_source ? 16.0f : 2.0f)
-        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_ATTACK_SECONDS;
-    sources[i].decay_seconds = source.decay_seconds > 0.0f && std::isfinite(source.decay_seconds)
-        ? clampFloat(source.decay_seconds, 0.01f, extended_envelope_source ? 8.0f : 4.0f)
-        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_DECAY_SECONDS;
-    sources[i].sustain = std::isfinite(source.sustain)
-        ? clampFloat(source.sustain, 0.0f, 1.0f)
-        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_SUSTAIN;
-    sources[i].hold_seconds = std::isfinite(source.hold_seconds)
-        ? clampFloat(source.hold_seconds, 0.0f, lead_source ? 44.0f : 20.0f)
-        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_HOLD_SECONDS;
-    sources[i].release_seconds = source.release_seconds > 0.0f && std::isfinite(source.release_seconds)
-        ? clampFloat(source.release_seconds, 0.01f, extended_envelope_source ? 30.0f : 8.0f)
-        : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_RELEASE_SECONDS;
-    sources[i].sample_library_id = source.sample_library_id == 0u ? kSampleLibraryPiano : source.sample_library_id;
-    sources[i].sample_role_id = source.sample_role_id;
-    sources[i].sample_articulation_id = source.sample_articulation_id;
-    sources[i].sample_selection_mode =
-        source.sample_selection_mode <= KESSHO_PRODUCT_SAMPLE_SELECTION_EXACT
-            ? source.sample_selection_mode
-            : KESSHO_PRODUCT_SAMPLE_SELECTION_NEAREST;
-    sources[i].sample_dynamic_mode =
-        source.sample_dynamic_mode <= KESSHO_PRODUCT_SAMPLE_DYNAMIC_LEGACY_PIANO_PARITY
-            ? source.sample_dynamic_mode
-            : KESSHO_PRODUCT_SAMPLE_DYNAMIC_VELOCITY;
-    sources[i].sample_fixed_dynamic_id =
-        source.sample_fixed_dynamic_id == 0u ? kSampleDynamicRegular : source.sample_fixed_dynamic_id;
-    sources[i].sample_loop_enabled = source.sample_loop_enabled != 0u;
-    sources[i].sample_max_voices = clampU32(source.sample_max_voices, 1u, 64u);
-    sources[i].sample_variant_mode =
-        source.sample_variant_mode <= KESSHO_PRODUCT_SAMPLE_VARIANT_ROUND_ROBIN
-            ? source.sample_variant_mode
-            : KESSHO_PRODUCT_SAMPLE_VARIANT_STABLE;
-    const bool pad_source =
-        source.source_id == KESSHO_PRODUCT_SOURCE_PAD1 ||
-        source.source_id == KESSHO_PRODUCT_SOURCE_PAD2;
-    sources[i].pad_override_count = pad_source ? source.pad_override_count : 0u;
-    for (uint32_t param_index = 0; param_index < kessho::product::generated::KESSHO_PRODUCT_GENERATED_PAD_PARAM_COUNT; ++param_index) {
-      const uint32_t override_index = source.pad_override_indices[param_index];
-      sources[i].pad_override_indices[param_index] =
-          param_index < sources[i].pad_override_count
-              ? override_index
-              : 0u;
-      sources[i].pad_override_values[param_index] =
-          param_index < sources[i].pad_override_count && std::isfinite(source.pad_override_values[param_index])
-              ? source.pad_override_values[param_index]
-              : 0.0f;
-    }
-    sources[i].lead_override_count = lead_source ? source.lead_override_count : 0u;
-    for (uint32_t param_index = 0; param_index < kessho::product::generated::KESSHO_PRODUCT_GENERATED_LEAD_PARAM_COUNT; ++param_index) {
-      const uint32_t override_index = source.lead_override_indices[param_index];
-      sources[i].lead_override_indices[param_index] =
-          param_index < sources[i].lead_override_count
-              ? override_index
-              : 0u;
-      sources[i].lead_override_values[param_index] =
-          param_index < sources[i].lead_override_count && std::isfinite(source.lead_override_values[param_index])
-              ? source.lead_override_values[param_index]
-              : 0.0f;
-    }
-    const bool drum_source = source.source_id == KESSHO_PRODUCT_SOURCE_DRUM;
-    sources[i].drum_override_count = drum_source ? source.drum_override_count : 0u;
-    for (uint32_t param_index = 0; param_index < kessho::product::generated::KESSHO_PRODUCT_GENERATED_DRUM_PARAM_COUNT; ++param_index) {
-      const uint32_t override_index = source.drum_override_indices[param_index];
-      sources[i].drum_override_indices[param_index] =
-          param_index < sources[i].drum_override_count
-              ? override_index
-              : 0u;
-      sources[i].drum_override_values[param_index] =
-          param_index < sources[i].drum_override_count && std::isfinite(source.drum_override_values[param_index])
-              ? source.drum_override_values[param_index]
-              : 0.0f;
-    }
-    if (sources[i].source_id == KESSHO_PRODUCT_SOURCE_SOUNDSCAPE) {
-      sources[i].soundscape_texture_param_count =
-          std::min<uint32_t>(snapshot.soundscape_texture_param_count, kSoundscapeTextureParamCount);
-      for (uint32_t param_index = 0; param_index < kSoundscapeTextureParamCount; ++param_index) {
-        sources[i].soundscape_texture_params[param_index] =
-            param_index < sources[i].soundscape_texture_param_count
-                ? (std::isfinite(snapshot.soundscape_texture_params[param_index])
-                      ? snapshot.soundscape_texture_params[param_index]
-                      : 0.0f)
-                : 0.0f;
-      }
-      sources[i].soundscape_module_param_count =
-          std::min<uint32_t>(snapshot.soundscape_module_param_count, kSoundscapeProductModuleParamCount);
-      for (uint32_t param_index = 0; param_index < kSoundscapeProductModuleParamCount; ++param_index) {
-        sources[i].soundscape_module_params[param_index] =
-            param_index < sources[i].soundscape_module_param_count
-                ? (std::isfinite(snapshot.soundscape_module_params[param_index])
-                      ? snapshot.soundscape_module_params[param_index]
-                      : 0.0f)
-                : 0.0f;
-      }
-    }
-    for (uint32_t voice_index = 0; voice_index < kessho::product::generated::KESSHO_PRODUCT_GENERATED_DRUM_VOICE_COUNT; ++voice_index) {
-      sources[i].drum_voice_preset_a_ids[voice_index] = source.drum_voice_preset_a_ids[voice_index];
-      sources[i].drum_voice_preset_b_ids[voice_index] = source.drum_voice_preset_b_ids[voice_index];
-      sources[i].drum_voice_morphs[voice_index] = std::isfinite(source.drum_voice_morphs[voice_index])
-          ? clampFloat(source.drum_voice_morphs[voice_index], 0.0f, 1.0f)
-          : 0.0f;
-    }
-    sources[i].source_preset_a_id = source.source_preset_a_id;
-    sources[i].source_preset_b_id = source.source_preset_b_id;
-    sources[i].lead_envelope_override_enabled = source.lead_envelope_override_enabled != 0u;
-    sources[i].lead_algorithm_preset_a_enabled = source.lead_algorithm_preset_a_enabled != 0u;
-    compileSourcePresetRuntime(sources[i]);
-    compileSourcePresetEndpoints(sources[i]);
-    if (pad_source || lead_source || drum_source) {
-      if (!applyStructuredSourceOverridesToModule(source.source_id)) {
-        telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
-        return KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
-      }
+    sources[i] = snapshot_source_scratch[i];
+    const uint32_t source_id = sources[i].source_id;
+    if (isPadProductSource(source_id) || isLeadProductSource(source_id) || source_id == KESSHO_PRODUCT_SOURCE_DRUM) {
+      commitStructuredSourcePatch(sources[i], snapshot_source_patch_scratch[i]);
     }
   }
   SourceState& soundscape_source = sources[KESSHO_PRODUCT_SOURCE_SOUNDSCAPE - 1u];
@@ -1244,8 +1142,9 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
   drum_lane_count = std::min<uint32_t>(snapshot.drum_euclid.lane_count, kMaxLaneCount);
   loadLaneSnapshots(snapshot.synth_euclid, synth_lanes, KESSHO_PRODUCT_SOURCE_PAD1, preserve_running_sequencer_runtime);
   loadLaneSnapshots(snapshot.drum_euclid, drum_lanes, KESSHO_PRODUCT_SOURCE_DRUM, preserve_running_sequencer_runtime);
-  // Random lanes seed from the engine seed and part_id, so reset after decode.
-  resetArrangementRuntime();
+  // Seed the whole arrangement only on start/cold restore. The live decoder
+  // reseeds just the Random part whose note producer has changed.
+  if (!preserve_running_sequencer_runtime) resetArrangementRuntime();
   for (uint32_t target_id = 0u; target_id < kProductSourceMorphAutomationCount; ++target_id) {
     const auto& automation = snapshot.sonic_runtime.source_morph[target_id];
     configureSourceMorphAutomation(
@@ -1296,6 +1195,10 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
         walker_timing_matches &&
         orbit_timing_matches;
     const SequencerLaneRuntimePhase preserved_phase{
+        lanes[i].candidate_hit_count,
+        lanes[i].last_candidate_grid_frame,
+        lanes[i].audible_hit_count,
+        lanes[i].audible_trigger_step,
         lanes[i].emitted_hit_count,
         lanes[i].sequencer_runtime_sample_frame,
         lanes[i].sequencer_start_sample_frame,
@@ -1327,9 +1230,12 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
       preserved_orbit_note_angles[note_index] = lanes[i].orbit.notes[note_index].angle;
       preserved_orbit_note_prev_angles[note_index] = lanes[i].orbit.notes[note_index].prev_angle;
     }
+    const bool was_random_active = lanes[i].sequencer_mode == kSequencerModeRandom && lanes[i].enabled;
+    const uint32_t previous_target_source = lanes[i].target_source_id;
     lanes[i].sequencer_mode = next_mode;
     lanes[i].enabled = lane.enabled != 0u;
-    lanes[i].muted = lane.muted != 0u;
+    if (!preserve_phase || lane.muted != 0u) lanes[i].pending_unmute_quantization = 0u;
+    lanes[i].muted = lane.muted != 0u || lanes[i].pending_unmute_quantization != 0u;
     (void) fallback_source;
     lanes[i].target_source_id = lane.target_source_id;
     const bool pad_lane =
@@ -1373,28 +1279,51 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
             : kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SEQUENCER_INITIAL_START_DELAY_SECONDS;
     lanes[i].manual_step_mask_low = lane.manual_step_mask_low;
     lanes[i].manual_step_mask_high = lane.manual_step_mask_high;
-    const KesshoProductRandomSlotSnapshot& random_snapshot = snapshot.mode_states[i].random;
-    RandomSlotState& random = lanes[i].random;
-    random.mode = clampU32(random_snapshot.mode, kRandomSlotModeChords, kRandomSlotModeNotes);
-    random.part_id = random_snapshot.part_id;
-    random.voice_count = clampU32(random_snapshot.voice_count, 1u, 8u);
-    random.wave_spread = clampFloat(random_snapshot.wave_spread, 0.0f, 1.0f);
-    random.requested_wave_spread = random.wave_spread;
-    random.octave = std::max(-4, std::min(4, random_snapshot.octave));
-    random.requested_octave = random.octave;
-    random.voice_mask = random_snapshot.voice_mask & 0xffu;
-    random.pad2_voice_assign = random_snapshot.pad2_voice_assign & 0xffu;
-    random.pad_split = random_snapshot.pad_split != 0u;
-    random.fit_envelope_to_chord = random_snapshot.fit_envelope_to_chord != 0u;
-    random.phrase_seconds = clampFloat(random_snapshot.phrase_seconds, 0.001f, 4096.0f);
-    random.density = clampFloat(random_snapshot.density, 0.1f, 12.0f);
-    random.notes_octave = std::max(-4, std::min(4, random_snapshot.notes_octave));
-    random.octave_range = clampU32(random_snapshot.octave_range, 1u, 4u);
-    random.hold_seconds = clampFloat(random_snapshot.hold_seconds, 0.02f, 24.0f);
-    random.velocity_min = clampFloat(random_snapshot.velocity_min, 0.001f, 1.0f);
-    random.velocity_max = clampFloat(random_snapshot.velocity_max, random.velocity_min, 1.0f);
-    random.chord_bias = clampFloat(random_snapshot.chord_bias, 0.0f, 1.0f);
-    random.initial_delay_seconds = clampFloat(random_snapshot.initial_delay_seconds, 0.0f, 4096.0f);
+    if (lanes == drum_lanes) {
+      const auto& kit = snapshot.mode_states[i].kit;
+      std::copy_n(kit.steps, 64u, lanes[i].kit_steps);
+      if (i < kGrooveKitCount) {
+        auto& kit_runtime = groove_kits[i];
+        const auto* data = snapshot.mode_states[i].groove_program;
+        const uint32_t length = next_mode == kSequencerModeEuclid && kit.program_bytes <= kGrooveProgramBytes
+            ? kit.program_bytes : 0u;
+        if (!preserve_phase || length < 8u || kit_runtime.program[0] != data[0] || kit_runtime.program[1] != data[1])
+          kit_runtime.clearHistory();
+        if (length) std::copy_n(data, length, kit_runtime.program);
+        std::fill(kit_runtime.program + length, kit_runtime.program + kGrooveProgramBytes, uint8_t{0});
+      }
+    } else {
+      const KesshoProductRandomSlotSnapshot& random_snapshot = snapshot.mode_states[i].random;
+      RandomSlotState& random = lanes[i].random;
+      const uint32_t next_random_mode = clampU32(random_snapshot.mode, kRandomSlotModeChords, kRandomSlotModeNotes);
+      const bool random_active = next_mode == kSequencerModeRandom && lanes[i].enabled;
+      const bool same_random_producer =
+          was_random_active && random_active && random.mode == next_random_mode &&
+          random.part_id == random_snapshot.part_id && previous_target_source == lanes[i].target_source_id;
+      random.mode = next_random_mode;
+      random.part_id = random_snapshot.part_id;
+      random.voice_count = clampU32(random_snapshot.voice_count, 1u, 8u);
+      random.wave_spread = clampFloat(random_snapshot.wave_spread, 0.0f, 1.0f);
+      random.requested_wave_spread = random.wave_spread;
+      random.octave = std::max(-4, std::min(4, random_snapshot.octave));
+      random.requested_octave = random.octave;
+      random.voice_mask = random_snapshot.voice_mask & 0xffu;
+      random.pad2_voice_assign = random_snapshot.pad2_voice_assign & 0xffu;
+      random.pad_split = random_snapshot.pad_split != 0u;
+      random.fit_envelope_to_chord = random_snapshot.fit_envelope_to_chord != 0u;
+      random.phrase_seconds = clampFloat(random_snapshot.phrase_seconds, 0.001f, 4096.0f);
+      random.density = clampFloat(random_snapshot.density, 0.1f, 12.0f);
+      random.notes_octave = std::max(-4, std::min(4, random_snapshot.notes_octave));
+      random.octave_range = clampU32(random_snapshot.octave_range, 1u, 4u);
+      random.hold_seconds = clampFloat(random_snapshot.hold_seconds, 0.02f, 24.0f);
+      random.velocity_min = clampFloat(random_snapshot.velocity_min, 0.001f, 1.0f);
+      random.velocity_max = clampFloat(random_snapshot.velocity_max, random.velocity_min, 1.0f);
+      random.chord_bias = clampFloat(random_snapshot.chord_bias, 0.0f, 1.0f);
+      random.initial_delay_seconds = clampFloat(random_snapshot.initial_delay_seconds, 0.0f, 4096.0f);
+      if (preserve_running_runtime && (was_random_active || random_active) && !same_random_producer) {
+        resetRandomSlotRuntime(i);
+      }
+    }
     AnchorWalkerState& walker = lanes[i].anchor_walker;
     walker.enabled = walker_snapshot.enabled != 0u;
     walker.mode = clampU32(walker_snapshot.mode, 0u, 2u);
@@ -1443,7 +1372,10 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
     walker.output_range_max = clampFloat(walker_snapshot.output_range_max, walker.output_range_min, 127.0f);
     walker.seed = walker_snapshot.seed == 0u ? rng_seed + 1000u + i : walker_snapshot.seed;
 
-    const KesshoProductOrbitSequencerSnapshot& orbit_snapshot = snapshot.mode_states[i].orbit;
+    static constexpr KesshoProductOrbitSequencerSnapshot empty_orbit{};
+    const KesshoProductOrbitSequencerSnapshot& orbit_snapshot =
+        lanes == drum_lanes && next_mode == kSequencerModeEuclid && snapshot.mode_states[i].kit.program_bytes
+            ? empty_orbit : snapshot.mode_states[i].orbit;
     OrbitSequencerState& orbit = lanes[i].orbit;
     orbit.enabled = orbit_snapshot.enabled != 0u;
     orbit.target_source_id = clampU32(orbit_snapshot.target_source_id, 1u, kSourceCount);
@@ -1508,6 +1440,11 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
     lanes[i].step_override_value_high = 0;
     resetSequencerLaneRuntime(lanes[i], lanes[i].initial_start_delay_seconds >= 0.0f);
     if (preserve_phase) {
+      lanes[i].initial_start_delay_seconds = -1.0f;
+      lanes[i].candidate_hit_count = preserved_phase.candidate_hit_count;
+      lanes[i].last_candidate_grid_frame = preserved_phase.last_candidate_grid_frame;
+      lanes[i].audible_hit_count = preserved_phase.audible_hit_count;
+      lanes[i].audible_trigger_step = preserved_phase.audible_trigger_step;
       lanes[i].emitted_hit_count = preserved_phase.emitted_hit_count;
       lanes[i].sequencer_runtime_sample_frame = preserved_phase.sequencer_runtime_sample_frame;
       lanes[i].sequencer_start_sample_frame = preserved_phase.sequencer_start_sample_frame;

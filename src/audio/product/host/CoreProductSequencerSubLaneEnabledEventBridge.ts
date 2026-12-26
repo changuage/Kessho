@@ -45,9 +45,10 @@ function patchLane(
   key: string,
   enabled: boolean,
 ): Record<string, boolean>[] {
-  const laneCount = Math.max(4, Math.min(16, Math.max(states.length, laneIndex + 1)));
-  const next = Array.from({ length: laneCount }, (_, index) => ({ ...(states[index] ?? {}) }));
-  next[laneIndex] = { ...(next[laneIndex] ?? {}), [key]: enabled };
+  if (laneIndex < 0 || laneIndex >= 16 || states[laneIndex]?.[key] === enabled) return states;
+  const next = states.slice();
+  while (next.length <= laneIndex) next.push({});
+  next[laneIndex] = { ...next[laneIndex], [key]: enabled };
   return next;
 }
 
@@ -57,8 +58,12 @@ function subLaneKeyFromFieldIndex(value: unknown): string | null {
   switch (field) {
     case CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote:
       return 'pitch';
+    case CORE_PRODUCT_STEP_VALUE_FIELDS.probability:
+      return 'probability';
     case CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet:
-      return 'expression';
+      return 'ratchet';
+    case CORE_PRODUCT_STEP_VALUE_FIELDS.trigCondition:
+      return 'trigCondition';
     case CORE_PRODUCT_STEP_VALUE_FIELDS.expression:
       return 'expression';
     case CORE_PRODUCT_STEP_VALUE_FIELDS.morph:

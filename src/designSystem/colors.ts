@@ -117,4 +117,7 @@ export const SEQUENCER_SUB_LANE_COLORS = {
   nudge: TAB_HERO_COLORS.delay,
   slice: JOURNEY_COLORS.sage,
   reverse: JOURNEY_COLORS.clay,
+  probability: JOURNEY_COLORS.sage,
+  ratchet: JOURNEY_COLORS.clay,
+  trigCondition: JOURNEY_COLORS.slate,
 } as const;

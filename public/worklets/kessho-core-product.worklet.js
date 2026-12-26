@@ -1,5 +1,6 @@
 // Authoritative Product worklet behavior source. Generated bindings are written only to public/.
 const EVENT_BYTES = 40;
+const MAX_CONTROL_EVENTS = 4096;
 const GENERATED_CAPTURE_EVENT_BYTES = 72;
 // The native ring is larger than one quantum.  Drain a bounded prefix every
 // process call; capture is the sole owner of this ring while armed.
@@ -12,10 +13,15 @@ const CAPTURE_CLOCK_RESERVED_OFFSET = 4;
 const CAPTURE_CLOCK_SAMPLE_OFFSET = 8;
 const CAPTURE_CLOCK_BEAT_OFFSET = 16;
 const CAPTURE_CLOCK_BPM_OFFSET = 24;
-const SEQUENCER_VARIATION_BANK_BYTES = 108152;
+// Filled from sequencerVariation by the product binding generator.
+const SEQUENCER_VARIATION_SCHEMA_VERSION = 4;
+const SEQUENCER_VARIATION_BANK_BYTES = 108224;
 const SEQUENCER_VARIATION_RUNTIME_BYTES = 32;
+const SYNTH_EUCLIDEAN_LANE_COUNT = 6;
 const SEQUENCER_VARIATION_COUNT = 4;
-const TELEMETRY_BYTES = 14912;
+const TELEMETRY_BYTES = 14976;
+const TELEMETRY_SYNTH_CANDIDATE_COUNTS_OFFSET = 14908;
+const TELEMETRY_SYNTH_VARIATION_ATTACK_STEPS_OFFSET = 14972;
 const INTERACTION_SIGNAL_SNAPSHOT_BYTES = 192;
 const INTERACTION_SIGNAL_SOURCE_COUNT = 10;
 const INTERACTION_SIGNAL_DEMAND_ALL = 127;
@@ -35,22 +41,32 @@ const TELEMETRY_FX_ROUTE_EFFECTIVE_AMOUNTS_OFFSET = 14508;
 const FX_ROUTE_COUNT = 100;
 const TELEMETRY_HARMONY_NOTE_POOL_OFFSET = 14428;
 const TELEMETRY_SYNTH_ARP_CURRENT_MIDIS_OFFSET = 14192;
-const TELEMETRY_SCATTER_OFFSET = 14256;
+const TELEMETRY_GROOVE_OFFSET = 14256;
 const TELEMETRY_SCENE_OFFSET = 14272;
 const TELEMETRY_ROUTING_MUTE_GROUP_OFFSET = 14280;
 const TELEMETRY_AUTO_CYCLE_OFFSET = 14316;
 const TELEMETRY_JOURNEY_SCHEDULE_OFFSET = 14352;
 const SNAPSHOT_SCHEMA_HASH_OFFSET = 4;
-const EXPECTED_PRODUCT_ABI_VERSION = 8;
-const EXPECTED_PRODUCT_SCHEMA_HASH = 0xab5161bd;
+const SNAPSHOT_BYTES = 170052; // ProductAbiLayoutTests / coreProductSnapshotEncoder
+const MAX_PENDING_RENDER_MESSAGES = 64;
+const ORDERED_RENDER_MESSAGES = new Set([
+  'event', 'events', 'recorded-capture-control', 'sequencer-variation-bank-set',
+  'select-sequencer-variation', 'reset', 'reset-parity-fx',
+]);
+const EXPECTED_PRODUCT_ABI_VERSION = 9;
+const EXPECTED_PRODUCT_SCHEMA_HASH = 0x4f7aed72;
 const PRODUCT_ERROR_ASSET_IN_USE = -16;
 const SEQUENCER_UI_STATE_LANES = 16;
 const SEQUENCER_UI_STATE_STEPS = 64;
-const SEQUENCER_UI_LANE_BYTES = 3296;
-const SEQUENCER_UI_STATE_BYTES = 105508;
+const SEQUENCER_UI_LANE_BYTES = 3300;
+const SEQUENCER_UI_STATE_BYTES = 106020;
 const SEQUENCER_UI_SYNTH_LANES_OFFSET = 36;
 const SEQUENCER_UI_DRUM_LANES_OFFSET =
   SEQUENCER_UI_SYNTH_LANES_OFFSET + SEQUENCER_UI_STATE_LANES * SEQUENCER_UI_LANE_BYTES;
+const SEQUENCER_UI_SYNTH_CHANGES_OFFSET =
+  SEQUENCER_UI_DRUM_LANES_OFFSET + SEQUENCER_UI_STATE_LANES * SEQUENCER_UI_LANE_BYTES;
+const SEQUENCER_UI_DRUM_CHANGES_OFFSET =
+  SEQUENCER_UI_SYNTH_CHANGES_OFFSET + SEQUENCER_UI_STATE_LANES * 12;
 const SEQUENCER_UI_CHANGE_DICE = 3;
 const SEQUENCER_UI_CHANGE_RESET_HOME = 4;
 const SEQUENCER_UI_CHANGE_EVOLUTION = 5;
@@ -58,6 +74,13 @@ const SEQUENCER_UI_CHANGE_PERFORMANCE = 6;
 const PRODUCT_EVENT_IDS = Object.freeze({
   SetParam: 1,
   SetTransport: 2,
+  SetHarmonyTiming: 78,
+  HarmonyLiveChordGesture: 77,
+  SwapSynthParts: 79,
+  SetHarmonyKeyMotion: 80,
+  SetDrumKitSteps: 81,
+  SetGrooveProgram: 82,
+  GrooveControl: 83,
   Start: 3,
   Stop: 4,
   ResetTransport: 5,
@@ -86,11 +109,9 @@ const PRODUCT_EVENT_IDS = Object.freeze({
   SetSynthArpStep: 49,
   CommitSynthArpPattern: 50,
   SetAutoStop: 51,
-  SetScatterVoiceParam: 52,
-  CommitScatterConfig: 53,
-  SetScatterEnabled: 54,
   BeginSceneProgram: 55,
   SetSceneEntry: 56,
+  SetSceneProgression: 84,
   SetSceneCommandHeader: 57,
   SetSceneCommandValues: 58,
   CommitSceneProgram: 59,
@@ -163,6 +184,7 @@ const ANCHOR_WALKER_VISUAL_FLAG_CURSOR_VALID = 1 << 2;
 const ANCHOR_WALKER_VISUAL_FLAG_ANCHOR_VALID = 1 << 3;
 const ANCHOR_WALKER_VISUAL_FLAG_WALKING = 1 << 4;
 const STEP_TOGGLE_CLEAR_LANE = 2;
+const STEP_PATTERN_MASK = 1 << 29;
 const STEP_FIELD_MASK = 15 << 8;
 const STEP_FIELD_SUBLANE_CONFIG = 9 << 8;
 
@@ -181,6 +203,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     this.captureClockPtr = 0;
     this.sequencerVariationBankPtr = 0;
     this.sequencerVariationRuntimePtr = 0;
+    this.lastSynthVariationIndices = null;
     this.snapshotPtr = 0;
     this.telemetryPtr = 0;
     this.interactionSignalsPtr = 0;
@@ -205,13 +228,17 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     this.recordedCapture = null;
     this.captureClock = null;
     this.captureClockSegments = [];
+    this.captureClockBuffer = { sample: 0, beat: 0, bpm: 0, contextTime: null };
+    this.captureClockStatus = { currentSample: 0, currentBeat: 0, currentBpm: 0 };
     this.granularWaveformPtr = 0;
     this.granularWaveformReportCounter = 0;
     this.sequencerUiStatePtr = 0;
     this.lastSequencerUiStateRevision = 0;
     this.lastSequencerUiState = null;
-    this.pendingSnapshots = [];
-    this.pendingSnapshotAcks = [];
+    this.pendingRenderMessages = [];
+    this.pendingRenderEventCount = 0;
+    this.pendingRenderBoundaryCount = 0;
+    this.pendingSnapshotAck = null;
     this.renderedFrameCount = 0;
     this.captureHeartbeatIntervalFrames = Math.max(
       1,
@@ -321,6 +348,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     this.assertSchemaHash('snapshot', view.getUint32(SNAPSHOT_SCHEMA_HASH_OFFSET, true));
+    if (bytes.byteLength !== SNAPSHOT_BYTES) throw new Error(`Invalid Product snapshot size: ${bytes.byteLength}`);
   }
 
   refreshViews() {
@@ -372,12 +400,14 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         drainInteractionEvents: this.resolveOptional('kessho_product_drain_interaction_events'),
         loadSnapshot: this.resolve('kessho_product_load_snapshot_v2'),
         enqueueEvent: this.resolve('kessho_product_enqueue_event'),
+        enqueueEvents: this.resolve('kessho_product_enqueue_events'),
         copyTelemetry: this.resolve('kessho_product_copy_telemetry'),
         refreshTelemetry: this.resolve('kessho_product_refresh_telemetry'),
         copyCaptureClock: this.resolve('kessho_product_copy_capture_clock'),
         setSequencerVariationBank: this.resolve('kessho_product_set_sequencer_variation_bank'),
         selectSequencerVariation: this.resolve('kessho_product_select_sequencer_variation'),
         copySequencerVariationRuntime: this.resolve('kessho_product_copy_sequencer_variation_runtime'),
+        synthVariationIndices: this.resolve('kessho_product_synth_variation_indices'),
         setMeterDemand: this.resolve('kessho_product_set_meter_demand'),
         drainGeneratedSequencerCaptureEvents: this.resolve('kessho_product_drain_generated_sequencer_capture_events'),
         copyGranularWaveform: this.resolve('kessho_product_copy_granular_waveform'),
@@ -394,7 +424,8 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       const bytesPerFrame = this.frames * Float32Array.BYTES_PER_ELEMENT;
       this.leftPtr = this.api.malloc(bytesPerFrame);
       this.rightPtr = this.api.malloc(bytesPerFrame);
-      this.eventPtr = this.api.malloc(EVENT_BYTES);
+      this.eventPtr = this.api.malloc(EVENT_BYTES * MAX_CONTROL_EVENTS);
+      this.snapshotPtr = this.api.malloc(SNAPSHOT_BYTES);
       this.captureClockPtr = this.api.malloc(CAPTURE_CLOCK_BYTES);
       this.sequencerVariationBankPtr = this.api.malloc(SEQUENCER_VARIATION_BANK_BYTES);
       this.sequencerVariationRuntimePtr = this.api.malloc(SEQUENCER_VARIATION_RUNTIME_BYTES);
@@ -413,6 +444,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         !this.leftPtr ||
         !this.rightPtr ||
         !this.eventPtr ||
+        !this.snapshotPtr ||
         !this.captureClockPtr ||
         !this.sequencerVariationBankPtr ||
         !this.sequencerVariationRuntimePtr ||
@@ -458,24 +490,24 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     if (!Number.isFinite(currentBeat) || !Number.isFinite(currentBpm) || currentBpm <= 0) {
       throw new Error('Kessho Product Core capture clock contains an invalid BPM or beat');
     }
-    return {
-      currentSample: this.readUint64Number(ptr + CAPTURE_CLOCK_SAMPLE_OFFSET),
-      currentBeat,
-      currentBpm,
-    };
+    const status = this.captureClockStatus;
+    status.currentSample = this.readUint64Number(ptr + CAPTURE_CLOCK_SAMPLE_OFFSET);
+    status.currentBeat = currentBeat;
+    status.currentBpm = currentBpm;
+    return status;
   }
 
   normalizeSequencerVariationLane(value) {
-    const lane = Math.trunc(Number(value));
-    if (!Number.isFinite(lane) || lane < 0 || lane >= SEQUENCER_VARIATION_COUNT) {
+    const lane = Number(value);
+    if (!Number.isInteger(lane) || lane < 0 || lane >= SYNTH_EUCLIDEAN_LANE_COUNT) {
       throw new Error(`Invalid synth variation lane: ${String(value)}`);
     }
     return lane;
   }
 
-  readSequencerVariationRuntime(laneIndex) {
+  readSequencerVariationRuntime(laneIndex, sequencerId = 1) {
     if (!this.sequencerVariationRuntimePtr ||
-        this.api.copySequencerVariationRuntime(this.engine, 1, laneIndex, this.sequencerVariationRuntimePtr) !== 1) {
+        this.api.copySequencerVariationRuntime(this.engine, sequencerId, laneIndex, this.sequencerVariationRuntimePtr) !== 1) {
       return null;
     }
     const ptr = this.sequencerVariationRuntimePtr;
@@ -512,13 +544,15 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       throw new Error(`Synth variation bank payload must be ${SEQUENCER_VARIATION_BANK_BYTES} bytes`);
     }
     const payloadView = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    if (payloadView.getUint32(0, true) !== 1) {
+    if (payloadView.getUint32(0, true) !== SEQUENCER_VARIATION_SCHEMA_VERSION) {
       throw new Error('Unsupported synth variation bank schema');
     }
-    const runtime = this.readSequencerVariationRuntime(laneIndex);
+    const sequencerId = message.sequencerId === 2 ? 2 : 1;
+    const slot = (sequencerId - 1) * 8 + laneIndex;
+    const runtime = this.readSequencerVariationRuntime(laneIndex, sequencerId);
     const expectedRevision = Math.max(
       runtime?.revision ?? 0,
-      this.sequencerVariationNativeRevisions.get(laneIndex) ?? 0,
+      this.sequencerVariationNativeRevisions.get(slot) ?? 0,
     ) + 1;
     this.heapU8.set(bytes, this.sequencerVariationBankPtr);
     // The native setter assigns the transaction revision at the audio boundary;
@@ -526,22 +560,22 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     this.view.setBigUint64(this.sequencerVariationBankPtr + 32, BigInt(expectedRevision), true);
     const result = this.api.setSequencerVariationBank(
       this.engine,
-      1,
+      sequencerId,
       laneIndex,
       this.sequencerVariationBankPtr,
     );
-    const pending = { requestId: message.requestId, laneIndex, expectedRevision };
+    const pending = { requestId: message.requestId, laneIndex, sequencerId, expectedRevision };
     if (result !== 1) {
       this.postSequencerVariationReceipt(
         pending,
         false,
         `Synth variation bank apply failed: ${result}`,
         result,
-        this.readSequencerVariationRuntime(laneIndex),
+        this.readSequencerVariationRuntime(laneIndex, sequencerId),
       );
       return;
     }
-    this.sequencerVariationNativeRevisions.set(laneIndex, expectedRevision);
+    this.sequencerVariationNativeRevisions.set(slot, expectedRevision);
     this.pendingSequencerVariationReceipts.push(pending);
   }
 
@@ -549,7 +583,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     if (this.pendingSequencerVariationReceipts.length === 0) return;
     const remaining = [];
     for (const pending of this.pendingSequencerVariationReceipts) {
-      const runtime = this.readSequencerVariationRuntime(pending.laneIndex);
+      const runtime = this.readSequencerVariationRuntime(pending.laneIndex, pending.sequencerId);
       if (!runtime) {
         remaining.push(pending);
         continue;
@@ -574,10 +608,12 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
   }
 
   postSequencerVariationRuntime() {
+    const indices = this.api.synthVariationIndices(this.engine);
+    if (indices === this.lastSynthVariationIndices) return;
+    this.lastSynthVariationIndices = indices;
     const activeSynthSequenceVariationIndices = [];
-    for (let laneIndex = 0; laneIndex < SEQUENCER_VARIATION_COUNT; laneIndex += 1) {
-      const runtime = this.readSequencerVariationRuntime(laneIndex);
-      activeSynthSequenceVariationIndices.push(runtime ? runtime.activeVariation : null);
+    for (let laneIndex = 0; laneIndex < SYNTH_EUCLIDEAN_LANE_COUNT; laneIndex += 1) {
+      activeSynthSequenceVariationIndices.push((indices >>> (2 * laneIndex)) & 3);
     }
     this.port.postMessage({ type: 'sequencer-variation-runtime', activeSynthSequenceVariationIndices });
   }
@@ -589,13 +625,13 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         false,
         error,
         0,
-        this.readSequencerVariationRuntime(pending.laneIndex),
+        this.readSequencerVariationRuntime(pending.laneIndex, pending.sequencerId),
       );
     }
     this.pendingSequencerVariationReceipts = [];
   }
 
-  handleMessage(message) {
+  handleMessage(message, fromRenderQueue = false) {
     if (!message) return;
     if (message.type === 'enablePerf') {
       this.perfRequested = Boolean(message.enabled);
@@ -622,16 +658,35 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       return;
     }
     if (!this.ready) return;
+    // Once a snapshot is pending, commands that change render state must
+    // follow it in FIFO order. Asset delivery and telemetry never wait on it.
+    if (!fromRenderQueue && (message.type === 'snapshot' || ORDERED_RENDER_MESSAGES.has(message.type))) {
+      const cost = this.renderMessageEventCount(message);
+      if ((cost > 0 && (cost > MAX_CONTROL_EVENTS || this.pendingRenderEventCount + cost > 2 * MAX_CONTROL_EVENTS)) ||
+          (cost === 0 && this.pendingRenderBoundaryCount >= MAX_PENDING_RENDER_MESSAGES)) {
+        const error = 'Product render message queue is full';
+        if (message.type === 'snapshot') this.rejectSnapshot(message, error);
+        else this.port.postMessage({ type: 'error', message: error });
+        return;
+      }
+      // Asset copies are admission/lifetime work, not render-state commands.
+      // An accepted reset cancels already-pending copies now; a later copy
+      // must not be cancelled by that reset's future render boundary.
+      if (message.type === 'reset') {
+        for (const assetId of this.pendingAssetCopies.keys()) this.cancelAssetCopy(assetId);
+      }
+      this.pendingRenderMessages.push(message);
+      if (cost > 0) this.pendingRenderEventCount += cost;
+      else this.pendingRenderBoundaryCount += 1;
+      return;
+    }
     try {
       if (message.type === 'event') {
         this.enqueueEvent(message.event);
         return;
       }
       if (message.type === 'events') {
-        const events = Array.isArray(message.events) ? message.events : [];
-        for (const event of events) {
-          this.enqueueEvent(event);
-        }
+        this.enqueueEvents(message.events);
         return;
       }
       if (message.type === 'recorded-capture-control') {
@@ -669,20 +724,11 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         this.postSequencerVariationRuntime();
         return;
       }
-      if (message.type === 'snapshot') {
-        this.pendingSnapshots.push({
-          snapshot: message.snapshot,
-          metadata: message.metadata || null,
-          snapshotRequestId: Number.isInteger(message.snapshotRequestId) ? message.snapshotRequestId : null,
-        });
-        return;
-      }
       if (message.type === 'cancel-asset-copies') {
         for (const assetId of this.pendingAssetCopies.keys()) this.cancelAssetCopy(assetId);
         return;
       }
       if (message.type === 'reset') {
-        for (const assetId of this.pendingAssetCopies.keys()) this.cancelAssetCopy(assetId);
         this.api.reset(this.engine);
         this.rejectPendingSequencerVariationReceipts('Synth variation bank reset before apply');
         this.sequencerVariationNativeRevisions.clear();
@@ -804,33 +850,17 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     return Math.max(0, Math.min(SEQUENCER_UI_STATE_LANES - 1, Math.trunc(Number(request.sourceLaneIndex) || 0)));
   }
 
-  ensureCaptureOrigin(sample, requestedBeat) {
-    const capture = this.recordedCapture;
-    if (!capture) return;
-    const clock = this.captureClock;
-    if (
-      capture.policy === 'fixed' && capture.originBeat === null && clock &&
-      Number.isFinite(clock.beat) && Number.isFinite(clock.bpm) && clock.bpm > 0
-    ) {
-      // Fixed take: the window opens at the next bar on the audio clock and
-      // closes after exactly durationBeats, with no further UI involvement.
-      const bar = capture.beatsPerBar;
-      const originBeat = Math.ceil(clock.beat / bar - 1e-9) * bar;
-      capture.originBeat = originBeat;
-      capture.originSample = clock.sample + Math.ceil(Math.max(0, originBeat - clock.beat) * 60 * sampleRate / clock.bpm);
-      capture.finishAtBoundary = true;
-      capture.finishBoundaryBeat = originBeat + capture.durationBeats;
+  ensureCaptureOrigin(capture, beat) {
+    if (capture.originBeat !== null) return;
+    if (capture.policy !== 'fixed') {
+      capture.originBeat = beat;
       return;
     }
-    if (capture.policy === 'fixed') return;
-    if (capture.originSample === null) {
-      capture.originSample = Number.isFinite(sample) ? Math.max(0, sample) : (clock?.sample ?? this.renderedFrameCount);
-    }
-    // The audio boundary is authoritative.  The UI value is only a hint and
-    // can be stale while a hidden page is throttled.
-    if (capture.originBeat === null && clock && Number.isFinite(clock.beat)) {
-      capture.originBeat = clock.beat;
-    }
+    // Hold the bar in musical time. Its sample can change during count-in.
+    const bar = capture.beatsPerBar;
+    capture.originBeat = Math.ceil(beat / bar - 1e-9) * bar;
+    capture.finishAtBoundary = true;
+    capture.finishBoundaryBeat = capture.originBeat + capture.durationBeats;
   }
 
   failRecordedCapture(error) {
@@ -872,31 +902,41 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       this.failRecordedCapture(error);
       return;
     }
-    const clock = {
-      sample: status.currentSample,
-      beat: status.currentBeat,
-      bpm: status.currentBpm,
-      contextTime: typeof currentTime === 'number' && Number.isFinite(currentTime)
-        ? currentTime + Math.max(0, frames) / sampleRate
-        : null,
-    };
-    const previousClock = this.captureClock;
-    this.captureClock = clock;
-    const previousSegment = this.captureClockSegments[this.captureClockSegments.length - 1];
-    if (previousClock && Math.abs(previousClock.bpm - clock.bpm) > 1e-6) {
+    const { currentSample: sample, currentBeat: beat, currentBpm: bpm } = status;
+    const previous = this.captureClock;
+    const tempoChange = previous && Math.abs(previous.bpm - bpm) > 1e-6;
+    const elapsed = previous ? sample - previous.sample : 0;
+    const beatDelta = previous ? beat - previous.beat : 0;
+    const jump = previous && (elapsed < 0 ||
+      Math.abs(beatDelta - elapsed * previous.bpm / (60 * sampleRate)) > 1e-9);
+    // Retain clock changes, not a sliding array of identical-tempo blocks.
+    if (!previous || tempoChange || jump) {
+      let start = sample;
+      if (tempoChange && elapsed > 0) {
+        // A live edit can apply at the first sample of this block. Locate
+        // the change from the beats covered at the two rates.
+        const newFrames = (beatDelta * 60 * sampleRate - elapsed * previous.bpm) / (bpm - previous.bpm);
+        start -= Math.max(0, Math.min(elapsed, Math.round(newFrames)));
+      }
+      const segments = this.captureClockSegments;
+      if (previous && sample < previous.sample) segments.length = 0;
+      segments.push({ sample: start, beat: beat - (sample - start) * bpm / (60 * sampleRate), bpm });
+      if (segments.length > 16) segments.shift();
       capture.forceHeartbeat = true;
     }
-    if (!previousSegment || previousSegment.sample !== clock.sample || Math.abs(previousSegment.bpm - clock.bpm) > 1e-6) {
-      this.captureClockSegments.push(clock);
-      if (this.captureClockSegments.length > 16) this.captureClockSegments.shift();
-    }
-    this.ensureCaptureOrigin(clock.sample, null);
+    const clock = this.captureClockBuffer;
+    clock.sample = sample;
+    clock.beat = beat;
+    clock.bpm = bpm;
+    clock.contextTime = typeof currentTime === 'number' && Number.isFinite(currentTime)
+      ? currentTime + Math.max(0, frames) / sampleRate : null;
+    this.captureClock = clock;
+    this.ensureCaptureOrigin(capture, beat);
   }
 
   finishCaptureAtAudioBoundary() {
     const capture = this.recordedCapture;
-    // durationBeats is the looping phrase period.  It never auto-stops a
-    // capture; only an explicit Finish request supplies a boundary.
+    // Fixed takes supply the boundary on arm. Rolling takes supply it on Finish.
     if (!capture || !capture.finishAtBoundary || capture.finishBoundaryBeat === null ||
         capture.originBeat === null || !this.captureClock ||
         this.captureClock.beat < capture.finishBoundaryBeat) return;
@@ -929,7 +969,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
   captureClockAtSample(sample) {
     const capture = this.recordedCapture;
     const segments = this.captureClockSegments;
-    let segment = segments.length > 0 ? segments[segments.length - 1] : this.captureClock;
+    let segment = segments[0] ?? this.captureClock;
     for (let index = segments.length - 1; index >= 0; index -= 1) {
       if (sample >= segments[index].sample) {
         segment = segments[index];
@@ -946,12 +986,14 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
   captureEventToNote(event) {
     const capture = this.recordedCapture;
     const clock = this.captureClockAtSample(event.absoluteSample);
-    const originBeat = capture?.originBeat ?? clock.beat;
+    const onset = clock.beat - capture.originBeat;
+    if (capture.policy === 'fixed' && (onset < -1e-9 || onset >= capture.durationBeats - 1e-9)) return null;
+    capture.lastEventId = capture.nextEventId++;
     return {
       sessionToken: capture.sessionToken,
-      eventId: event.eventId,
+      eventId: capture.lastEventId,
       source: this.captureSourceName(event.sourceMode),
-      onsetBeats: Math.max(0, clock.beat - originBeat),
+      onsetBeats: Math.max(0, onset),
       durationBeats: Math.max(0.000001, event.gateSeconds * clock.bpm / 60),
       pitch: Math.max(0, Math.min(127, event.midiNote)),
       velocity: Math.max(0, Math.min(1, event.velocity)),
@@ -990,28 +1032,32 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
   drainRecordedCaptureEvents(renderedFrame) {
     const capture = this.recordedCapture;
     if (!capture) return;
-    const generated = this.readGeneratedSequencerCaptureEvents();
-    const pending = generated.events.length === 0
-      ? null
-      : generated.events.filter((event) =>
-        (capture.cutoffSample === null || event.absoluteSample <= capture.cutoffSample) &&
-        (capture.policy !== 'fixed' || (capture.originSample !== null && event.absoluteSample >= capture.originSample)),
-      );
-    if (generated.overflowCount > 0) capture.overflowCount += generated.overflowCount;
-    const notes = pending && pending.length > 0
-      ? (() => {
-          pending.sort((left, right) => left.absoluteSample - right.absoluteSample || left.eventId - right.eventId);
-          return pending.map((event) => {
-            const eventId = capture.nextEventId;
-            capture.nextEventId += 1;
-            capture.lastEventId = eventId;
-            return this.captureEventToNote({ ...event, eventId });
-          });
-        })()
-      : null;
+    const generated = this.readGeneratedSequencerCaptureEvents(true);
+    let notes = null;
+    if (generated) {
+      capture.overflowCount += generated.overflowCount;
+      const events = generated.events;
+      // This is the only drain during a take. Kit receipts never belong to
+      // the Synth time window, even while counting in or closing the take.
+      let groove = null;
+      let count = 0;
+      for (const event of events) {
+        if (event.sourceMode === 'groove') (groove ??= []).push(event);
+        else if (capture.cutoffSample === null || event.absoluteSample <= capture.cutoffSample) {
+          events[count++] = event;
+        }
+      }
+      if (groove) this.port.postMessage({ type: 'groove-capture', events: groove });
+      events.length = count;
+      if (count > 1) events.sort((a, b) => a.absoluteSample - b.absoluteSample || a.eventId - b.eventId);
+      for (const event of events) {
+        const note = this.captureEventToNote(event);
+        if (note) (notes ??= []).push(note);
+      }
+    }
     const heartbeatDue = renderedFrame >= capture.nextHeartbeatFrame;
     if (heartbeatDue) capture.nextHeartbeatFrame = renderedFrame + this.captureHeartbeatIntervalFrames;
-    const immediate = Boolean(notes) || generated.overflowCount > 0 || capture.forceHeartbeat;
+    const immediate = Boolean(notes) || generated?.overflowCount > 0 || capture.forceHeartbeat;
     if (capture.phase === 'finishing' && capture.boundaryReached && !notes) {
       this.postRecordedCaptureBatch([], 'ready', capture.lastEventId);
       this.recordedCapture = null;
@@ -1038,7 +1084,6 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
           : 4,
         sessionToken: String(request.sessionToken || ''),
         phase: 'recording',
-        originSample: null,
         originBeat: null,
         lastEventId: 0,
         nextEventId: 1,
@@ -1086,10 +1131,9 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       } else {
         capture.finishBoundaryBeat = null;
       }
-      if (action !== 'finish' && capture.cutoffSample === null && this.captureClock) {
-        // Stop/cancel cuts at the next observed audio boundary immediately;
-        // finish waits for the requested phrase boundary above.
-        capture.cutoffSample = this.captureClock.sample;
+      if (action !== 'finish' && capture.cutoffSample === null) {
+        // A stop before the first audio callback closes an empty take.
+        capture.cutoffSample = this.captureClock?.sample ?? -1;
         capture.boundaryReached = true;
       }
       if (!capture.disableQueued && (this.captureUsesNativeTap(capture.request))) {
@@ -1105,6 +1149,13 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         });
       } else {
         capture.disableQueued = true;
+      }
+      // Discard needs no final watermark. Disable and the next arm are
+      // ordered in the same audio queue. Enabling resets the native ring.
+      if (action === 'cancel') {
+        this.recordedCapture = null;
+        this.captureClock = null;
+        this.captureClockSegments.length = 0;
       }
     }
   }
@@ -1635,7 +1686,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         normalized.index = this.requireUint(event, 'index', 0, SEQUENCER_UI_STATE_LANES - 1);
         normalized.flags = this.requireUint(event, 'flags', 0, 0xffffffff);
         if ((normalized.flags & STEP_TOGGLE_CLEAR_LANE) === 0) {
-          normalized.paramId = this.requireUint(event, 'paramId', 0, 63);
+          normalized.paramId = this.requireUint(event, 'paramId', 0, normalized.flags === STEP_PATTERN_MASK ? 0xffffffff : 63);
           normalized.value = this.requireFloat(event, 'value');
           normalized.value2 = this.optionalFloat(event, 'value2', 0);
           normalized.value3 = this.optionalFloat(event, 'value3', 0);
@@ -1658,8 +1709,57 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         normalized.value2 = this.requireFloat(event, 'value2', 0, 1);
         normalized.value3 = this.requireFloat(event, 'value3', Number.MIN_VALUE);
         return normalized;
-      case PRODUCT_EVENT_IDS.SetHarmonyRoot:
       case PRODUCT_EVENT_IDS.SetTransport:
+        normalized.value = this.requireFloat(event, 'value', 1, 400);
+        normalized.value2 = this.optionalFloat(event, 'value2', 0);
+        normalized.value3 = this.optionalFloat(event, 'value3', 0);
+        normalized.value4 = this.optionalFloat(event, 'value4', 0);
+        normalized.flags = this.optionalUint(event, 'flags', 0, 0, 1);
+        return normalized;
+      case PRODUCT_EVENT_IDS.HarmonyLiveChordGesture:
+        normalized.targetId = this.requireUint(event, 'targetId', 0, 63);
+        normalized.paramId = this.requireUint(event, 'paramId', 1, 0xffffffff);
+        normalized.flags = this.requireUint(event, 'flags', 1, 255);
+        normalized.index = this.optionalUint(event, 'index', 0, 0, 7);
+        normalized.value = this.requireFloat(event, 'value', -64, 127);
+        normalized.value2 = this.optionalFloat(event, 'value2', 0, -3, 6);
+        normalized.value3 = this.optionalFloat(event, 'value3', 0, 0, 63);
+        normalized.value4 = this.optionalFloat(event, 'value4', 0, 0, 11);
+        return normalized;
+      case PRODUCT_EVENT_IDS.SwapSynthParts:
+        normalized.index = this.requireUint(event, 'index', 0, 5);
+        normalized.paramId = this.requireUint(event, 'paramId', 0, 5);
+        return normalized;
+      case PRODUCT_EVENT_IDS.GrooveControl:
+        normalized.targetId = this.requireUint(event, 'targetId', 0, 5);
+        normalized.index = this.requireUint(event, 'index', 0, 4);
+        normalized.value = this.requireUint(event, 'value', 0, 4);
+        normalized.paramId = this.requireUint(event, 'paramId', 0, 0xffffff);
+        return normalized;
+      case PRODUCT_EVENT_IDS.SetGrooveProgram:
+      case PRODUCT_EVENT_IDS.SetDrumKitSteps:
+        normalized.targetId = this.requireUint(event, 'targetId', 0, 5);
+        normalized.index = this.requireUint(event, 'index', 0, event.eventKind === PRODUCT_EVENT_IDS.SetGrooveProgram ? 256 : 7);
+        normalized.value = this.requireUint(event, 'value', 0, 65535);
+        normalized.value2 = this.requireUint(event, 'value2', 0, 65535);
+        normalized.value3 = this.requireUint(event, 'value3', 0, 65535);
+        normalized.value4 = this.requireUint(event, 'value4', 0, 65535);
+        return normalized;
+      case PRODUCT_EVENT_IDS.SetHarmonyKeyMotion:
+        normalized.targetId = this.requireUint(event, 'targetId', 0, 2);
+        normalized.flags = this.requireUint(event, 'flags', 0, 3);
+        normalized.value = this.requireFloat(event, 'value', 0, 11);
+        normalized.value2 = this.requireFloat(event, 'value2', 1, 8);
+        normalized.value3 = this.requireFloat(event, 'value3', 1, 6);
+        normalized.value4 = this.requireFloat(event, 'value4', -6, 6);
+        return normalized;
+      case PRODUCT_EVENT_IDS.SetHarmonyTiming:
+        normalized.value = this.requireFloat(event, 'value', 0.001, 4096);
+        normalized.value2 = this.requireFloat(event, 'value2', 0.001, 4096);
+        normalized.value3 = this.requireFloat(event, 'value3', 0.001, 4096);
+        normalized.flags = this.optionalUint(event, 'flags', 0, 0, 2);
+        return normalized;
+      case PRODUCT_EVENT_IDS.SetHarmonyRoot:
         normalized.value = this.requireFloat(event, 'value');
         return normalized;
       case PRODUCT_EVENT_IDS.SetScale:
@@ -1703,7 +1803,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         normalized.index = this.requireUint(event, 'index', 0, SEQUENCER_UI_STATE_LANES - 1);
         normalized.paramId = this.requireUint(event, 'paramId', 0, SEQUENCER_UI_STATE_LANES - 1);
         normalized.value = this.requireFloat(event, 'value', 0, 1);
-        normalized.value2 = this.requireFloat(event, 'value2', 0, 2);
+        normalized.value2 = this.requireUint(event, 'value2', 0, 4);
         return normalized;
       case PRODUCT_EVENT_IDS.SetSynthArpConfig:
         normalized.targetId = this.requireUint(event, 'targetId', 1, 1);
@@ -1729,11 +1829,9 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         normalized.index = this.requireUint(event, 'index', 0, SEQUENCER_UI_STATE_LANES - 1);
         return normalized;
       case PRODUCT_EVENT_IDS.SetAutoStop:
-      case PRODUCT_EVENT_IDS.SetScatterVoiceParam:
-      case PRODUCT_EVENT_IDS.CommitScatterConfig:
-      case PRODUCT_EVENT_IDS.SetScatterEnabled:
       case PRODUCT_EVENT_IDS.BeginSceneProgram:
       case PRODUCT_EVENT_IDS.SetSceneEntry:
+      case PRODUCT_EVENT_IDS.SetSceneProgression:
       case PRODUCT_EVENT_IDS.SetSceneCommandHeader:
       case PRODUCT_EVENT_IDS.SetSceneCommandValues:
       case PRODUCT_EVENT_IDS.CommitSceneProgram:
@@ -1768,9 +1866,8 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     }
   }
 
-  writeEvent(event) {
+  writeEvent(event, ptr = this.eventPtr) {
     const normalized = this.normalizeEvent(event);
-    const ptr = this.eventPtr;
     this.view.setUint32(ptr, normalized.sampleOffset, true);
     this.view.setUint32(ptr + 4, normalized.eventKind, true);
     this.view.setUint32(ptr + 8, normalized.targetId, true);
@@ -1802,6 +1899,18 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     }
   }
 
+  enqueueEvents(events) {
+    if (!Array.isArray(events) || events.length > MAX_CONTROL_EVENTS) {
+      throw new Error('Invalid Product Core control event batch');
+    }
+    if (events.length === 0) return;
+    for (let i = 0; i < events.length; ++i) {
+      this.writeEvent(events[i], this.eventPtr + i * EVENT_BYTES);
+    }
+    const result = this.api.enqueueEvents(this.engine, this.eventPtr, events.length);
+    if (result !== 1) throw new Error(`Kessho Product Core event batch rejected: ${result}`);
+  }
+
   loadSnapshot(snapshot) {
     const bytes = snapshot instanceof ArrayBuffer
       ? new Uint8Array(snapshot)
@@ -1812,11 +1921,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       throw new Error('Kessho Product Core snapshot message missing snapshot bytes');
     }
     this.validateSnapshotBytes(bytes);
-    if (this.snapshotPtr) {
-      this.api.free(this.snapshotPtr);
-      this.snapshotPtr = 0;
-    }
-    this.snapshotPtr = this.api.malloc(bytes.byteLength);
+    if (this.heapU8.buffer !== this.exports.memory.buffer) this.refreshViews();
     this.heapU8.set(bytes, this.snapshotPtr);
     const result = this.api.loadSnapshot(this.engine, this.snapshotPtr, bytes.byteLength);
     if (result !== 1) {
@@ -1827,27 +1932,68 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     this.syncInteractionDemand();
   }
 
-  applyPendingSnapshots() {
-    while (this.pendingSnapshots.length > 0) {
-      const pending = this.pendingSnapshots.shift();
-      this.loadSnapshot(pending.snapshot);
-      if (pending.metadata || pending.snapshotRequestId !== null) {
-        this.pendingSnapshotAcks.push({
-          type: 'snapshot-applied',
-          ...(pending.snapshotRequestId !== null ? { requestId: pending.snapshotRequestId } : {}),
-          revision: pending.metadata?.revision ?? 0,
-          encodedSnapshotHash: pending.metadata?.encodedSnapshotHash ?? '',
-        });
-      }
-    }
+  rejectSnapshot(message, error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    this.port.postMessage({
+      type: 'snapshot-rejected',
+      requestId: Number.isInteger(message.snapshotRequestId) ? message.snapshotRequestId : null,
+      revision: message.metadata?.revision ?? 0, message: reason,
+    });
   }
 
-  postPendingSnapshotAcks(frames) {
-    if (this.pendingSnapshotAcks.length === 0) return;
-    const acks = this.pendingSnapshotAcks.splice(0);
-    for (const ack of acks) {
-      this.port.postMessage({ ...ack, appliedAtFrame: this.renderedFrameCount + frames });
+  renderMessageEventCount(message) {
+    return message.type === 'event' ? 1 : message.type === 'events' ? (message.events?.length ?? 0) : 0;
+  }
+
+  applyPendingRenderMessages() {
+    // At most one full snapshot per quantum. A distinct actual render must
+    // occur before the next snapshot or a later state-changing command.
+    const first = this.pendingRenderMessages[0];
+    if (!first) return;
+    if (first.type === 'snapshot') {
+      this.pendingRenderMessages.shift();
+      this.pendingRenderBoundaryCount -= 1;
+      try {
+        this.loadSnapshot(first.snapshot);
+        if (first.metadata || Number.isInteger(first.snapshotRequestId)) {
+          this.pendingSnapshotAck = {
+            type: 'snapshot-applied',
+            ...(Number.isInteger(first.snapshotRequestId) ? { requestId: first.snapshotRequestId } : {}),
+            revision: first.metadata?.revision ?? 0,
+            encodedSnapshotHash: first.metadata?.encodedSnapshotHash ?? '',
+          };
+        }
+      } catch (error) {
+        // Snapshot validation is transactional. Keep rendering the last
+        // accepted state; reject only the failed revision and keep the FIFO.
+        this.rejectSnapshot(first, error);
+      }
+      return;
     }
+    // Preserve one boundary before the following snapshot. Bounded queue
+    // length also bounds this drain; it never includes asset copies.
+    let controlCount = 0;
+    let consumed = 0;
+    while (consumed < this.pendingRenderMessages.length && this.pendingRenderMessages[consumed].type !== 'snapshot') {
+      const message = this.pendingRenderMessages[consumed];
+      const cost = this.renderMessageEventCount(message);
+      // Do not divide a caller's event group or reset before previously
+      // queued control events receive their render boundary.
+      if (controlCount > 0 && (controlCount + cost > MAX_CONTROL_EVENTS || message.type === 'reset' || message.type === 'reset-parity-fx')) break;
+      this.handleMessage(message, true);
+      if (cost > 0) this.pendingRenderEventCount -= cost;
+      else this.pendingRenderBoundaryCount -= 1;
+      ++consumed;
+      controlCount += cost;
+    }
+    this.pendingRenderMessages.splice(0, consumed);
+  }
+
+  postPendingSnapshotAck(frames) {
+    const ack = this.pendingSnapshotAck;
+    if (!ack) return;
+    this.pendingSnapshotAck = null;
+    this.port.postMessage({ ...ack, appliedAtFrame: this.renderedFrameCount + frames });
   }
 
   registerAsset(message) {
@@ -2001,10 +2147,13 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
   generatedCaptureModeName(mode) {
     if (mode === 1) return 'anchorWalker';
     if (mode === 2) return 'orbit';
+    if (mode === 3) return 'randomChords';
+    if (mode === 4) return 'randomNotes';
+    if (mode === 5) return 'groove';
     return 'euclid';
   }
 
-  readGeneratedSequencerCaptureEvents() {
+  readGeneratedSequencerCaptureEvents(skipEmpty = false) {
     if (!this.generatedCaptureEventsPtr || !this.generatedCaptureOverflowPtr) {
       return {
         events: [],
@@ -2019,6 +2168,8 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       this.generatedCaptureOverflowPtr,
     );
     const safeCount = Math.max(0, Math.min(GENERATED_CAPTURE_EVENT_CAPACITY, Number(count) || 0));
+    const overflowCount = this.view.getUint32(this.generatedCaptureOverflowPtr, true);
+    if (skipEmpty && !safeCount && !overflowCount) return null;
     const events = [];
     for (let index = 0; index < safeCount; index += 1) {
       const ptr = this.generatedCaptureEventsPtr + index * GENERATED_CAPTURE_EVENT_BYTES;
@@ -2049,7 +2200,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     }
     return {
       events,
-      overflowCount: this.view.getUint32(this.generatedCaptureOverflowPtr, true),
+      overflowCount,
     };
   }
 
@@ -2153,6 +2304,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       stepValueConfigEnabledMask: this.view.getUint32(ptr + 108, true),
       stepValueConfigSteps: this.readUint32Array(ptr, 112, 9),
       stepValueConfigDirections: this.readUint32Array(ptr, 148, 9),
+      stepValueConfigFollowTriggerHitsMask: this.view.getUint32(ptr + 3296, true),
       expressionRangeSetLow: this.view.getUint32(ptr + 2488, true),
       expressionRangeSetHigh: this.view.getUint32(ptr + 2492, true),
       morphRangeSetLow: this.view.getUint32(ptr + 2496, true),
@@ -2233,14 +2385,23 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
 
   readSequencerUiState(revision) {
     if (!this.sequencerUiStatePtr || this.api.copySequencerUiState(this.engine, this.sequencerUiStatePtr) !== 1) {
-      return this.lastSequencerUiState;
+      return null;
     }
     const ptr = this.sequencerUiStatePtr;
     const synthLanes = [];
     const drumLanes = [];
+    const synthLaneChanges = [];
+    const drumLaneChanges = [];
+    const readChange = (offset, lane) => ({
+      revision: this.view.getUint32(ptr + offset + lane * 12, true),
+      changeKind: this.view.getUint32(ptr + offset + lane * 12 + 4, true),
+      homeCaptureToken: this.view.getUint32(ptr + offset + lane * 12 + 8, true),
+    });
     for (let lane = 0; lane < SEQUENCER_UI_STATE_LANES; lane += 1) {
       synthLanes.push(this.readSequencerLaneUiState(ptr + SEQUENCER_UI_SYNTH_LANES_OFFSET + lane * SEQUENCER_UI_LANE_BYTES));
       drumLanes.push(this.readSequencerLaneUiState(ptr + SEQUENCER_UI_DRUM_LANES_OFFSET + lane * SEQUENCER_UI_LANE_BYTES));
+      synthLaneChanges.push(readChange(SEQUENCER_UI_SYNTH_CHANGES_OFFSET, lane));
+      drumLaneChanges.push(readChange(SEQUENCER_UI_DRUM_CHANGES_OFFSET, lane));
     }
     this.lastSequencerUiStateRevision = revision;
     this.lastSequencerUiState = {
@@ -2255,6 +2416,8 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       lastChangeKind: this.view.getUint32(ptr + 32, true),
       synthLanes,
       drumLanes,
+      synthLaneChanges,
+      drumLaneChanges,
     };
     return this.lastSequencerUiState;
   }
@@ -2285,6 +2448,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       sourcePresetIds.push(this.view.getUint32(ptr + 936 + index * 4, true));
     }
     const synthSequencerHitCounts = [];
+    const synthSequencerCandidateCounts = [];
     const drumSequencerHitCounts = [];
     const synthSequencerCurrentSteps = [];
     const drumSequencerCurrentSteps = [];
@@ -2292,6 +2456,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     const synthArpCurrentMidis = [];
     for (let index = 0; index < 16; index += 1) {
       synthSequencerHitCounts.push(this.view.getUint32(ptr + 1040 + index * 4, true));
+      synthSequencerCandidateCounts.push(this.view.getUint32(ptr + TELEMETRY_SYNTH_CANDIDATE_COUNTS_OFFSET + index * 4, true));
       drumSequencerHitCounts.push(this.view.getUint32(ptr + 1104 + index * 4, true));
       synthSequencerCurrentSteps.push(this.view.getUint32(ptr + 1168 + index * 4, true));
       drumSequencerCurrentSteps.push(this.view.getUint32(ptr + 1232 + index * 4, true));
@@ -2404,15 +2569,15 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       pad2FilterFreq: this.view.getFloat32(ptr + 1032, true),
       pad2Lfo1Value: this.view.getFloat32(ptr + 1036, true),
       synthSequencerHitCounts,
+      synthSequencerCandidateCounts,
+      synthVariationAttackSteps: this.view.getUint32(ptr + TELEMETRY_SYNTH_VARIATION_ATTACK_STEPS_OFFSET, true),
       drumSequencerHitCounts,
       synthSequencerCurrentSteps,
       drumSequencerCurrentSteps,
       synthArpCurrentSteps,
       synthArpCurrentMidis,
-      scatterCurrentPhraseId: this.view.getUint32(ptr + TELEMETRY_SCATTER_OFFSET, true),
-      scatterCurrentVoice: this.view.getUint32(ptr + TELEMETRY_SCATTER_OFFSET + 4, true),
-      scatterCurrentStep: this.view.getUint32(ptr + TELEMETRY_SCATTER_OFFSET + 8, true),
-      scatterPulseCount: this.view.getUint32(ptr + TELEMETRY_SCATTER_OFFSET + 12, true),
+      grooveBars: Array.from({ length: 6 }, (_, index) => this.view.getUint16(ptr + TELEMETRY_GROOVE_OFFSET + index * 2, true)),
+      grooveLoopPositions: this.view.getUint32(ptr + TELEMETRY_GROOVE_OFFSET + 12, true),
       sceneProgramRevision: this.view.getUint32(ptr + TELEMETRY_SCENE_OFFSET, true),
       scenePosition: this.view.getFloat32(ptr + TELEMETRY_SCENE_OFFSET + 4, true),
       routingMuteGroupRevision: this.view.getUint32(ptr + TELEMETRY_ROUTING_MUTE_GROUP_OFFSET, true),
@@ -2736,6 +2901,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       }
     }
     const synthSequencerHitCounts = [];
+    const synthSequencerCandidateCounts = [];
     const drumSequencerHitCounts = [];
     const synthSequencerCurrentSteps = [];
     const drumSequencerCurrentSteps = [];
@@ -2743,6 +2909,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     const synthArpCurrentMidis = [];
     for (let index = 0; index < 16; index += 1) {
       synthSequencerHitCounts.push(this.view.getUint32(ptr + 1040 + index * 4, true));
+      synthSequencerCandidateCounts.push(this.view.getUint32(ptr + TELEMETRY_SYNTH_CANDIDATE_COUNTS_OFFSET + index * 4, true));
       drumSequencerHitCounts.push(this.view.getUint32(ptr + 1104 + index * 4, true));
       synthSequencerCurrentSteps.push(this.view.getUint32(ptr + 1168 + index * 4, true));
       drumSequencerCurrentSteps.push(this.view.getUint32(ptr + 1232 + index * 4, true));
@@ -2792,15 +2959,15 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       pad2FilterFreq: this.view.getFloat32(ptr + 1032, true),
       pad2Lfo1Value: this.view.getFloat32(ptr + 1036, true),
       synthSequencerHitCounts,
+      synthSequencerCandidateCounts,
+      synthVariationAttackSteps: this.view.getUint32(ptr + TELEMETRY_SYNTH_VARIATION_ATTACK_STEPS_OFFSET, true),
       drumSequencerHitCounts,
       synthSequencerCurrentSteps,
       drumSequencerCurrentSteps,
       synthArpCurrentSteps,
       synthArpCurrentMidis,
-      scatterCurrentPhraseId: this.view.getUint32(ptr + TELEMETRY_SCATTER_OFFSET, true),
-      scatterCurrentVoice: this.view.getUint32(ptr + TELEMETRY_SCATTER_OFFSET + 4, true),
-      scatterCurrentStep: this.view.getUint32(ptr + TELEMETRY_SCATTER_OFFSET + 8, true),
-      scatterPulseCount: this.view.getUint32(ptr + TELEMETRY_SCATTER_OFFSET + 12, true),
+      grooveBars: Array.from({ length: 6 }, (_, index) => this.view.getUint16(ptr + TELEMETRY_GROOVE_OFFSET + index * 2, true)),
+      grooveLoopPositions: this.view.getUint32(ptr + TELEMETRY_GROOVE_OFFSET + 12, true),
       sceneProgramRevision: this.view.getUint32(ptr + TELEMETRY_SCENE_OFFSET, true),
       scenePosition: this.view.getFloat32(ptr + TELEMETRY_SCENE_OFFSET + 4, true),
       routingMuteGroupRevision: this.view.getUint32(ptr + TELEMETRY_ROUTING_MUTE_GROUP_OFFSET, true),
@@ -2921,6 +3088,8 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
   postVisualTelemetry(includeGranularWaveform = false) {
     if (this.hostHidden) return;
     try {
+      // Announce a chain handoff before the first visual frame of the new bank.
+      this.postSequencerVariationRuntime();
       const telemetry = this.readVisualTelemetry(includeGranularWaveform);
       if (telemetry) {
         const interactionSignals = this.readInteractionSignals();
@@ -2957,17 +3126,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     // ponytail: fixed conservative budget; validate/tune against minimum iPhone.
     if (this.pendingAssetCopies.size) this.copyPendingAssets(128 * 1024);
     const frames = left.length;
-    try {
-      this.applyPendingSnapshots();
-    } catch (error) {
-      this.pendingSnapshots.length = 0;
-      this.pendingSnapshotAcks.length = 0;
-      for (const channel of output || []) {
-        channel.fill(0);
-      }
-      this.port.postMessage({ type: 'error', message: error instanceof Error ? error.message : String(error) });
-      return true;
-    }
+    this.applyPendingRenderMessages();
     // Capture controls are observed on the next render boundary.  Establish
     // the clock before rendering so explicit Finish can select its next loop
     // boundary; duration alone never changes the recording phase.
@@ -2976,7 +3135,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       this.finishCaptureAtAudioBoundary();
     }
     this.api.render(this.engine, this.leftPtr, this.rightPtr, frames);
-    this.postPendingSnapshotAcks(frames);
+    this.postPendingSnapshotAck(frames);
     this.updateCaptureClock(frames);
     // This is a no-op for ordinary looping capture.  An explicit Finish
     // request is drained at its selected audio-clock loop boundary.

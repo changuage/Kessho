@@ -8,7 +8,7 @@ import {
 import { productHarmonyScaleIdFromName } from '../coreProductHarmonyScaleIds';
 import { createRng, getUtcBucket } from '../rng';
 import { getScaleByName, selectScaleFamily } from '../scales';
-import type { Chord } from './chord';
+import { previewChordNotes, type Chord } from './chord';
 import { createHarmonySuggestionEngine } from './chordSuggestionEngine';
 
 const HARMONY_AUTO_SUGGESTION_ENGINE = createHarmonySuggestionEngine();
@@ -38,16 +38,16 @@ export interface HarmonyProgressionEvent {
 }
 
 export interface HarmonyLiveLayer {
-  kind: 'draft-live' | 'harmony-takeover';
-  scope?: unknown;
-  target?: unknown;
-  frame?: ResolvedHarmonyFrame;
-  latched?: boolean;
+  kind: 'harmony-live';
+  rootOffset: number;
+  destination: Chord | null;
+  latched: boolean;
 }
 
 export interface HarmonyLiveLayerChangeOptions {
   /** Ordinary release/unmount must not clear a latch; only an explicit Stop may. */
   explicitStop?: boolean;
+  immediate?: boolean;
 }
 
 export type HarmonyLiveLayerChangeHandler = (
@@ -74,7 +74,6 @@ export interface HarmonyProjection {
     scaleId: number;
     scaleName: string;
     scaleMode: 'auto' | 'manual';
-    morphLocked: boolean;
   };
   activeFrame: ResolvedHarmonyFrame;
   underlyingFrame: ResolvedHarmonyFrame;
@@ -91,7 +90,9 @@ export interface HarmonyProjection {
     absoluteBarIndex: number | null;
   };
   liveLayer: HarmonyLiveLayer | null;
-  activeLiveInputScope: unknown | null;
+  owner: 'journey' | 'engine';
+  liveAvailable: boolean;
+  authoringAvailable: boolean;
   morphPlan: MorphHarmonyPlan;
   /** Endpoint ownership is intentionally exposed separately from the bank. */
   bank: 'A' | 'B';
@@ -120,8 +121,7 @@ export interface HarmonyProjectionRuntimeOverlay {
   barIndex?: number;
   phraseIndex?: number;
   liveLayer?: HarmonyLiveLayer | null;
-  liveLayers?: readonly HarmonyLiveLayer[];
-  activeLiveInputScope?: unknown | null;
+  journeyTransitioning?: boolean;
 }
 
 const MORPH_PLAN_CACHE = new Map<string, MorphHarmonyPlan>();
@@ -341,9 +341,11 @@ export function resolveHarmonyProjection(
   const cycleBars = progression.length > 0 ? progression[progression.length - 1]!.endBar : 0;
   const cycleBar = cycleBars > 0 ? ((absoluteBar % cycleBars) + cycleBars) % cycleBars : 0;
   const isEndpoint = morphPercent <= 0 || morphPercent >= 100;
-  // Morph owns the top of the stack in the midpoint: performance layers are read-only and hidden.
-  const liveLayer = isEndpoint ? selectLiveLayer(runtimeOverlay) : null;
-  const autoSuggestion = activeEvent?.source === 'auto'
+  const liveAvailable = !runtimeOverlay?.journeyTransitioning;
+  const liveLayer = liveAvailable ? runtimeOverlay?.liveLayer ?? null : null;
+  const native = runtimeOverlay?.harmonyState;
+  const nativeRuntimeState = native?.runtimeHarmonyReady !== undefined;
+  const autoSuggestion = !native?.runtimeHarmonyReady && activeEvent?.source === 'auto'
     ? HARMONY_AUTO_SUGGESTION_ENGINE.bank({
       rootMidi,
       scaleId,
@@ -353,9 +355,10 @@ export function resolveHarmonyProjection(
     : null;
   const nativeCurrentNotePool = runtimeOverlay?.harmonyState?.runtimeNotePoolMidi;
   const nativeNextNotePool = runtimeOverlay?.harmonyState?.runtimeNextNotePoolMidi;
-  const nativeRuntimeState = runtimeOverlay?.harmonyState?.runtimeHarmonyReady !== undefined;
+
   const runtimeFrame: ResolvedHarmonyFrame = {
     ...runtime.resolvedHarmonyFrame,
+    degree: native?.runtimeHarmonyReady ? native.currentDegree ?? runtime.resolvedHarmonyFrame.degree : runtime.resolvedHarmonyFrame.degree,
     ...(nativeRuntimeState
       ? { currentNotePool: nativeCurrentNotePool ? [...nativeCurrentNotePool] : [], nextNotePool: nativeNextNotePool ? [...nativeNextNotePool] : [] }
       : {}),
@@ -365,19 +368,30 @@ export function resolveHarmonyProjection(
     degree: autoSuggestion.intent.degree,
     quality: autoSuggestion.intent.quality,
     currentNotePool: nativeRuntimeState
-      ? nativeCurrentNotePool ? [...nativeCurrentNotePool] : []
+      ? runtimeFrame.currentNotePool
       : nativeCurrentNotePool && nativeCurrentNotePool.length > 0
       ? [...nativeCurrentNotePool]
       : [...autoSuggestion.exactMidiNotes],
     nextNotePool: nativeRuntimeState
-      ? nativeNextNotePool ? [...nativeNextNotePool] : []
+      ? runtimeFrame.nextNotePool
       : nativeNextNotePool && nativeNextNotePool.length > 0
       ? [...nativeNextNotePool]
       : runtimeFrame.nextNotePool,
   } : runtimeFrame;
-  const activeFrame = liveLayer?.frame ?? suggestionFrame;
+  const offset = liveLayer?.rootOffset ?? 0;
+  const destination = liveLayer?.destination;
+  const liveRoot = suggestionFrame.rootMidi + offset;
+  const activeFrame = liveLayer ? {
+    ...suggestionFrame,
+    rootMidi: liveRoot,
+    effectiveRootMidiAnchor: suggestionFrame.effectiveRootMidiAnchor + offset,
+    degree: destination?.degree ?? suggestionFrame.degree,
+    currentNotePool: destination?.behavior === 'follow'
+      ? previewChordNotes(destination, liveRoot, scaleId)
+      : (destination?.notes.map(note => note.midi) ?? suggestionFrame.currentNotePool).map(note => note + offset),
+  } : suggestionFrame;
   return {
-    engine: { homeRootNote, effectiveRootNote, rootMidi, homeScaleName, homeScaleId, scaleId, scaleName, scaleMode: record.scaleMode === 'manual' ? 'manual' : 'auto', morphLocked: !runtime.resolvedHarmonyFrame.manualControlAvailable },
+    engine: { homeRootNote, effectiveRootNote, rootMidi, homeScaleName, homeScaleId, scaleId, scaleName, scaleMode: record.scaleMode === 'manual' ? 'manual' : 'auto' },
     activeFrame,
     underlyingFrame: suggestionFrame,
     manualControl: runtime.manualControl,
@@ -386,24 +400,14 @@ export function resolveHarmonyProjection(
     canonicalProgression: runtime.progression,
     position: { eventIndex, eventId: activeEvent ? String(activeEvent.id) : null, barInEvent: activeEvent && hasPositionContext ? Math.max(0, cycleBar - activeEvent.startBar) : 0, phraseIndex: integerValue(runtimeOverlay?.phraseIndex, 0), absoluteBarIndex: hasPositionContext ? Math.max(0, absoluteBar) : null },
     liveLayer,
-    activeLiveInputScope: isEndpoint ? runtimeOverlay?.activeLiveInputScope ?? null : null,
+    owner: liveAvailable ? 'engine' : 'journey',
+    liveAvailable,
+    authoringAvailable: liveAvailable && isEndpoint,
     morphPlan: resolveCachedMorphHarmonyPlan(endpointA, endpointB, bank),
     bank,
     isEndpoint,
     runtimeHarmonyReady: runtimeOverlay?.harmonyState?.runtimeHarmonyReady,
   };
-}
-
-/** Priority is explicit so a stale draft can never mask a system takeover. Morph locking is an edit gate (not a live layer), and therefore wins independently through engine.morphLocked. */
-function selectLiveLayer(overlay?: HarmonyProjectionRuntimeOverlay): HarmonyLiveLayer | null {
-  const layers = overlay?.liveLayers ?? (overlay?.liveLayer ? [overlay.liveLayer] : []);
-  let selected: HarmonyLiveLayer | null = null;
-  let selectedPriority = -1;
-  for (const layer of layers) {
-    const priority = layer.kind === 'harmony-takeover' ? 2 : 1;
-    if (priority > selectedPriority) { selected = layer; selectedPriority = priority; }
-  }
-  return selected;
 }
 
 export function clearHarmonyProjectionMorphPlanCache(): void {

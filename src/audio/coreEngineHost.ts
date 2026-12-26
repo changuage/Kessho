@@ -48,7 +48,6 @@ import {
 } from './drumSequencer';
 import { defaultDrumEuclidPattern, defaultSynthEuclidPattern } from './euclideanPatterns';
 import { sequencerClockDivisionToSeconds } from './sequencerClockDivisions';
-import { normalizeSequencerPitchBindingMode } from './sequencerPitchBinding';
 import { normalizeSequencerPitchSettings, type SequencerPitchSettings } from './sequencerPitchSettings';
 import { normalizeSequencerSwing } from './sequencerSwing';
 import {
@@ -56,7 +55,6 @@ import {
   type ClockDivision,
   type DrumStepOverrides,
   type LaneDirection,
-  type PitchBindingMode,
   type PitchMode,
   type ScaleName,
   type TrigCondition,
@@ -406,7 +404,7 @@ type CoreSynthEuclidRuntime = {
   swings: readonly number[];
   stepOverrides: CoreSynthEuclidStepOverrides;
   pitchSettings: readonly { mode: PitchMode; root: number; scale: ScaleName }[];
-  pitchBindingModes: readonly PitchBindingMode[];
+  pitchFollowTriggerHits: readonly boolean[];
   subLaneEnabled: readonly Record<string, boolean>[];
   noteRangeOverrides: readonly ({ min: number; max: number } | null)[];
   evolveConfigs: readonly Partial<SynthEvolveConfig>[];
@@ -1612,7 +1610,7 @@ function createSynthEuclidPreview(
     const laneSubLanes = runtime.subLaneEnabled[laneIndex] ?? {};
     const pitchValues = laneSubLanes.pitch === true ? stepOverrides.pitch[laneIndex] : null;
     const pitchDirection = stepOverrides.pitchDirection[laneIndex] ?? 'forward';
-    const pitchBindingMode = runtime.pitchBindingModes[laneIndex] ?? 'polyrhythmic';
+    const pitchFollowTriggerHits = runtime.pitchFollowTriggerHits[laneIndex] ?? true;
     const expressionValues = laneSubLanes.expression === true ? stepOverrides.expression[laneIndex] : null;
     const expressionDirection = stepOverrides.expressionDirection[laneIndex] ?? 'forward';
     const expressionRange = laneSubLanes.expression === true ? stepOverrides.expressionRanges[laneIndex] : null;
@@ -1623,7 +1621,7 @@ function createSynthEuclidPreview(
     const distanceDirection = stepOverrides.distanceDirection[laneIndex] ?? 'forward';
     const distanceRange = laneSubLanes.distance === true ? stepOverrides.distanceRanges[laneIndex] : null;
     const probabilityValues = laneSubLanes.probability !== false ? stepOverrides.probability[laneIndex] : null;
-    const ratchetValues = laneSubLanes.expression === true && laneSubLanes.ratchet !== false ? stepOverrides.ratchet[laneIndex] : null;
+    const ratchetValues = laneSubLanes.ratchet === true ? stepOverrides.ratchet[laneIndex] : null;
     const trigConditions = stepOverrides.trigCondition[laneIndex];
     const cycleRepeats = getTrigConditionCycleRepeats(trigConditions);
     const noteRangeOverride = runtime.noteRangeOverrides[laneIndex];
@@ -1651,15 +1649,10 @@ function createSynthEuclidPreview(
 
           let midi: number | null = null;
           if (pitchValues && pitchValues.length > 0) {
-            const pitchIndex = pitchBindingMode === 'sequence'
-              ? seqLaneIndex(
-                { enabled: true, steps: pitchValues.length, direction: pitchDirection, _ppForward: true },
-                step,
-              )
-              : seqLaneIndex(
-                { enabled: true, steps: pitchValues.length, direction: pitchDirection, _ppForward: true },
-                hitPhase,
-              );
+            const pitchIndex = seqLaneIndex(
+              { enabled: true, steps: pitchValues.length, direction: pitchDirection, _ppForward: true },
+              pitchFollowTriggerHits ? hitPhase : step,
+            );
             const pitch = pitchValues[pitchIndex];
             if (typeof pitch === 'number' && Number.isFinite(pitch)) {
               midi = clamp(Math.round(pitch), 24, 108);
@@ -2829,7 +2822,7 @@ function createDrumPreviewNotes(
     const pitchValues = laneSubLanes.pitch === true ? runtime.stepOverrides.pitch[laneIndex] : null;
     const pitchDirection = runtime.stepOverrides.pitchDirection[laneIndex] ?? 'forward';
     const probabilityValues = laneSubLanes.probability !== false ? runtime.stepOverrides.probability[laneIndex] : null;
-    const ratchetValues = laneSubLanes.expression === true && laneSubLanes.ratchet !== false ? runtime.stepOverrides.ratchet[laneIndex] : null;
+    const ratchetValues = laneSubLanes.ratchet === true ? runtime.stepOverrides.ratchet[laneIndex] : null;
     const trigCondition = laneSubLanes.trigCondition !== false ? runtime.stepOverrides.trigCondition[laneIndex] : null;
     const cycleRepeats = getTrigConditionCycleRepeats(trigCondition);
     let hitCount = 0;
@@ -3989,7 +3982,7 @@ export class CoreEngineHost {
     { mode: 'semitones', root: 60, scale: 'Major' },
     { mode: 'semitones', root: 60, scale: 'Major' },
   ];
-  private synthPitchBindingModes: PitchBindingMode[] = ['polyrhythmic', 'polyrhythmic', 'polyrhythmic', 'polyrhythmic'];
+  private synthPitchFollowTriggerHits: boolean[] = [true, true, true, true];
   private synthNoteRangeOverrides: ({ min: number; max: number } | null)[] = [null, null, null, null];
   private synthSubLaneEnabled: Record<string, boolean>[] = [{}, {}, {}, {}];
   private onSynthEvolveTrigger: ((laneIndex: number) => void) | null = null;
@@ -5056,8 +5049,8 @@ export class CoreEngineHost {
     const uiEnabledSubLanes = this.synthSubLaneEnabled[laneIndex] ?? {};
     const enabledSubLanes = (config.enabledSubLanes ?? ['pitch', 'expression', 'morph', 'distance', 'probability', 'ratchet'])
       .filter((subLane) => (
-        subLane === 'probability' || subLane === 'ratchet' || uiEnabledSubLanes[subLane] === true
-      ) && (subLane !== 'ratchet' || (uiEnabledSubLanes.expression === true && uiEnabledSubLanes.ratchet !== false)));
+        subLane === 'probability' || uiEnabledSubLanes[subLane] === true
+      ));
     const seedWindow = sliderState.seedWindow === 'day' ? 'day' : 'hour';
     this.synthEuclidLiveEvolveRng ??= createRng(`${getUtcBucket(seedWindow)}|E_ROOT|core-synth-euclid-live-evolve`);
     const evolveState = this.synthEvolveStates[laneIndex] ?? defaultSynthEvolveState();
@@ -5788,7 +5781,10 @@ export class CoreEngineHost {
     probability?: (number[] | null)[];
     ratchet?: (number[] | null)[];
     trigCondition?: (TrigCondition[] | null)[];
-  }): void {
+  }, subLaneStates?: Record<string, { followTriggerHits?: boolean }>[]): void {
+    if (subLaneStates) {
+      this.synthPitchFollowTriggerHits = CORE_SYNTH_LANE_INDICES.map((index) => subLaneStates[index]?.pitch?.followTriggerHits !== false);
+    }
     this.synthStepOverrides = {
       pitch: CORE_SYNTH_LANE_INDICES.map((index) => overrides.pitch[index] ? [...overrides.pitch[index]!] : null),
       pitchDirection: CORE_SYNTH_LANE_INDICES.map((index) => overrides.pitchDirection[index] ?? null),
@@ -5853,13 +5849,6 @@ export class CoreEngineHost {
   setSynthPitchSettings(settings: { mode: PitchMode; root: number; scale: ScaleName }[]): void {
     this.synthPitchSettings = CORE_SYNTH_LANE_INDICES.map((index) =>
       normalizeSequencerPitchSettings(settings[index], this.synthPitchSettings[index]),
-    );
-    this.reapplyLastState();
-  }
-
-  setSynthPitchBindingModes(modes: PitchBindingMode[]): void {
-    this.synthPitchBindingModes = CORE_SYNTH_LANE_INDICES.map((index) =>
-      normalizeSequencerPitchBindingMode(modes[index], this.synthPitchBindingModes[index] ?? 'polyrhythmic'),
     );
     this.reapplyLastState();
   }
@@ -6345,7 +6334,7 @@ export class CoreEngineHost {
       swings: this.synthEuclidSwings,
       stepOverrides: this.synthStepOverrides,
       pitchSettings: this.synthPitchSettings,
-      pitchBindingModes: this.synthPitchBindingModes,
+      pitchFollowTriggerHits: this.synthPitchFollowTriggerHits,
       subLaneEnabled: this.synthSubLaneEnabled,
       noteRangeOverrides: this.synthNoteRangeOverrides,
       evolveConfigs: this.synthEvolveConfigs,

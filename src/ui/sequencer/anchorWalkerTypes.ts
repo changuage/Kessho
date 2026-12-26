@@ -8,6 +8,20 @@ export type WalkFeel = 'straight' | 'dotted' | 'triplet';
 export type WalkRate = 'off' | '1/1' | '1/2' | '1/4' | '1/8' | '1/16' | '1/32';
 export type WalkerPlayMode = 'hybridPlay' | 'gridPattern';
 export type WalkerTriggerMode = 'gestureHold' | 'stepGrid' | 'autoClock';
+
+export const WALKER_TRIGGER_MODES: readonly WalkerTriggerMode[] = ['gestureHold', 'stepGrid', 'autoClock'];
+export const WALK_RATES: readonly WalkRate[] = ['off', '1/1', '1/2', '1/4', '1/8', '1/16', '1/32'];
+export const WALK_FEELS: readonly WalkFeel[] = ['straight', 'dotted', 'triplet'];
+/** Auto rate used when Auto clock is chosen with no rate. */
+export const DEFAULT_WALKER_AUTO_RATE: WalkRate = '1/8';
+/** Overview's Movement macro: how many scale degrees each move of the gesture pattern travels. */
+export const WALKER_MOVEMENT_MIN = 1;
+export const WALKER_MOVEMENT_MAX = 4;
+
+/** `playMode` survives only as the native field derived from the trigger mode. */
+export function walkerPlayModeForTrigger(triggerMode: WalkerTriggerMode): WalkerPlayMode {
+  return triggerMode === 'stepGrid' ? 'gridPattern' : 'hybridPlay';
+}
 export type WalkerBoundaryMode = 'fold' | 'wrap' | 'clamp';
 export type WalkerVisualizerRange = 'oneOctave' | 'twoOctaves';
 export type WalkerLayerTuning = 'rawTranspose' | 'snapAfterTranspose' | 'diatonicOffset';
@@ -70,6 +84,12 @@ export interface AnchorWalkerConfig {
   pitchWheelWalk: boolean;
   gesturePattern: number[];
   gesturePatternLength: number;
+  /**
+   * Multiplies each move of the gesture pattern when it reaches the engine, so
+   * the authored pattern keeps its shape. Grid and Auto walk the pattern; Hold
+   * walks by the gesture played.
+   */
+  movementStride: number;
   activePadDelta: number;
   layerPreset: string;
   layerTuning: WalkerLayerTuning;
@@ -254,6 +274,7 @@ export function createDefaultAnchorWalkerConfig(slotIndex = 0): AnchorWalkerConf
     pitchWheelWalk: false,
     gesturePattern: [1, -1, 2, -1],
     gesturePatternLength: 4,
+    movementStride: WALKER_MOVEMENT_MIN,
     activePadDelta: 0,
     layerPreset: 'solo',
     layerTuning: 'diatonicOffset',
@@ -306,29 +327,37 @@ export function normalizeAnchorWalkerConfig(value: unknown, slotIndex = 0): Anch
   const rangeMin = clamp(finiteNumber(record.outputRangeMin, fallback.outputRangeMin), 0, 127);
   const rangeMax = clamp(finiteNumber(record.outputRangeMax, fallback.outputRangeMax), rangeMin, 127);
   const rawLayers = Array.isArray(record.layers) ? record.layers : fallback.layers;
-  const playMode = enumValue(record.playMode, ['hybridPlay', 'gridPattern'] as const, fallback.playMode);
+  // Configs saved before the trigger-mode control carry only the Hybrid/Grid input choice.
+  const legacyPlayMode = enumValue(record.playMode, ['hybridPlay', 'gridPattern'] as const, fallback.playMode);
+  const triggerMode = enumValue(
+    record.triggerMode,
+    WALKER_TRIGGER_MODES,
+    legacyPlayMode === 'gridPattern' ? 'stepGrid' : 'gestureHold',
+  );
+  const autoRate = enumValue(record.autoRate, WALK_RATES, fallback.autoRate);
   return {
     ...fallback,
     enabled: typeof record.enabled === 'boolean' ? record.enabled : fallback.enabled,
     mode: enumValue(record.mode, ['hybrid', 'compactPad'] as const, fallback.mode),
-    playMode,
+    playMode: walkerPlayModeForTrigger(triggerMode),
     targetSourceId: normalizeProductSourceId(record.targetSourceId, fallback.targetSourceId),
     anchorSource: enumValue(record.anchorSource, ['harmonyRoot', 'manualLatch'] as const, fallback.anchorSource),
     manualAnchorMidi: clamp(finiteNumber(record.manualAnchorMidi, fallback.manualAnchorMidi), 0, 127),
     snapSource: enumValue(record.snapSource, ['harmonyEngine', 'customPitchClasses'] as const, fallback.snapSource),
     customPitchClasses: normalizePitchClasses(record.customPitchClasses, fallback.customPitchClasses),
-    triggerMode: playMode === 'gridPattern' ? 'stepGrid' : 'gestureHold',
+    triggerMode,
     boundaryMode: enumValue(record.boundaryMode, ['fold', 'wrap', 'clamp'] as const, fallback.boundaryMode),
     keyboardRange: 'oneOctave',
     showLinkedOutputs: false,
-    autoRate: 'off',
-    autoFeel: 'straight',
+    autoRate: triggerMode === 'autoClock' && autoRate === 'off' ? DEFAULT_WALKER_AUTO_RATE : autoRate,
+    autoFeel: enumValue(record.autoFeel, WALK_FEELS, fallback.autoFeel),
     swing: 0,
     leadMode: false,
     mwToVelocity: false,
     pitchWheelWalk: false,
     gesturePattern: normalizeGesturePattern(record.gesturePattern, fallback.gesturePattern),
     gesturePatternLength: clamp(Math.round(finiteNumber(record.gesturePatternLength, fallback.gesturePatternLength)), 1, 16),
+    movementStride: clamp(Math.round(finiteNumber(record.movementStride, fallback.movementStride)), WALKER_MOVEMENT_MIN, WALKER_MOVEMENT_MAX),
     activePadDelta: clamp(Math.round(finiteNumber(record.activePadDelta, fallback.activePadDelta)), -7, 7),
     layerPreset: typeof record.layerPreset === 'string' ? record.layerPreset : fallback.layerPreset,
     layerTuning: enumValue(record.layerTuning, ['rawTranspose', 'snapAfterTranspose', 'diatonicOffset'] as const, fallback.layerTuning),

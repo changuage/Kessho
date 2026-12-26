@@ -9,6 +9,20 @@ namespace kessho::product::internal {
 constexpr uint32_t kMaxRandomSlotPendingEvents = 512u;
 constexpr uint32_t kMaxRandomSlotLanes = 8u;
 
+// The target distinguishes parts even when they modulate the same parameter.
+// Keep this block disjoint from the source, drum and soundscape target spaces.
+constexpr uint32_t kRandomSlotRangeTargetBase = 0x55000000u;
+constexpr bool isRandomSlotRangeTarget(uint32_t target) {
+  return target >= kRandomSlotRangeTargetBase && target < kRandomSlotRangeTargetBase + kMaxRandomSlotLanes;
+}
+constexpr bool isRandomSlotRangeParam(uint32_t param) {
+  return param == KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_WAVE_SPREAD_ID ||
+      param == KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_OCTAVE_ID ||
+      param == KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_DENSITY_ID ||
+      param == KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_NOTES_OCTAVE_ID ||
+      param == KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_OCTAVE_RANGE_ID;
+}
+
 struct RandomSlotPendingEvent {
   uint64_t absolute_sample = 0u;
   KesshoSequencerEvent event{};

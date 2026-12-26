@@ -1,3 +1,4 @@
+import type { ProductSequencerStepPositionCallback } from '../../audio/product/ProductEngineTypes';
 import {
   ensureAudioEngineLoaded,
   preloadAudioEngine,
@@ -41,7 +42,7 @@ export type ReferenceRuntimeAdapter = {
   setDrumStepPositionCallback: (callback: EngineCallback<'setDrumStepPositionCallback'>) => void;
   setDrumEuclidEvolveTriggerCallback: (callback: EngineCallback<'setDrumEuclidEvolveTriggerCallback'>) => void;
   setDrumTriggerCallback: (callback: ((voice: string, velocity: number) => void) | null) => void;
-  setSynthStepPositionCallback: (callback: ((steps: number[], hitCounts: number[], arpSteps?: number[]) => void) | null) => void;
+  setSynthStepPositionCallback: (callback: ProductSequencerStepPositionCallback | null) => void;
   setSynthEuclidEvolveTriggerCallback: (callback: EngineCallback<'setSynthEuclidEvolveTriggerCallback'>) => void;
   setDrumEvolveOverridesChangedCallback: (callback: EngineCallback<'setDrumEvolveOverridesChangedCallback'>) => void;
   setSynthEvolveOverridesChangedCallback: (callback: EngineCallback<'setSynthEvolveOverridesChangedCallback'>) => void;
@@ -56,9 +57,8 @@ export type ReferenceRuntimeAdapter = {
   setSynthSubLaneEnabled: (states: Record<string, boolean>[]) => void;
   setDrumPitchSettings: (settings: readonly unknown[]) => void;
   setSynthPitchSettings: (settings: readonly unknown[]) => void;
-  setSynthPitchBindingModes: (modes: readonly unknown[]) => void;
   setDrumStepOverrides: (overrides: unknown, subLaneStates?: readonly unknown[]) => void;
-  setSynthStepOverrides: (overrides: unknown) => void;
+  setSynthStepOverrides: (overrides: unknown, subLaneStates?: readonly (Partial<Record<string, { followTriggerHits?: unknown }>> | null | undefined)[]) => void;
   setSequencerPresetHomeSnapshots: () => void;
   resetSynthEuclidLaneHome: (laneIndex: number) => void;
   captureSynthEuclidLaneHome: (laneIndex: number, pitchState?: unknown) => void;
@@ -133,12 +133,14 @@ const referenceRuntimeAdapter: ReferenceRuntimeAdapter = {
   setSynthSubLaneEnabled: (states) => withReferenceEngine((engine) => engine.setSynthSubLaneEnabled(states)),
   setDrumPitchSettings: (settings) => withReferenceEngine((engine) => engine.setDrumPitchSettings(settings as EngineMethodArgs<'setDrumPitchSettings'>[0])),
   setSynthPitchSettings: (settings) => withReferenceEngine((engine) => engine.setSynthPitchSettings(settings as EngineMethodArgs<'setSynthPitchSettings'>[0])),
-  setSynthPitchBindingModes: (modes) => withReferenceEngine((engine) => engine.setSynthPitchBindingModes(modes as EngineMethodArgs<'setSynthPitchBindingModes'>[0])),
   setDrumStepOverrides: (overrides, subLaneStates) => withReferenceEngine((engine) => engine.setDrumStepOverrides(
     overrides as EngineMethodArgs<'setDrumStepOverrides'>[0],
     subLaneStates as EngineMethodArgs<'setDrumStepOverrides'>[1],
   )),
-  setSynthStepOverrides: (overrides) => withReferenceEngine((engine) => engine.setSynthStepOverrides(overrides as EngineMethodArgs<'setSynthStepOverrides'>[0])),
+  setSynthStepOverrides: (overrides, subLaneStates) => withReferenceEngine((engine) => engine.setSynthStepOverrides(
+    overrides as EngineMethodArgs<'setSynthStepOverrides'>[0],
+    subLaneStates as EngineMethodArgs<'setSynthStepOverrides'>[1],
+  )),
   setSequencerPresetHomeSnapshots: () => withReferenceEngine((engine) => engine.setSequencerPresetHomeSnapshots()),
   resetSynthEuclidLaneHome: (laneIndex) => withReferenceEngine((engine) => engine.resetSynthEuclidLaneHome(laneIndex)),
   captureSynthEuclidLaneHome: (laneIndex, pitchState) => withReferenceEngine((engine) => engine.captureSynthEuclidLaneHome(

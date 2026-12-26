@@ -30,15 +30,6 @@ uint64_t sequencerAlignForwardSampleFrame(uint64_t sample_frame, double samples_
   return aligned < sample_frame ? sample_frame : aligned;
 }
 
-uint64_t sequencerAlignForwardFromOrigin(
-    uint64_t sample_frame,
-    uint64_t origin_frame,
-    double samples_per_period) {
-  if (sample_frame <= origin_frame) return origin_frame;
-  const uint64_t elapsed = sample_frame - origin_frame;
-  return origin_frame + sequencerAlignForwardSampleFrame(elapsed, samples_per_period);
-}
-
 uint64_t sequencerLaneStartSampleFrame(
     const ProductTransport& transport,
     const LaneState& lane,
@@ -59,10 +50,7 @@ uint64_t sequencerLaneStartSampleFrame(
     }
     return transport.barBoundaryFrameAt(sample_rate, block_start);
   }
-  return sequencerAlignForwardFromOrigin(
-      block_start,
-      transport.beat_origin_frame,
-      samples_per_step);
+  return transport.gridBoundaryFrameAt(sample_rate, block_start, samples_per_step);
 }
 
 int64_t sequencerFirstRelativeStep(uint64_t block_start, int64_t origin, double samples_per_step) {

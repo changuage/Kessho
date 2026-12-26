@@ -107,6 +107,112 @@ export function migrateLegacyNatureSlotState(input: Record<string, unknown>): Na
   return result;
 }
 
+const LEGACY_WAVES_SLOT_PARAMS = [
+  ['oceanSampleEnabled', 'nature1Enabled'],
+  ['oceanSampleLevel', 'nature1Level'],
+  ['oceanSliceDuration', 'nature1SliceDuration'],
+  ['oceanSliceDensity', 'nature1SliceDensity'],
+  ['oceanFilterType', 'nature1FilterType'],
+  ['oceanFilterCutoff', 'nature1FilterCutoff'],
+  ['oceanFilterResonance', 'nature1FilterResonance'],
+] as const;
+
+const LEGACY_WAVES_SEND_PARAMS = [
+  ['oceanReverbSend', 'natureReverbSend'],
+  ['oceanDelayASend', 'natureDelayASend'],
+  ['oceanDelayBSend', 'natureDelayBSend'],
+  ['granularWavesSend', 'granularNatureSend'],
+  ['degradeWavesSend', 'degradeNatureSend'],
+  ['spectralFreezeWavesSend', 'spectralFreezeNatureSend'],
+  ['dynamicsWavesBus', 'dynamicsNatureBus'],
+] as const;
+
+const OTHER_LEGACY_NATURE_LEVEL_PARAMS = [
+  ['birdsLevel', 'nature2Level'],
+  ['birds2Level', 'nature3Level'],
+  ['frogsLevel', 'nature4Level'],
+] as const;
+
+type NaturePresetFields = {
+  state: Record<string, unknown>;
+  dualRanges?: unknown;
+  sliderModes?: unknown;
+  dualSliderConfigs?: unknown;
+};
+
+function scaleLegacyNatureRange(value: unknown, gain: number): unknown {
+  if (!value || typeof value !== 'object') return value;
+  const entry = value as Record<string, unknown>;
+  if (typeof entry.min === 'number' && typeof entry.max === 'number') {
+    return { ...entry, min: entry.min * gain, max: entry.max * gain };
+  }
+  if (Array.isArray(entry.range) && entry.range.length === 2 &&
+      typeof entry.range[0] === 'number' && typeof entry.range[1] === 'number') {
+    return { ...entry, range: [entry.range[0] * gain, entry.range[1] * gain] };
+  }
+  return value;
+}
+
+/** Preset decode only. Old Waves joins Nature, never a second live source. */
+export function migrateLegacyWavesPreset(preset: NaturePresetFields): boolean {
+  const { state, dualRanges, sliderModes, dualSliderConfigs } = preset;
+  const metadataMaps = [dualRanges, sliderModes, dualSliderConfigs].filter(
+    (map): map is Record<string, unknown> => !!map && typeof map === 'object' && !Array.isArray(map),
+  );
+  if (![...LEGACY_WAVES_SLOT_PARAMS, ...LEGACY_WAVES_SEND_PARAMS].some(([key]) =>
+    key in state || metadataMaps.some((map) => map && key in map),
+  )) return false;
+  const canonical = typeof state.natureMasterEnabled === 'boolean' || NATURE_SLOT_KEYS.some(
+    ({ enabledKey, sampleIdKey, levelKey }) =>
+      enabledKey in state || sampleIdKey in state || levelKey in state,
+  );
+  const wavesActive = !canonical && state.oceanSampleEnabled === true;
+  const otherLegacyNatureActive = state.birdsEnabled === true ||
+    state.birds2Enabled === true || state.frogsEnabled === true;
+  const wavesOnly = wavesActive && !otherLegacyNatureActive;
+  const migrated = migrateLegacyNatureSlotState(state);
+  if (wavesActive) {
+    // Older Waves bypassed Nature's fader. The other old tracks already have
+    // their previous Nature gain baked into the fallback levels above.
+    migrated.natureLevel = 1;
+    const formerNatureGain = Math.max(0, Math.min(1, finite(state.natureLevel, 1)));
+    // Old Nature master movement didn't affect Waves. Don't put it on the new
+    // shared master. Preserve each former child’s own range at the saved gain.
+    for (const metadata of metadataMaps) {
+      if (!metadata) continue;
+      delete metadata.natureLevel;
+      for (const [legacy, current] of OTHER_LEGACY_NATURE_LEVEL_PARAMS) {
+        if (!(current in metadata) && legacy in metadata) {
+          metadata[current] = metadata === sliderModes
+            ? metadata[legacy] : scaleLegacyNatureRange(metadata[legacy], formerNatureGain);
+        }
+        delete metadata[legacy];
+      }
+    }
+  }
+  for (const [legacy, current] of LEGACY_WAVES_SEND_PARAMS) {
+    // Only a Waves-only mix can inherit old Waves sends without changing the
+    // sound of other samples now sharing the Nature bus.
+    const value = state[legacy];
+    if (wavesOnly && typeof value === 'number' && Number.isFinite(value)) migrated[current] = value;
+  }
+  Object.assign(state, migrated);
+  for (const [mapping, inherit] of [
+    [LEGACY_WAVES_SLOT_PARAMS, !canonical],
+    [LEGACY_WAVES_SEND_PARAMS, wavesOnly],
+  ] as const) {
+    for (const [legacy, current] of mapping) {
+      delete state[legacy];
+      for (const metadata of metadataMaps) {
+        if (!metadata) continue;
+        if (inherit && !(current in metadata) && legacy in metadata) metadata[current] = metadata[legacy];
+        delete metadata[legacy];
+      }
+    }
+  }
+  return true;
+}
+
 export function natureSlotEnabled(state: Record<string, unknown>, slot: NatureSlotNumber): boolean {
   const keys = NATURE_SLOT_KEYS[slot - 1] ?? NATURE_SLOT_KEYS[0]!;
   return state[keys.enabledKey] === true;

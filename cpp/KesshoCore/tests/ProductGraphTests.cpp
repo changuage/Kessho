@@ -190,8 +190,7 @@ void requireGranularPrimedOnSourceStart() {
   direct.fx.granular_enabled = true;
   direct.fx.granular_mix = 0.75f;
   direct.granular_mix_gain = 0.0f;
-  direct.routing.granular_to_reverb = 0.25f;
-  direct.granular_reverb_send_gain = 0.0f;
+  require(direct.routing.setFxRoute(kFxNodeGranular, kFxNodeReverb, 0.25f, true), "granular graph route configuration failed");
 
   float piano_samples[256];
   std::fill(piano_samples, piano_samples + 256, 1.0f);
@@ -208,7 +207,7 @@ void requireGranularPrimedOnSourceStart() {
       "granular prime piano trigger failed");
   require(std::fabs(piano.granular_send_gain - 1.0f) < 0.00001f, "source-start granular send was not primed");
   require(std::fabs(direct.granular_mix_gain - 0.75f) < 0.00001f, "source-start granular return was not primed");
-  require(std::fabs(direct.granular_reverb_send_gain - 0.25f) < 0.00001f, "source-start granular reverb return was not primed");
+  require(std::fabs(direct.routing.fx_route_amount[kFxNodeGranular][kFxNodeReverb] - 0.25f) < 0.00001f, "source-start granular reverb return was not primed");
 
   float out_l[8]{};
   float out_r[8]{};

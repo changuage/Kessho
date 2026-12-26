@@ -12,7 +12,7 @@ import {
   synthSequencerFacesNeedMigration,
 } from '../ui/sequencer/sequencerModeTypes';
 import { synthRandomKey, type SynthRandomParam } from '../ui/sequencer/synthRandomSlot';
-import { RETIRED_ARRANGEMENT_STATE_KEYS, RETIRED_STATE_KEYS } from '../ui/state';
+import { RETIRED_ARRANGEMENT_STATE_KEYS, RETIRED_STATE_KEYS } from './retiredStateKeys';
 
 type JsonRecord = Record<string, unknown>;
 

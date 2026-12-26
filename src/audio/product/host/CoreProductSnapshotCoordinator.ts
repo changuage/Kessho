@@ -37,7 +37,7 @@ export type CoreProductFullSnapshotResult = {
 };
 
 export type CoreProductSnapshotUpdateResult =
-  | { mode: 'dirty-diff'; snapshot: CoreProductSnapshot }
+  | { mode: 'dirty-diff'; snapshot: CoreProductSnapshot; synthPartOrder?: number[] }
   | CoreProductFullSnapshotResult;
 
 export type CoreProductSnapshotUpdateOptions = {
@@ -112,7 +112,7 @@ export async function applyCoreProductSnapshotUpdate(options: CoreProductSnapsho
           for (const event of diff.events) options.runtime.postEvent(event);
         }
       }
-      return { mode: 'dirty-diff', snapshot: options.nextSnapshot };
+      return { mode: 'dirty-diff', snapshot: options.nextSnapshot, ...(diff.synthPartOrder && { synthPartOrder: diff.synthPartOrder }) };
     }
     return loadSnapshotUpdate(options, options.pendingReloadReason ?? diff.reason ?? options.fallbackReloadReason);
   }

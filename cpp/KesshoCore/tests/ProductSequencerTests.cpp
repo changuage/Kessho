@@ -694,6 +694,140 @@ void expectRenderedMidiNotes(
   }
 }
 
+void requireDrumKitRows() {
+  auto* engine = kessho_product_create(48000.0, 4096u, 0);
+  require(engine != nullptr, "kit engine missing");
+  auto snapshot = makeSingleRatchetSnapshot(KESSHO_PRODUCT_SOURCE_DRUM, 1u);
+  auto& steps = snapshot.drum_euclid.mode_states[0].kit.steps;
+  steps[0] = 128u | (1u << 1u) | (1u << 5u);  // Kick + Noise
+  steps[1] = 128u;                          // Explicit rest
+  auto& lane = snapshot.drum_euclid.lanes[0];
+  lane.step_count = 3;
+  lane.manual_step_mask_low = 6;            // Only 2 and 3 inherited
+  require(engine->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "kit snapshot failed");
+  const auto events = renderEventsInBlocks(engine, 128, 18000);
+  expectRenderedMidiNotes(events, {36, 42, 36}, "voice row layering or inherited target changed");
+  require(events[0].absolute_offset == 0 && events[1].absolute_offset == 0 && events[2].absolute_offset == 12000,
+      "voice layering moved the clock");
+  require(engine->drum_lanes[0].emitted_hit_count == 2, "one clock tick per voice instead of per hit");
+  KesshoProductEvent edit{};
+  edit.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_DRUM_KIT_STEPS;
+  edit.value = 132; // Click then two inherited steps
+  require(kessho_product_enqueue_event(engine, &edit) == KESSHO_PRODUCT_OK, "kit update rejected");
+  expectRenderedMidiNotes(renderEventsInBlocks(engine, 128, 18000), {37, 36, 36}, "kit update lost phase or routing");
+  edit.index = 8;
+  require(kessho_product_enqueue_event(engine, &edit) != KESSHO_PRODUCT_OK, "invalid kit payload accepted");
+  kessho_product_destroy(engine);
+}
+
+void requireGroovePlayback() {
+  auto* engine = kessho_product_create(48000.0, 4096u, 0);
+  require(engine != nullptr, "groove engine missing");
+  auto snapshot = makeSingleRatchetSnapshot(KESSHO_PRODUCT_SOURCE_DRUM, 1);
+  auto& lane = snapshot.drum_euclid.lanes[0];
+  lane.step_count = lane.fill_count = 16;
+  auto& state = snapshot.drum_euclid.mode_states[0];
+  state.kit.program_bytes = 520;
+  auto* data = state.groove_program;
+  std::fill_n(data, 520, uint8_t{0});
+  data[0] = 1; data[1] = 16; data[2] = 2; data[3] = 2; data[4] = 37;
+  for (uint32_t step = 0; step < 16; ++step) {
+    auto* c = data + 8 + 32 * step;
+    c[0] = 2; c[1] = 180; c[5] = c[6] = 255; c[7] = step ? 200 : 0;
+    c[8] = 4; c[9] = 156; c[14] = 255; // only the last beat of each second bar
+  }
+  require(engine->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "groove snapshot failed");
+  auto& kit = engine->groove_kits[0];
+  require(kit.live(), "groove program lost");
+  constexpr uint32_t length = 96000;
+  const auto first = renderEventsInBlocks(engine, 128, length - 4000);
+  require(first.size() == 16 && first.front().absolute_offset == 0, "groove pulse count or phase");
+  for (const auto& event : first)
+    require(event.event.midi_note == 36 && event.event.send_granular == 0, "zero Color must preserve pitch");
+  auto control = [&](uint32_t action, uint32_t bars) {
+    KesshoProductEvent e{};
+    e.event_kind = KESSHO_PRODUCT_EVENT_KIND_GROOVE_CONTROL;
+    e.index = action;
+    e.param_id = 12;
+    e.value = static_cast<float>(bars);
+    require(kessho_product_enqueue_event(engine, &e) == KESSHO_PRODUCT_OK, "groove control rejected");
+  };
+  control(1, 1);
+  renderEventsInBlocks(engine, 128, 4000);
+  require(kit.loop_bars == 1, "loop did not engage at boundary");
+  for (uint32_t step = 0; step < 16; ++step) kit.program[8 + step * 32] = 32;
+  const auto locked = renderEventsInBlocks(engine, 97, length - 4000);
+  require(locked.size() == first.size(), "loop changed number of hits");
+  for (uint32_t i = 0; i < first.size(); ++i)
+    require(locked[i].absolute_offset == first[i].absolute_offset &&
+        locked[i].event.velocity == first[i].event.velocity && locked[i].event.midi_note == 36,
+        "loop changed timing, velocity or voice");
+  control(3, 0);
+  control(0, 0);
+  control(2, 1);
+  renderEventsInBlocks(engine, 128, 4000);
+  const auto third = renderEventsInBlocks(engine, 128, length);
+  require(third.size() == 16 && third[0].event.midi_note == 42 && kit.loop_bars == 0, "release did not rejoin live bar");
+  const auto fourth = renderEventsInBlocks(engine, 128, length);
+  require(fourth.size() == 20, "fill leaked from the last beat or lost hits");
+  uint32_t pulses = 0;
+  for (const auto& event : fourth) if (event.event.midi_note == 37) {
+    require(event.absolute_offset >= 72000, "early fill");
+    ++pulses;
+  }
+  require(pulses == 4, "fill coverage");
+  KesshoProductGeneratedSequencerCaptureEvent captures[128]{};
+  uint32_t overflow = 0;
+  const auto n = kessho_product_drain_generated_sequencer_capture_events(engine, captures, 128, &overflow);
+  require(n == 52 && !overflow, "loop, release and performance capture sequence");
+  for (uint32_t i = 0; i < 16; ++i) {
+    require(captures[i].source_note_index == 2 && captures[i + 17].nudge == captures[i].nudge &&
+        captures[i + 17].velocity == captures[i].velocity && captures[i + 35].source_note_index == 32,
+        "print lost offset, dynamics or voice selection");
+  }
+  KesshoProductSequencerVariationBank bank{};
+  bank.schema_version = KESSHO_PRODUCT_SEQUENCER_VARIATION_SCHEMA_VERSION;
+  bank.play_variation = 3;
+  bank.revision = 42;
+  bank.drum_program_bytes = 8 + 64 * 32;
+  bank.drum_program[0] = 2;
+  bank.drum_program[1] = 16;
+  bank.drum_program[8] = 2;
+  bank.drum_program[9] = 255;
+  bank.drum_program[10] = 100;
+  bank.drum_program[11] = 3;
+  bank.drum_program[13] = 255;
+  const auto commitPrint = [&] {
+    return engine->setSequencerVariationBank(KESSHO_PRODUCT_SEQUENCER_DRUM, 0, bank);
+  };
+  require(commitPrint() == KESSHO_PRODUCT_ERROR_INVALID_PARAM, "invalid drum ratchet applied");
+  bank.drum_program[11] = 1;
+  require(engine->setSequencerVariationBank(KESSHO_PRODUCT_SEQUENCER_SYNTH, 0, bank) != KESSHO_PRODUCT_OK,
+          "kit data must not replace a synth variation");
+  require(commitPrint() == KESSHO_PRODUCT_OK && commitPrint() == KESSHO_PRODUCT_ERROR_EVENT_QUEUE_FULL,
+          "pending drum print must have a single owner");
+  KesshoProductSequencerVariationRuntime receipt{};
+  engine->copySequencerVariationRuntime(KESSHO_PRODUCT_SEQUENCER_DRUM, 0, receipt);
+  require(kit.live() && receipt.revision != 42, "accepted print before audio boundary");
+  renderEventsInBlocks(engine, 128, 128);
+  engine->copySequencerVariationRuntime(KESSHO_PRODUCT_SEQUENCER_DRUM, 0, receipt);
+  require(receipt.revision == 42 && receipt.active_variation == 3 && !kit.live() &&
+          kit.program[8] == 2 && engine->drum_lanes[0].step_count == 64, "drum print receipt or payload lost");
+  kessho_product_destroy(engine);
+
+  engine = kessho_product_create(48000.0, 4096u, 0);
+  require(engine != nullptr, "printed kit engine missing");
+  std::fill_n(data, 520, uint8_t{0});
+  data[0] = 2; data[1] = 16;
+  state.kit.steps[0] = 128 | 2 | 32;
+  data[8] = 2; data[9] = 180; data[10] = 100; data[11] = 1; // kick probability stays zero
+  require(engine->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "printed edit snapshot failed");
+  const auto edited = renderEventsInBlocks(engine, 128, 6000);
+  require(edited.size() == 1 && edited[0].event.midi_note == 42,
+          "adding a hat must not revive a skipped kick");
+  kessho_product_destroy(engine);
+}
+
 void requireProductSequencerRatchetCrossBlockTest() {
   constexpr double sample_rate = 48000.0;
   constexpr uint32_t step_frames = 6000u;
@@ -3114,25 +3248,25 @@ float productRuntimeFieldValue(const KesshoProductEngine& engine, uint32_t param
     case KESSHO_PRODUCT_PARAM_FX_SIDECHAIN_REVERB_TARGET_ID:
       return engine.fx.sidechain_targets[param_id - KESSHO_PRODUCT_PARAM_FX_SIDECHAIN_PAD1_TARGET_ID];
     case KESSHO_PRODUCT_PARAM_ROUTING_DELAY_ATO_DELAY_B_ID:
-      return engine.routing.delay_a_to_delay_b;
+      return engine.routing.fxRouteAmount(kFxNodeDelayA, kFxNodeDelayB);
     case KESSHO_PRODUCT_PARAM_ROUTING_DELAY_BTO_DELAY_A_ID:
-      return engine.routing.delay_b_to_delay_a;
+      return engine.routing.fxRouteAmount(kFxNodeDelayB, kFxNodeDelayA);
     case KESSHO_PRODUCT_PARAM_ROUTING_DELAY_TO_REVERB_ID:
-      return engine.routing.delay_to_reverb;
+      return engine.routing.fxRouteAmount(kFxNodeDelayA, kFxNodeReverb);
     case KESSHO_PRODUCT_PARAM_ROUTING_GRANULAR_TO_REVERB_ID:
-      return engine.routing.granular_to_reverb;
+      return engine.routing.fxRouteAmount(kFxNodeGranular, kFxNodeReverb);
     case KESSHO_PRODUCT_PARAM_ROUTING_DELAY_ATO_GRANULAR_ID:
-      return engine.routing.delay_a_to_granular;
+      return engine.routing.fxRouteAmount(kFxNodeDelayA, kFxNodeGranular);
     case KESSHO_PRODUCT_PARAM_ROUTING_DELAY_BTO_GRANULAR_ID:
-      return engine.routing.delay_b_to_granular;
+      return engine.routing.fxRouteAmount(kFxNodeDelayB, kFxNodeGranular);
     case KESSHO_PRODUCT_PARAM_ROUTING_DELAY_BTO_REVERB_ID:
-      return engine.routing.delay_b_to_reverb;
+      return engine.routing.fxRouteAmount(kFxNodeDelayB, kFxNodeReverb);
     case KESSHO_PRODUCT_PARAM_ROUTING_GRANULAR_TO_DELAY_A_ID:
-      return engine.routing.granular_to_delay_a;
+      return engine.routing.fxRouteAmount(kFxNodeGranular, kFxNodeDelayA);
     case KESSHO_PRODUCT_PARAM_ROUTING_GRANULAR_TO_DELAY_B_ID:
-      return engine.routing.granular_to_delay_b;
+      return engine.routing.fxRouteAmount(kFxNodeGranular, kFxNodeDelayB);
     case KESSHO_PRODUCT_PARAM_ROUTING_DEGRADE_TO_REVERB_ID:
-      return engine.routing.degrade_to_reverb;
+      return engine.routing.fxRouteAmount(kFxNodeDegrade, kFxNodeReverb);
     case kProductPadRuntimeParamIdBase + 21u:
       return sourcePadOverrideValue(engine.sources[KESSHO_PRODUCT_SOURCE_PAD1 - 1u], 21u);
     case kProductPad2RuntimeParamIdBase + 21u:
@@ -3551,7 +3685,7 @@ void requireLowRateRuntimeWalkMovementAcrossAudioFxAndSourceTargets() {
       delay_a_to_b_walk->findModulationRange(0u, KESSHO_PRODUCT_PARAM_ROUTING_DELAY_ATO_DELAY_B_ID);
   require(delay_a_to_b_range != nullptr && std::fabs(delay_a_to_b_range->current_value - 0.37f) > 0.00001f,
       "low-rate Delay A to Delay B routing runtime walk did not move");
-  require(std::fabs(delay_a_to_b_walk->routing.delay_a_to_delay_b - delay_a_to_b_range->current_value) < 0.0001f,
+  require(std::fabs(delay_a_to_b_walk->routing.fxRouteAmount(kFxNodeDelayA, kFxNodeDelayB) - delay_a_to_b_range->current_value) < 0.0001f,
       "low-rate Delay A to Delay B routing runtime walk did not reach the graph");
   kessho_product_destroy(delay_a_to_b_walk);
 
@@ -4453,11 +4587,11 @@ void requireControlEventEnqueueOrdering() {
   require(direct.enqueueEvent(early_a) == KESSHO_PRODUCT_OK, "first early control event enqueue failed");
   require(direct.enqueueEvent(early_b) == KESSHO_PRODUCT_OK, "second early control event enqueue failed");
   require(direct.control_event_count == 3u, "sorted control queue should retain all events");
-  require(direct.control_events[0].event.sample_offset == 32u, "control queue should insert earlier offsets first");
-  require(direct.control_events[1].event.sample_offset == 32u, "control queue should keep same-offset events adjacent");
-  require(direct.control_events[2].event.sample_offset == 96u, "control queue should keep later offsets last");
-  require(direct.control_events[0].event.value == 110.0f, "same-offset control events should preserve enqueue order");
-  require(direct.control_events[1].event.value == 120.0f, "same-offset control event FIFO order should be stable");
+  require(direct.control_events[0].sample_offset == 32u, "control queue should insert earlier offsets first");
+  require(direct.control_events[1].sample_offset == 32u, "control queue should keep same-offset events adjacent");
+  require(direct.control_events[2].sample_offset == 96u, "control queue should keep later offsets last");
+  require(direct.control_events[0].value == 110.0f, "same-offset control events should preserve enqueue order");
+  require(direct.control_events[1].value == 120.0f, "same-offset control event FIFO order should be stable");
 }
 
 void requireSample2LiveLibrarySwitchUsesNewAsset() {
@@ -4735,6 +4869,105 @@ void requireQuantizedSequencerUnmuteBoundaries() {
   kessho_product_destroy(engine);
 }
 
+void requireIndependentPartTiming() {
+  auto snapshot = std::make_unique<KesshoProductSnapshotV2>(makeSnapshot());
+  auto* engine = kessho_product_create(48000.0, 256u, 0u);
+  require(engine && kessho_product_load_snapshot_v2(engine, snapshot.get(), sizeof(*snapshot)) == KESSHO_PRODUCT_OK,
+      "part timing snapshot failed");
+  auto& synth = engine->synth_lanes[0];
+  auto& drum = engine->drum_lanes[0];
+  KesshoSequencerEvent events[64]{};
+  const auto render = [&](uint32_t frames) {
+    require(kessho_product_debug_render_events(engine, events, 64u, frames) >= 0, "part timing render failed");
+  };
+  KesshoProductEvent change{};
+  change.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_SEQUENCER_LANE;
+  change.target_id = KESSHO_PRODUCT_SEQUENCER_SYNTH;
+  change.param_id = KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_MUTED_ID;
+  change.flags = KESSHO_PRODUCT_SEQUENCER_AUDIBILITY_APPLY_NEXT_BEAT;
+
+  // Beat 1 at 125 BPM is integral, at 123 BPM it rounds up to frame 23415.
+  engine->setHostPosition(0u, 0.0, 4.0, 0.0, 123.0f, true);
+  render(321u);
+  engine->applyControlEvent(change);
+  render(23415u - 321u);
+  require(synth.muted, "fractional beat opened before the nearest sample");
+  render(1u);
+  require(!synth.muted, "rounding up a fractional beat deferred unmute by an extra beat");
+
+  // A queued gate belongs to the musical transport, even when a host seeks
+  // or a lane rebuilds its cursor. A later explicit mute must cancel it.
+  change.flags = KESSHO_PRODUCT_SEQUENCER_AUDIBILITY_APPLY_NEXT_BAR;
+  engine->applyControlEvent(change);
+  engine->setHostPosition(400000u, 8.125, 3.5, 8.0, 120.0f, true);
+  require(synth.muted && synth.pending_unmute_quantization == 2u, "host seek dropped the queued unmute");
+  const auto drum_origin = drum.sequencer_start_sample_frame;
+  KesshoProductEvent join = change;
+  join.param_id = KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_INITIAL_START_DELAY_SECONDS_ID;
+  join.value = -1.0f;
+  join.flags = KESSHO_PRODUCT_SEQUENCER_JOIN_GRID;
+  synth.clock_division = 12u;
+  synth.swing = 0.5f;
+  engine->applyControlEvent(join);
+  render(1u);
+  require(!synth.bar_reset && synth.sequencer_start_sample_frame == 405000,
+      "triplet grid join used the host callback as beat zero");
+  require(drum.sequencer_start_sample_frame == drum_origin, "editing Synth restarted Drums");
+  require(synth.muted && synth.pending_unmute_quantization == 2u, "grid rejoin lost pending bar unmute");
+  render(80999u);
+  require(synth.muted, "fractional meter unmute opened before the downbeat");
+  render(1u);
+  require(!synth.muted && synth.sequencer_start_sample_frame == 405000, "bar unmute changed triplet phase");
+
+  join.flags = KESSHO_PRODUCT_SEQUENCER_JOIN_BAR;
+  engine->applyControlEvent(join);
+  render(1u);
+  require(synth.bar_reset && synth.sequencer_start_sample_frame == 565000,
+      "bar join must use the fractional meter downbeat");
+  engine->applyControlEvent(change);
+  change.value = 1.0f;
+  engine->applyControlEvent(change);
+  render(84000u);
+  require(synth.muted && !synth.pending_unmute_quantization, "a cancelled unmute reopened the gate");
+
+  change.value = 0.0f;
+  engine->applyControlEvent(change);
+  KesshoProductEvent stop{};
+  stop.event_kind = KESSHO_PRODUCT_EVENT_KIND_STOP;
+  engine->applyControlEvent(stop);
+  require(!synth.muted && !synth.pending_unmute_quantization, "Stop stranded an unmute behind a dead clock");
+  stop.event_kind = KESSHO_PRODUCT_EVENT_KIND_START;
+  engine->applyControlEvent(stop);
+  render(1u);
+  require(!synth.muted && synth.sequencer_start_sample_frame == 649000, "restart lost the lane join policy");
+
+  KesshoProductEvent division = change;
+  division.param_id = KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_CLOCK_DIVISION_ID;
+  division.value = 8.0f;
+  division.flags = KESSHO_PRODUCT_TIMING_APPLY_NEXT_PHRASE;
+  engine->applyControlEvent(division);
+  engine->setHostPosition(20000u, 1.0, 4.0, 0.0, 120.0f, true);
+  require(engine->pending_phrase_timing_apply_frame == engine->transport.nextPhraseBoundaryFrame(engine->sample_rate),
+      "pending phrase edit retained a deadline from before a seek");
+  division.flags = 0u;
+  division.value = 16.0f;
+  engine->applyControlEvent(division);
+  require(engine->pending_phrase_timing_event_count == 0u && synth.clock_division == 16u,
+      "an older queued division could overwrite a later live edit");
+  synth.variation_runtime.next_boundary_frame = 44000u;
+  synth.last_candidate_grid_frame = 23000u;
+  KesshoProductEvent tempo{};
+  tempo.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_TRANSPORT;
+  tempo.value = 60.0f;
+  tempo.value2 = 4.0f;
+  tempo.value3 = 4.0f;
+  tempo.value4 = 16.0f;
+  engine->applyControlEvent(tempo);
+  require(synth.variation_runtime.next_boundary_frame == 68000u && synth.last_candidate_grid_frame == 26000u,
+      "tempo edit left the variation deadline or scheduled gate on the previous clock");
+  kessho_product_destroy(engine);
+}
+
 void requireNativeSequencerBackgroundCadence() {
   KesshoProductEngine* engine = kessho_product_create(48000.0, 4096, 0);
   require(engine != nullptr, "native background cadence engine create failed");
@@ -4961,8 +5194,72 @@ void requirePrinted24StepTelemetryTests() {
         "printed playhead must use bank length and triplet division, not legacy16");
     require(engine->telemetry.synth_sequencer_hit_counts[0] == hit_count,
         "printed sublane telemetry must follow audible attacks, not lookahead");
+    if (hit_count != 0u) {
+      require((engine->telemetry.synth_variation_attack_steps & 31u) == trigger_steps[hit_count - 1u],
+          "the Notes cursor must track the owning trigger even before its grid step");
+    }
   }
   require(hit_count == 13u, "24-step print should emit all 13 attacks in 8 beats");
+  kessho_product_destroy(engine);
+}
+
+void requirePlayingSynthPartMove() {
+  auto* engine = kessho_product_create(48000.0, 128u, 0u);
+  require(engine != nullptr, "move engine create failed");
+  auto snapshot = makeSnapshot();
+  snapshot.synth_euclid.lane_count = 6u;
+  for (uint32_t i = 1u; i < 6u; ++i) snapshot.synth_euclid.lanes[i] = snapshot.synth_euclid.lanes[0];
+  require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK,
+      "move setup failed");
+  auto& a = engine->synth_lanes[4];
+  auto& b = engine->synth_lanes[5];
+  a.random.part_id = 105u;
+  b.random.part_id = 106u;
+  a.random.pending_count = 1u;
+  a.random.stream_state = 158u;
+  b.sequencer_start_sample_frame = -121;
+  b.candidate_hit_count = 23u;
+  b.pending_ratchet_count = 1u;
+  b.pending_ratchets[0].absolute_sample = 4321u;
+  b.pending_ratchets[0].lane_index = 5u;
+  b.pending_ratchets[0].event.lane_id = 5u;
+  engine->pending_phrase_timing_event_count = 1u;
+  engine->pending_phrase_timing_events[0].target_id = KESSHO_PRODUCT_SEQUENCER_SYNTH;
+  engine->pending_phrase_timing_events[0].index = 5u;
+  engine->synth_sequencer_chain.entry_count = 1u;
+  engine->synth_sequencer_chain.entry_lane_indices[0] = 4u;
+  KesshoProductEvent swap{};
+  swap.event_kind = KESSHO_PRODUCT_EVENT_KIND_SWAP_SYNTH_PARTS;
+  swap.index = 4u;
+  swap.param_id = 6u;
+  require(engine->validateEvent(swap) != KESSHO_PRODUCT_OK, "move outside active lanes accepted");
+  swap.param_id = 5u;
+  require(engine->validateEvent(swap) == KESSHO_PRODUCT_OK, "valid move rejected");
+  // The host has submitted the new order, but the audio thread has not yet
+  // consumed it. A same-quantum clear must target the owner in its old lane.
+  KesshoProductSequencerVariationBank clear{};
+  clear.schema_version = KESSHO_PRODUCT_SEQUENCER_VARIATION_SCHEMA_VERSION;
+  clear.part_id = 106u;
+  clear.revision = 8u;
+  require(engine->setSequencerVariationBank(KESSHO_PRODUCT_SEQUENCER_SYNTH, 4u, clear) == KESSHO_PRODUCT_OK &&
+      b.variation_runtime.pending_valid && !a.variation_runtime.pending_valid, "bank followed stale position");
+  engine->applyControlEvent(swap);
+  require(a.random.part_id == 106u && a.sequencer_start_sample_frame == -121 &&
+      a.candidate_hit_count == 23u, "move restarted a playing part");
+  require(a.pending_ratchet_count == 1u && a.pending_ratchets[0].lane_index == 4u &&
+      a.pending_ratchets[0].event.lane_id == 4u && a.pending_ratchets[0].absolute_sample == 4321u,
+      "ratchet moved off its grid");
+  require(b.random.stream_state == 158u && b.variation_runtime.storage_index == 4u &&
+      ((engine->random_slot_pending_storage->events[4][0].event.flags >> kRandomEventPartShift) & 255u) == 6u,
+      "Random queue lost part identity");
+  require(engine->pending_phrase_timing_events[0].index == 4u &&
+      engine->synth_sequencer_chain.entry_lane_indices[0] == 5u, "timing or chain remained positional");
+  engine->applyPendingSequencerVariationBanks();
+  require(a.variation_runtime.active_revision == 8u && !b.variation_runtime.active_valid,
+      "bank did not reach its new lane");
+  clear.part_id = 107u;
+  require(engine->setSequencerVariationBank(KESSHO_PRODUCT_SEQUENCER_SYNTH, 4u, clear) != KESSHO_PRODUCT_OK,
+      "bank belonging to a replaced part accepted");
   kessho_product_destroy(engine);
 }
 
@@ -5060,8 +5357,17 @@ void requireProductSequencerVariationRuntimeTests() {
             engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, &runtime) == KESSHO_PRODUCT_OK,
         "variation runtime copy after selection failed");
     require(runtime.active_variation == 1u, "queued variation selection should apply at the phrase boundary");
+    require((kessho_product_synth_variation_indices(engine) & 3u) == runtime.active_variation,
+        "display indices must agree with the committed variation");
     require(runtime.chain_position == 1u, "variation selection should update chain position");
-    (void)renderEventsInBlocks(engine, 64u, step_frames * 2u + 1u);
+    const auto at_b = kessho_product_get_telemetry(engine);
+    require(at_b.synth_sequencer_candidate_counts[0] == 2u && at_b.synth_sequencer_hit_counts[0] == 2u,
+        "B's two triggers should start a fresh phase, counting a chord only once");
+    (void)renderEventsInBlocks(engine, 64u, step_frames);
+    const auto back_at_a = kessho_product_get_telemetry(engine);
+    require(back_at_a.synth_sequencer_candidate_counts[0] == 1u && back_at_a.synth_sequencer_hit_counts[0] == 1u,
+        "new A grid should show its first trigger without exposing scheduled second trigger");
+    (void)renderEventsInBlocks(engine, 64u, step_frames + 1u);
     require(
         kessho_product_copy_sequencer_variation_runtime(
             engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, &runtime) == KESSHO_PRODUCT_OK,
@@ -5430,6 +5736,42 @@ void requireNotesLaneTests() {
     return -1.0f;
   };
 
+  {  // Only B evolves. The odd attack must move in the rendered event stream.
+    auto bank = make_bank(4u, 3u, 4u);
+    bank.chain_length = 2u;
+    bank.chain[1] = 1u;
+    auto& a = bank.variations[0];
+    auto& b = bank.variations[1];
+    a.swing = 0.2f;
+    b = a;
+    b.swing = 0.4f;
+    b.cells[1].notes[0].midi = 70.0f;
+    bank.evolve[1] = {KESSHO_PRODUCT_EVOLVE_METHOD_SWING_DRIFT, 1.0f, 2u, 0};
+    constexpr uint32_t phrase_frames = step_frames * 4u;
+    const auto events = play(bank, phrase_frames * 24u);
+    require(events.size() == 48u, "Evolve must preserve printed fixed attacks");
+    bool shifted = false;
+    for (uint32_t pass = 0; pass < 24u; ++pass) {
+      const auto& event = events[pass * 2u + 1u];
+      const auto offset = event.absolute_offset - pass * phrase_frames;
+      if (pass % 2u == 0u) {
+        require(offset == 1650u && event.event.midi_note == 64.0f, "B Evolve changed A");
+      } else {
+        require(event.event.midi_note == 70.0f, "swing Evolve changed a printed pitch");
+        if (pass < 5u) require(offset == 1800u, "B evolved before its own second pass");
+        if (offset != 1800u) shifted = true;
+      }
+    }
+    require(shifted, "B swing drift never moved a rendered attack");
+    bool accepted = true;
+    bank.evolve[1].every_cycles = 0u;
+    play(bank, 64u, &accepted);
+    require(!accepted, "zero Evolve interval accepted");
+    bank.evolve[1].every_cycles = 1u;
+    bank.evolve[1].flags = KESSHO_PRODUCT_EVOLVE_MANUAL_COMMIT;
+    play(bank, 64u, &accepted);
+    require(!accepted, "a printed variation accepted a base-lane manual commit");
+  }
   {  // Advance = Steps follows the trigger step; Advance = Hits skips rests.
     auto bank = make_bank(4u, 0xbu, 3u);
     auto events = play(bank, step_frames * 4u);
@@ -5551,11 +5893,14 @@ void runProductSequencerTest(ProductSequencerTest test) {
 int main() {
   const ProductSequencerTest tests[] = {
     testPendingTransportTransition,
+    requireDrumKitRows,
+    requireGroovePlayback,
     requireProductSequencerRatchetCrossBlockTest,
     requireProductSequencerRatchetNearBlockEndTest,
     requireProductSequencerRatchetPendingClearTests,
     requireProductSequencerSynthArpRuntimeTests,
     requireProductSequencerNudgeSchedulingTests,
+    requirePlayingSynthPartMove,
     requireProductSequencerVariationRuntimeTests,
     requireNotesLaneTests,
     requirePrinted24StepTelemetryTests,
@@ -5574,6 +5919,7 @@ int main() {
     requireExtendedSourceEnvelopeLongRanges,
     requireSequencerMutePreservesRuntimePhase,
     requireQuantizedSequencerUnmuteBoundaries,
+    requireIndependentPartTiming,
     requireNativeSequencerBackgroundCadence,
     requireActiveModulationRangeIndexing,
     requireRuntimeWalkMovementAcrossAudioAndFxTargets,
@@ -6514,23 +6860,23 @@ int main() {
   require(events[0].morph >= 0.59f && events[0].morph <= 0.61f, "step morph override did not affect event morph");
   require(events[0].distance >= 0.69f && events[0].distance <= 0.71f, "step distance override did not affect event distance");
 
-  auto setup_pitch_binding_fixture = [&]() {
+  auto setup_pitch_advance_fixture = [&]() {
     kessho_product_reset(engine);
     snapshot = makeSnapshot();
     snapshot.drum_euclid.lane_count = 0;
     snapshot.synth_euclid.lanes[0].step_count = 4;
     snapshot.synth_euclid.lanes[0].fill_count = 2;
     snapshot.synth_euclid.lanes[0].manual_step_mask_low = (1u << 0u) | (1u << 2u);
-    require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK, "pitch binding snapshot load failed");
+    require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK, "pitch advance snapshot load failed");
     enqueueSequencerStep(engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE >> KESSHO_PRODUCT_STEP_FIELD_SHIFT, KESSHO_PRODUCT_STEP_FIELD_SUBLANE_CONFIG, 1.0f, 4.0f, static_cast<float>(KESSHO_PRODUCT_SUBLANE_DIRECTION_FORWARD));
     enqueueSequencerStep(engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, 0u, KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE, 60.0f);
     enqueueSequencerStep(engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, 1u, KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE, 61.0f);
     enqueueSequencerStep(engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, 2u, KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE, 72.0f);
     enqueueSequencerStep(engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, 3u, KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE, 73.0f);
   };
-  setup_pitch_binding_fixture();
+  setup_pitch_advance_fixture();
   event_count = kessho_product_debug_render_events(engine, events, 16, 24000);
-  require(event_count >= 2, "pitch binding fixture should emit two events");
+  require(event_count >= 2, "pitch advance fixture should emit two events");
   require(std::fabs(events[0].midi_note - 60.0f) < 0.001f, "hit-bound pitch should start at first sub-lane note");
   require(std::fabs(events[1].midi_note - 61.0f) < 0.001f, "hit-bound pitch should advance by emitted hit count");
 
@@ -6573,14 +6919,19 @@ int main() {
   event_count = kessho_product_debug_render_events(engine, events, 16, 512);
   require(event_count == 0, "removed Harmony morph voices must not enqueue a clamped MIDI 0 note");
 
-  setup_pitch_binding_fixture();
-  KesshoProductEvent pitch_binding_mode{};
-  pitch_binding_mode.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_SEQUENCER_LANE;
-  pitch_binding_mode.target_id = KESSHO_PRODUCT_SEQUENCER_SYNTH;
-  pitch_binding_mode.index = 0;
-  pitch_binding_mode.param_id = KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_PITCH_BINDING_MODE_ID;
-  pitch_binding_mode.value = 1.0f;
-  require(kessho_product_enqueue_event(engine, &pitch_binding_mode) == KESSHO_PRODUCT_OK, "pitch binding mode enqueue failed");
+  setup_pitch_advance_fixture();
+  // Advance Steps is a property of the sub-lane config itself (value4 = 1).
+  enqueueSequencerStep(
+      engine,
+      KESSHO_PRODUCT_SEQUENCER_SYNTH,
+      0u,
+      KESSHO_PRODUCT_STEP_FIELD_MIDI_NOTE >> KESSHO_PRODUCT_STEP_FIELD_SHIFT,
+      KESSHO_PRODUCT_STEP_FIELD_SUBLANE_CONFIG,
+      1.0f,
+      4.0f,
+      static_cast<float>(KESSHO_PRODUCT_SUBLANE_DIRECTION_FORWARD),
+      0u,
+      1.0f);
   event_count = kessho_product_debug_render_events(engine, events, 16, 24000);
   require(event_count >= 2, "sequence-bound pitch fixture should emit two events");
   require(std::fabs(events[0].midi_note - 60.0f) < 0.001f, "sequence-bound pitch should read trigger step zero");
@@ -6592,13 +6943,6 @@ int main() {
   snapshot.synth_euclid.lanes[0].step_count = 4;
   snapshot.synth_euclid.lanes[0].fill_count = 4;
   require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK, "synth emitted-hit sub-lane snapshot load failed");
-  KesshoProductEvent emitted_hit_pitch_binding_mode{};
-  emitted_hit_pitch_binding_mode.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_SEQUENCER_LANE;
-  emitted_hit_pitch_binding_mode.target_id = KESSHO_PRODUCT_SEQUENCER_SYNTH;
-  emitted_hit_pitch_binding_mode.index = 0;
-  emitted_hit_pitch_binding_mode.param_id = KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_PITCH_BINDING_MODE_ID;
-  emitted_hit_pitch_binding_mode.value = 0.0f;
-  require(kessho_product_enqueue_event(engine, &emitted_hit_pitch_binding_mode) == KESSHO_PRODUCT_OK, "emitted-hit pitch binding mode enqueue failed");
   enqueueSequencerStep(
       engine,
       KESSHO_PRODUCT_SEQUENCER_SYNTH,
@@ -6665,6 +7009,134 @@ int main() {
     }
   }
   require(synth_step_two_events == 3u, "synth ratchet sub-lane should skip suppressed trigger phases");
+
+  // Probability owns its own length, direction and advance (lane-level path).
+  // Four hit steps, probability length 2 with slot 1 silenced.
+  auto lane_probability_step_ids = [&](float advance_steps) {
+    kessho_product_reset(engine);
+    snapshot = makeSnapshot();
+    snapshot.drum_euclid.lane_count = 0;
+    snapshot.synth_euclid.lanes[0].step_count = 4;
+    snapshot.synth_euclid.lanes[0].fill_count = 4;
+    require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK, "lane probability sub-lane snapshot load failed");
+    enqueueSequencerStep(
+        engine,
+        KESSHO_PRODUCT_SEQUENCER_SYNTH,
+        0u,
+        KESSHO_PRODUCT_STEP_FIELD_PROBABILITY >> KESSHO_PRODUCT_STEP_FIELD_SHIFT,
+        KESSHO_PRODUCT_STEP_FIELD_SUBLANE_CONFIG,
+        1.0f,
+        2.0f,
+        static_cast<float>(KESSHO_PRODUCT_SUBLANE_DIRECTION_FORWARD),
+        0u,
+        advance_steps);
+    enqueue_step_value(1, KESSHO_PRODUCT_STEP_FIELD_PROBABILITY, 0.0f);
+    const int32_t count = kessho_product_debug_render_events(engine, events, 32, 24000);
+    std::vector<uint32_t> ids;
+    for (int32_t i = 0; i < count; ++i) ids.push_back(events[i].step_id);
+    return ids;
+  };
+  const std::vector<uint32_t> probability_follow_hits = lane_probability_step_ids(0.0f);
+  const std::vector<uint32_t> probability_follow_steps = lane_probability_step_ids(1.0f);
+  require(probability_follow_hits == std::vector<uint32_t>({0u, 2u}),
+      "a zero probability must consume a candidate hit without silencing the rest of the lane");
+  require(probability_follow_steps == std::vector<uint32_t>({0u, 2u}),
+      "lane-level probability advancing by steps should index trigger step modulo its own length");
+
+  // Walker Grid and Steps must both consume a gated position even when
+  // the previous hit was rejected. The trigger rests never advance the gate.
+  for (const bool walker_grid : {false, true}) {
+    for (const uint32_t field : {KESSHO_PRODUCT_STEP_FIELD_PROBABILITY, KESSHO_PRODUCT_STEP_FIELD_TRIG_CONDITION}) {
+      kessho_product_reset(engine);
+      snapshot = walker_grid ? makeAnchorWalkerSnapshot(1u) : makeSnapshot();
+      snapshot.drum_euclid.lane_count = 0u;
+      auto& lane = snapshot.synth_euclid.lanes[0];
+      lane.clock_division = 16u;
+      lane.step_count = 8u;
+      lane.fill_count = 4u;
+      lane.manual_step_mask_low = 0x55u;
+      if (walker_grid) {
+        auto& walker = snapshot.synth_euclid.mode_states[0].anchor_walker;
+        walker.layer_count = 1u;
+        walker.layers[1].enabled = 0u;
+      }
+      require(kessho_product_load_snapshot_v2(engine, &snapshot, sizeof(snapshot)) == KESSHO_PRODUCT_OK,
+          "sparse gate snapshot load failed");
+      enqueueSequencerStep(engine, KESSHO_PRODUCT_SEQUENCER_SYNTH,
+          0u, field >> KESSHO_PRODUCT_STEP_FIELD_SHIFT, KESSHO_PRODUCT_STEP_FIELD_SUBLANE_CONFIG,
+          1.0f, 2.0f, static_cast<float>(KESSHO_PRODUCT_SUBLANE_DIRECTION_FORWARD), 0u, 0.0f);
+      if (field == KESSHO_PRODUCT_STEP_FIELD_PROBABILITY) enqueue_step_value(1, field, 0.0f);
+      else enqueue_step_value(1, field, 2.0f, 2.0f);
+      const int32_t count = kessho_product_debug_render_events(engine, events, 32, 48000);
+      require(count == 2, "sparse grid must emit the first and third candidate");
+      expectOffsets(events, static_cast<uint32_t>(count), {0u, 24000u});
+      const auto gate_ui = kessho_product_get_telemetry(engine);
+      require(gate_ui.synth_sequencer_candidate_counts[0] == 4u && gate_ui.synth_sequencer_hit_counts[0] == 2u,
+          "gate cursor must count rejected triggers while note cursor counts audible hits");
+    }
+  }
+
+  // Variation path: probability owns its own length (3 against 8 trigger steps).
+  auto variation_probability_step_ids = [&](uint32_t probability_length, bool follow_hits, uint32_t mask = 0xffu) {
+    KesshoProductEngine* variation_engine = kessho_product_create(48000.0, 4096u, 0u);
+    KesshoProductSnapshotV2 variation_snapshot = makeSnapshot();
+    variation_snapshot.drum_euclid.lane_count = 0u;
+    require(kessho_product_load_snapshot_v2(variation_engine, &variation_snapshot, sizeof(variation_snapshot)) == KESSHO_PRODUCT_OK,
+        "variation probability snapshot load failed");
+    KesshoProductSequencerVariationBank bank{};
+    bank.enabled = 1u;
+    bank.chain_length = 1u;
+    auto& phrase = bank.variations[0];
+    phrase.step_count = 8u;
+    phrase.sublane_steps[kNotesSublane] = phrase.step_count;
+    phrase.clock_division = 16u;
+    phrase.trigger_mask = mask;
+    phrase.probability_mask = 7u;
+    phrase.probability[0] = 1.0f;
+    phrase.probability[1] = 0.0f;
+    phrase.probability[2] = 1.0f;
+    phrase.sublane_enabled_mask = 1u << 1u;
+    phrase.sublane_steps[1] = probability_length;
+    phrase.sublane_follow_trigger_hits_mask = follow_hits ? (1u << 1u) : 0u;
+    for (uint32_t step = 0u; step < phrase.step_count; ++step) {
+      phrase.cells[step].kind = KESSHO_PRODUCT_SEQUENCER_NOTES_CELL_HARMONY;
+      phrase.cells[step].note_count = 1u;
+      phrase.cells[step].notes[0].midi = 0.0f;
+      phrase.cells[step].notes[0].velocity = 0.8f;
+    }
+    require(kessho_product_set_sequencer_variation_bank(
+        variation_engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, &bank) == KESSHO_PRODUCT_OK,
+        "variation probability bank failed");
+    std::vector<uint32_t> ids;
+    const auto collect = [&](uint32_t frames) {
+      for (const auto& event : renderEventsInBlocks(variation_engine, 64u, frames)) {
+        ids.push_back(event.event.step_id);
+      }
+    };
+    if (follow_hits) {
+      collect(6200u);
+      const auto rest = kessho_product_get_telemetry(variation_engine);
+      require(rest.synth_sequencer_candidate_counts[0] == 1u && rest.synth_sequencer_hit_counts[0] == 1u,
+          "variation scheduling must not advance gate cursor during a rest");
+      collect(6000u);
+      const auto rejected = kessho_product_get_telemetry(variation_engine);
+      require(rejected.synth_sequencer_candidate_counts[0] == 2u && rejected.synth_sequencer_hit_counts[0] == 1u,
+          "rejected variation trigger advances only gate cursor at its grid position");
+      collect(48000u - 12200u);
+    } else {
+      collect(48000u);
+    }
+    kessho_product_destroy(variation_engine);
+    return ids;
+  };
+  // Triggers 0, 2, 4, 6. The second candidate is suppressed; rests do not count.
+  require(variation_probability_step_ids(3u, true, 0x55u) == std::vector<uint32_t>({0u, 4u, 6u}),
+      "variation probability should advance past a rejected candidate, skipping grid rests");
+  require(variation_probability_step_ids(3u, false) == std::vector<uint32_t>({0u, 2u, 3u, 5u, 6u}),
+      "variation probability should index trigger step modulo its own length (3 against 8)");
+  // Default-migrated lane: length = trigger steps, forward, advance Steps reproduces trigger-step indexing.
+  require(variation_probability_step_ids(8u, false) == std::vector<uint32_t>({0u, 2u, 3u, 4u, 5u, 6u, 7u}),
+      "default-migrated probability lane should index exactly like the trigger step");
 
   kessho_product_reset(engine);
   snapshot = makeSnapshot();

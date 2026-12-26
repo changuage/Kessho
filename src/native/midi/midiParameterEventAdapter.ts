@@ -1,10 +1,10 @@
-import type { SliderState } from '../../ui/state';
+import type { MidiParameterKey } from './midiMappableParams';
 import { getMidiMappableParam } from './midiMappableParams';
 import type { KesshoMidiBindingV2 } from './midiRoutingProfile';
 import type { KesshoMidiControlSource } from './midiTypes';
 
 export type MidiMappedParameterUpdate = {
-  key: keyof SliderState;
+  key: MidiParameterKey;
   value: number | boolean | string;
   bindingID: string;
   source: KesshoMidiControlSource;
@@ -12,14 +12,14 @@ export type MidiMappedParameterUpdate = {
 };
 
 export type MidiParameterDispatchResult =
-  | { mode: 'product-event'; key: keyof SliderState }
-  | { mode: 'product-patch'; key: keyof SliderState; reason: 'midi-cc-control-change' }
-  | { mode: 'unsupported'; key: keyof SliderState; reason: string };
+  | { mode: 'product-event'; key: MidiParameterKey }
+  | { mode: 'product-patch'; key: MidiParameterKey; reason: 'midi-cc-control-change' }
+  | { mode: 'unsupported'; key: MidiParameterKey; reason: string };
 
 export type MidiParameterDispatchOptions = {
   dispatchProductEvent?: (update: MidiMappedParameterUpdate) => void;
-  dispatchProductPatch?: (key: keyof SliderState, value: MidiMappedParameterUpdate['value'], reason: 'midi-cc-control-change') => void;
-  applyUiValue: (key: keyof SliderState, value: number) => void;
+  dispatchProductPatch?: (key: MidiParameterKey, value: MidiMappedParameterUpdate['value'], reason: 'midi-cc-control-change') => void;
+  applyUiValue: (key: MidiParameterKey, value: number) => void;
 };
 
 export function dispatchMidiMappedParameterUpdate(

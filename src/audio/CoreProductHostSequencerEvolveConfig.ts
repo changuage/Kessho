@@ -1,3 +1,4 @@
+import { euclideanLaneCount } from './sequencerLaneCounts';
 import { CORE_PRODUCT_DICE_FLAGS, CORE_PRODUCT_EVOLVE_FLAGS } from './coreProductEvents';
 
 export type NormalizedSequencerEvolveConfig = { enabled: boolean; evolution: number; everyBars: number; writeOffset: number | 'auto'; mutationMode: 'strict' | 'biased'; methods: Record<string, boolean>; enabledSubLanes?: string[] };
@@ -51,7 +52,7 @@ export function evolveMethodsForFlags(flags: number, kind?: SequencerEvolveKind)
 
 export function normalizeEvolveConfigs(configs: unknown, kind?: SequencerEvolveKind): NormalizedSequencerEvolveConfig[] {
   const items = Array.isArray(configs) ? configs : [];
-  return items.slice(0, 4).map((config) => {
+  return items.slice(0, euclideanLaneCount(kind ?? 'synth')).map((config) => {
     const source = config && typeof config === 'object' ? config as Record<string, unknown> : {};
     const evolution = finiteNumber(source.evolution, 0.25);
     const everyBars = finiteNumber(source.everyBars, 4);

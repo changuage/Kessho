@@ -5,7 +5,7 @@
 
 namespace kessho::product::generated {
 inline constexpr uint32_t KESSHO_PRODUCT_SCENE_MAX_ENTRIES = 1024u;
-inline constexpr uint32_t KESSHO_PRODUCT_SCENE_MAX_COMMANDS = 4u;
-inline constexpr uint32_t KESSHO_PRODUCT_SCENE_OBSERVED_ENTRIES = 654u;
-inline constexpr uint32_t KESSHO_PRODUCT_SCENE_OBSERVED_COMMANDS = 2u;
+inline constexpr uint32_t KESSHO_PRODUCT_SCENE_MAX_COMMANDS = 128u;
+inline constexpr uint32_t KESSHO_PRODUCT_SCENE_OBSERVED_ENTRIES = 721u;
+inline constexpr uint32_t KESSHO_PRODUCT_SCENE_OBSERVED_COMMANDS = 66u;
 }

@@ -14,6 +14,10 @@ typedef NS_ENUM(AUParameterAddress, KesshoParameterAddress) {
   KesshoParameterReverbMix = 8,
   KesshoParameterPadPattern = 9,
   KesshoParameterDrumPattern = 10,
+  KesshoParameterEarthScene = 11,
+  KesshoParameterPianoLevel = 12,
+  KesshoParameterEarthLevel = 13,
+  KesshoParameterSample2Level = 14,
   KesshoParameterCount
 };
 

@@ -11,6 +11,7 @@ struct StepValueSubLaneConfig {
   bool enabled = false;
   uint32_t steps = 0;
   uint32_t direction = KESSHO_PRODUCT_SUBLANE_DIRECTION_FORWARD;
+  bool follow_trigger_hits = true;
 };
 
 struct LaneEvolveRuntimeConfig {

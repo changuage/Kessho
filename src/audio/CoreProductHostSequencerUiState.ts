@@ -124,6 +124,7 @@ export function coreProductStepValueConfigsFromLane(
   const enabledMask = lane.stepValueConfigEnabledMask ?? 0;
   const steps = lane.stepValueConfigSteps ?? [];
   const directions = lane.stepValueConfigDirections ?? [];
+  const followMask = lane.stepValueConfigFollowTriggerHitsMask ?? 0;
   const out: SequencerStepValueConfig[] = [];
   for (const field of Object.values(CORE_PRODUCT_STEP_VALUE_FIELDS) as CoreProductStepValueField[]) {
     if (field === CORE_PRODUCT_STEP_VALUE_FIELDS.subLaneConfig) continue;
@@ -131,7 +132,7 @@ export function coreProductStepValueConfigsFromLane(
     const fieldId = stepFieldId(field);
     if ((enabledMask & (1 << fieldId)) === 0) continue;
     const stepCount = clamp(Number(steps[fieldId] ?? 0), 1, 64, true);
-    out.push({ field, steps: stepCount, direction: normalizedDirection(directions[fieldId]) });
+    out.push({ field, steps: stepCount, direction: normalizedDirection(directions[fieldId]), followTriggerHits: (followMask & (1 << fieldId)) !== 0 });
   }
   return out;
 }

@@ -8,7 +8,7 @@ test('awaitable live input resolves only after resume, snapshot, and event post'
   let resumeRuntime!: () => void;
   const order: string[] = [];
   const runtime = {
-    audioContext: null,
+    renderRunning: false,
     ensureStarted: async () => undefined,
     resume: () => new Promise<void>((resolve) => {
       resumeRuntime = () => {
@@ -39,7 +39,7 @@ test('related realtime events are posted as one ordered batch', async () => {
   const batches: (readonly CoreProductEvent[])[] = [];
   const bootstrap = new CoreProductRealtimeInputBootstrap({
     runtime: {
-      audioContext: { state: 'running' } as AudioContext,
+      renderRunning: true,
       ensureStarted: async () => undefined,
       resume: async () => undefined,
     },
@@ -61,7 +61,7 @@ test('events arriving during cold bootstrap stay behind snapshot ordering', asyn
   let resolveSnapshot!: () => void;
   const order: string[] = [];
   const runtime = {
-    audioContext: null,
+    renderRunning: false,
     ensureStarted: async () => undefined,
     resume: () => new Promise<void>((resolve) => { resolveResume = resolve; }),
   };

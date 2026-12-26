@@ -1,3 +1,4 @@
+import { euclideanLaneCount } from '../../sequencerLaneCounts';
 import type {
   SequencerKind,
   SequencerStepToggleOverride,
@@ -14,10 +15,11 @@ export type CoreProductSequencerLaneCache = {
 export type CoreProductSequencerCacheState = Record<SequencerKind, CoreProductSequencerLaneCache>;
 
 export function createCoreProductSequencerCacheState(): CoreProductSequencerCacheState {
-  return {
-    synth: { toggles: [[], [], [], []], values: [[], [], [], []], configs: [[], [], [], []] },
-    drum: { toggles: [[], [], [], []], values: [[], [], [], []], configs: [[], [], [], []] },
+  const empty = (kind: SequencerKind) => {
+    const rows = () => Array.from({ length: euclideanLaneCount(kind) }, () => []);
+    return { toggles: rows(), values: rows(), configs: rows() };
   };
+  return { synth: empty('synth'), drum: empty('drum') };
 }
 
 export function selectCoreProductSequencerCache(

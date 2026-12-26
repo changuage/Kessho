@@ -167,7 +167,7 @@ void KesshoProductEngine::generateRandomLaneEvents(uint32_t lane_index, uint32_t
       !random_slot_pending_storage) return;
   LaneState& lane = synth_lanes[lane_index];
   RandomSlotState& random = lane.random;
-  RandomSlotPendingEvent* pending_events = random_slot_pending_storage->events[lane_index];
+  RandomSlotPendingEvent* pending_events = random_slot_pending_storage->events[lane.variation_runtime.storage_index];
   const uint32_t lane_source_id = clampU32(lane.target_source_id, 1u, kSourceCount);
   const bool lane_active = lane.enabled;
   const uint64_t block_start = transport.sample_frame;
@@ -230,6 +230,9 @@ void KesshoProductEngine::generateRandomLaneEvents(uint32_t lane_index, uint32_t
     if (source_id == KESSHO_PRODUCT_SOURCE_PAD1 || source_id == KESSHO_PRODUCT_SOURCE_PAD2) {
       pending.event.flags = sequencerPadVoiceEventFlags(voice_index % kProductPadVoiceCount);
     }
+    pending.event.flags |= (lane_index + 1u) << kRandomEventPartShift;
+    if (capture_mode == KESSHO_PRODUCT_GENERATED_SEQUENCER_CAPTURE_MODE_RANDOM_CHORDS)
+      pending.event.flags |= kSequencerEventHarmonyVoiceFlag;
     pending.capture_mode = capture_mode;
     pending.capture_attack_id = capture_attack_id;
   };
@@ -407,12 +410,20 @@ void KesshoProductEngine::generateRandomLaneEvents(uint32_t lane_index, uint32_t
     const uint64_t phrase_frames = arrangementFrames(sample_rate, random.phrase_seconds);
     while (random.next_phrase_frame < block_end) {
       ++random.phrase_index;
+      const uint32_t target = kRandomSlotRangeTargetBase + lane_index;
+      const uint32_t seed = random.part_id ^ static_cast<uint32_t>(random.phrase_index);
+      const float density = clampFloat(resolveModulatedValue(target,
+          KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_DENSITY_ID, random.density, seed), 0.1f, 12.0f);
+      const int32_t octave = roundedInt(clampFloat(resolveModulatedValue(target,
+          KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_NOTES_OCTAVE_ID, static_cast<float>(random.notes_octave), seed), -4.0f, 4.0f));
+      const int32_t octave_range = roundedInt(clampFloat(resolveModulatedValue(target,
+          KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_OCTAVE_RANGE_ID, static_cast<float>(random.octave_range), seed), 1.0f, 4.0f));
       const uint32_t note_count = std::max<uint32_t>(1u, static_cast<uint32_t>(
-          std::floor(random.density * 3.0f + next_random() * 2.0 + 0.5)));
+          std::floor(density * 3.0f + next_random() * 2.0 + 0.5)));
       int scale_intervals[kMaxScaleNotes]{};
       const uint32_t scale_count = std::max<uint32_t>(1u, scaleIntervals(harmony.scale_id, scale_intervals));
-      const int32_t low = 64 + random.notes_octave * 12;
-      const int32_t high = std::min<int32_t>(127, low + static_cast<int32_t>(random.octave_range * 12u));
+      const int32_t low = 64 + octave * 12;
+      const int32_t high = std::min<int32_t>(127, low + octave_range * 12);
       const int32_t root_pitch_class = positiveModulo(roundedInt(harmony.root_midi), 12u);
       const int32_t root_base = 36 + root_pitch_class;
       int32_t available[64]{};

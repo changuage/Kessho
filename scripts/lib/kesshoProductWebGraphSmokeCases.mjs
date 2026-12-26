@@ -704,7 +704,7 @@ const sample2WalkerFaces = {
       mode: 'anchorWalker',
       anchorWalker: {
         enabled: true,
-        playMode: 'gridPattern',
+        triggerMode: 'stepGrid',
         targetSourceId: 8,
         anchorSource: 'manualLatch',
         manualAnchorMidi: 98,
@@ -736,7 +736,7 @@ const sample2WalkerFollowFaces = {
       mode: 'anchorWalker',
       anchorWalker: {
         enabled: true,
-        playMode: 'gridPattern',
+        triggerMode: 'stepGrid',
         targetSourceId: 3,
         anchorSource: 'manualLatch',
         manualAnchorMidi: 98,
@@ -829,6 +829,7 @@ const sample2RandomTimingStatePatch = {
 const sample2GeneratorStatePatch = {
   ...statePatch,
   ...sample2PianoPatch,
+  ...randomSlotStatePatch({ chords: { enabled: true, source: 'sample2', voiceCount: 2, waveSpread: 0 } }),
   padEnabled: false,
   synthEuclideanMasterEnabled: true,
   synthEuclid1Enabled: false,
@@ -2078,7 +2079,7 @@ const rawCases = [
     0.00002,
   ),
   {
-    id: 'simple-chord-generator-sample2-dry-routing',
+    id: 'simple-chord-sequencer-sample2-dry-routing',
     track: 'sample2Dry',
     durationMs: 1500,
     settleMs: 50,
@@ -2094,7 +2095,7 @@ const rawCases = [
     coreOnly: true,
   },
   sample2MasterOutputCase(
-    'simple-chord-generator-sample2-master-output',
+    'simple-chord-sequencer-sample2-master-output',
     sample2GeneratorStatePatch,
   ),
   {

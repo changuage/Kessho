@@ -61,7 +61,7 @@ export type ProductSourceSnapshot = {
   sampleLoopEnabled: boolean;
   sampleMaxVoices: number;
   sampleVariantMode: number;
-  sampleReserved0: number;
+  sampleDynamicsBus: number;
   padOverrideCount: number;
   padOverrideIndices: number[];
   padOverrideValues: number[];
@@ -113,6 +113,8 @@ export type ProductLaneSnapshot = {
   anchorWalker: ProductAnchorWalkerSnapshot;
   orbit: ProductOrbitSequencerSnapshot;
   random: ProductRandomSlotSnapshot;
+  kitSteps?: Uint8Array;
+  grooveProgram?: Uint8Array;
 };
 
 // Random lane settings (sequencerMode 3). mode 0 plays chords, 1 plays notes;
@@ -249,7 +251,7 @@ export type ProductHarmonySnapshot = L4HarmonyStateExtension & {
   controlStrength: number;
   activeSource: number;
   activeStepIndex: number;
-  manualControlAvailable: boolean;
+  authoringAvailable: boolean;
   notePoolCount: number;
   notePoolMidi: number[];
   bassMidi: number;
@@ -257,6 +259,8 @@ export type ProductHarmonySnapshot = L4HarmonyStateExtension & {
   nextNotePoolMidi: number[];
   nextSource: number;
   nextStepIndex: number;
+  /** Host-only policy for the live SetHarmonyTiming event. */
+  syncPolicy?: import('../ui/state').HarmonySyncPolicy;
   chordIntervalSeconds: number;
   seedMaterial: string;
   nextPhraseIndex: number;
@@ -288,35 +292,6 @@ export type ProductHarmonySnapshot = L4HarmonyStateExtension & {
   canonicalProgressionNotes?: CoreProductChordNote[];
   canonicalProgressionDurationUnit?: number[];
   canonicalProgressionDurationValue?: number[];
-  liveGestureRevision?: number;
-  liveGestureScope?: number;
-  liveGestureTarget?: number;
-  liveGesturePhase?: number;
-  liveGesturePlaybackBehavior?: number;
-  liveGestureIntentPresent?: number;
-  liveGestureIntentQuality?: number;
-  liveGestureIntentRootMode?: number;
-  liveGestureIntentDegree?: number;
-  liveGestureIntentRootNote?: number;
-  liveGestureIntentInversion?: number;
-  liveGestureIntentSpread?: number;
-  liveGestureIntentOctave?: number;
-  liveGestureIntentBassMode?: number;
-  liveGestureIntentBassNote?: number;
-  liveGestureIntentExtensionMask?: number;
-  liveGestureIntentAlterationMask?: number;
-  liveGestureCapturedRootMidi?: number;
-  liveGestureCapturedScaleId?: number;
-  liveGestureNoteCount?: number;
-  liveGestureNotes?: number[];
-  liveGestureExpiresAtFrame?: number;
-  takeoverAnchorCount?: number;
-  takeoverAnchorSource?: number[];
-  takeoverAnchorTarget?: number[];
-  takeoverAnchorWeight?: number[];
-  takeoverTargetRootMidi?: number;
-  takeoverTargetScaleId?: number;
-  takeoverProgress?: number;
   morphEndpointCount?: number;
   morphEndpointRootMidi?: number[];
   morphEndpointScaleId?: number[];

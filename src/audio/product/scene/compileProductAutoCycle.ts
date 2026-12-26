@@ -14,8 +14,15 @@ function finiteClamped(value: number, min: number, max: number, fallback: number
   return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 }
 
+// Scene and Auto-Cycle share a float32 revision. The audio event validator
+// accepts only exact unsigned 24-bit values. Zero means no installed program.
+export function productSceneRevisionOnWire(revision: number): number {
+  if (!Number.isFinite(revision) || revision <= 0) return 0;
+  return (Math.round(revision) & 0x00ffffff) || 1;
+}
+
 export function createCoreProductAutoCycleEvent(config: ProductAutoCycleConfig): CoreProductEvent {
-  const revision = Math.max(0, Math.round(Math.fround(Number.isFinite(config.revision) ? config.revision : 0))) >>> 0;
+  const revision = productSceneRevisionOnWire(config.revision);
   return {
     eventKind: KESSHO_PRODUCT_EVENT_IDS.ConfigureGlobalAutoCycle,
     value: finiteClamped(config.initialPosition, 0, 1, 0),

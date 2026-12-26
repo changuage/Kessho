@@ -3,15 +3,7 @@ import type { MutableRefObject } from 'react';
 import { useRuntimeEvolveOverrideCallbacks } from './useRuntimeEvolveOverrideCallbacks';
 import type { PitchSettings, StepOverrides, SubLaneKind, SubLaneState } from './sequencer/useEuclideanSequencer';
 
-type ProductRuntimeEvolvedSubLanePatch = Partial<Record<SubLaneKind, Partial<SubLaneState>>>;
-
-export type ProductRuntimeEvolvedOverrideState = {
-  laneIndex: number;
-  version: number;
-  data: Partial<StepOverrides> & { pitchSettings?: (PitchSettings | null)[] };
-  swing?: number;
-  subLaneStates?: ProductRuntimeEvolvedSubLanePatch;
-};
+import type { EvolvedOverrideDelivery, SequencerHomeCaptureRequest } from './sequencer/evolvedLaneInbox';
 
 type ProductRuntimeEvolveOverrideCallback = (laneIndex: number, overrides: unknown) => void;
 type ProductRuntimeSynthNoteRangeCallback = (laneIndex: number, noteMin: number, noteMax: number) => void;
@@ -38,8 +30,10 @@ export function useProductRuntimeEvolveOverrideCallbacks({
   setProductSynthNoteRangeEvolvedCallback,
   ...options
 }: ProductRuntimeEvolveOverrideCallbacksOptions): {
-  drumEvolvedOverrides: ProductRuntimeEvolvedOverrideState | undefined;
-  synthEvolvedOverrides: ProductRuntimeEvolvedOverrideState | undefined;
+  drumEvolvedOverrides: EvolvedOverrideDelivery | undefined;
+  synthEvolvedOverrides: EvolvedOverrideDelivery | undefined;
+  beginDrumHomeCapture: (laneIndex: number) => SequencerHomeCaptureRequest;
+  beginSynthHomeCapture: (laneIndex: number) => SequencerHomeCaptureRequest;
 } {
   return useRuntimeEvolveOverrideCallbacks({
     ...options,

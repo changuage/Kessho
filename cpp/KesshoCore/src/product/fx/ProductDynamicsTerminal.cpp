@@ -164,7 +164,6 @@ void renderEqBus(ProductTerminalEqState& state, bool enabled, float input_gain_d
     float high_gain_db, float high_q, float high_slope, float sample_rate,
     const float* bus_l, const float* bus_r, float* out_l, float* out_r,
     uint32_t start, uint32_t frames) {
-  if (peakForBus(bus_l, bus_r, start, frames) <= kTerminalBusEpsilon) return;
   if (!enabled) {
     for (uint32_t i = 0; i < frames; ++i) {
       const uint32_t frame = start + i;
@@ -203,8 +202,25 @@ void renderEqBus(ProductTerminalEqState& state, bool enabled, float input_gain_d
 } // namespace
 
 void KesshoProductEngine::renderDynamicsNode(uint8_t node, float* out_l, float* out_r,
-                                             uint32_t start, uint32_t frames) {
-  if (frames == 0u) return;
+                                             uint32_t start, uint32_t frames, float input_peak) {
+  if (node == kFxNodeCreativeSaturation) {
+    if (!fx.dynamics_saturation_enabled) {
+      std::copy_n(creative_saturation_bus_l + start, frames, out_l + start);
+      std::copy_n(creative_saturation_bus_r + start, frames, out_r + start);
+      return;
+    }
+    const kessho::product::saturation::Params params{
+        fx.dynamics_saturation_mode, fx.dynamics_saturation_quality, fx.dynamics_saturation_drive,
+        fx.dynamics_saturation_tone, fx.dynamics_saturation_bias};
+    const float rate = static_cast<float>(sample_rate);
+    for (uint32_t i = 0; i < frames; ++i) {
+      const uint32_t frame = start + i;
+      out_l[frame] = kessho::product::saturation::process(creative_saturation_bus_l[frame], params, creative_saturation_state_l, rate);
+      out_r[frame] = kessho::product::saturation::process(creative_saturation_bus_r[frame], params, creative_saturation_state_r, rate);
+    }
+    return;
+  }
+  if (frames == 0u || input_peak <= kTerminalBusEpsilon) return;
   if (node == kFxNodeEq1) {
     renderEqBus(dynamics_eq1_state, fx.dynamics_eq1_enabled,
         fx.dynamics_eq1_input_gain_db, fx.dynamics_eq1_output_gain_db,
@@ -227,8 +243,7 @@ void KesshoProductEngine::renderDynamicsNode(uint8_t node, float* out_l, float* 
         dynamics_eq2_bus_l, dynamics_eq2_bus_r, out_l, out_r, start, frames);
     return;
   }
-  if (node != kFxNodeSidechain ||
-      peakForBus(dynamics_sidechain_bus_l, dynamics_sidechain_bus_r, start, frames) <= kTerminalBusEpsilon) return;
+  if (node != kFxNodeSidechain) return;
   const bool active = fx.sidechain_enabled && sidechainBusAmount() > 0.0001f;
   const float wet = clampFloat(fx.sidechain_mix, 0.0f, 1.0f);
   for (uint32_t i = 0; i < frames; ++i) {
@@ -242,7 +257,7 @@ void KesshoProductEngine::renderDynamicsNode(uint8_t node, float* out_l, float* 
 
 void KesshoProductEngine::renderDynamicsBuses(float* out_l, float* out_r, uint32_t start, uint32_t frames) {
   if (frames == 0u) return;
-  renderDynamicsNode(kFxNodeEq1, out_l, out_r, start, frames);
-  renderDynamicsNode(kFxNodeEq2, out_l, out_r, start, frames);
-  renderDynamicsNode(kFxNodeSidechain, out_l, out_r, start, frames);
+  renderDynamicsNode(kFxNodeEq1, out_l, out_r, start, frames, peakForBus(dynamics_eq1_bus_l, dynamics_eq1_bus_r, start, frames));
+  renderDynamicsNode(kFxNodeEq2, out_l, out_r, start, frames, peakForBus(dynamics_eq2_bus_l, dynamics_eq2_bus_r, start, frames));
+  renderDynamicsNode(kFxNodeSidechain, out_l, out_r, start, frames, peakForBus(dynamics_sidechain_bus_l, dynamics_sidechain_bus_r, start, frames));
 }

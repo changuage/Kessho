@@ -124,7 +124,8 @@ void KesshoProductEngine::emitVoiceInteractionEvent(
     uint32_t origin,
     uint64_t sample_frame,
     float midi_note,
-    float strength) {
+    float strength,
+    uint32_t part_number) {
   uint32_t type = KESSHO_PRODUCT_INTERACTION_EVENT_VOICE_TRIGGERED;
   uint32_t parent = KESSHO_PRODUCT_INTERACTION_PARENT_SYNTHS;
   if (source_id == KESSHO_PRODUCT_SOURCE_DRUM) {
@@ -145,7 +146,8 @@ void KesshoProductEngine::emitVoiceInteractionEvent(
       KESSHO_PRODUCT_INTERACTION_TAP_POST_SOURCE,
       sample_frame,
       midi_note,
-      strength);
+      strength,
+      part_number);
 }
 
 void KesshoProductEngine::emitTransportClockInteractionEvents() {
@@ -194,7 +196,8 @@ void KesshoProductEngine::emitInteractionEvent(
     uint32_t tap,
     uint64_t sample_frame,
     float value,
-    float strength) {
+    float strength,
+    uint32_t part_number) {
   if ((interaction_demand_mask & KESSHO_PRODUCT_INTERACTION_DEMAND_EVENTS) == 0u) return;
   if (interaction_event_count >= KESSHO_PRODUCT_INTERACTION_EVENT_CAPACITY) {
     if (interaction_event_overflow_count != 0xffffffffu) ++interaction_event_overflow_count;
@@ -206,7 +209,8 @@ void KesshoProductEngine::emitInteractionEvent(
   event.child = child;
   event.origin = origin;
   event.tap = tap;
-  event.flags = 0u;
+  // The low byte identifies the 1-based synth part. Zero means no part.
+  event.flags = part_number & 0xffu;
   event.sample_frame = sample_frame;
   event.value = std::isfinite(value) ? value : 0.0f;
   event.strength = std::isfinite(strength) ? strength : 0.0f;
@@ -361,10 +365,10 @@ uint32_t KesshoProductEngine::drainInteractionEvents(
   if (active_voice_list_dirty) {
     rebuildActiveVoiceList();
   }
-  if (active_voice_count == 0u) {
-    return;
-  }
-  const SourceState& soundscape_source = sources[KESSHO_PRODUCT_SOURCE_SOUNDSCAPE - 1u];
+  bool spatial_tail = false;
+  for (const auto& slot : soundscape_texture_runtimes) spatial_tail = spatial_tail || slot.spatial_tail_frames > 0u;
+  if (active_voice_count == 0u && !spatial_tail) return;
+  SourceState& soundscape_source = sources[KESSHO_PRODUCT_SOURCE_SOUNDSCAPE - 1u];
   SoundscapeRenderBlockCache soundscape_cache{};
   if (soundscapeModuleParamsAvailable(soundscape_source) &&
       soundscape_source.soundscape_module_param_count > kSoundscapeModuleEarthLevelParam) {
@@ -415,204 +419,151 @@ uint32_t KesshoProductEngine::drainInteractionEvents(
       runtime.output_level_delta = 0.0f;
     }
   }
-  for (uint32_t i = 0; i < frames; ++i) {
-    const uint32_t frame = start + i;
-    float source_gates[kSourceCount]{};
-    for (uint32_t source_index = 0u; source_index < kSourceCount; ++source_index) {
-      if ((active_source_mask & (1u << source_index)) == 0u) {
-        continue;
-      }
-      const uint64_t transport_frame = transport.sample_frame + i;
-      const uint64_t render_frame = audio_render_sample_frame + i;
-      source_gates[source_index] = sourceOutputGainForFrame(sources[source_index], render_frame);
-      const uint32_t mute_row = routingMuteRowForSource(source_index + 1u);
-      if (mute_row < kProductRoutingMuteRowCount) {
-        source_gates[source_index] *= routingMuteGainForFrame(mute_row, transport_frame);
+  const bool stems = captureStems();
+  const auto mixSoundscape = [&](uint32_t frame, uint32_t layer, float left, float right) {
+    const uint32_t terminal = dynamicsBusForSoundscapeLayer(layer);
+    const bool sends_active = terminal == kDynamicsBusSkip;
+    const float dry_l = left * soundscape_cache.earth_level;
+    const float dry_r = right * soundscape_cache.earth_level;
+    routeTerminalSample(terminal, out_l, out_r, frame, dry_l, dry_r);
+    if (stems) {
+      stem_l[KESSHO_PRODUCT_STEM_SOUNDSCAPE][frame] += dry_l;
+      stem_r[KESSHO_PRODUCT_STEM_SOUNDSCAPE][frame] += dry_r;
+    }
+    const float* sends = layer < kSoundscapeLayerCount ? soundscape_cache.layer_route_sends[layer] : soundscape_route_fallbacks;
+    if (sends_active) {
+      mixSourceFxSends(frame, left, right, sends[kSoundscapeLayerRouteReverb], sends[kSoundscapeLayerRouteDelayA],
+          sends[kSoundscapeLayerRouteDelayB], sends[kSoundscapeLayerRouteGranular],
+          sends[kSoundscapeLayerRouteDegrade], sends[kSoundscapeLayerRouteSpectralFreeze]);
+      mixSourceDiffuseSend(frame, left, right, soundscape_source.diffuse_send);
+    }
+    if (graph_taps_enabled && layer < kSoundscapeLayerCount) {
+      graph_soundscape_layer_dry_l[layer][frame] += left;
+      graph_soundscape_layer_dry_r[layer][frame] += right;
+      if (sends_active) {
+        graph_soundscape_layer_reverb_send_l[layer][frame] += left * sends[kSoundscapeLayerRouteReverb];
+        graph_soundscape_layer_reverb_send_r[layer][frame] += right * sends[kSoundscapeLayerRouteReverb];
+        graph_soundscape_layer_delay_a_send_l[layer][frame] += left * sends[kSoundscapeLayerRouteDelayA];
+        graph_soundscape_layer_delay_a_send_r[layer][frame] += right * sends[kSoundscapeLayerRouteDelayA];
+        graph_soundscape_layer_delay_b_send_l[layer][frame] += left * sends[kSoundscapeLayerRouteDelayB];
+        graph_soundscape_layer_delay_b_send_r[layer][frame] += right * sends[kSoundscapeLayerRouteDelayB];
+        graph_soundscape_layer_granular_send_l[layer][frame] += left * sends[kSoundscapeLayerRouteGranular];
+        graph_soundscape_layer_granular_send_r[layer][frame] += right * sends[kSoundscapeLayerRouteGranular];
       }
     }
-    for (uint32_t active_i = 0u; active_i < active_voice_count; ++active_i) {
+  };
+  uint32_t texture_layer[kSoundscapeTextureSlotCount]{};
+  bool canonical_texture[kSoundscapeTextureSlotCount]{};
+  for (uint32_t slot = 0; slot < kSoundscapeTextureSlotCount; ++slot) {
+    const auto& runtime = soundscape_texture_runtimes[slot];
+    canonical_texture[slot] = soundscapeTextureParam(soundscape_source, slot, kSoundscapeTextureParamAssetId, 0.0f) > 0.0f;
+    texture_layer[slot] = canonical_texture[slot] ? kSoundscapeLayerNature : soundscapeLayerIndexForAsset(runtime.asset_id);
+  }
+
+  for (uint32_t i = 0; i < frames; ++i) {
+    const uint32_t frame = start + i;
+    const uint64_t transport_frame = transport.sample_frame + i;
+    const uint64_t audio_frame = audio_render_sample_frame + i;
+    float source_gates[kSourceCount]{};
+    for (uint32_t source_index = 0; source_index < kSourceCount; ++source_index) {
+      if ((active_source_mask & (1u << source_index)) == 0u && source_index != KESSHO_PRODUCT_SOURCE_SOUNDSCAPE - 1u) continue;
+      source_gates[source_index] = sourceOutputGainForFrame(sources[source_index], audio_frame) *
+          routingMuteGainForFrame(routingMuteRowForSource(source_index + 1u), transport_frame);
+    }
+    float texture_l[kSoundscapeTextureSlotCount]{}, texture_r[kSoundscapeTextureSlotCount]{};
+    bool texture_seen[kSoundscapeTextureSlotCount]{};
+    float texture_level[kSoundscapeTextureSlotCount]{};
+    for (uint32_t slot = 0; slot < kSoundscapeTextureSlotCount; ++slot) {
+      const uint32_t ramp_frame = std::min(i + 1u, texture_level_ramp_frames[slot]);
+      texture_level[slot] = texture_level_ramp_frames[slot] > 0u
+          ? texture_level_start[slot] + texture_level_delta[slot] * static_cast<float>(ramp_frame)
+          : soundscape_texture_runtimes[slot].output_level;
+    }
+
+    for (uint32_t active_i = 0; active_i < active_voice_count; ++active_i) {
       Voice& voice = voices[active_voice_indices[active_i]];
-      if (!voice.active) {
-        active_voice_list_dirty = true;
-        continue;
-      }
+      if (!voice.active) { active_voice_list_dirty = true; continue; }
       if (voice.source_id < 1u || voice.source_id > kSourceCount) {
-        voice.active = false;
-        active_voice_list_dirty = true;
-        continue;
+        voice.active = false; active_voice_list_dirty = true; continue;
       }
-      float value_l = 0.0f;
-      float value_r = 0.0f;
-      if (voice.soundscape_texture_voice &&
-          !voice.soundscape_texture_sample_hold_triggered &&
-          voice.start_delay_frames == 0u &&
-          voice.soundscape_texture_slot < kSoundscapeTextureSlotCount) {
+      float value_l = 0.0f, value_r = 0.0f;
+      if (voice.soundscape_texture_voice && !voice.soundscape_texture_sample_hold_triggered &&
+          voice.start_delay_frames == 0u && voice.soundscape_texture_slot < kSoundscapeTextureSlotCount) {
         voice.soundscape_texture_sample_hold_triggered = true;
-        triggerSoundscapeTextureSampleHoldRanges(
-            voice.soundscape_texture_slot,
-            voice.soundscape_texture_slice_id);
+        triggerSoundscapeTextureSampleHoldRanges(voice.soundscape_texture_slot, voice.soundscape_texture_slice_id);
       }
       renderVoiceSample(voice, value_l, value_r);
       SourceState& source = sources[voice.source_id - 1u];
-      float source_gate = source_gates[voice.source_id - 1u];
-      if (voice.source_id == KESSHO_PRODUCT_SOURCE_SOUNDSCAPE) {
-        const uint32_t layer = voice.soundscape_layer < kSoundscapeLayerCount
-            ? voice.soundscape_layer
-            : (voice.asset_slot < kessho::product::generated::KESSHO_PRODUCT_MAX_ASSETS
-                ? soundscapeLayerIndexForAsset(assets[voice.asset_slot].asset_id)
-                : kSoundscapeLayerCount);
-        if (layer < kSoundscapeLayerCount) {
-          source_gate *= routingMuteGainForFrame(
-              kRoutingMuteRowWaves + layer,
-              transport.sample_frame + i);
-        }
-      }
-      if (voice.source_id == KESSHO_PRODUCT_SOURCE_SOUNDSCAPE &&
-          voice.sample_voice &&
-          voice.soundscape_texture_voice &&
-          voice.age_frames > 0u &&
-          voice.soundscape_texture_slot < kSoundscapeTextureSlotCount) {
-        if (soundscapeTextureParam(source, voice.soundscape_texture_slot, kSoundscapeTextureParamAssetId, 0.0f) > 0.0f) {
-          processSoundscapeTextureFilter(voice, source, value_l, value_r);
-        }
-        processSoundscapeTextureSpatialForSlot(voice.soundscape_texture_slot, value_l, value_r);
-      }
+      float gate = source_gates[voice.source_id - 1u];
       const float pan_l = voice.pan <= 0.0f ? 1.0f : 1.0f - voice.pan * 0.5f;
       const float pan_r = voice.pan >= 0.0f ? 1.0f : 1.0f + voice.pan * 0.5f;
-      const bool piano_voice = voice.sample_slot_voice && source.sample_library_id == kSampleLibraryPiano;
-      const bool soundscape_sample =
-          voice.source_id == KESSHO_PRODUCT_SOURCE_SOUNDSCAPE &&
-          voice.sample_voice &&
-          voice.asset_slot < kessho::product::generated::KESSHO_PRODUCT_MAX_ASSETS &&
-          assets[voice.asset_slot].active;
-      float send_left = value_l * source.dry_gain * pan_l * source_gate;
-      float send_right = value_r * source.dry_gain * pan_r * source_gate;
-      float dry_left = send_left;
-      float dry_right = send_right;
-      if (!soundscape_sample) {
-        processVoicePostChain(voice, dry_left, dry_right);
-        if (piano_voice) {
-          send_left = dry_left * kPianoSampleParityTrim;
-          send_right = dry_right * kPianoSampleParityTrim;
-          dry_left = send_left * source.level;
-          dry_right = send_right * source.level;
-        } else {
-          dry_left *= source.level;
-          dry_right *= source.level;
-        }
-      }
-      uint32_t soundscape_layer = kSoundscapeLayerCount;
-      float soundscape_asset_level = 1.0f;
-      float soundscape_earth_level = 1.0f;
-      float graph_dry_left = dry_left;
-      float graph_dry_right = dry_right;
-      float output_dry_left = dry_left;
-      float output_dry_right = dry_right;
-      float layer_send_left = send_left;
-      float layer_send_right = send_right;
+      const bool soundscape_sample = voice.source_id == KESSHO_PRODUCT_SOURCE_SOUNDSCAPE && voice.sample_voice &&
+          voice.asset_slot < kessho::product::generated::KESSHO_PRODUCT_MAX_ASSETS && assets[voice.asset_slot].active;
       if (soundscape_sample) {
-        soundscape_layer = voice.soundscape_layer < kSoundscapeLayerCount
-            ? voice.soundscape_layer
-            : soundscapeLayerIndexForAsset(assets[voice.asset_slot].asset_id);
-        const bool canonical_texture_voice =
-            voice.soundscape_texture_voice &&
-            voice.soundscape_texture_slot < kSoundscapeTextureSlotCount &&
-            soundscapeTextureParam(
-                source,
-                voice.soundscape_texture_slot,
-                kSoundscapeTextureParamAssetId,
-                0.0f) > 0.0f;
-        if (canonical_texture_voice) {
+        const uint32_t layer = voice.soundscape_layer < kSoundscapeLayerCount
+            ? voice.soundscape_layer : soundscapeLayerIndexForAsset(assets[voice.asset_slot].asset_id);
+        if (voice.soundscape_texture_voice && voice.soundscape_texture_slot < kSoundscapeTextureSlotCount) {
           const uint32_t slot = voice.soundscape_texture_slot;
-          const uint32_t ramp_frame = std::min(i + 1u, texture_level_ramp_frames[slot]);
-          soundscape_asset_level = texture_level_ramp_frames[slot] > 0u
-              ? texture_level_start[slot] + texture_level_delta[slot] * static_cast<float>(ramp_frame)
-              : soundscape_texture_runtimes[slot].output_level;
-        } else {
-          soundscape_asset_level = voice.soundscape_releasing
-              ? voice.soundscape_asset_level
-              : soundscapeAssetRefLevel(source, assets[voice.asset_slot].asset_id);
+          const bool canonical = canonical_texture[slot];
+          if (canonical && voice.age_frames > 0u) processSoundscapeTextureFilter(voice, source, value_l, value_r);
+          const float legacy_level = canonical ? 1.0f : (voice.soundscape_releasing
+              ? voice.soundscape_asset_level : soundscapeAssetRefLevel(source, assets[voice.asset_slot].asset_id));
+          voice.soundscape_asset_level = canonical ? texture_level[slot] : legacy_level;
+          texture_l[slot] += value_l * pan_l * legacy_level;
+          texture_r[slot] += value_r * pan_r * legacy_level;
+          texture_seen[slot] = true;
+          if (!canonical) texture_layer[slot] = layer;
+          continue;
         }
-        voice.soundscape_asset_level = soundscape_asset_level;
-        soundscape_earth_level = soundscape_cache.earth_level;
-        graph_dry_left = dry_left * soundscape_asset_level;
-        graph_dry_right = dry_right * soundscape_asset_level;
-        output_dry_left = graph_dry_left * soundscape_earth_level;
-        output_dry_right = graph_dry_right * soundscape_earth_level;
-        layer_send_left = graph_dry_left;
-        layer_send_right = graph_dry_right;
+        const float level = voice.soundscape_releasing ? voice.soundscape_asset_level
+            : soundscapeAssetRefLevel(source, assets[voice.asset_slot].asset_id);
+        voice.soundscape_asset_level = level;
+        const float layer_gate = layer < kSoundscapeLayerCount ? routingMuteGainForFrame(kRoutingMuteRowWaves + layer, transport_frame) : 1.0f;
+        const float gain = source.dry_gain * gate * layer_gate * level;
+        mixSoundscape(frame, layer, value_l * pan_l * gain, value_r * pan_r * gain);
+        continue;
       }
-      const float left = output_dry_left;
-      const float right = output_dry_right;
-      const float graph_granular_send = soundscape_sample
-          ? source.granular_send
-          : granularSendGainForFrame(source.source_id, source.granular_send, transport.sample_frame + i);
-      if (graph_taps_enabled || source.diffuse_send > 0.0f) {
-        recordSourceGraphTaps(
-            voice.source_id,
-            frame,
-            source,
-            graph_dry_left,
-            graph_dry_right,
-            left,
-            right,
-            send_left,
-            send_right,
-            graph_granular_send);
+
+      if (voice.source_id == KESSHO_PRODUCT_SOURCE_SOUNDSCAPE && voice.soundscape_layer < kSoundscapeLayerCount) {
+        gate *= routingMuteGainForFrame(kRoutingMuteRowWaves + voice.soundscape_layer, transport_frame);
       }
-      float reverb_send = source.reverb_send;
-      float delay_a_send = source.delay_a_send;
-      float delay_b_send = source.delay_b_send;
-      float granular_send = source.granular_send;
-      float degrade_send = source.degrade_send;
-      float spectral_freeze_send = source.spectral_freeze_send;
-      if (soundscape_sample) {
-        if (soundscape_layer < kSoundscapeLayerCount) {
-          reverb_send = soundscape_cache.layer_route_sends[soundscape_layer][kSoundscapeLayerRouteReverb];
-          delay_a_send = soundscape_cache.layer_route_sends[soundscape_layer][kSoundscapeLayerRouteDelayA];
-          delay_b_send = soundscape_cache.layer_route_sends[soundscape_layer][kSoundscapeLayerRouteDelayB];
-          granular_send = soundscape_cache.layer_route_sends[soundscape_layer][kSoundscapeLayerRouteGranular];
-          degrade_send = soundscape_cache.layer_route_sends[soundscape_layer][kSoundscapeLayerRouteDegrade];
-          spectral_freeze_send = soundscape_cache.layer_route_sends[soundscape_layer][kSoundscapeLayerRouteSpectralFreeze];
-          if (graph_taps_enabled) {
-            graph_soundscape_layer_dry_l[soundscape_layer][frame] += graph_dry_left;
-            graph_soundscape_layer_dry_r[soundscape_layer][frame] += graph_dry_right;
-            graph_soundscape_layer_reverb_send_l[soundscape_layer][frame] += layer_send_left * reverb_send;
-            graph_soundscape_layer_reverb_send_r[soundscape_layer][frame] += layer_send_right * reverb_send;
-            graph_soundscape_layer_delay_a_send_l[soundscape_layer][frame] += layer_send_left * delay_a_send;
-            graph_soundscape_layer_delay_a_send_r[soundscape_layer][frame] += layer_send_right * delay_a_send;
-            graph_soundscape_layer_delay_b_send_l[soundscape_layer][frame] += layer_send_left * delay_b_send;
-            graph_soundscape_layer_delay_b_send_r[soundscape_layer][frame] += layer_send_right * delay_b_send;
-            graph_soundscape_layer_granular_send_l[soundscape_layer][frame] += layer_send_left * granular_send;
-            graph_soundscape_layer_granular_send_r[soundscape_layer][frame] += layer_send_right * granular_send;
-          }
-        }
+      float send_l = value_l * source.dry_gain * pan_l * gate;
+      float send_r = value_r * source.dry_gain * pan_r * gate;
+      float dry_l = send_l, dry_r = send_r;
+      processVoicePostChain(voice, dry_l, dry_r);
+      if (voice.sample_slot_voice && source.sample_library_id == kSampleLibraryPiano) {
+        send_l = dry_l * kPianoSampleParityTrim;
+        send_r = dry_r * kPianoSampleParityTrim;
+        dry_l = send_l; dry_r = send_r;
       }
-      const float effective_granular_send = soundscape_sample
-          ? granular_send
-          : granularSendGainForFrame(source.source_id, granular_send, transport.sample_frame + i);
-      const uint32_t terminal_bus = soundscape_sample
-          ? dynamicsBusForSoundscapeLayer(soundscape_layer)
-          : dynamicsBusForSource(voice.source_id);
-      routeTerminalSample(terminal_bus, out_l, out_r, frame, left, right);
-      if (captureStems() && voice.source_id < kStemCount) {
-        stem_l[voice.source_id][frame] += left;
-        stem_r[voice.source_id][frame] += right;
+      dry_l *= source.level; dry_r *= source.level;
+      const uint32_t terminal = dynamicsBusForSource(voice.source_id);
+      const bool sends_active = terminal == kDynamicsBusSkip;
+      const float granular = granularSendGainForFrame(source.source_id, source.granular_send, audio_frame);
+      routeTerminalSample(terminal, out_l, out_r, frame, dry_l, dry_r);
+      if (stems && voice.source_id < kStemCount) {
+        stem_l[voice.source_id][frame] += dry_l; stem_r[voice.source_id][frame] += dry_r;
       }
-      const float bus_send_left = soundscape_sample ? layer_send_left : send_left;
-      const float bus_send_right = soundscape_sample ? layer_send_right : send_right;
-      reverb_bus_l[frame] += bus_send_left * reverb_send;
-      reverb_bus_r[frame] += bus_send_right * reverb_send;
-      delay_a_bus_l[frame] += bus_send_left * delay_a_send;
-      delay_a_bus_r[frame] += bus_send_right * delay_a_send;
-      delay_b_bus_l[frame] += bus_send_left * delay_b_send;
-      delay_b_bus_r[frame] += bus_send_right * delay_b_send;
-      granular_bus_l[frame] += bus_send_left * effective_granular_send;
-      granular_bus_r[frame] += bus_send_right * effective_granular_send;
-      degrade_bus_l[frame] += bus_send_left * degrade_send;
-      degrade_bus_r[frame] += bus_send_right * degrade_send;
-      spectral_freeze_bus_l[frame] += bus_send_left * spectral_freeze_send;
-      spectral_freeze_bus_r[frame] += bus_send_right * spectral_freeze_send;
+      if (sends_active) {
+        mixSourceFxSends(frame, send_l, send_r, source.reverb_send, source.delay_a_send, source.delay_b_send,
+            granular, source.degrade_send, source.spectral_freeze_send);
+        mixSourceDiffuseSend(frame, dry_l, dry_r, source.diffuse_send);
+      }
+      if (graph_taps_enabled) recordSourceGraphTaps(voice.source_id, frame, source, dry_l, dry_r, send_l, send_r, granular, sends_active);
+    }
+
+    // One slot, one clock: overlap voices feed the shared spatial stage once
+    // per output sample. Apply the Nature master and child level AFTER it,
+    // so muting either still silences every dry and wet tap including tails.
+    for (uint32_t slot = 0; slot < kSoundscapeTextureSlotCount; ++slot) {
+      auto& runtime = soundscape_texture_runtimes[slot];
+      if (!texture_seen[slot] && runtime.spatial_tail_frames == 0u) continue;
+      processSoundscapeTextureSpatialForSlot(slot, texture_l[slot], texture_r[slot]);
+      const uint32_t layer = texture_layer[slot];
+      const float layer_gate = layer < kSoundscapeLayerCount ? routingMuteGainForFrame(kRoutingMuteRowWaves + layer, transport_frame) : 1.0f;
+      const float level = canonical_texture[slot] ? texture_level[slot] : 1.0f;
+      const float gain = soundscape_source.dry_gain * source_gates[KESSHO_PRODUCT_SOURCE_SOUNDSCAPE - 1u] * layer_gate * level;
+      mixSoundscape(frame, layer, texture_l[slot] * gain, texture_r[slot] * gain);
     }
   }
 }
@@ -646,7 +597,6 @@ void KesshoProductEngine::renderSegment(float* out_l, float* out_r, uint32_t sta
   float master_output_peak = 0.0f;
   float master_true_peak = 0.0f;
   double master_output_sum_squares = 0.0;
-  double master_loudness_energy = 0.0;
   float limiter_gain_reduction_db = 0.0f;
   for (uint32_t i = 0; i < frames; ++i) {
     const float pre_limiter_l = out_l[i];
@@ -682,8 +632,6 @@ void KesshoProductEngine::renderSegment(float* out_l, float* out_r, uint32_t sta
       master_output_peak = std::max(master_output_peak, std::fabs(out_r[i]));
       master_output_sum_squares += static_cast<double>(out_l[i]) * static_cast<double>(out_l[i]);
       master_output_sum_squares += static_cast<double>(out_r[i]) * static_cast<double>(out_r[i]);
-      master_loudness_energy += static_cast<double>(out_l[i]) * static_cast<double>(out_l[i]);
-      master_loudness_energy += static_cast<double>(out_r[i]) * static_cast<double>(out_r[i]);
     }
     if (publish_master_telemetry) {
       master_true_peak_prev_l = out_l[i];
@@ -698,7 +646,7 @@ void KesshoProductEngine::renderSegment(float* out_l, float* out_r, uint32_t sta
   if (!publish_master_telemetry) {
     return;
   }
-  master_integrated_loudness_energy += master_loudness_energy;
+  master_integrated_loudness_energy += master_output_sum_squares;
   master_integrated_loudness_frames += frames;
   const double integrated_mean_square = master_integrated_loudness_frames == 0u
       ? 0.0
@@ -936,8 +884,8 @@ void KesshoProductEngine::render(float* out_l, float* out_r, uint32_t frames) {
 
   uint32_t control_index = 0;
   beginFxConfigurationBatch();
-  while (control_index < control_event_count && control_events[control_index].event.sample_offset == 0u) {
-    applyControlEvent(control_events[control_index].event);
+  while (control_index < control_event_count && control_events[control_index].sample_offset == 0u) {
+    applyControlEvent(control_events[control_index]);
     ++control_index;
   }
   endFxConfigurationBatch();
@@ -962,8 +910,8 @@ void KesshoProductEngine::render(float* out_l, float* out_r, uint32_t frames) {
   uint32_t cursor = 0;
   while (cursor < frames) {
     beginFxConfigurationBatch();
-    while (control_index < control_event_count && control_events[control_index].event.sample_offset == cursor) {
-      applyControlEvent(control_events[control_index].event);
+    while (control_index < control_event_count && control_events[control_index].sample_offset == cursor) {
+      applyControlEvent(control_events[control_index]);
       ++control_index;
     }
     endFxConfigurationBatch();
@@ -997,7 +945,7 @@ void KesshoProductEngine::render(float* out_l, float* out_r, uint32_t frames) {
 
     uint32_t control_segment_end = frames;
     if (control_index < control_event_count) {
-      control_segment_end = std::min(control_segment_end, control_events[control_index].event.sample_offset);
+      control_segment_end = std::min(control_segment_end, control_events[control_index].sample_offset);
     }
     if (transport.transition_pending && transport.pending_apply_frame > transport.sample_frame) {
       const uint64_t frames_until_transition = transport.pending_apply_frame - transport.sample_frame;
@@ -1105,8 +1053,10 @@ void KesshoProductEngine::render(float* out_l, float* out_r, uint32_t frames) {
       }
       const uint32_t segment_frames = next_event_offset - local_cursor;
       renderSegment(out_l, out_r, cursor + local_cursor, segment_frames);
+      captureFxMuteGains(cursor + local_cursor, segment_frames);
       if (transport.running) {
         transport.sample_frame += segment_frames;
+        if (transport.sample_frame >= harmony.live_release_frame) harmony.clearLive();
       }
       audio_render_sample_frame += segment_frames;
       local_cursor = next_event_offset;
@@ -1118,7 +1068,9 @@ void KesshoProductEngine::render(float* out_l, float* out_r, uint32_t frames) {
       sequencer_event_total,
       kessho::product::generated::KESSHO_PRODUCT_MAX_SEQUENCER_EVENTS);
   renderDiffuseBus(out_l, out_r, frames);
+  fx_mute_gains_prepared = true;
   renderFxGraph(out_l, out_r, 0u, frames);
+  fx_mute_gains_prepared = false;
   applyMaster(out_l, out_r, frames);
   updateInteractionSignals(frames);
   emitTransportClockInteractionEvents();

@@ -8,7 +8,8 @@ import type { SampleSlotId } from '../../sampleLibraries/SampleLibraryTypes';
 import type { CoreProductAssetRegistrar } from './CoreProductAssetRegistrar';
 
 export type CoreProductManualAuditionContext = {
-  runtime: Pick<CoreProductRuntime, 'audioContext' | 'ensureStarted' | 'postEvent' | 'resume'>;
+  runtime: Pick<CoreProductRuntime, 'renderRunning' | 'ensureStarted' | 'resume'>;
+  postEvent: CoreProductRuntime['postEvent'];
   assetRegistrar: Pick<CoreProductAssetRegistrar, 'ensureSampleSlotAssetForNote'>;
   latestSliderState: () => Record<string, unknown> | null;
   setLatestSliderState: (state: Record<string, unknown>) => void;
@@ -22,7 +23,7 @@ export type CoreProductManualAuditionContext = {
 };
 
 function runtimeCanPostEventsImmediately(context: CoreProductManualAuditionContext): boolean {
-  return context.runtimeReady() && context.runtime.audioContext?.state === 'running';
+  return context.runtimeReady() && context.runtime.renderRunning;
 }
 
 function productSourceEnabled(context: CoreProductManualAuditionContext, sourceIdValue: number): boolean {
@@ -62,7 +63,7 @@ async function ensureSampleAssetsForManualNotes(context: CoreProductManualAuditi
 
 function postManualSynthNote(context: CoreProductManualAuditionContext, note: RequiredManualSynthNote): void {
   context.recordSoundTrigger();
-  context.runtime.postEvent(createCoreProductManualNoteEvent(
+  context.postEvent(createCoreProductManualNoteEvent(
     sourceId(note.source),
     note.midi,
     note.velocity,
@@ -77,7 +78,7 @@ export async function triggerCoreProductDrumVoice(context: CoreProductManualAudi
   const triggerVelocity = requireFiniteRange(velocity, 'drum trigger velocity', 0.000001, 1);
   const post = () => {
     context.recordSoundTrigger();
-    context.runtime.postEvent(createCoreProductDrumTriggerEvent(voiceIndex, triggerVelocity));
+    context.postEvent(createCoreProductDrumTriggerEvent(voiceIndex, triggerVelocity));
     context.publish('drumTrigger', voice, triggerVelocity);
   };
   const applyExternalState = shouldApplyExternalState(context, externalState);
@@ -115,7 +116,7 @@ export function triggerCoreProductSynthVoice(
   const targetSource = CORE_PRODUCT_SOURCE_IDS.pad1;
   const post = () => {
     context.recordSoundTrigger();
-    context.runtime.postEvent(createCoreProductManualNoteEvent(
+    context.postEvent(createCoreProductManualNoteEvent(
       targetSource,
       midi,
       triggerVelocity,

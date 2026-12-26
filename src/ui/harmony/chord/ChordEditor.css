@@ -26,6 +26,17 @@
   gap: var(--k-sp-1);
 }
 
+.chord-shapes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  touch-action: none;
+}
+.chord-segment.chord-shapes button {
+  padding-inline: 2px;
+  user-select: none;
+}
+.chord-shapes button:active { background: var(--k-on-bg); }
+
 .chord-segment button,
 .chord-editor-row button,
 .chord-stepper button,
@@ -137,8 +148,7 @@
   gap: var(--k-sp-4) var(--k-sp-6);
 }
 
-.chord-stepper,
-.chord-editor-spread {
+.chord-stepper {
   display: inline-flex;
   align-items: center;
   gap: var(--k-sp-2);
@@ -156,9 +166,9 @@
   color: var(--k-text);
 }
 
-.chord-editor-spread input {
-  width: 110px;
-  accent-color: var(--k-sage);
+.chord-editor-spread {
+  flex: 1 1 160px;
+  min-width: 120px;
 }
 
 .chord-editor-keyboard {
@@ -167,6 +177,7 @@
 }
 
 .chord-editor-keys.harmony-live-keyboard-keys {
+  touch-action: none;
   --live-keyboard-height: clamp(106px, 15vw, 144px);
   position: relative;
   height: var(--live-keyboard-height);

@@ -65,7 +65,8 @@ void KesshoProductEngine::renderPadModule(float* out_l, float* out_r, uint32_t s
   }
   float* tap_l[kModuleTapCount]{};
   float* tap_r[kModuleTapCount]{};
-  for (uint32_t bus = 0; bus < KESSHO_MODULE_PAD_OUTPUT_TAP_COUNT; ++bus) {
+  // Product consumes the four per-Pad dry/send taps, not aggregate Main/Reverb.
+  for (uint32_t bus = KESSHO_MODULE_TAP_PREFADER_PAD1; bus < KESSHO_MODULE_PAD_OUTPUT_TAP_COUNT; ++bus) {
     tap_l[bus] = module_tap_l[bus];
     tap_r[bus] = module_tap_r[bus];
     std::fill(module_tap_l[bus], module_tap_l[bus] + frames, 0.0f);
@@ -96,7 +97,7 @@ void KesshoProductEngine::renderPadModule(float* out_l, float* out_r, uint32_t s
       module_tap_l[KESSHO_MODULE_TAP_PREFADER_PAD2],
       module_tap_r[KESSHO_MODULE_TAP_PREFADER_PAD2],
       frames);
-  mixPadSourceBuffer(
+  mixSourceBuffer(
       KESSHO_PRODUCT_SOURCE_PAD1,
       module_tap_l[KESSHO_MODULE_TAP_POSTFADER_PAD1],
       module_tap_r[KESSHO_MODULE_TAP_POSTFADER_PAD1],
@@ -106,7 +107,7 @@ void KesshoProductEngine::renderPadModule(float* out_l, float* out_r, uint32_t s
       out_r,
       start,
       frames);
-  mixPadSourceBuffer(
+  mixSourceBuffer(
       KESSHO_PRODUCT_SOURCE_PAD2,
       module_tap_l[KESSHO_MODULE_TAP_POSTFADER_PAD2],
       module_tap_r[KESSHO_MODULE_TAP_POSTFADER_PAD2],
@@ -136,14 +137,14 @@ void KesshoProductEngine::renderSingleModuleSource(
   module->processPlanarStereo(silent_l, silent_r, module_l, module_r, static_cast<int>(frames));
   const float* send_l = module_l;
   const float* send_r = module_r;
-  if (source_id == KESSHO_PRODUCT_SOURCE_LEAD1) {
+  if (isLeadProductSource(source_id)) {
     const SourceState& source = sources[source_id - 1u];
     const bool needs_prefx_copy =
         graph_taps_enabled ||
         source.reverb_send > 0.0f ||
         source.delay_a_send > 0.0f ||
         source.delay_b_send > 0.0f ||
-        source.granular_send > 0.0f ||
+        source.granular_send > 0.0f || source.granular_send_gain > 0.0f ||
         source.spectral_freeze_send > 0.0f ||
         source.diffuse_send > 0.0f ||
         source.degrade_send > 0.0f;
@@ -153,25 +154,7 @@ void KesshoProductEngine::renderSingleModuleSource(
       send_l = module_tap_l[0];
       send_r = module_tap_r[0];
     }
-    processLeadPostChain(0u, source_id, module_l, module_r, frames);
-  } else if (source_id == KESSHO_PRODUCT_SOURCE_LEAD2) {
-    const SourceState& source = sources[source_id - 1u];
-    const bool needs_prefx_copy =
-        graph_taps_enabled ||
-        source.reverb_send > 0.0f ||
-        source.delay_a_send > 0.0f ||
-        source.delay_b_send > 0.0f ||
-        source.granular_send > 0.0f ||
-        source.spectral_freeze_send > 0.0f ||
-        source.diffuse_send > 0.0f ||
-        source.degrade_send > 0.0f;
-    if (needs_prefx_copy) {
-      std::copy(module_l, module_l + frames, module_tap_l[0]);
-      std::copy(module_r, module_r + frames, module_tap_r[0]);
-      send_l = module_tap_l[0];
-      send_r = module_tap_r[0];
-    }
-    processLeadPostChain(1u, source_id, module_l, module_r, frames);
+    processLeadPostChain(source_id == KESSHO_PRODUCT_SOURCE_LEAD1 ? 0u : 1u, source_id, module_l, module_r, frames);
   }
   mixSourceBuffer(source_id, module_l, module_r, send_l, send_r, out_l, out_r, start, frames);
 }
@@ -193,11 +176,13 @@ void KesshoProductEngine::renderDrumModule(float* out_l, float* out_r, uint32_t 
     std::fill(module_tap_r[bus], module_tap_r[bus] + frames, 0.0f);
   }
   drum_module->processPlanarStereoTaps(silent_l, silent_r, tap_l, tap_r, 2u, static_cast<int>(frames));
-  const float delay_a_send = std::max(0.0f, source.delay_a_send);
-  const float delay_b_send = std::max(0.0f, source.delay_b_send);
-  const float granular_send = std::max(0.0f, source.granular_send);
-  const float degrade_send = std::max(0.0f, source.degrade_send);
-  const float spectral_freeze_send = std::max(0.0f, source.spectral_freeze_send);
+  const uint32_t terminal = dynamicsBusForSource(KESSHO_PRODUCT_SOURCE_DRUM);
+  const float send_gate = terminal == kDynamicsBusSkip ? 1.0f : 0.0f;
+  const float delay_a_send = std::max(0.0f, source.delay_a_send) * send_gate;
+  const float delay_b_send = std::max(0.0f, source.delay_b_send) * send_gate;
+  const float granular_send = std::max(0.0f, source.granular_send) * send_gate;
+  const float degrade_send = std::max(0.0f, source.degrade_send) * send_gate;
+  const float spectral_freeze_send = std::max(0.0f, source.spectral_freeze_send) * send_gate;
   for (uint32_t i = 0; i < frames; ++i) {
     const uint32_t frame = start + i;
     const uint64_t transport_frame = transport.sample_frame + i;
@@ -205,8 +190,8 @@ void KesshoProductEngine::renderDrumModule(float* out_l, float* out_r, uint32_t 
         routingMuteGainForFrame(kRoutingMuteRowDrums, transport_frame);
     const float dry_l = module_tap_l[0][i] * source_gate;
     const float dry_r = module_tap_r[0][i] * source_gate;
-    const float reverb_l = module_tap_l[1][i] * source_gate;
-    const float reverb_r = module_tap_r[1][i] * source_gate;
+    const float reverb_l = module_tap_l[1][i] * source_gate * send_gate;
+    const float reverb_r = module_tap_r[1][i] * source_gate * send_gate;
     const float delay_a_l = dry_l * delay_a_send;
     const float delay_a_r = dry_r * delay_a_send;
     const float delay_b_l = dry_l * delay_b_send;
@@ -218,7 +203,7 @@ void KesshoProductEngine::renderDrumModule(float* out_l, float* out_r, uint32_t 
     const float freeze_l = dry_l * spectral_freeze_send;
     const float freeze_r = dry_r * spectral_freeze_send;
 
-    routeTerminalSample(dynamicsBusForSource(KESSHO_PRODUCT_SOURCE_DRUM), out_l, out_r, frame, dry_l, dry_r);
+    routeTerminalSample(terminal, out_l, out_r, frame, dry_l, dry_r);
     if (captureStems()) {
       stem_l[KESSHO_PRODUCT_STEM_DRUM][frame] += dry_l;
       stem_r[KESSHO_PRODUCT_STEM_DRUM][frame] += dry_r;
@@ -365,18 +350,22 @@ void KesshoProductEngine::renderSoundscapesModule(float* out_l, float* out_r, ui
   const bool insects_master_enabled = source.soundscape_module_params[kSoundscapeModuleInsectsMasterEnabledParam] > 0.5f;
   const bool insects_enabled = source.soundscape_module_params[kSoundscapeModuleInsectsActiveParam] > 0.5f;
   const bool insects2_enabled = source.soundscape_module_params[kSoundscapeModuleInsects2ActiveParam] > 0.5f;
-  const float water_reverb_send = soundscapeLayerRouteSend(source, kSoundscapeLayerWater, kSoundscapeLayerRouteReverb, 0.0f);
-  const float water_delay_a_send = soundscapeLayerRouteSend(source, kSoundscapeLayerWater, kSoundscapeLayerRouteDelayA, 0.0f);
-  const float water_delay_b_send = soundscapeLayerRouteSend(source, kSoundscapeLayerWater, kSoundscapeLayerRouteDelayB, 0.0f);
-  const float water_granular_send = soundscapeLayerRouteSend(source, kSoundscapeLayerWater, kSoundscapeLayerRouteGranular, 0.0f);
-  const float water_degrade_send = soundscapeLayerRouteSend(source, kSoundscapeLayerWater, kSoundscapeLayerRouteDegrade, 0.0f);
-  const float water_spectral_freeze_send = soundscapeLayerRouteSend(source, kSoundscapeLayerWater, kSoundscapeLayerRouteSpectralFreeze, 0.0f);
-  const float insects_reverb_send = soundscapeLayerRouteSend(source, kSoundscapeLayerInsects, kSoundscapeLayerRouteReverb, 0.0f);
-  const float insects_delay_a_send = soundscapeLayerRouteSend(source, kSoundscapeLayerInsects, kSoundscapeLayerRouteDelayA, 0.0f);
-  const float insects_delay_b_send = soundscapeLayerRouteSend(source, kSoundscapeLayerInsects, kSoundscapeLayerRouteDelayB, 0.0f);
-  const float insects_granular_send = soundscapeLayerRouteSend(source, kSoundscapeLayerInsects, kSoundscapeLayerRouteGranular, 0.0f);
-  const float insects_degrade_send = soundscapeLayerRouteSend(source, kSoundscapeLayerInsects, kSoundscapeLayerRouteDegrade, 0.0f);
-  const float insects_spectral_freeze_send = soundscapeLayerRouteSend(source, kSoundscapeLayerInsects, kSoundscapeLayerRouteSpectralFreeze, 0.0f);
+  const uint32_t water_terminal = dynamicsBusForSoundscapeLayer(kSoundscapeLayerWater);
+  const uint32_t insects_terminal = dynamicsBusForSoundscapeLayer(kSoundscapeLayerInsects);
+  const float water_send_gate = water_terminal == kDynamicsBusSkip ? 1.0f : 0.0f;
+  const float insects_send_gate = insects_terminal == kDynamicsBusSkip ? 1.0f : 0.0f;
+  const float water_reverb_send = soundscapeLayerRouteSend(source, kSoundscapeLayerWater, kSoundscapeLayerRouteReverb, 0.0f) * water_send_gate;
+  const float water_delay_a_send = soundscapeLayerRouteSend(source, kSoundscapeLayerWater, kSoundscapeLayerRouteDelayA, 0.0f) * water_send_gate;
+  const float water_delay_b_send = soundscapeLayerRouteSend(source, kSoundscapeLayerWater, kSoundscapeLayerRouteDelayB, 0.0f) * water_send_gate;
+  const float water_granular_send = soundscapeLayerRouteSend(source, kSoundscapeLayerWater, kSoundscapeLayerRouteGranular, 0.0f) * water_send_gate;
+  const float water_degrade_send = soundscapeLayerRouteSend(source, kSoundscapeLayerWater, kSoundscapeLayerRouteDegrade, 0.0f) * water_send_gate;
+  const float water_spectral_freeze_send = soundscapeLayerRouteSend(source, kSoundscapeLayerWater, kSoundscapeLayerRouteSpectralFreeze, 0.0f) * water_send_gate;
+  const float insects_reverb_send = soundscapeLayerRouteSend(source, kSoundscapeLayerInsects, kSoundscapeLayerRouteReverb, 0.0f) * insects_send_gate;
+  const float insects_delay_a_send = soundscapeLayerRouteSend(source, kSoundscapeLayerInsects, kSoundscapeLayerRouteDelayA, 0.0f) * insects_send_gate;
+  const float insects_delay_b_send = soundscapeLayerRouteSend(source, kSoundscapeLayerInsects, kSoundscapeLayerRouteDelayB, 0.0f) * insects_send_gate;
+  const float insects_granular_send = soundscapeLayerRouteSend(source, kSoundscapeLayerInsects, kSoundscapeLayerRouteGranular, 0.0f) * insects_send_gate;
+  const float insects_degrade_send = soundscapeLayerRouteSend(source, kSoundscapeLayerInsects, kSoundscapeLayerRouteDegrade, 0.0f) * insects_send_gate;
+  const float insects_spectral_freeze_send = soundscapeLayerRouteSend(source, kSoundscapeLayerInsects, kSoundscapeLayerRouteSpectralFreeze, 0.0f) * insects_send_gate;
 
   for (uint32_t i = 0; i < frames; ++i) {
     const uint32_t frame = start + i;
@@ -432,14 +421,14 @@ void KesshoProductEngine::renderSoundscapesModule(float* out_l, float* out_r, ui
     }
 
     routeTerminalSample(
-        dynamicsBusForSoundscapeLayer(kSoundscapeLayerWater),
+        water_terminal,
         out_l,
         out_r,
         frame,
         water_out_l,
         water_out_r);
     routeTerminalSample(
-        dynamicsBusForSoundscapeLayer(kSoundscapeLayerInsects),
+        insects_terminal,
         out_l,
         out_r,
         frame,

@@ -30,6 +30,8 @@ export function assignSampleSlotSourceSnapshot(
   source.delayASend = numberFromSampleState('DelayASend', source.delayASend);
   source.delayBSend = numberFromSampleState('DelayBSend', source.delayBSend);
   const slotTitle = slotId === 'sample1' ? 'Sample1' : 'Sample2';
+  const route = numberFromState(state, `dynamics${slotTitle}Bus`, Number.NaN);
+  source.sampleDynamicsBus = Number.isFinite(route) ? Math.min(3, Math.max(0, Math.round(route))) + 1 : 0;
   source.granularSend = numberFromState(state, `granular${slotTitle}Send`, source.granularSend);
   source.degradeSend = numberFromState(state, `degrade${slotTitle}Send`, source.degradeSend);
   source.spectralFreezeSend = numberFromState(

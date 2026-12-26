@@ -4,7 +4,7 @@ import { encodeCoreProductSnapshot } from './coreProductSnapshotEncoder';
 import { buildCoreProductSnapshotDiff } from './CoreProductRuntimeAdapter';
 import { coreProductSequencerClockRejoinMask } from './CoreProductHostSequencerClock';
 import {
-  CORE_PRODUCT_CONTROL_ONLY_MODULATION_TARGET_ID,
+  CORE_PRODUCT_RANDOM_SLOT_RANGE_TARGET_BASE,
   CORE_PRODUCT_SOURCE_IDS,
   CORE_PRODUCT_TIMING_FLAGS,
   CORE_PRODUCT_TRANSPORT_FLAGS,
@@ -24,6 +24,7 @@ import {
 } from './sequencerChain';
 import { createDefaultSynthSequencerFaceState, normalizeSynthSequencerFaceState } from '../ui/sequencer/sequencerModeTypes';
 import { applySampleLibrarySelectionDefaultsToFlatState } from './sampleLibraries/sampleLibrarySelectionDefaults';
+import { migrateLegacySampleDynamicsRoutes } from './sampleLibraries/sampleSlotState';
 import type { SampleLibraryKey, SampleSlotId } from './sampleLibraries/SampleLibraryTypes';
 import {
   ORBIT_EVEN_REVERSE_THRESHOLD,
@@ -126,6 +127,28 @@ assert.equal(isTransportClockStateKey('transportPrimaryClock'), true);
     1.2,
     'live graph edits must match the trimmed snapshot route amount',
   );
+  for (const id of [
+    KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMode,
+    KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMin,
+    KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMax,
+  ]) {
+    assert.ok(!diff.applied || !diff.events.some(e => e.targetId === edge && e.paramId === id),
+      'fixed send must not post inactive mode or bounds with Amount');
+  }
+  const routeWithEqualBounds = createCoreProductSnapshot({
+    granularEnabled: true,
+    reverbEnabled: true,
+    fxRoutingGraph: { version: 1, edges: [
+      { from: 'granular', to: 'reverb', amount: 0.6, mode: 'sampleHold', min: 0.6, max: 0.6 },
+    ] },
+  });
+  const enableRange = buildCoreProductSnapshotDiff(next, routeWithEqualBounds);
+  assert.equal(enableRange.applied, true);
+  for (const id of [KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMin, KESSHO_PRODUCT_PARAM_IDS.RoutingFxRouteMax]) {
+    const sentBound: number | undefined = enableRange.applied
+      ? enableRange.events.find(e => e.targetId === edge && e.paramId === id)?.value : undefined;
+    assert.equal(sentBound, 1.2, 'entering a variable send must explicitly publish even equal authored bounds');
+  }
 }
 
 {
@@ -304,8 +327,8 @@ function randomSlots(
   );
   assert.deepEqual(
     waveRangeTargets.map(({ targetId, paramId }) => ({ targetId, paramId })),
-    [{ targetId: CORE_PRODUCT_CONTROL_ONLY_MODULATION_TARGET_ID, paramId: KESSHO_PRODUCT_PARAM_IDS.SequencerRandomWaveSpread }],
-    'Wave Spread Walk mode walks the slot\'s state value; the lane param diff carries it to the Random Chords lane',
+    [{ targetId: CORE_PRODUCT_RANDOM_SLOT_RANGE_TARGET_BASE + 4, paramId: KESSHO_PRODUCT_PARAM_IDS.SequencerRandomWaveSpread }],
+    'Wave Spread must target part five directly in the native generator',
   );
 }
 
@@ -471,6 +494,62 @@ const disabledDelaySnapshot = createCoreProductSnapshot({
       6,
       'starting Drum arms every Drum lane at its next clock boundary',
     );
+  }
+}
+
+{
+  const wall = {
+    transportPrimaryClock: 'bpm', sequencerMasterBPM: 120, transportBeatsPerBar: 4, transportBarsPerPhrase: 3,
+    phraseLength: 23, chordRate: 3, synthEuclideanMasterEnabled: true, drumEnabled: true, drumEuclidMasterEnabled: true,
+    synthEuclidClockSource: 'globalBeat', synthEuclidJoinPolicy: 'bar', drumEuclidClockSource: 'globalBeat',
+    synthEuclid6ClockDivision: '1/8T', __coreProductClockStartDelay: true, __coreProductSnapshotWallSec: 1.25,
+  };
+  const full = createCoreProductSnapshot(wall);
+  assert.equal(full.transport.phraseSeconds, 6);
+  assert.equal(full.harmony.phraseLengthSeconds, 6);
+  assert.equal(full.harmony.chordIntervalSeconds, 2);
+  assert.equal(full.synthLanes[4]!.initialStartDelaySeconds, 0.75);
+  assert.deepEqual(full.drumLanes.map(lane => lane.clockDivision), [8, 16, 12, 4, 16, 8]);
+  const nextState = { ...wall, synthEuclid6JoinPolicy: 'grid', __coreProductSnapshotWallSec: 1.4 };
+  const next = createCoreProductSnapshot(nextState);
+  const diff = buildCoreProductSnapshotDiff(full, next, {
+    sequencerClockRejoinMask: coreProductSequencerClockRejoinMask(wall, nextState),
+  });
+  assert(diff.applied, 'live join changes must not reload the snapshot');
+  const joins = diff.events.filter(e => e.paramId === KESSHO_PRODUCT_PARAM_IDS.SequencerLaneInitialStartDelaySeconds);
+  assert.deepEqual(joins.map(e => [e.targetId, e.index, e.flags]), [[1, 5, 8]],
+    'one changed join may not move the other eleven clocks even as wall time advances');
+  assert(Math.abs(joins[0]!.value! - 0.1) < 1e-6);
+  const local = { ...nextState, synthEuclid6ClockSource: 'localBeat' };
+  const localDiff = buildCoreProductSnapshotDiff(next, createCoreProductSnapshot(local), {
+    sequencerClockRejoinMask: coreProductSequencerClockRejoinMask(nextState, local),
+  });
+  assert(localDiff.applied);
+  assert.deepEqual(localDiff.events.filter(e => e.paramId === KESSHO_PRODUCT_PARAM_IDS.SequencerLaneInitialStartDelaySeconds)
+    .map(e => [e.targetId, e.index, e.value]), [[1, 5, -1]]);
+
+  const faces = createDefaultSynthSequencerFaceState();
+  faces.slots[4]!.mode = 'anchorWalker';
+  Object.assign(faces.slots[4]!.anchorWalker, { triggerMode: 'autoClock', autoRate: '1/8', autoFeel: 'dotted', enabled: true });
+  const walker = createCoreProductSnapshot({ ...wall, synthSequencerFaces: faces, synthEuclid5JoinPolicy: 'grid',
+    synthEuclid5Swing: 0.35, synthEuclid5ClockDivision: '1/64', synthEuclideanTempo: 2 });
+  assert.equal(walker.synthLanes[4]!.swing, 0.35);
+  assert.equal(walker.synthLanes[4]!.initialStartDelaySeconds, 0.25, 'Auto uses its dotted eighth, independent of Steps');
+  const printed = createCoreProductSnapshot({ ...wall, synthEuclid5JoinPolicy: 'grid', synthEuclid5ClockDivision: '1/64',
+    synthSequenceVariationBanks: [null, null, null, null, { chainEnabled: true, chainOrder: ['B', 'A'],
+      clockDiv: '1/16', variations: { B: { lane: { state: { clockDiv: '1/4' } } } } }] });
+  assert.equal(printed.synthLanes[4]!.initialStartDelaySeconds, 0.25, 'printed B must join on its own clock');
+  const decoupled = createCoreProductSnapshot({ ...wall, transportPrimaryClock: 'decoupled', harmonyClockSource: 'globalBeat' });
+  assert.equal(decoupled.transport.phraseSeconds, 23);
+  assert.equal(decoupled.harmony.phraseLengthSeconds, 6);
+  assert.equal(decoupled.harmony.progressionPhraseSeconds, 6);
+  for (const [policy, flags] of [['free', 0], ['nextPhrase', 1], ['restartNow', 2]] as const) {
+    const changed = createCoreProductSnapshot({ ...wall, chordRate: 6, harmonySyncPolicy: policy });
+    const timing = buildCoreProductSnapshotDiff(full, changed);
+    assert(timing.applied);
+    const updates = timing.events.filter(e => e.eventKind === KESSHO_PRODUCT_EVENT_IDS.SetHarmonyTiming);
+    assert.deepEqual(updates.map(e => [e.value, e.value2, e.value3, e.flags]), [[6, 1, 6, flags]]);
+    assert(!timing.events.some(e => e.paramId === KESSHO_PRODUCT_PARAM_IDS.SequencerLaneInitialStartDelaySeconds));
   }
 }
 
@@ -690,6 +769,30 @@ for (const [sourceValue, expectedSourceId] of synthSourceAliasCases) {
     SAMPLE_LIBRARY_IDS_BY_KEY['soft-string-spurs'],
     'Sequenced Sample 2 fallback should serialize the delivered Sample 2 library setup',
   );
+}
+
+// The previous shared Piano route was audible for both slots; legacy files
+// may contain two unused zero-valued slot controls. Preserve that route once,
+// then let each new slot own its actual insert, including an explicit Skip.
+{
+  const legacy: Record<string, unknown> = { dynamicsPianoBus: 3, dynamicsSample1Bus: 0, dynamicsSample2Bus: 0 };
+  migrateLegacySampleDynamicsRoutes(legacy);
+  assert.deepEqual(legacy, { dynamicsSample1Bus: 3, dynamicsSample2Bus: 3 });
+  const authored: Record<string, unknown> = { dynamicsPianoBus: 0, dynamicsSample1Bus: 1, dynamicsSample2Bus: 2 };
+  migrateLegacySampleDynamicsRoutes(authored);
+  assert.deepEqual(authored, { dynamicsSample1Bus: 1, dynamicsSample2Bus: 2 });
+  const start = createCoreProductSnapshot(authored);
+  const changed = createCoreProductSnapshot({ ...authored, dynamicsSample1Bus: 0 });
+  const slot = (snapshot: typeof start, id: number) => snapshot.sources.find(s => s.sourceId === id)!;
+  assert.equal(slot(start, CORE_PRODUCT_SOURCE_IDS.sample1).sampleDynamicsBus, 2);
+  assert.equal(slot(start, CORE_PRODUCT_SOURCE_IDS.sample2).sampleDynamicsBus, 3);
+  assert.equal(slot(changed, CORE_PRODUCT_SOURCE_IDS.sample1).sampleDynamicsBus, 1);
+  const diff = buildCoreProductSnapshotDiff(start, changed);
+  assert.equal(diff.applied, true);
+  assert(diff.applied && diff.events.some(e => e.paramId === KESSHO_PRODUCT_PARAM_IDS.SourceSampleDynamicsBus &&
+      e.targetId === CORE_PRODUCT_SOURCE_IDS.sample1 && e.value === 1));
+  assert(diff.applied && !diff.events.some(e => e.paramId === KESSHO_PRODUCT_PARAM_IDS.SourceSampleDynamicsBus &&
+      e.targetId === CORE_PRODUCT_SOURCE_IDS.sample2));
 }
 
 for (const slotId of ['sample1', 'sample2'] as const satisfies readonly SampleSlotId[]) {
@@ -939,6 +1042,45 @@ for (const mode of ['anchorWalker', 'orbit'] as const) {
   assert.equal(snapshot.synthLanes[0]?.anchorWalker.targetSourceId, CORE_PRODUCT_SOURCE_IDS.sample2, 'Walker string target should serialize as source 8');
   assert.equal(snapshot.synthLanes[0]?.anchorWalker.layers[0]?.targetSourceId, CORE_PRODUCT_SOURCE_IDS.sample2, 'Walker layer string override should serialize as source 8');
   assert.equal(sample2Source?.enabled, false, 'Walker string Sample 2 target should not enable the Sample 2 source');
+}
+
+{
+  const walkerSnapshot = (anchorWalker: Record<string, unknown>) => {
+    const faces = createDefaultSynthSequencerFaceState();
+    const firstSlot = faces.slots[0]!;
+    faces.slots[0] = {
+      ...firstSlot,
+      mode: 'anchorWalker',
+      anchorWalker: { ...firstSlot.anchorWalker, ...anchorWalker },
+    } as unknown as typeof faces.slots[number];
+    return createCoreProductSnapshot({
+      synthEuclideanMasterEnabled: true,
+      synthEuclid1Enabled: true,
+      synthSequencerFaces: faces,
+    }).synthLanes[0]!.anchorWalker;
+  };
+
+  const legacyGrid = walkerSnapshot({ playMode: 'gridPattern', triggerMode: undefined });
+  assert.equal(legacyGrid.triggerMode, 1, 'A Walker saved with only the Grid input should load as the step grid');
+  assert.equal(legacyGrid.playMode, 1, 'The native play mode follows the step-grid trigger');
+
+  const auto = walkerSnapshot({ triggerMode: 'autoClock', autoRate: 'off', autoFeel: 'triplet' });
+  assert.equal(auto.triggerMode, 2, 'Auto clock should reach the engine');
+  assert.equal(auto.autoRate, 4, 'Auto clock without a rate should start at 1/8 so it moves');
+  assert.equal(auto.autoFeel, 2, 'Auto clock should send its feel');
+  assert.equal(auto.playMode, 0, 'Auto clock is not the grid play mode');
+
+  const hold = walkerSnapshot({ triggerMode: 'gestureHold', autoRate: '1/4', autoFeel: 'dotted' });
+  assert.equal(hold.triggerMode, 0, 'Hold should stay gesture hold');
+  assert.equal(hold.autoRate, 0, 'Hold should not repeat at the auto rate kept from an earlier Auto choice');
+  assert.equal(hold.autoFeel, 0, 'Hold should not send the auto feel');
+
+  const authored = walkerSnapshot({ gesturePattern: [1, -1, 2, -1], gesturePatternLength: 4 });
+  assert.deepEqual(authored.gesturePattern.slice(0, 4), [1, -1, 2, -1], 'A Walker without Movement plays its pattern as authored');
+  const wide = walkerSnapshot({ gesturePattern: [1, -1, 2, -1], gesturePatternLength: 4, movementStride: 3 });
+  assert.deepEqual(wide.gesturePattern.slice(0, 4), [3, -3, 6, -3], 'Movement scales each move and keeps its direction');
+  const widest = walkerSnapshot({ gesturePattern: [1, -1, 3, -1], gesturePatternLength: 4, movementStride: 4 });
+  assert.equal(widest.gesturePattern[2], 7, 'A scaled move stays within the engine limit of 7 degrees');
 }
 
 {

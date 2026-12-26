@@ -19,6 +19,7 @@ import type {
 import { normToValue, valueToNorm } from './sliderSystem/scale';
 import { MidiLearnSliderAdornment } from './midiLearn/MidiLearnSliderAdornment';
 import { useMidiLearn } from './midiLearn/useMidiLearn';
+import { ModulationInspector } from './sliderSystem/ModulationSourceEditor';
 
 export interface DualSliderRange {
   min: number;
@@ -180,7 +181,8 @@ export function DualSlider<K extends string = string>({
     ? dualRange.min + clamp(effectiveWalkPosition, 0, 1) * (dualRange.max - dualRange.min)
     : value;
 
-  const resolvedContextConfig = contextConfig;
+  const resolvedContextConfig = contextConfig ?? (modulationConfig?.source &&
+    <ModulationInspector slot={modulationConfig.source} />);
 
   const previewTolerance = Math.max(info.step * 0.5, (info.max - info.min) * 1e-6);
   const hasGhostShift = ghostValue != null
@@ -268,7 +270,8 @@ export function DualSlider<K extends string = string>({
       }}
       onAnnounce={announceHelp}
       contextConfig={resolvedContextConfig}
-      contextConfigLabel={contextConfigLabel ?? (mode === 'shape' ? 'Configure Shape' : 'Configure modulation')}
+      contextConfigLabel={contextConfigLabel ?? (modulationConfig?.source
+        ? 'Configure shared Mod ' + modulationConfig.source.toUpperCase() : 'Configure modulation')}
       modulationSlot={modulationConfig?.source}
       onValueGestureStart={() => {
         midiLearn.notifySliderDrag(paramKey as keyof SliderState, label);

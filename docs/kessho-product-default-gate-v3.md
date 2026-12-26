@@ -9,7 +9,7 @@ Decision: web-default-core-product
 ## Enforcement
 
 - `npm run build` runs `npm run core:product:wasm` before TypeScript and Vite build output.
-- `npm run core:product:ci:prereqs` runs Product Core prerequisites and writes `docs/reports/kessho-product-ci-latest.json`.
+- `npm run core:product:ci:prereqs` runs Product Core prerequisites and writes `docs/reports/kessho-product-ci-latest.json`. The hosted prerequisites generate the Product runtime once with the pinned WASM CI Emscripten release, then `build` runs the included TypeScript/WASM checks once. The gate binds the actual built app/runtime and evidence to the exact commit; the committed runtime bytes must match the regenerated hosted bytes.
 - `npm run core:product:browser-runtime` writes `docs/reports/kessho-product-browser-runtime-latest.json` and proves the default browser runtime is `core-product`.
 - `npm run core:product:default-gate-v3` is the final local and GitHub gate.
 

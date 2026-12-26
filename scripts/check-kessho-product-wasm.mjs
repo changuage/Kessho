@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { instantiateProductWorklet, waitForMessage } from './lib/productWorkletHarness.mjs';
 import { kesshoCoreWasmExportedFunctions } from './kessho-core-build-manifest.mjs';
 
 const root = process.cwd();
@@ -77,7 +77,10 @@ assert(
 );
 for (const [name, id] of [
   ['SetAutoStop', 51],
-  ['SetScatterEnabled', 54],
+  ['SetDrumKitSteps', 81],
+  ['SetGrooveProgram', 82],
+  ['GrooveControl', 83],
+  ['SetSceneProgression', 84],
   ['CommitSceneProgram', 59],
   ['SetRoutingMuteGroupsEnabled', 65],
   ['ConfigureGlobalAutoCycle', 66],
@@ -133,10 +136,10 @@ const EVOLVE_METHOD_VALUE_SCRAMBLE = 1 << 16;
 const EVOLVE_MANUAL_COMMIT = 1 << 28;
 const EVOLVE_MODE_PARITY = 0x80000000;
 const SEQUENCER_UI_LANE_BASE_OFFSET = 36;
-const SEQUENCER_UI_LANE_SIZE = 3296;
+const SEQUENCER_UI_LANE_SIZE = 3300;
 const LANE_EXPRESSION_OVERRIDE_SET_LOW_OFFSET = 76;
-const LANE_EXPRESSION_OVERRIDES_OFFSET = 1448;
-const TELEMETRY_BYTES = 14912;
+const LANE_EXPRESSION_OVERRIDES_OFFSET = 1464;
+const TELEMETRY_BYTES = 14976;
 const TELEMETRY_SYNTH_ARP_CURRENT_STEPS_OFFSET = 1296;
 const TELEMETRY_TRANSPORT_BPM_OFFSET = 14076;
 const TELEMETRY_TRANSPORT_PHRASE_SECONDS_OFFSET = 14088;
@@ -149,7 +152,7 @@ const leftPtr = malloc(frames * Float32Array.BYTES_PER_ELEMENT);
 const rightPtr = malloc(frames * Float32Array.BYTES_PER_ELEMENT);
 const eventPtr = malloc(40);
 const telemetryPtr = malloc(TELEMETRY_BYTES);
-const sequencerUiStatePtr = malloc(105508);
+const sequencerUiStatePtr = malloc(106020);
 const engine = create(48000, frames, 0);
 assert(leftPtr && rightPtr && eventPtr && telemetryPtr && sequencerUiStatePtr && engine, 'WASM product smoke allocation failed');
 assert(setMeterDemand(engine, 1) === 1, 'WASM product meter demand enable failed');
@@ -270,7 +273,7 @@ assert(view.getUint32(sequencerUiStatePtr + 4, true) === view.getUint32(telemetr
 assert(view.getUint32(sequencerUiStatePtr + 24, true) === 1, 'WASM product sequencer UI state did not report latest synth target');
 assert(view.getUint32(sequencerUiStatePtr + 32, true) === 3, 'WASM product sequencer UI state did not classify dice');
 assert((view.getUint32(sequencerUiStatePtr + 36 + 24, true) & 1) !== 0, 'WASM product sequencer UI lane did not expose diced override state');
-assert(view.getFloat32(sequencerUiStatePtr + 36 + 3016, true) <= view.getFloat32(sequencerUiStatePtr + 36 + 3020, true), 'WASM product sequencer UI lane did not expose valid note-range bounds');
+assert(view.getFloat32(sequencerUiStatePtr + 36 + 3288, true) <= view.getFloat32(sequencerUiStatePtr + 36 + 3292, true), 'WASM product sequencer UI lane did not expose valid note-range bounds');
 
 reset(engine);
 enqueueRawEvent(
@@ -334,63 +337,8 @@ free(eventPtr);
 free(telemetryPtr);
 free(sequencerUiStatePtr);
 
-function waitForMessage(messages, predicate, timeoutMs = 5000) {
-  const start = Date.now();
-  return new Promise((resolveWait, rejectWait) => {
-    const tick = () => {
-      const message = messages.find(predicate);
-      if (message) {
-        resolveWait(message);
-        return;
-      }
-      if (Date.now() - start > timeoutMs) {
-        rejectWait(new Error('Timed out waiting for Product worklet message'));
-        return;
-      }
-      setTimeout(tick, 10);
-    };
-    tick();
-  });
-}
-
 function instantiateWorklet({ wasmBinaryOverride = toArrayBuffer(wasmBinary), webAssemblyOverride = WebAssembly } = {}) {
-  const messages = [];
-  let Processor = null;
-  class AudioWorkletProcessor {
-    constructor() {
-      this.port = {
-        onmessage: null,
-        postMessage: (message) => messages.push(message),
-      };
-    }
-  }
-  const sandbox = {
-    AudioWorkletProcessor,
-    registerProcessor: (_name, processorClass) => {
-      Processor = processorClass;
-    },
-    sampleRate: 48000,
-    WebAssembly: webAssemblyOverride,
-    ArrayBuffer,
-    Uint8Array,
-    Float32Array,
-    DataView,
-    Map,
-    Error,
-    Math,
-    Number,
-    console,
-    fetch: async () => {
-      throw new Error('Product worklet test must not fetch WASM');
-    },
-  };
-  vm.createContext(sandbox);
-  vm.runInContext(workletSource, sandbox, { filename: workletPath });
-  assert(typeof Processor === 'function', 'Product worklet did not register its processor');
-  return {
-    processor: new Processor({ processorOptions: { wasmBinary: wasmBinaryOverride } }),
-    messages,
-  };
+  return instantiateProductWorklet(workletPath, workletSource, wasmBinaryOverride, webAssemblyOverride);
 }
 
 function fakeWebAssemblyWithTelemetryHash(schemaHash, hooks = {}) {
@@ -433,12 +381,14 @@ function fakeWebAssemblyWithTelemetryHash(schemaHash, hooks = {}) {
     kessho_product_set_stems_enabled: () => 1,
     kessho_product_load_snapshot_v2: () => 1,
     kessho_product_enqueue_event: () => 1,
+    kessho_product_enqueue_events: () => 1,
     kessho_product_copy_telemetry: copyTelemetry,
     kessho_product_refresh_telemetry: () => 1,
     kessho_product_copy_capture_clock: copyCaptureClock,
     kessho_product_set_sequencer_variation_bank: () => 1,
     kessho_product_select_sequencer_variation: () => 1,
     kessho_product_copy_sequencer_variation_runtime: () => 1,
+    kessho_product_synth_variation_indices: () => 0,
     kessho_product_set_meter_demand: () => 1,
     kessho_product_drain_generated_sequencer_capture_events: () => 0,
     kessho_product_copy_granular_waveform: () => 1,
@@ -586,6 +536,45 @@ const liveWorklet = instantiateWorklet();
 await waitForMessage(liveWorklet.messages, (message) => message.type === 'ready' || message.type === 'error');
 const liveInitError = liveWorklet.messages.find((message) => message.type === 'error');
 assert(!liveInitError, `Product worklet failed to initialize with committed WASM: ${liveInitError?.message}`);
+// The engine exposes six part slots. Each has four variations.
+for (const lane of [4, 5]) {
+  assert(liveWorklet.processor.normalizeSequencerVariationLane(lane) === lane, 'Missing synth slot ' + (lane + 1));
+  assert(liveWorklet.processor.readSequencerVariationRuntime(lane) !== null, 'No native variation state for slot ' + (lane + 1));
+}
+for (const lane of [-1, 4.5, 6]) {
+  let rejected = false;
+  try { liveWorklet.processor.normalizeSequencerVariationLane(lane); } catch { rejected = true; }
+  assert(rejected, 'Invalid synth slot accepted ' + lane);
+}
+for (const event of [
+  { eventKind: 2, value: 123, value2: 7, value3: 3, value4: 10.25, flags: 1 },
+  { eventKind: 78, value: 12, value2: 3, value3: 12, flags: 2 },
+  { eventKind: 8, targetId: 1, index: 5, paramId: 1, value: -1, flags: 8 },
+]) {
+  const normalized = liveWorklet.processor.normalizeEvent(event);
+  for (const [key, value] of Object.entries(event)) {
+    assert(normalized[key] === value, 'Worklet lost timing field ' + key + ' on event ' + event.eventKind);
+  }
+}
+for (const frame of [liveWorklet.processor.readTelemetry(), liveWorklet.processor.readVisualTelemetry(false)]) {
+  assert(frame.synthSequencerCandidateCounts?.length === 16 && frame.synthSequencerCandidateCounts[5] === 0,
+    'Both worklet telemetry paths must expose fresh per-part gate counters');
+}
+liveWorklet.processor.postSequencerVariationRuntime();
+assert(liveWorklet.messages.at(-1)?.activeSynthSequenceVariationIndices?.length === 6,
+  'Variation playback feedback must include all six slots');
+const afterFirstSelection = liveWorklet.messages.length;
+liveWorklet.processor.postSequencerVariationRuntime();
+assert(liveWorklet.messages.length === afterFirstSelection, 'Unchanged variation selection produced another message');
+for (const [source, lane] of [['randomChords', 4], ['randomNotes', 5]]) {
+  const request = { sessionToken: source, source, sourceLaneIndex: lane, targetLaneIndex: lane,
+    policy: 'fixed', durationBeats: 4, beatsPerBar: 4, gridSteps: 16 };
+  liveWorklet.processor.handleRecordedCaptureControl({ ...request, action: 'start', enabled: true });
+  const mode = liveWorklet.processor.captureControlMode(request);
+  assert(liveWorklet.processor.captureSourceName(liveWorklet.processor.generatedCaptureModeName(mode)) === source,
+    'Generated note lost its producer in capture');
+  liveWorklet.processor.handleRecordedCaptureControl({ ...request, action: 'cancel', enabled: false });
+}
 liveWorklet.processor.handleMessage({ type: 'event', event: { eventKind: 3 } });
 liveWorklet.processor.process([], [[new Float32Array(128), new Float32Array(128)]]);
 const refreshesBeforeCapture = liveWorklet.processor.exports.kessho_product_get_telemetry_refresh_count(
@@ -654,19 +643,26 @@ assert(
   liveWorklet.processor.exports.memory.buffer.byteLength === warmedHeapBytes,
   'Repeated asset cycles grew the warmed WASM heap high-water mark',
 );
+const ownedSnapshotPtr = liveWorklet.processor.snapshotPtr;
+assert(ownedSnapshotPtr > 0, 'Product worklet snapshot scratch must be preallocated');
+const priorSnapshotBytes = liveWorklet.processor.heapU8.slice(ownedSnapshotPtr, ownedSnapshotPtr + 170052);
 const staleSnapshot = new ArrayBuffer(16);
 new DataView(staleSnapshot).setUint32(4, expectedSchemaHash ^ 0xffffffff, true);
 liveWorklet.processor.handleMessage({ type: 'snapshot', snapshot: staleSnapshot });
 liveWorklet.processor.process([], [[new Float32Array(128), new Float32Array(128)]]);
 const staleSnapshotError = liveWorklet.messages.find(
-  (message) => message.type === 'error' && message.message.includes('snapshot schema hash mismatch'),
+  (message) => message.type === 'snapshot-rejected' && message.message.includes('snapshot schema hash mismatch'),
 );
 assert(staleSnapshotError, 'Product worklet did not report stale snapshot schema mismatch');
-assert(liveWorklet.processor.snapshotPtr === 0, 'Product worklet must refuse stale snapshots before allocation');
+assert(liveWorklet.processor.snapshotPtr === ownedSnapshotPtr, 'Product worklet must retain owned snapshot scratch');
+assert(priorSnapshotBytes.every((value, index) => value === liveWorklet.processor.heapU8[ownedSnapshotPtr + index]),
+  'Product worklet must refuse stale snapshots before copying to owned scratch');
 liveWorklet.processor.handleMessage({
   type: 'event',
   event: { eventKind: 14, value: 60, value2: 0.8, value3: 0.2 },
 });
+assert(!liveWorklet.messages.some(message => message.type === 'error' && message.message.includes('missing required field: targetId')), 'queued invalid event must not cross its render boundary early');
+liveWorklet.processor.process([], [[new Float32Array(128), new Float32Array(128)]]);
 const missingTargetError = liveWorklet.messages.find(
   (message) => message.type === 'error' && message.message.includes('missing required field: targetId'),
 );
@@ -677,6 +673,7 @@ liveWorklet.processor.handleMessage({
   type: 'event',
   event: { eventKind: 50, targetId: 1, index: 0 },
 });
+liveWorklet.processor.process([], [[new Float32Array(128), new Float32Array(128)]]);
 assert(
   liveWorklet.messages.filter((message) => message.type === 'error').length === workletErrorCountBeforeArpCommit,
   'Product worklet did not accept the ARP pattern commit event',
@@ -755,6 +752,18 @@ assert(
     assert(deferredWorklet.messages.slice(before).filter((message) => message.type === 'asset-registration-failed').length === 1,
       'Cancellation did not acknowledge exactly once');
   }
+  // A near-complete pre-reset copy must never publish; a copy admitted
+  // after the reset must survive its deferred render-state boundary.
+  attempt(8203, channels);
+  for (let block = 0; block < 3; block += 1) processor.process([], output);
+  assert(processor.pendingAssetCopies.has(8203), 'Expected a partly copied asset before reset');
+  processor.handleMessage({ type: 'reset' });
+  assert(!processor.pendingAssetCopies.has(8203), 'Accepted reset did not cancel its older copy');
+  attempt(8204, [new Float32Array(16)]);
+  processor.process([], output);
+  assert(!processor.assetAllocations.has(8203), 'A cancelled copy was published across reset');
+  assert(processor.assetAllocations.has(8204), 'A post-reset copy was wrongly cancelled by an older reset');
+  processor.freeAssetAllocation(8204);
   attempt(8201, channels);
   processor.process([], output);
   processor.handleMessage({ type: 'asset-render-state', active: false });

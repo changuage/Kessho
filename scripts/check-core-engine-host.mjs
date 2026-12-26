@@ -245,7 +245,6 @@ function assertCoreHostFxConfigContract(source) {
     'setSynthEuclidEvolveTriggerCallback(',
     'setSynthEvolveOverridesChangedCallback(',
     'setSynthPitchSettings(',
-    'setSynthPitchBindingModes(',
     'setSynthNoteRangeEvolvedCallback(',
     'resetSynthEuclidLaneHome(',
     'diceSynthEuclidLane(',
@@ -2075,10 +2074,10 @@ assertOrdered(coreSynthEuclidPreview, 'Core/Web synth Euclid preview trig/sub-la
   'if (!trigPassed || rng() > clamp(laneProbability * stepProbability, 0, 1)) {',
 ]);
 assert(
-  /pitchBindingMode === 'sequence'[\s\S]*?\?\s*seqLaneIndex\([\s\S]*?step,[\s\S]*?\)[\s\S]*?:\s*seqLaneIndex\([\s\S]*?hitPhase,[\s\S]*?\);/.test(coreSynthEuclidPreview) &&
+  /pitchFollowTriggerHits \? hitPhase : step/.test(coreSynthEuclidPreview) &&
     /expressionValues\[seqLaneIndex\([\s\S]*?hitPhase,[\s\S]*?\)\]/.test(coreSynthEuclidPreview) &&
     /ratchetValues\[seqLaneIndex\([\s\S]*?hitPhase,[\s\S]*?\)\]/.test(coreSynthEuclidPreview),
-  'Core/Web synth Euclid preview must phase polyrhythmic pitch, expression, and ratchet sub-lanes by emitted hits before trig/probability gates',
+  'Core/Web synth Euclid preview must phase pitch (by its Advance), expression, and ratchet sub-lanes by emitted hits before trig/probability gates',
 );
 assert(
   !coreSynthEuclidPreview.includes('hitCount - 1'),

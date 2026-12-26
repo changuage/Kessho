@@ -65,6 +65,8 @@ export interface SliderPrimitiveProps {
   title?: string;
   keyboardStep?: number; fineKeyboardStep?: number; dragStep?: number; fineDragStep?: number; onDoubleClick?: () => void;
   onValueChange?: (value: number) => void;
+  /** A controller with its own scheduler can flush the final value synchronously. */
+  onValueCommit?: (value: number) => void;
   updatePolicy?: SliderUpdatePolicy;
   commitValueOnRelease?: boolean;
   minRangeGap?: number;
@@ -100,7 +102,7 @@ export function SliderPrimitive({
   style,
   title,
   keyboardStep = 1, fineKeyboardStep, dragStep, fineDragStep, onDoubleClick,
-  onValueChange,
+  onValueChange, onValueCommit,
   updatePolicy = 'frame',
   commitValueOnRelease = false,
   minRangeGap = 4,
@@ -115,7 +117,6 @@ export function SliderPrimitive({
   const [liveRange, setLiveRange] = React.useState<SliderPrimitiveRange>(() => range ?? { min: 0, max: value });
   const [dragging, setDragging] = React.useState(false);
   const [activeHandle, setActiveHandle] = React.useState<'min' | 'max' | 'band' | null>(null);
-  const [contextOpen, setContextOpen] = React.useState(false);
   const railRef = React.useRef<HTMLDivElement>(null);
   const railWidth = useElementWidth(railRef);
   const [motionReady, setMotionReady] = React.useState(false);
@@ -131,20 +132,12 @@ export function SliderPrimitive({
   const lastEmittedValueRef = React.useRef<number | null>(null);
   const lastEmittedRangeRef = React.useRef<SliderPrimitiveRange | null>(null);
   const pendingTouchCleanupRef = React.useRef<(() => void) | null>(null);
-  const usesControlledValue = typeof onValueChange === 'function'; const usesControlledRange = typeof onRangeChange === 'function' && !!range; const resolvedMinRangeGap = clamp(minRangeGap, 0, 100);
+  const usesControlledValue = typeof onValueChange === 'function';
+  const usesControlledRange = typeof onRangeChange === 'function' && !!range;
+  const resolvedMinRangeGap = clamp(minRangeGap, 0, 100);
 
-  React.useEffect(() => {
-    if (usesControlledValue) {
-      setLiveValue(value);
-    }
-  }, [usesControlledValue, value]);
-
-  React.useEffect(() => {
-    if (usesControlledRange && range) {
-      setLiveRange(range);
-    }
-  }, [range, usesControlledRange]);
-
+  // Controlled sliders read their props directly. Mirroring each modulation
+  // tick into local state would schedule a second render for every control.
   React.useEffect(() => {
     if (railWidth > 0) setMotionReady(true);
   }, [railWidth]);
@@ -181,6 +174,17 @@ export function SliderPrimitive({
   }, [onRangeChange]);
   const valueEmitter = useRafCoalescedEmitter(commitValueChange);
   const rangeEmitter = useRafCoalescedEmitter(commitRangeChange);
+  const finishValue = (next: number) => {
+    if (onValueCommit) {
+      valueEmitter.cancel();
+      onValueCommit(next);
+    } else valueEmitter.flush(next);
+    lastEmittedValueRef.current = null;
+  };
+  const snapValue = (percent: number, fine = false) => {
+    const step = fine ? fineDragStep ?? dragStep : dragStep;
+    return step && step > 0 ? clamp(Math.round(percent / step) * step, 0, 100) : percent;
+  };
   const resolvedUpdatePolicy: SliderUpdatePolicy = commitValueOnRelease ? 'release' : updatePolicy;
   const scheduleValueChange = (nextValue: number) => {
     if (resolvedUpdatePolicy === 'continuous') commitValueChange(nextValue);
@@ -206,9 +210,8 @@ export function SliderPrimitive({
     if (nextValue === null) return;
     event.preventDefault();
     const clampedValue = clamp(nextValue, 0, 100);
-    setLiveValue(clampedValue);
-    valueEmitter.flush(clampedValue);
-    lastEmittedValueRef.current = null;
+    if (!usesControlledValue) setLiveValue(clampedValue);
+    finishValue(clampedValue);
   };
   const handleRangeKeyDown = (
     event: React.KeyboardEvent<HTMLSpanElement>,
@@ -241,10 +244,10 @@ export function SliderPrimitive({
     const minX = (currentRange.min / 100) * rect.width;
     const maxX = (currentRange.max / 100) * rect.width;
     const grab = density === 'comfortable' ? 22 : 14;
-    return Math.abs(startX - minX) <= grab ? 'min'
-      : Math.abs(startX - maxX) <= grab ? 'max'
-        : startX > minX && startX < maxX ? 'band'
-          : startX < minX ? 'min' : 'max';
+    const fromMin = Math.abs(startX - minX);
+    const fromMax = Math.abs(startX - maxX);
+    if (Math.min(fromMin, fromMax) <= grab) return fromMin <= fromMax ? 'min' : 'max';
+    return startX < minX ? 'min' : startX > maxX ? 'max' : 'band';
   };
 
   const commitTapValue = (clientX: number, rect: DOMRect) => {
@@ -252,10 +255,9 @@ export function SliderPrimitive({
     lastEmittedRangeRef.current = null;
 
     if (mode === 'single') {
-      const nextValue = percentFromClientX(clientX, rect);
-      setLiveValue(nextValue);
-      valueEmitter.flush(nextValue);
-      lastEmittedValueRef.current = null;
+      const nextValue = snapValue(percentFromClientX(clientX, rect));
+      if (!usesControlledValue) setLiveValue(nextValue);
+      finishValue(nextValue);
       return;
     }
 
@@ -301,6 +303,7 @@ export function SliderPrimitive({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onEnd);
       window.removeEventListener('pointercancel', onEnd);
+      currentTarget.removeEventListener('lostpointercapture', onEnd);
       releasePointerCaptureSafely(currentTarget, pointerId);
       if (isTouch) setSliderTouchSelectionLock(false);
       pendingTouchCleanupRef.current = null;
@@ -308,18 +311,13 @@ export function SliderPrimitive({
 
     if (mode === 'single') {
       onValueGestureStart?.();
-      let lastValue = percentFromClientX(initialClientX, rect);
-
+      const valueAt = (x: number) => snapValue(percentFromClientX(x, rect), fineDrag);
       const applySingleValue = (clientX: number) => {
-        const rawValue = percentFromClientX(clientX, rect);
-        const activeStep = fineDrag ? fineDragStep : dragStep;
-        const nextValue = activeStep && activeStep > 0
-          ? clamp(Math.round(rawValue / activeStep) * activeStep, 0, 100)
-          : rawValue;
+        const nextValue = valueAt(clientX);
+        if (nextValue === dragValueRef.current) return;
         dragValueRef.current = nextValue;
         dragIndicatorRef.current = nextValue;
         dragThumbPxRef.current = (nextValue / 100) * rect.width;
-        lastValue = nextValue;
 
         if (isDirect) {
           if (thumbRef.current) {
@@ -340,7 +338,6 @@ export function SliderPrimitive({
         scheduleValueChange(nextValue);
       };
 
-      setLiveValue(lastValue);
       setDragging(true);
       applySingleValue(initialClientX);
 
@@ -352,21 +349,16 @@ export function SliderPrimitive({
 
       const onEnd = (endEvent: PointerEvent) => {
         if (endEvent.pointerId !== pointerId) return;
-        const cancelled = endEvent.type === 'pointercancel';
-        setLiveValue(cancelled ? value : lastValue);
+        const cancelled = endEvent.type !== 'pointerup';
+        const finalValue = cancelled ? lastEmittedValueRef.current ?? value : valueAt(endEvent.clientX);
+        if (!usesControlledValue) setLiveValue(finalValue);
         dragValueRef.current = null;
         dragIndicatorRef.current = null;
         dragThumbPxRef.current = null;
-        if (cancelled && thumbRef.current) {
-          thumbRef.current.style.transform = `translate3d(${(clamp(value, 0, 100) / 100) * rect.width}px, -50%, 0)`;
-          thumbRef.current.style.left = '0';
-        }
-        if (cancelled && valueTextRef.current) {
-          valueTextRef.current.textContent = displayValue ?? formatValue(value, unit);
-        }
-        if (cancelled) valueEmitter.cancel();
-        else valueEmitter.flush(lastValue);
-        lastEmittedValueRef.current = null;
+        if (cancelled && !onValueCommit) {
+          valueEmitter.cancel();
+          lastEmittedValueRef.current = null;
+        } else finishValue(finalValue);
         setDragging(false);
         cleanupCommittedDrag(onMove, onEnd);
       };
@@ -374,6 +366,7 @@ export function SliderPrimitive({
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onEnd);
       window.addEventListener('pointercancel', onEnd);
+      currentTarget.addEventListener('lostpointercapture', onEnd);
       pendingTouchCleanupRef.current = () => cleanupCommittedDrag(onMove, onEnd);
       return;
     }
@@ -384,8 +377,6 @@ export function SliderPrimitive({
     const currentSpan = Math.max(1e-6, currentRange.max - currentRange.min);
     const indicatorRatio = clamp((indicatorPct - currentRange.min) / currentSpan, 0, 1);
     const startRange = { ...currentRange };
-    let lastRange = startRange;
-
     setDragging(true);
     setActiveHandle(target);
     setLiveRange(startRange);
@@ -419,13 +410,11 @@ export function SliderPrimitive({
       nextRange.max,
     );
 
-    const applyRange = (clientX: number) => {
-      const nextRange = getNextRange(clientX);
+    const drawRange = (nextRange: SliderPrimitiveRange) => {
       const nextIndicatorPct = getNextIndicator(nextRange);
       dragRangeRef.current = nextRange;
       dragIndicatorRef.current = nextIndicatorPct;
       dragThumbPxRef.current = (nextIndicatorPct / 100) * rect.width;
-      lastRange = nextRange;
 
       if (isDirect) {
         if (fillRef.current) {
@@ -442,8 +431,11 @@ export function SliderPrimitive({
       } else {
         setLiveRange(nextRange);
       }
-
-      scheduleRangeChange(nextRange);
+    };
+    const applyRange = (clientX: number) => {
+      const next = getNextRange(clientX);
+      drawRange(next);
+      scheduleRangeChange(next);
     };
 
     if (initialClientX !== startClientX) {
@@ -458,15 +450,15 @@ export function SliderPrimitive({
 
     const onEnd = (endEvent: PointerEvent) => {
       if (endEvent.pointerId !== pointerId) return;
-      const cancelled = endEvent.type === 'pointercancel';
-      setLiveRange(cancelled ? currentRange : lastRange);
+      const cancelled = endEvent.type !== 'pointerup';
+      // A cancellation has no reliable coordinates. Keep the last delivered
+      // value and unwind any direct DOM preview still waiting for its frame.
+      const lastRange = cancelled ? lastEmittedRangeRef.current ?? startRange : getNextRange(endEvent.clientX);
+      if (isDirect) drawRange(lastRange);
+      if (!usesControlledRange) setLiveRange(lastRange);
       dragRangeRef.current = null;
       dragIndicatorRef.current = null;
       dragThumbPxRef.current = null;
-      if (cancelled && thumbRef.current) {
-        thumbRef.current.style.transform = `translate3d(${(indicatorPct / 100) * rect.width}px, -50%, 0)`;
-        thumbRef.current.style.left = '0';
-      }
       if (cancelled) rangeEmitter.cancel();
       else rangeEmitter.flush(lastRange);
       lastEmittedRangeRef.current = null;
@@ -478,6 +470,7 @@ export function SliderPrimitive({
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onEnd);
     window.addEventListener('pointercancel', onEnd);
+    currentTarget.addEventListener('lostpointercapture', onEnd);
     pendingTouchCleanupRef.current = () => cleanupCommittedDrag(onMove, onEnd);
   };
 
@@ -525,6 +518,7 @@ export function SliderPrimitive({
       window.removeEventListener('pointermove', onPendingMove);
       window.removeEventListener('pointerup', onPendingEnd);
       window.removeEventListener('pointercancel', onPendingEnd);
+      currentTarget.removeEventListener('lostpointercapture', onPendingEnd);
       releasePointerCaptureSafely(currentTarget, event.pointerId);
       setSliderTouchSelectionLock(false);
       if (pendingTouchCleanupRef.current === cleanupPendingTouch) {
@@ -583,6 +577,7 @@ export function SliderPrimitive({
     window.addEventListener('pointermove', onPendingMove, { passive: false });
     window.addEventListener('pointerup', onPendingEnd);
     window.addEventListener('pointercancel', onPendingEnd);
+    currentTarget.addEventListener('lostpointercapture', onPendingEnd);
   };
 
   const valueText = displayValue ?? (mode === 'single'
@@ -645,7 +640,7 @@ export function SliderPrimitive({
         <span className="sl-slider-label">{label}</span>
         <span ref={valueTextRef} className="sl-slider-value app-slider-value">{valueText}</span>
         {headAdornment}
-        {contextConfig && <SliderContextControl config={contextConfig} label={contextConfigLabel} open={contextOpen} onToggle={() => setContextOpen((open) => !open)} />}
+        {contextConfig && <SliderContextControl config={contextConfig} label={contextConfigLabel} />}
       </div>
 
       <div

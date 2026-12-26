@@ -1,7 +1,7 @@
 import {
   useProductRuntimeEvolveOverrideCallbacks,
-  type ProductRuntimeEvolvedOverrideState,
 } from './useProductRuntimeEvolveOverrideCallbacks';
+import type { EvolvedOverrideDelivery, SequencerHomeCaptureRequest } from './sequencer/evolvedLaneInbox';
 import { useProductRuntimeRangeSync } from './useProductRuntimeRangeSync';
 import { useProductRuntimeValueCleanup } from './useProductRuntimeValueCleanup';
 import { useProductRuntimeWalkSync } from './useProductRuntimeWalkSync';
@@ -14,8 +14,10 @@ type ProductRuntimeCoordinationOptions =
   };
 
 type ProductRuntimeCoordination = {
-  drumEvolvedOverrides: ProductRuntimeEvolvedOverrideState | undefined;
-  synthEvolvedOverrides: ProductRuntimeEvolvedOverrideState | undefined;
+  drumEvolvedOverrides: EvolvedOverrideDelivery | undefined;
+  synthEvolvedOverrides: EvolvedOverrideDelivery | undefined;
+  beginDrumHomeCapture: (laneIndex: number) => SequencerHomeCaptureRequest;
+  beginSynthHomeCapture: (laneIndex: number) => SequencerHomeCaptureRequest;
 };
 
 export function useProductRuntimeCoordination(options: ProductRuntimeCoordinationOptions): ProductRuntimeCoordination {

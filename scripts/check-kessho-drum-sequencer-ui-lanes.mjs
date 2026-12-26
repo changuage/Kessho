@@ -1,4 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
 
 const source = readFileSync('src/ui/drums/DrumPage.tsx', 'utf8');
 const laneCountsSource = readFileSync('src/audio/sequencerLaneCounts.ts', 'utf8');
@@ -44,3 +49,18 @@ if (!source.includes('DRUM_LANE_ENABLED_KEYS')) {
 }
 
 console.log('Drum sequencer UI lane guard passed');
+
+// Render the Synth rows as part of the same UI gate, including both Random modes.
+const directory = await mkdtemp(join(tmpdir(), 'synth-overview-'));
+try {
+  const outfile = join(directory, 'overview.cjs');
+  await build({
+    entryPoints: ['src/ui/sequencer/SequencerOverview.test.tsx'],
+    outfile, bundle: true, platform: 'node', format: 'cjs',
+    loader: { '.css': 'empty' }, logLevel: 'silent',
+    define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  await import(pathToFileURL(outfile).href);
+} finally {
+  await rm(directory, { recursive: true, force: true });
+}

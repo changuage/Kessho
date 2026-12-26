@@ -39,6 +39,7 @@ export type CoreProductSequencerLaneUiState = {
   stepValueConfigEnabledMask?: number;
   stepValueConfigSteps?: number[];
   stepValueConfigDirections?: number[];
+  stepValueConfigFollowTriggerHitsMask?: number;
   probability: number[] | null;
   ratchet: number[] | null;
   trigCondition: [number, number][] | null;
@@ -52,6 +53,8 @@ export type CoreProductSequencerLaneUiState = {
   distanceRangeMaxes?: number[] | null;
 };
 
+export type CoreProductSequencerLaneUiChange = { revision: number; changeKind: number; homeCaptureToken: number };
+
 export type CoreProductSequencerUiState = {
   schemaHash: number;
   revision: number;
@@ -64,6 +67,8 @@ export type CoreProductSequencerUiState = {
   lastChangeKind: number;
   synthLanes: CoreProductSequencerLaneUiState[];
   drumLanes: CoreProductSequencerLaneUiState[];
+  synthLaneChanges: CoreProductSequencerLaneUiChange[];
+  drumLaneChanges: CoreProductSequencerLaneUiChange[];
 };
 
 export type CoreProductOrbitVisualLaneState = {
@@ -234,15 +239,16 @@ export type CoreProductTelemetrySnapshot = {
   pad2FilterFreq?: number;
   pad2Lfo1Value?: number;
   synthSequencerHitCounts?: number[];
+  synthSequencerCandidateCounts?: number[];
+  /** Six 5-bit variation trigger indices, valid after the first attack. */
+  synthVariationAttackSteps?: number;
   drumSequencerHitCounts?: number[];
   synthSequencerCurrentSteps?: number[];
   drumSequencerCurrentSteps?: number[];
   synthArpCurrentSteps?: number[];
   synthArpCurrentMidis?: number[];
-  scatterCurrentPhraseId?: number;
-  scatterCurrentVoice?: number;
-  scatterCurrentStep?: number;
-  scatterPulseCount?: number;
+  grooveBars?: number[];
+  grooveLoopPositions?: number;
   sceneProgramRevision?: number;
   scenePosition?: number;
   routingMuteGroupRevision?: number;
@@ -344,15 +350,15 @@ export type CoreProductVisualTelemetrySnapshot = Pick<
   | 'pad2FilterFreq'
   | 'pad2Lfo1Value'
   | 'synthSequencerHitCounts'
+  | 'synthSequencerCandidateCounts'
+  | 'synthVariationAttackSteps'
   | 'drumSequencerHitCounts'
   | 'synthSequencerCurrentSteps'
   | 'drumSequencerCurrentSteps'
   | 'synthArpCurrentSteps'
   | 'synthArpCurrentMidis'
-  | 'scatterCurrentPhraseId'
-  | 'scatterCurrentVoice'
-  | 'scatterCurrentStep'
-  | 'scatterPulseCount'
+  | 'grooveBars'
+  | 'grooveLoopPositions'
   | 'sceneProgramRevision'
   | 'scenePosition'
   | 'routingMuteGroupRevision'

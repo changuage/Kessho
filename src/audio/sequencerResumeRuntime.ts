@@ -26,9 +26,12 @@ export function resetSequencerResumeRuntimeState(state: SequencerResumeRuntimeSt
   state.policy.fill(undefined);
 }
 
-export function invalidatePendingSequencerResumeBoundaries(state: SequencerResumeRuntimeState): void {
+export function invalidatePendingSequencerResumeBoundaries(
+  state: SequencerResumeRuntimeState,
+  laneMask = -1,
+): void {
   for (let lane = 0; lane < state.pendingUnmuteTime.length; lane += 1) {
-    if (state.pendingUnmuteTime[lane] === null) continue;
+    if ((laneMask & (1 << lane)) === 0 || state.pendingUnmuteTime[lane] === null) continue;
     state.pendingUnmuteTime[lane] = null;
     state.lastRequestedMuted[lane] = true;
   }

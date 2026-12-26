@@ -2,6 +2,7 @@ import { cycleSequencerRatchet } from '../seqEvolveCore';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { defaultProductArpConfig } from '../productArpeggiator';
+import { CORE_PRODUCT_EVOLVE_FLAGS } from '../coreProductEvents';
 import { gunzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import {
@@ -28,7 +29,6 @@ function baseLane(): SynthVariationLane {
       swing: 0,
       linked: false,
       pitchSettings: { mode: 'semitones', root: 60, scale: 'Chromatic' },
-      pitchBindingMode: 'sequence',
     },
   };
 }
@@ -67,7 +67,7 @@ test('encodes native ABI sizes, offsets, independent sub-lane lengths, and print
   assert.equal(SYNTH_SEQUENCE_VARIATION_SNAPSHOT_BYTES, 27028);
   assert.equal(SYNTH_SEQUENCE_VARIATION_CELL_BYTES, 792);
   const view = new DataView(bytes);
-  assert.equal(view.getUint32(0, true), 2);
+  assert.equal(view.getUint32(0, true), 4);
   assert.equal(view.getUint32(4, true), 1);
   assert.equal(view.getUint32(8, true), 1);
   assert.equal(view.getUint32(12, true), 0);
@@ -105,13 +105,22 @@ test('encodes native ABI sizes, offsets, independent sub-lane lengths, and print
   assert.equal(view.getUint32(cellOffset(snapshot, 2) + 8, true), 0);
 });
 
-test('pitch Advance follows the pitch binding and Harmony cells ride the harmony pitch', () => {
+test('every lane Advance comes from its lane state and Harmony cells ride the harmony pitch', () => {
   const bank = printedBank();
   const lane = bank.variations.A!.lane;
-  for (const [binding, hits] of [['polyrhythmic', true], ['linked', true], ['sequence', false]] as const) {
-    lane.state.pitchBindingMode = binding;
+  // Field ids: 1 probability, 2 ratchet, 3 trigCondition, 4 pitch, 5 expression, 6 morph, 7 distance, 8 nudge.
+  const kinds = ['probability', 'ratchet', 'trigCondition', 'pitch', 'expression', 'morph', 'distance', 'nudge'] as const;
+  for (const hits of [true, false]) {
+    lane.state.subLaneStates = Object.fromEntries(kinds.map((kind) => [
+      kind,
+      { enabled: true, steps: 3, direction: 'reverse' as const, followTriggerHits: hits },
+    ]));
     const view = new DataView(encodeSynthSequenceVariationBank(bank));
-    assert.equal((view.getUint32(snapshotOffset(0) + 100, true) & (1 << 4)) !== 0, hits, binding);
+    const mask = view.getUint32(snapshotOffset(0) + 100, true);
+    kinds.forEach((kind, index) => assert.equal((mask & (1 << (index + 1))) !== 0, hits, `${kind} ${hits}`));
+    // Probability, Ratchet and trig conditions carry their own length and direction.
+    assert.equal(view.getUint32(snapshotOffset(0) + 20 + 1 * 4, true), 3);
+    assert.equal(view.getUint32(snapshotOffset(0) + 60 + 3 * 4, true), 1);
   }
   bank.variations.A!.cells[0] = { kind: 'harmony', intervals: [{ midi: -5, velocity: 0.5, gate: 2 }], gateBeats: 1, articulation: 'chord' };
   const view = new DataView(encodeSynthSequenceVariationBank(bank));
@@ -366,7 +375,7 @@ test('printing into one variation leaves the other variations byte-identical', (
 
 interface V1Fixture { bank: unknown; bytesGzipBase64: string; byteLength: number }
 
-test('a schema 1 bank encodes to the same bytes as before the cell model (Notes and Semitones modes)', () => {
+test('a schema 1 bank retains every musical byte and defaults to no Evolve (Notes and Semitones modes)', () => {
   const fixtures = JSON.parse(readFileSync(new URL('./synthSequenceVariationV1Fixture.json', import.meta.url), 'utf8')) as Record<'notes' | 'semitones', V1Fixture>;
   for (const mode of ['notes', 'semitones'] as const) {
     const fixture = fixtures[mode];
@@ -375,12 +384,39 @@ test('a schema 1 bank encodes to the same bytes as before the cell model (Notes 
     const normalized = normalizeSynthSequenceVariationBank(fixture.bank);
     assert.equal(normalized?.schemaVersion, 2);
     const actual = new Uint8Array(encodeSynthSequenceVariationBank(normalized));
-    assert.equal(actual.length, expected.length);
-    const mismatch = actual.findIndex((byte, index) => byte !== expected[index]);
-    assert.equal(mismatch, -1, `${mode}: first differing byte ${mismatch}`);
-    // The v1 bank encodes identically without a prior normalize, and the v2 form round-trips.
-    assert.deepEqual(new Uint8Array(encodeSynthSequenceVariationBank(fixture.bank as SynthSequenceVariationBank)), expected);
+    assert.equal(actual.length, expected.length + 4 * 16 + 8);
+    assert.equal(new DataView(actual.buffer).getUint32(0, true), 4);
+    assert.deepEqual(actual.subarray(4, expected.length), expected.subarray(4));
+    assert.deepEqual(actual.subarray(expected.length), new Uint8Array(4 * 16 + 8));
+    assert.deepEqual(new Uint8Array(encodeSynthSequenceVariationBank(fixture.bank as SynthSequenceVariationBank)), actual);
     assert.deepEqual(normalizeSynthSequenceVariationBank(JSON.parse(JSON.stringify(normalized))), normalized);
+  }
+});
+
+test('only the configured variation carries Evolve flags, intensity, interval and signed write offset', () => {
+  const bank = printedBank();
+  const b = structuredClone(bank.variations.A!);
+  b.lane.state.evolveConfig = {
+    enabled: true, everyBars: 3, evolution: 0.75, writeOffset: 'auto', mutationMode: 'strict',
+    methods: { swingDrift: true, valueDrift: false },
+  };
+  bank.variations.B = { ...b, id: 'B' };
+  const bytes = encodeSynthSequenceVariationBank(bank);
+  const offset = snapshotOffset(4);
+  const view = new DataView(bytes);
+  assert.equal(view.getUint32(offset, true), 0);
+  assert.equal(view.getUint32(offset + 16, true), CORE_PRODUCT_EVOLVE_FLAGS.swingDrift | CORE_PRODUCT_EVOLVE_FLAGS.mutationStrict);
+  assert.equal(view.getFloat32(offset + 20, true), 0.75);
+  assert.equal(view.getUint32(offset + 24, true), 3);
+  assert.equal(view.getInt32(offset + 28, true), -1);
+  assert.deepEqual(new Uint8Array(bytes, offset + 32), new Uint8Array(40));
+});
+
+test('bank edits and clears retain the full unsigned part ID in transit', () => {
+  for (const bank of [printedBank(), null]) {
+    const view = new DataView(encodeSynthSequenceVariationBank(bank, 0xfedcba97));
+    assert.equal(view.getUint32(view.byteLength - 8, true), 0xfedcba97);
+    assert.equal(view.getUint32(view.byteLength - 4, true), 0);
   }
 });
 

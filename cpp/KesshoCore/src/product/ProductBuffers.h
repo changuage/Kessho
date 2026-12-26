@@ -6,11 +6,6 @@
 
 namespace kessho::product::internal {
 
-struct QueuedProductEvent {
-  KesshoProductEvent event{};
-  uint32_t sequence = 0;
-};
-
 struct SequencerBuffer {
   KesshoSequencerEvent events[kessho::product::generated::KESSHO_PRODUCT_MAX_SEQUENCER_EVENTS]{};
   uint32_t count = 0;

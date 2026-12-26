@@ -1,10 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { HarmonyState } from '../../audio/harmony';
 import { TEXT_SYMBOLS } from '../../designSystem/textSymbols';
-import type { AnchorWalkerConfig, AnchorWalkerPerformanceEvent, AnchorWalkerRuntimeViewState, WalkerPlayMode } from './anchorWalkerTypes';
+import { ChordSegment } from '../harmony/chord/ChordEditor';
+import {
+  DEFAULT_WALKER_AUTO_RATE,
+  WALK_FEELS,
+  WALK_RATES,
+  type AnchorWalkerConfig,
+  type AnchorWalkerLayerConfig,
+  type AnchorWalkerPerformanceEvent,
+  type AnchorWalkerRuntimeViewState,
+  type WalkFeel,
+  type WalkRate,
+  type WalkerTriggerMode,
+} from './anchorWalkerTypes';
 import { formatPitchClassName } from './anchorWalkerMath';
 import AnchorWalkerKeyboardVisualizer from './AnchorWalkerKeyboardVisualizer';
 import { useAnchorWalkerSequencer } from './useAnchorWalkerSequencer';
+import { SequencerSlider } from './SequencerSlider';
 import './AnchorWalkerSequencer.css';
 
 interface AnchorWalkerSequencerBodyProps {
@@ -14,9 +27,30 @@ interface AnchorWalkerSequencerBodyProps {
   harmonyState?: HarmonyState | null;
   runtimeState?: AnchorWalkerRuntimeViewState | null;
   captureSlot?: React.ReactNode;
+  /** Shown beneath the Walker surface; the step grid passes its Trigger and Probability lanes here. */
+  children?: React.ReactNode;
   onChange: (config: AnchorWalkerConfig) => void;
   onPerformanceEvent?: (event: AnchorWalkerPerformanceEvent) => void;
 }
+
+const TRIGGER_OPTIONS: ReadonlyArray<{ id: WalkerTriggerMode; label: string; ariaLabel: string }> = [
+  { id: 'gestureHold', label: 'Hold', ariaLabel: 'Hold: walks while a gesture is held' },
+  { id: 'stepGrid', label: 'Grid', ariaLabel: "Grid: walks on the slot's trigger steps" },
+  { id: 'autoClock', label: 'Auto', ariaLabel: 'Auto: walks on its own clock' },
+];
+
+const FEEL_LABELS: Record<WalkFeel, string> = { straight: 'Straight', dotted: 'Dotted', triplet: 'Triplet' };
+
+/** Product source ids; 'follow' plays the slot's own sound. */
+const LAYER_SOUND_OPTIONS: ReadonlyArray<{ value: AnchorWalkerLayerConfig['targetSourceId']; label: string }> = [
+  { value: 'follow', label: 'Follow slot' },
+  { value: 1, label: 'Pad 1' },
+  { value: 2, label: 'Pad 2' },
+  { value: 3, label: 'Lead 1' },
+  { value: 4, label: 'Lead 2' },
+  { value: 6, label: 'Sample 1' },
+  { value: 8, label: 'Sample 2' },
+];
 
 const GESTURE_BUTTONS = [
   { delta: 4, label: '+5th', shortcut: 'H' },
@@ -50,6 +84,7 @@ export function AnchorWalkerSequencerBody({
   harmonyState,
   runtimeState,
   captureSlot,
+  children,
   onChange,
   onPerformanceEvent,
 }: AnchorWalkerSequencerBodyProps) {
@@ -143,11 +178,19 @@ export function AnchorWalkerSequencerBody({
     });
   };
 
-  const setPlayMode = (playMode: WalkerPlayMode) => {
+  const setTriggerMode = (triggerMode: WalkerTriggerMode) => {
     walker.updateConfig({
-      playMode,
-      triggerMode: playMode === 'gridPattern' ? 'stepGrid' : 'gestureHold',
+      triggerMode,
       mode: 'hybrid',
+      ...(triggerMode === 'autoClock' && walker.config.autoRate === 'off' ? { autoRate: DEFAULT_WALKER_AUTO_RATE } : {}),
+    });
+  };
+
+  const setLayerSound = (index: number, targetSourceId: AnchorWalkerLayerConfig['targetSourceId']) => {
+    walker.updateConfig({
+      layers: walker.config.layers.map((item, layerIndex) => (
+        layerIndex === index ? { ...item, targetSourceId } : item
+      )),
     });
   };
 
@@ -179,17 +222,45 @@ export function AnchorWalkerSequencerBody({
       data-lane={laneIndex + 1}
     >
       <div className="anchor-walker-top">
-        <label className="anchor-walker-label">
-          Input
-          <select
-            className="anchor-walker-select"
-            value={walker.config.playMode}
-            onChange={(event) => setPlayMode(event.target.value as WalkerPlayMode)}
-          >
-            <option value="hybridPlay">Hybrid</option>
-            <option value="gridPattern">Grid</option>
-          </select>
-        </label>
+        <div className="anchor-walker-trigger">
+          <span className="anchor-walker-trigger-label">Trigger</span>
+          <ChordSegment
+            label="Walker trigger"
+            value={walker.config.triggerMode}
+            options={TRIGGER_OPTIONS}
+            onChange={(id) => setTriggerMode(id as WalkerTriggerMode)}
+          />
+        </div>
+        {walker.config.triggerMode === 'autoClock' ? (
+          <>
+            <label className="anchor-walker-label">
+              Rate
+              <select
+                className="anchor-walker-select"
+                aria-label="Walker auto rate"
+                value={walker.config.autoRate}
+                onChange={(event) => walker.updateConfig({ autoRate: event.target.value as WalkRate })}
+              >
+                {WALK_RATES.filter((rate) => rate !== 'off').map((rate) => (
+                  <option key={rate} value={rate}>{rate}</option>
+                ))}
+              </select>
+            </label>
+            <label className="anchor-walker-label">
+              Feel
+              <select
+                className="anchor-walker-select"
+                aria-label="Walker auto feel"
+                value={walker.config.autoFeel}
+                onChange={(event) => walker.updateConfig({ autoFeel: event.target.value as WalkFeel })}
+              >
+                {WALK_FEELS.map((feel) => (
+                  <option key={feel} value={feel}>{FEEL_LABELS[feel]}</option>
+                ))}
+              </select>
+            </label>
+          </>
+        ) : null}
         <label className="anchor-walker-label">
           Scale
           <select
@@ -320,6 +391,8 @@ export function AnchorWalkerSequencerBody({
         </div>
       </div>
 
+      {children}
+
       <div className="anchor-walker-card">
         <div className="anchor-walker-card-title">
           <span>{TEXT_SYMBOLS.layers} Layers</span>
@@ -335,18 +408,8 @@ export function AnchorWalkerSequencerBody({
               ))}
             </select>
           </label>
-          <label className="anchor-walker-label">
-            Spread {Math.round(walker.config.spreadMs)}ms
-            <input
-              className="anchor-walker-range"
-              type="range"
-              min={0}
-              max={140}
-              step={5}
-              value={walker.config.spreadMs}
-              onChange={(event) => walker.setSpreadMs(Number(event.target.value))}
-            />
-          </label>
+          <SequencerSlider label="Spread" min={0} max={140} step={5} hero={color}
+            value={walker.config.spreadMs} format={ms => ms + ' ms'} onChange={walker.setSpreadMs} />
         </div>
         <div className="anchor-walker-layer-stack">
           {walker.config.layers.map((layer, index) => (
@@ -363,6 +426,19 @@ export function AnchorWalkerSequencerBody({
               </button>
               <span><strong>{layer.label}</strong> {layerSummary(layer)} / {Math.round(layer.delayMs)}ms</span>
               <span>{Math.round(layer.velocityScale * 100)}%</span>
+              <select
+                className="anchor-walker-select anchor-walker-layer-sound"
+                aria-label={`Layer ${layer.label} sound`}
+                value={String(layer.targetSourceId)}
+                onChange={(event) => setLayerSound(
+                  index,
+                  event.target.value === 'follow' ? 'follow' : Number(event.target.value),
+                )}
+              >
+                {LAYER_SOUND_OPTIONS.map((option) => (
+                  <option key={String(option.value)} value={String(option.value)}>{option.label}</option>
+                ))}
+              </select>
             </div>
           ))}
         </div>

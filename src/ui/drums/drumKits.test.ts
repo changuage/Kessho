@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizePresetVersion } from '../../presets/presetUtils';
+import { DEFAULT_STATE, decodeStateFromUrl, encodeStateToUrl, migratePreset } from '../state';
+import { createCoreProductSnapshot } from '../../audio/coreProductSnapshot';
+import { buildCoreProductSnapshotDiff } from '../../audio/CoreProductRuntimeAdapter';
+import { KESSHO_PRODUCT_EVENT_IDS } from '../../audio/generated/kesshoProductEvents';
+import { kitAt, kitStep, normalizeDrumKits, selectKitVariation, setKitStep, updateKit } from './drumKits';
+
+test('six legacy drum targets still alternate until an explicit voice chord or rest is authored', () => {
+  const kits = normalizeDrumKits(null);
+  assert.equal(kits.length, 6);
+  const a = kitAt(kits, 5);
+  assert.equal(kitStep(a, 0, true, 6), 6);
+  assert.equal(kitStep(a, 1, false, 6), 0);
+  const edited = setKitStep(setKitStep(a, 0, 0), 1, 34);
+  assert.equal(kitStep(edited, 0, true, 6), 0);
+  assert.equal(kitStep(edited, 1, false, 6), 34);
+  assert.equal(kitStep(setKitStep(edited, 0, null), 0, true, 6), 6);
+  assert.equal(kitStep(a, 0, true, 6), 6);
+});
+
+test('A–D recall, reload and malformed kit input preserve independent voices', () => {
+  let drumKits = updateKit(DEFAULT_STATE.drumKits, 5, kit => setKitStep(kit, 3, 5));
+  drumKits = updateKit(drumKits, 5, kit => setKitStep(selectKitVariation(kit, 'D'), 3, 64));
+  const decoded = decodeStateFromUrl(encodeStateToUrl({ ...DEFAULT_STATE, drumKits }))!;
+  const kit = decoded.drumKits[5]!;
+  assert.equal(kit.selected, 'D');
+  assert.equal(kitStep(kit, 3, false, 0), 64);
+  assert.equal(kitStep(selectKitVariation(kit, 'A'), 3, false, 0), 5);
+  assert.equal(kitStep(decoded.drumKits[4]!, 3, false, 0), 0);
+  assert.deepEqual(normalizeDrumKits([{ selected: 'X', variations: { A: { 64: 1, 0: 256, 63: 7 } } }])[0],
+    { selected: 'A', variations: { A: { 63: 7 } } });
+});
+
+test('one packed kit edit, no timing reset or other part updates, inherited steps restore cleanly', () => {
+  const state = { ...DEFAULT_STATE, drumEnabled: true, drumEuclidMasterEnabled: true,
+    drumEuclid6Enabled: true, drumEuclid6Solo: true, drumEuclid2Enabled: true };
+  const initial = createCoreProductSnapshot(state);
+  const drumKits = updateKit(state.drumKits, 5, kit => setKitStep(setKitStep(kit, 0, 34), 1, 0));
+  const edited = createCoreProductSnapshot({ ...state, drumKits });
+  assert.equal(edited.drumLanes[5]!.muted, false);
+  assert.equal(edited.drumLanes[1]!.muted, true);
+  assert.equal(edited.drumLanes[1]!.enabled, true);
+  assert.deepEqual(Array.from(edited.drumLanes[5]!.kitSteps!.slice(0, 3)), [162, 128, 0]);
+  for (const [from, to, value] of [[initial, edited, 162 + 128 * 256], [edited, initial, 0]] as const) {
+    const diff = buildCoreProductSnapshotDiff(from, to);
+    if (!diff.applied) assert.fail(diff.reason);
+    assert.deepEqual(diff.events, [{ eventKind: KESSHO_PRODUCT_EVENT_IDS.SetDrumKitSteps,
+      targetId: 5, index: 0, value, value2: 0, value3: 0, value4: 0 }]);
+  }
+});
+
+test('legacy Scatter data is dropped without losing authored kit edits or routing', () => {
+  const old = { drumScatterState: { active: true, formatVersion: 1 }, drumEuclid2TargetClick: true,
+    drumKits: updateKit(DEFAULT_STATE.drumKits, 4, kit => setKitStep(kit, 6, 9)) };
+  const migrated = migratePreset({ name: 'Old kit', drumScatterState: old.drumScatterState, state: old });
+  const version = normalizePresetVersion({ v: 1, drumScatterState: old.drumScatterState, data: old })!;
+  for (const data of [migrated, migrated.state, version, version.data]) assert.ok(!('drumScatterState' in data));
+  assert.equal(migrated.state.drumEuclid2TargetClick, true);
+  assert.deepEqual(migrated.state.drumKits, old.drumKits);
+  assert.ok(old.drumScatterState.active);
+});

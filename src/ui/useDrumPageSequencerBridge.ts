@@ -1,3 +1,4 @@
+import type { SequencerHomeCaptureRequest } from './sequencer/evolvedLaneInbox';
 import { useCallback, useMemo, useRef, type MutableRefObject } from 'react';
 
 import type { ClockDivision, DrumStepOverrides } from '../audio/drumSeqTypes';
@@ -9,7 +10,7 @@ type DrumPageSequencerBridgeOptions = {
     laneIdx: number,
     pitchSettings?: PitchSettings,
     pitchState?: SubLaneState | null,
-    options?: { stepOverrides?: DrumStepOverrides; subLaneStates?: Record<SubLaneKind, SubLaneState>[] },
+    options?: { stepOverrides?: DrumStepOverrides; subLaneStates?: Record<SubLaneKind, SubLaneState>[]; homeCaptureRequest?: SequencerHomeCaptureRequest },
   ) => void;
   diceProductDrumEuclidLane: (laneIdx: number, intensity: number) => void;
   drumClockDivsRef: MutableRefObject<ClockDivision[] | undefined>;
@@ -24,7 +25,7 @@ type DrumPageSequencerBridgeOptions = {
   setProductDrumEuclidEvolveConfigs: (configs: EvolveConfig[]) => void;
   setProductDrumEuclidSwings: (swings: number[]) => void;
   setProductDrumPitchSettings: (settings: PitchSettings[]) => void;
-  setProductDrumStepOverrides: (overrides: DrumStepOverrides, subLaneStates?: Record<SubLaneKind, SubLaneState>[]) => void;
+  setProductDrumStepOverrides: (overrides: DrumStepOverrides, subLaneStates?: Record<SubLaneKind, SubLaneState>[], laneIndices?: readonly number[]) => void;
   setProductDrumSubLaneEnabled: (enabled: Record<string, boolean>[]) => void;
 };
 
@@ -34,7 +35,6 @@ function subLaneEnabledFlags(states: Record<SubLaneKind, SubLaneState>[]): Recor
     for (const [key, value] of Object.entries(state)) {
       out[key] = value.enabled;
     }
-    out.ratchet = out.expression === true;
     return out;
   });
 }
@@ -71,9 +71,10 @@ export function useDrumPageSequencerBridge({
   const onStepOverridesChange = useCallback((
     overrides: DrumStepOverrides,
     subLaneStates?: Record<SubLaneKind, SubLaneState>[],
+    laneIndices?: readonly number[],
   ) => {
     engineStepOverridesRef.current = overrides;
-    setProductDrumStepOverrides(overrides, subLaneStates ?? drumSubLaneStatesRef.current);
+    setProductDrumStepOverrides(overrides, subLaneStates ?? drumSubLaneStatesRef.current, laneIndices);
   }, [drumSubLaneStatesRef, setProductDrumStepOverrides]);
 
   const onPitchSettingsChange = useCallback((settings: PitchSettings[]) => {
@@ -101,13 +102,14 @@ export function useDrumPageSequencerBridge({
     drumLinkedRef.current = linked;
   }, [drumLinkedRef]);
 
-  const captureEvolveHome = useCallback((laneIdx: number, pitchState?: SubLaneState | null) => {
+  const captureEvolveHome = useCallback((laneIdx: number, pitchState?: SubLaneState | null, request?: SequencerHomeCaptureRequest) => {
     captureProductDrumEuclidLaneHome(
       laneIdx,
       drumPitchSettingsRef.current?.[laneIdx],
       pitchState ?? drumSubLaneStatesRef.current?.[laneIdx]?.pitch,
       {
         stepOverrides: engineStepOverridesRef.current,
+        homeCaptureRequest: request,
         subLaneStates: drumSubLaneStatesRef.current,
       },
     );

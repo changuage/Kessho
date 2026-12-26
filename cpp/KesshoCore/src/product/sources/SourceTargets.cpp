@@ -37,6 +37,7 @@ bool KesshoProductEngine::isSourceParam(uint32_t param_id) const {
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_LOOP_ENABLED_ID:
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_MAX_VOICES_ID:
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_VARIANT_MODE_ID:
+    case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_DYNAMICS_BUS_ID:
       return true;
     default:
       return false;

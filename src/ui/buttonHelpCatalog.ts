@@ -509,15 +509,10 @@ export const BUTTON_HELP_CATALOG: Record<string, SliderHelpEntry> = {
     'Turning this on starts the drum sequencer clock, and if the drum engine itself is off the page first enables it so the pattern can actually sound. Turning it off stops the drum sequencer transport rather than clearing the lane state.',
     [dr('Sequencer / Transport', 'Play / Stop')],
   ),
-  drumSeqViewSimple: entry(
-    'Switches the drum sequencer to the standalone stochastic trigger view.',
-    'Simple mode is not a compressed Euclidean editor. It opens the separate `SeqSimple` engine where each enabled drum voice runs its own independent Poisson timer, using per-voice density plus a shared speed control.',
-    [dr('Sequencer / Transport', 'Simple')],
-  ),
   drumSeqViewDetail: entry(
     'Shows the one-lane-at-a-time drum Euclidean editor.',
-    'Detail mode exposes a single active lane with its source pool, clock, swing, Link, Evolve, and sub-lane editors. Use this when you want full per-lane editing instead of the stochastic Simple view or the compact Overview grid.',
-    [dr('Sequencer / Transport', 'Detail')],
+    'Part mode exposes a single active lane with its source pool, clock, swing, Link, Evolve, and sub-lane editors. Use this when you want full per-lane editing instead of the stochastic Simple view or the compact Overview grid.',
+    [dr('Sequencer / Transport', 'Part')],
   ),
   drumSeqViewOverview: entry(
     'Shows all four drum Euclidean lanes in a compact overview.',
@@ -589,8 +584,8 @@ export const BUTTON_HELP_CATALOG: Record<string, SliderHelpEntry> = {
   ),
   synthSeqViewDetail: entry(
     'Shows the one-lane-at-a-time synth Euclidean editor.',
-    'Detail mode exposes a single active synth slot of the six (Step, Walker, Orbit or Random) with source selection, lane timing controls, Evolve options, and trigger plus sub-lane editors.',
-    [sy('Sequencer / Transport', 'Detail')],
+    'Part mode exposes a single active synth slot of the six (Step, Walker, Orbit or Random) with source selection, lane timing controls, Evolve options, and trigger plus sub-lane editors.',
+    [sy('Sequencer / Transport', 'Part')],
   ),
   synthSeqViewOverview: entry(
     'Shows all four synth Euclidean lanes at once.',

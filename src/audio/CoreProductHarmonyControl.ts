@@ -515,7 +515,7 @@ export function defaultResolvedHarmonyFrame(rootMidi = 60, scaleId = 1, tension 
     nextSource: 'baseline',
     nextStepIndex: null,
     morphPercent: 0,
-    manualControlAvailable: true,
+    authoringAvailable: true,
   };
 }
 
@@ -760,7 +760,7 @@ export function resolveAuditionPreview(args: {
     nextSource: null,
     nextStepIndex: null,
     morphPercent: 0,
-    manualControlAvailable: true,
+    authoringAvailable: true,
   };
 }
 
@@ -769,7 +769,7 @@ export function resolvePresetMorphContext(args: {
   morphPercent?: number;
 }): {
   morphPercent: number;
-  manualControlAvailable: boolean;
+  authoringAvailable: boolean;
   bank: 'A' | 'B';
 } {
   // Callers resolving an endpoint (A=0/B=100) must be able to override the
@@ -778,7 +778,7 @@ export function resolvePresetMorphContext(args: {
   const morphPercent = clamp(finiteNumber(args.morphPercent, finiteNumber(args.state?.harmonyMorphPercent, 0)), 0, 100);
   return {
     morphPercent,
-    manualControlAvailable: morphPercent === 0 || morphPercent === 100,
+    authoringAvailable: morphPercent === 0 || morphPercent === 100,
     bank: morphPercent >= 50 ? 'B' : 'A',
   };
 }
@@ -869,7 +869,7 @@ export function resolveProductHarmonyState(args: {
     nextSource: nextFrame.nextSource,
     nextStepIndex: nextFrame.nextStepIndex,
     morphPercent: morphContext.morphPercent,
-    manualControlAvailable: morphContext.manualControlAvailable,
+    authoringAvailable: morphContext.authoringAvailable,
   };
   return {
     manualControl,

@@ -1,8 +1,8 @@
+import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../../audio/sequencerLaneCounts';
 import type { TrigCondition } from '../../audio/drumSeqTypes';
-import type { ClockDivision, PitchBindingMode } from '../../audio/drumSeqTypes';
+import type { ClockDivision } from '../../audio/drumSeqTypes';
 import { normalizeSequencerLaneDirection, normalizeOptionalSequencerLaneDirection } from '../../audio/sequencerLaneDirection';
 import { normalizeSequencerClockDivision } from '../../audio/sequencerClockDivisions';
-import { normalizeSequencerPitchBindingMode } from '../../audio/sequencerPitchBinding';
 import { normalizeSequencerPitchSettings } from '../../audio/sequencerPitchSettings';
 import { normalizeSequencerSwing } from '../../audio/sequencerSwing';
 import type {
@@ -24,7 +24,9 @@ import { clampEuclideanSubLaneSteps } from './sequencerLimits';
 import { deserializeTriggerClip, serializeTriggerClip } from './triggerClip';
 
 const SEQUENCE_PRESET_SOURCE_LANE = 0;
-const SUB_LANE_KINDS: SubLaneKind[] = ['pitch', 'expression', 'morph', 'distance', 'nudge', 'slice', 'reverse'];
+const SUB_LANE_KINDS: SubLaneKind[] = ['probability', 'ratchet', 'trigCondition', 'pitch', 'expression', 'morph', 'distance', 'nudge', 'slice', 'reverse'];
+// Probability, Ratchet and trig-condition lane states come from the load migration, not from array lengths.
+const INFERRED_SUB_LANE_KINDS = SUB_LANE_KINDS.slice(3);
 
 const STEP_OVERRIDE_ARRAY_FIELDS = [
   'probability',
@@ -59,7 +61,8 @@ type StepOverrideArrayLane = number[] | TrigCondition[] | null;
 type StepOverrideDirectionField = typeof STEP_OVERRIDE_DIRECTION_FIELDS[number];
 type StepOverrideRangeField = typeof STEP_OVERRIDE_RANGE_FIELDS[number];
 
-const SUB_LANE_DIRECTION_FIELDS: Record<SubLaneKind, StepOverrideDirectionField> = {
+// Probability, Ratchet and trig conditions keep their direction in the lane state only.
+const SUB_LANE_DIRECTION_FIELDS: Partial<Record<SubLaneKind, StepOverrideDirectionField>> = {
   expression: 'expressionDirection',
   morph: 'morphDirection',
   distance: 'distanceDirection',
@@ -86,7 +89,6 @@ export interface SerializedSequenceLanePresetState {
   linked?: boolean;
   evolveConfig?: SerializedEvolveConfig;
   pitchSettings?: SerializedPitchSettings;
-  pitchBindingMode?: PitchBindingMode;
 }
 
 function cloneSequenceLaneArray(lane: StepOverrideArrayLane | undefined): StepOverrideArrayLane {
@@ -156,11 +158,12 @@ function inferLegacySubLaneStatesFromLoadedOverrides(
   sourceLane: number,
 ): Partial<Record<SubLaneKind, SerializedSubLaneState>> {
   const inferred: Partial<Record<SubLaneKind, SerializedSubLaneState>> = {};
-  for (const lane of SUB_LANE_KINDS) {
+  for (const lane of INFERRED_SUB_LANE_KINDS) {
     const values = loaded[lane]?.[sourceLane];
     if (!Array.isArray(values) || values.length === 0) continue;
+    const directionField = SUB_LANE_DIRECTION_FIELDS[lane];
     const direction = normalizeSequencerLaneDirection(
-      loaded[SUB_LANE_DIRECTION_FIELDS[lane]]?.[sourceLane],
+      directionField ? loaded[directionField]?.[sourceLane] : undefined,
     );
     const rangeField = SUB_LANE_RANGE_FIELDS[lane];
     const range = rangeField ? loaded[rangeField]?.[sourceLane] : null;
@@ -184,7 +187,7 @@ export function inferLegacySubLaneStatesFromOverrides(
 
 export function inferLegacySequencerSubLaneStatesFromOverrides(
   serialized: SerializedStepOverrides | undefined,
-  laneCount = 4,
+  laneCount: number = SYNTH_EUCLIDEAN_LANE_COUNT,
 ): Partial<Record<SubLaneKind, SerializedSubLaneState>>[] | undefined {
   const loaded = deserializeStepOverrides(serialized);
   if (!loaded) return undefined;
@@ -235,7 +238,6 @@ export function copySequenceLaneStateForPreset(options: {
   linked: boolean[];
   evolveConfigs: EvolveConfig[];
   pitchSettings?: PitchSettings[];
-  pitchBindingModes?: PitchBindingMode[];
 }): SerializedSequenceLanePresetState {
   const { laneIdx } = options;
   const sourceSubLaneStates = options.subLaneStates[laneIdx];
@@ -254,7 +256,6 @@ export function copySequenceLaneStateForPreset(options: {
     ...(typeof options.linked[laneIdx] === 'boolean' ? { linked: options.linked[laneIdx] } : {}),
     ...(options.evolveConfigs[laneIdx] ? { evolveConfig: cloneEvolveConfig(options.evolveConfigs[laneIdx]) } : {}),
     ...(options.pitchSettings?.[laneIdx] ? { pitchSettings: clonePitchSettings(options.pitchSettings[laneIdx]) } : {}),
-    ...(options.pitchBindingModes?.[laneIdx] ? { pitchBindingMode: normalizeSequencerPitchBindingMode(options.pitchBindingModes[laneIdx]) } : {}),
   };
 }
 
@@ -330,6 +331,11 @@ export function applySequencePresetSubLaneStates(
     ...(serialized?.subLaneStates ?? {}),
   };
   if (Object.keys(savedSubLaneStates).length === 0) return current;
+  // A lane preset saved before pitch binding became Advance carries the old field.
+  const legacyPitchBinding = (serialized as { pitchBindingMode?: unknown } | undefined)?.pitchBindingMode;
+  if (legacyPitchBinding !== undefined && savedSubLaneStates.pitch && typeof savedSubLaneStates.pitch.followTriggerHits !== 'boolean') {
+    savedSubLaneStates.pitch = { ...savedSubLaneStates.pitch, followTriggerHits: legacyPitchBinding !== 'sequence' };
+  }
 
   const nextLane = { ...currentLane };
   for (const lane of SUB_LANE_KINDS) {
@@ -398,14 +404,4 @@ export function applySequencePresetPitchSettings(
 ): PitchSettings[] {
   if (!serialized?.pitchSettings || laneIdx < 0 || laneIdx >= current.length) return current;
   return replaceLane(current, laneIdx, normalizeSequencerPitchSettings(serialized.pitchSettings, current[laneIdx]));
-}
-
-export function applySequencePresetPitchBindingModes(
-  current: PitchBindingMode[],
-  serialized: SerializedSequenceLanePresetState | undefined,
-  laneIdx: number,
-): PitchBindingMode[] {
-  return replaceLane(current, laneIdx, serialized?.pitchBindingMode === undefined
-    ? undefined
-    : normalizeSequencerPitchBindingMode(serialized.pitchBindingMode, current[laneIdx] ?? 'polyrhythmic'));
 }

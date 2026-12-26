@@ -34,6 +34,7 @@ struct ProductTransport {
   double samplesPerBeat(double sample_rate) const;
   double samplesPerPhrase(double sample_rate) const;
   uint64_t nextPhraseBoundaryFrame(double sample_rate) const;
+  uint64_t gridBoundaryFrameAt(double sample_rate, uint64_t sample, double period) const;
   uint64_t beatBoundaryFrameAt(double sample_rate, uint64_t sample) const;
   uint64_t barBoundaryFrameAt(double sample_rate, uint64_t sample) const;
   uint64_t phraseBoundaryFrameAt(double sample_rate, uint64_t sample) const;

@@ -1,3 +1,4 @@
+import { receiveGrooveCapture } from '../../grooveCapture';
 import type { CoreProductEvent } from '../../coreProductEvents';
 import type { CoreProductTelemetrySnapshot } from '../../coreProductTelemetry';
 import { KESSHO_PRODUCT_EVENT_IDS } from '../../generated/kesshoProductEvents';
@@ -34,8 +35,10 @@ export class CoreProductGeneratedSequencerCaptureTelemetryHistory {
   withHistory(telemetry: CoreProductTelemetrySnapshot): CoreProductTelemetrySnapshot {
     const incoming = telemetry.generatedSequencerCaptureEvents ?? [];
     if (incoming.length > 0) {
+      receiveGrooveCapture(incoming);
       let next = this.events;
       for (const event of incoming) {
+        if (event.sourceMode === 'groove') continue;
         if (next.some((item) => item.eventId === event.eventId)) continue;
         if (next === this.events) next = [...this.events];
         next.push(event);
@@ -45,7 +48,7 @@ export class CoreProductGeneratedSequencerCaptureTelemetryHistory {
         : next;
     }
 
-    if (this.events.length === 0) return telemetry;
+    if (!incoming.length && !this.events.length) return telemetry;
     return {
       ...telemetry,
       generatedSequencerCaptureEvents: this.events,

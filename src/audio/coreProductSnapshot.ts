@@ -1,26 +1,27 @@
-import { KESSHO_PRODUCT_DEFAULT_SOURCE_ATTACK_SECONDS, KESSHO_PRODUCT_DEFAULT_SOURCE_DECAY_SECONDS, KESSHO_PRODUCT_DEFAULT_SOURCE_HOLD_SECONDS, KESSHO_PRODUCT_DEFAULT_SOURCE_POST_LPF_HZ, KESSHO_PRODUCT_DEFAULT_SOURCE_POST_LPF_KEY_TRACKING, KESSHO_PRODUCT_DEFAULT_SOURCE_RELEASE_SECONDS, KESSHO_PRODUCT_DEFAULT_SOURCE_STEREO_WIDTH, KESSHO_PRODUCT_DEFAULT_SOURCE_SUSTAIN, KESSHO_PRODUCT_DRUM_VOICE_COUNT } from './generated/kesshoProductSchema';
+import { encodeGroove, stepsInBar } from './groove';
+import { kitVoiceBytes } from '../ui/drums/drumKits';
 import { DEFAULT_REVERB_PRE_COMP, DEFAULT_STATE, type SliderState } from '../ui/state';
 import { CORE_PRODUCT_SOURCE_IDS } from './coreProductEvents';
 import { getCoreProductSoundscapeAssetDescriptorsForState, getPrimaryCoreProductSoundscapeAssetIdForState } from './coreProductAssets';
 import { DEFAULT_MASTER_VOLUME, ENGINE_TRIMS, MASTER_OUTPUT_TRIM } from './outputTrims';
 import { delayAFilterTypeId, delayBPatternId, delayBTapeSpacingId, delayBWarpId, dynamicsDriftModeId, dynamicsDriftQualityId, dynamicsErosionQualityId, dynamicsEndCompModeId, dynamicsSaturationModeId, dynamicsSaturationQualityId, granularAnchorPatternId, granularCloudStyleId, granularLegacyPitchModeId, granularPitchModeId, granularQualityId, granularShapeId, granularVoiceModeId, reverbModCharacterId, reverbQualityId, reverbSaturationModeId, reverbTypeId, sidechainKeyId } from './CoreProductModeIds';
-import { assignLeadAlgorithmOverrideFields, assignLeadEnvelopeOverrideFields, assignLeadPresetIds, emptyLeadOverrideIndices, emptyLeadOverrideValues, exactLeadPatchFromState, leadAlgorithmPresetAEnabledFromState, leadEnvelopeGateSecondsFromState, leadEnvelopeOverrideFromState } from './CoreProductLeadPatch';
-import { emptyPadOverrideIndices, emptyPadOverrideValues, exactPadPatchFromState, padEnvelopeFromState, padPresetAnchorId } from './CoreProductPadPatch';
-import { emptyDrumOverrideIndices, emptyDrumOverrideValues, exactDrumPatchFromState } from './CoreProductDrumPatch';
-import { defaultPresetId, drumVoiceMorphsFromState, drumVoicePresetIdsFromState, soundscapePresetIdFromState, sourcePresetId } from './CoreProductPresetIds';
+import { assignLeadAlgorithmOverrideFields, assignLeadEnvelopeOverrideFields, assignLeadPresetIds, exactLeadPatchFromState, leadAlgorithmPresetAEnabledFromState, leadEnvelopeGateSecondsFromState, leadEnvelopeOverrideFromState } from './CoreProductLeadPatch';
+import { exactPadPatchFromState, padEnvelopeFromState, padPresetAnchorId } from './CoreProductPadPatch';
+import { exactDrumPatchFromState } from './CoreProductDrumPatch';
+import { drumVoiceMorphsFromState, drumVoicePresetIdsFromState, soundscapePresetIdFromState, sourcePresetId } from './CoreProductPresetIds';
 import { getTransportMetrics } from './transport';
 import { computeGranularMacroModel, type GranularMacroModel } from './granularMacroCore';
 import { applyDistanceValue, getVoiceDistanceKey, type DistanceVoice } from './distanceMacro';
 import { computeGranularRuntimeSeed, getUtcBucket } from './rng';
 import { defaultDrumEuclidPattern, defaultSynthEuclidPattern, euclideanPatternMask, resolveEuclidPatternParams } from './euclideanPatterns';
-import { sequencerClockDivisionToNumericValue } from './sequencerClockDivisions';
+import { defaultSequencerDivisionValue, sequencerClockDivisionToNumericValue } from './sequencerClockDivisions';
 import { normalizeSequencerSwing } from './sequencerSwing';
 import { drumVoiceBaseMidiFromIndex } from './drumVoiceMidi';
 import { delayBTapeHeadLevelsFromState, delayBTapeHeadMaskFromState, delayBTapeHeadPansFromState, delayDivisionMs } from './coreProductDelaySnapshot';
 import { booleanFromState, clamp, numberFromState } from './coreProductSnapshotState';
 import { resolveReverbSnapshotParams, scaleIdFromState, shouldUseMobileReverbQualityOverride } from './coreProductReverbSnapshot';
 import { coreProductDrumLaneMacroDefaultsFromState, coreProductSynthLaneMacroDefaultsFromState } from './coreProductSequencerMacroDefaults';
-import { laneDefaults as coreProductLaneDefaults } from './coreProductSnapshotDefaults';
+import { laneDefaults as coreProductLaneDefaults, sourceDefaults } from './coreProductSnapshotDefaults';
 import { soundscapeSnapshotPayloadFromState, type SoundscapeSnapshotPayload } from './coreProductSoundscapesSnapshot';
 import { chordIntentFields, chordNoteFields, normalizeChord } from './harmony/chord';
 import { HARMONY_POOL_MAX_NOTES, HARMONY_SOURCE_IDS, HARMONY_STRENGTH_IDS, resolveProductHarmonyState } from './CoreProductHarmonyControl';
@@ -35,11 +36,12 @@ import { assignSampleSlotSourceSnapshot } from './coreProductSampleSlotSnapshot'
 import type { CoreProductSnapshot, ProductGranularVoiceSnapshot, ProductLaneSnapshot, ProductSourceSnapshot } from './coreProductSnapshotTypes';
 import { resolveSequencerLaneAudibility } from './sequencerAudibility';
 import { resolveCachedMorphHarmonyPlan } from './harmony/harmonyProjection';
+import { resolvePartTiming, type SequencerPartTiming } from './sequencerPartTiming';
 import { sequencerResumeQuantizationForLane } from './sequencerResumeQuantization';
 import {
   createSchedulerHarmonyState,
   harmonyChordIntervalSeconds,
-  progressionPhraseSeconds,
+  harmonyPhraseSeconds,
 } from './coreProductArrangementSchedulerUtils';
 import { harmonySeedMaterialFromState } from './harmonySeedMaterial';
 import { applyRandomSlotToLane, coreProductArrangementSnapshotFromState } from './coreProductArrangementSnapshot';
@@ -233,7 +235,7 @@ function transportFromState(state: Record<string, unknown> | undefined): CorePro
     bpm: clamp(metrics.effectiveBpm, 1, 400),
     beatsPerBar: clamp(Math.round(numberFromState(state, 'transportBeatsPerBar', 4)), 1, 32),
     barsPerPhrase: clamp(Math.round(numberFromState(state, 'transportBarsPerPhrase', 4)), 1, 256),
-    phraseSeconds: clamp(metrics.phraseDurationFromPhraseClockSec, 0.001, 4096),
+    phraseSeconds: clamp(metrics.effectivePhraseDurationSec, 0.001, 4096),
     swing: 0,
   };
 }
@@ -281,10 +283,6 @@ function clockDivisionFromState(state: Record<string, unknown> | undefined, key:
   return sequencerClockDivisionToNumericValue(state?.[key], fallback);
 }
 
-function defaultSequencerClockDivision(laneNumber: number): number {
-  return [8, 16, 12, 4, 8, 16][laneNumber - 1] ?? 4;
-}
-
 function secondsPerSequencerStep(transport: CoreProductSnapshot['transport'], clockDivision: number, tempoMultiplier: number): number {
   return (60 / Math.max(1, transport.bpm)) * 4 / Math.max(1, clockDivision) / Math.max(0.25, tempoMultiplier);
 }
@@ -294,10 +292,10 @@ function timeUntilNextGlobalBoundary(periodSeconds: number, nowWallSec: number):
   return clamp(Math.ceil(nowWallSec / period) * period - nowWallSec, 0, period);
 }
 
-function initialStartDelaySecondsFromState(state: Record<string, unknown> | undefined, transport: CoreProductSnapshot['transport'], clockSourceKey: 'synthEuclidClockSource' | 'drumEuclidClockSource', joinPolicyKey: 'synthEuclidJoinPolicy' | 'drumEuclidJoinPolicy', clockDivision: number, tempoMultiplier: number): number {
+function initialStartDelaySecondsFromState(state: Record<string, unknown> | undefined, transport: CoreProductSnapshot['transport'], timing: SequencerPartTiming, clockDivision: number, tempoMultiplier: number): number {
   if (!booleanFromState(state, CORE_PRODUCT_CLOCK_START_DELAY_STATE_KEY, false)) return -1;
-  if (state?.[clockSourceKey] !== 'globalBeat') return -1;
-  const periodSeconds = state?.[joinPolicyKey] === 'grid'
+  if (timing.source !== 'globalBeat') return -1;
+  const periodSeconds = timing.join === 'grid'
     ? secondsPerSequencerStep(transport, clockDivision, tempoMultiplier)
     : (60 / Math.max(1, transport.bpm)) * Math.max(1, transport.beatsPerBar);
   const nowWallSec = numberFromState(state, CORE_PRODUCT_SNAPSHOT_WALL_SEC_STATE_KEY, 0);
@@ -342,61 +340,6 @@ function synthEuclidMidiCenterFromState(state: Record<string, unknown> | undefin
   const min = numberFromState(state, `${prefix}NoteMin`, fallback.min);
   const max = numberFromState(state, `${prefix}NoteMax`, fallback.max);
   return clamp((min + max) * 0.5, 0, 127);
-}
-
-function sourceDefaults(sourceId: number): ProductSourceSnapshot {
-  return {
-    enabled: true,
-    sourceId,
-    presetId: defaultPresetId(sourceId),
-    sourcePresetAId: 0, sourcePresetBId: 0, leadEnvelopeOverrideEnabled: false, leadAlgorithmPresetAEnabled: false,
-    assetId: 0,
-    level: 0.75,
-    morph: 0,
-    distance: 0,
-    expression: 0.75,
-    dryGain: 1,
-    reverbSend: 0.12,
-    delayASend: 0,
-    delayBSend: 0,
-    granularSend: 0,
-    degradeSend: 0,
-    spectralFreezeSend: 0,
-    diffuseSend: 0,
-    postLpfHz: KESSHO_PRODUCT_DEFAULT_SOURCE_POST_LPF_HZ,
-    stereoWidth: KESSHO_PRODUCT_DEFAULT_SOURCE_STEREO_WIDTH,
-    postLpfKeyTracking: KESSHO_PRODUCT_DEFAULT_SOURCE_POST_LPF_KEY_TRACKING,
-    leadVibratoDepth: 0,
-    leadVibratoRate: 0,
-    leadGlide: 0,
-    attackSeconds: KESSHO_PRODUCT_DEFAULT_SOURCE_ATTACK_SECONDS,
-    decaySeconds: KESSHO_PRODUCT_DEFAULT_SOURCE_DECAY_SECONDS,
-    sustain: KESSHO_PRODUCT_DEFAULT_SOURCE_SUSTAIN,
-    holdSeconds: KESSHO_PRODUCT_DEFAULT_SOURCE_HOLD_SECONDS,
-    releaseSeconds: KESSHO_PRODUCT_DEFAULT_SOURCE_RELEASE_SECONDS,
-    sampleLibraryId: 1,
-    sampleRoleId: 0,
-    sampleArticulationId: 0,
-    sampleSelectionMode: 0,
-    sampleDynamicMode: 2,
-    sampleFixedDynamicId: 13,
-    sampleLoopEnabled: true,
-    sampleMaxVoices: 16,
-    sampleVariantMode: 0,
-    sampleReserved0: 0,
-    padOverrideCount: 0,
-    padOverrideIndices: emptyPadOverrideIndices(),
-    padOverrideValues: emptyPadOverrideValues(),
-    leadOverrideCount: 0,
-    leadOverrideIndices: emptyLeadOverrideIndices(),
-    leadOverrideValues: emptyLeadOverrideValues(),
-    drumOverrideCount: 0,
-    drumOverrideIndices: emptyDrumOverrideIndices(),
-    drumOverrideValues: emptyDrumOverrideValues(),
-    drumVoicePresetAIds: Array.from({ length: KESSHO_PRODUCT_DRUM_VOICE_COUNT }, () => 0),
-    drumVoicePresetBIds: Array.from({ length: KESSHO_PRODUCT_DRUM_VOICE_COUNT }, () => 0),
-    drumVoiceMorphs: Array.from({ length: KESSHO_PRODUCT_DRUM_VOICE_COUNT }, () => 0),
-  };
 }
 
 function assignPadPresetEndpoints(source: ProductSourceSnapshot, morph: number, keyA: unknown, keyB: unknown): void {
@@ -572,12 +515,12 @@ function laneDefaults(targetSourceId: number, midiNote: number): ProductLaneSnap
 function synthLaneFromState(
   state: Record<string, unknown> | undefined,
   laneNumber: number,
+  faceSlot: ReturnType<typeof synthSequencerFaceSlotsFromState>[number],
   defaultEnabled: boolean,
   transport: CoreProductSnapshot['transport'],
 ): ProductLaneSnapshot {
   const prefix = `synthEuclid${laneNumber}`;
   const sourceId = synthSourceIdFromState(state, `${prefix}Source`);
-  const faceSlot = synthSequencerFaceSlotsFromState(state)[laneNumber - 1] ?? synthSequencerFaceSlotsFromState(undefined)[0]!;
   if (faceSlot.mode === 'random') {
     // A Random slot is built from its own settings only, never from Euclid fields.
     const randomLane = laneDefaults(sourceId, 60);
@@ -585,10 +528,13 @@ function synthLaneFromState(
     return randomLane;
   }
   const lane = laneDefaults(sourceId, synthEuclidMidiCenterFromState(state, laneNumber));
+  // The slot owns its identity across player changes, including printed Steps.
+  lane.random.partId = faceSlot.partId;
   const macroDefaults = coreProductSynthLaneMacroDefaultsFromState(state, sourceId);
   lane.morph = macroDefaults.morph;
   lane.distance = macroDefaults.distance;
-  lane.barReset = String(state?.synthEuclidJoinPolicy ?? 'bar') === 'bar';
+  const timing = resolvePartTiming(state, 'synth', laneNumber);
+  lane.barReset = timing.join === 'bar';
   lane.enabled = booleanFromState(state, 'synthEuclideanMasterEnabled', defaultEnabled);
   lane.muted = resolveSequencerLaneAudibility(state, 'synth', laneNumber).muted;
   lane.resumeQuantization = sequencerResumeQuantizationForLane(state, 'synth', laneNumber);
@@ -602,16 +548,8 @@ function synthLaneFromState(
   lane.stepCount = resolved.steps;
   lane.fillCount = resolved.hits;
   lane.rotation = resolved.rotation;
-  lane.clockDivision = clockDivisionFromState(state, `${prefix}ClockDivision`, defaultSequencerClockDivision(laneNumber));
+  lane.clockDivision = clockDivisionFromState(state, `${prefix}ClockDivision`, defaultSequencerDivisionValue(laneNumber - 1, 'synth'));
   lane.tempoMultiplier = clamp(numberFromState(state, 'synthEuclideanTempo', 1), 0.25, 12);
-  lane.initialStartDelaySeconds = initialStartDelaySecondsFromState(
-    state,
-    transport,
-    'synthEuclidClockSource',
-    'synthEuclidJoinPolicy',
-    lane.clockDivision,
-    lane.tempoMultiplier,
-  );
   lane.swing = normalizeSequencerSwing(numberFromState(state, `${prefix}Swing`, 0));
   lane.probability = numberFromState(state, `${prefix}Probability`, 1);
   lane.velocity = numberFromState(state, `${prefix}Level`, lane.velocity);
@@ -625,7 +563,6 @@ function synthLaneFromState(
   if (faceSlot.mode === 'anchorWalker') {
     lane.enabled = laneEnabledGate && faceSlot.anchorWalker.enabled;
     lane.targetSourceId = lane.anchorWalker.targetSourceId;
-    lane.swing = normalizeSequencerSwing(faceSlot.anchorWalker.swing);
     lane.velocity = numberFromState(state, `${prefix}Level`, lane.velocity);
     lane.holdSeconds = coreProductSynthSequencerHoldSecondsFromState(state, lane.targetSourceId, lane.holdSeconds);
     lane.seed = Math.max(1, Math.round(faceSlot.anchorWalker.seed));
@@ -635,6 +572,27 @@ function synthLaneFromState(
     lane.velocity = numberFromState(state, `${prefix}Level`, lane.velocity);
     lane.holdSeconds = coreProductSynthSequencerHoldSecondsFromState(state, lane.targetSourceId, lane.holdSeconds);
     lane.seed = Math.max(1, Math.round(faceSlot.orbit.seed));
+  }
+  if (timing.source === 'globalBeat') {
+    // At a fresh arm, the player owns its grid. The underlying Steps clock
+    // can differ from both an Auto walker and a printed bank.
+    let division = lane.clockDivision;
+    let tempo = lane.tempoMultiplier;
+    if (faceSlot.mode === 'anchorWalker' && faceSlot.anchorWalker.triggerMode === 'autoClock') {
+      const rate = faceSlot.anchorWalker.autoRate;
+      if (rate !== 'off') division = Number(rate.slice(2));
+      const feel = faceSlot.anchorWalker.autoFeel;
+      tempo = feel === 'dotted' ? 2 / 3 : feel === 'triplet' ? 1.5 : 1;
+    } else if (faceSlot.mode === 'euclid') {
+      const banks = state?.synthSequenceVariationBanks as SliderState['synthSequenceVariationBanks'] | undefined;
+      const bank = banks?.[laneNumber - 1];
+      if (bank) {
+        const id = bank.chainEnabled ? bank.chainOrder?.[0] : (['A', 'B', 'C', 'D'] as const)[bank.playVariation];
+        const grid = id ? bank.variations?.[id]?.lane?.state?.clockDiv : undefined;
+        division = sequencerClockDivisionToNumericValue(grid ?? bank.clockDiv, division);
+      }
+    }
+    lane.initialStartDelaySeconds = initialStartDelaySecondsFromState(state, transport, timing, division, tempo);
   }
   return lane;
 }
@@ -688,7 +646,8 @@ function drumLaneBaseFromState(
   const macroDefaults = coreProductDrumLaneMacroDefaultsFromState(state, voiceIndices);
   lane.morph = macroDefaults.morph;
   lane.distance = macroDefaults.distance;
-  lane.barReset = String(state?.drumEuclidJoinPolicy ?? 'bar') === 'bar';
+  const timing = resolvePartTiming(state, 'drum', laneNumber);
+  lane.barReset = timing.join === 'bar';
   lane.enabled =
     booleanFromState(state, 'drumEnabled', defaultEnabled) &&
     booleanFromState(state, 'drumEuclidMasterEnabled', defaultEnabled);
@@ -707,14 +666,23 @@ function drumLaneBaseFromState(
   lane.clockDivision = clockDivisionFromState(
     state,
     `${prefix}ClockDivision`,
-    defaultSequencerClockDivision(laneNumber),
+    defaultSequencerDivisionValue(laneNumber - 1, 'drum'),
   );
+  const kit = (state?.drumKits as SliderState['drumKits'] | undefined)?.[laneNumber - 1];
+  const groove = kit?.mode === 'groove' ? kit.groove : undefined;
+  const print = kit && !groove ? kit.prints?.[kit.selected] : undefined;
+  if (groove || print) {
+    lane.grooveProgram = encodeGroove(laneNumber - 1, groove, print);
+    lane.clockDivision = groove?.rate ?? print!.rate;
+    lane.stepCount = print?.cells.length ?? stepsInBar(groove!.rate);
+    lane.fillCount = lane.stepCount;
+    lane.rotation = 0;
+  }
   lane.tempoMultiplier = clamp(numberFromState(state, 'drumEuclidTempo', 1), 0.25, 4);
   lane.initialStartDelaySeconds = initialStartDelaySecondsFromState(
     state,
     transport,
-    'drumEuclidClockSource',
-    'drumEuclidJoinPolicy',
+    timing,
     lane.clockDivision,
     lane.tempoMultiplier,
   );
@@ -722,6 +690,8 @@ function drumLaneBaseFromState(
   lane.probability = numberFromState(state, `${prefix}Probability`, 1);
   lane.velocity = numberFromState(state, `${prefix}Level`, numberFromState(state, 'drumLevel', 0.75));
   lane.holdSeconds = 0.08;
+  if (lane.grooveProgram) lane.swing = 0;
+  if (!groove) lane.kitSteps = kitVoiceBytes(kit);
   lane.seed = encodedDrumLaneSeed(2000 + laneNumber * 31 + voiceIndex, voiceIndices);
   Object.assign(lane, laneManualMaskFromPattern(state, prefix, resolved.steps, resolved.hits, resolved.rotation));
   return lane;
@@ -732,7 +702,8 @@ function synthLanesFromState(
   defaultEnabled: boolean,
   transport: CoreProductSnapshot['transport'],
 ): ProductLaneSnapshot[] {
-  return SYNTH_EUCLIDEAN_LANE_NUMBERS.map((laneNumber) => synthLaneFromState(state, laneNumber, defaultEnabled, transport));
+  const slots = synthSequencerFaceSlotsFromState(state);
+  return SYNTH_EUCLIDEAN_LANE_NUMBERS.map((laneNumber) => synthLaneFromState(state, laneNumber, slots[laneNumber - 1]!, defaultEnabled, transport));
 }
 
 function drumLanesFromState(
@@ -833,18 +804,19 @@ export function createCoreProductSnapshot(sliderState?: Record<string, unknown>)
     seed: rngSeed,
     morphPercent: journey.morphPhase * 100,
   });
-  const harmonyFrame = harmonyControl.resolvedHarmonyFrame;
-  const schedulerHarmony = createSchedulerHarmonyState(sliderState as unknown as SliderState);
+  const schedulerHarmony = createSchedulerHarmonyState(sliderState as unknown as SliderState, Math.round(rootMidi) % 12, tension);
+  const preview = harmonyControl.resolvedHarmonyFrame;
+  // Tick zero seeds voice leading for the next phrase. Start from the same
+  // generated voicing and degree as the scheduler, including its register.
+  const harmonyFrame = preview.activeSource === 'baseline' && !harmonyControl.progression.enabled
+    ? { ...preview, degree: schedulerHarmony.currentDegree, currentNotePool: schedulerHarmony.currentChord.midiNotes }
+    : preview;
   const harmonyClockSource = sliderState?.harmonyClockSource ?? 'globalPhrase';
-  const progressionClockSource = harmonyClockSource;
+  const harmonySeconds = clamp(harmonyPhraseSeconds(sliderState as unknown as SliderState), 0.001, 4096);
   const snapshotWallSeconds = numberFromState(sliderState, CORE_PRODUCT_SNAPSHOT_WALL_SEC_STATE_KEY, 0);
   const nextHarmonyPhraseIndex = harmonyClockSource === 'localBeat' || harmonyClockSource === 'localPhrase'
     ? 1
-    : Math.floor(snapshotWallSeconds / Math.max(0.001, transport.phraseSeconds)) + 1;
-  const progressionSeconds = progressionPhraseSeconds(sliderState as unknown as SliderState);
-  const nextProgressionPhraseIndex = progressionClockSource === 'localBeat' || progressionClockSource === 'localPhrase'
-    ? 1
-    : Math.floor(snapshotWallSeconds / Math.max(0.001, progressionSeconds)) + 1;
+    : Math.floor(snapshotWallSeconds / harmonySeconds) + 1;
   const granularEnabled =
     booleanFromState(sliderState, 'granularEnabled', false) ||
     numberFromState(sliderState, 'granularDegradeSend', 0) > 0.0001;
@@ -975,6 +947,7 @@ export function createCoreProductSnapshot(sliderState?: Record<string, unknown>)
       chordMode: numberFromState(sliderState, 'chordMode', 0),
       voicingMode: numberFromState(sliderState, 'voicingMode', 1),
       ...harmonyControl,
+      resolvedHarmonyFrame: harmonyFrame,
       controlMode: harmonyFrame.activeSource === 'sequence'
         ? 1
         : harmonyFrame.activeSource === 'manualControl'
@@ -983,7 +956,7 @@ export function createCoreProductSnapshot(sliderState?: Record<string, unknown>)
       controlStrength: HARMONY_STRENGTH_IDS[harmonyControl.manualControl.strength],
       activeSource: HARMONY_SOURCE_IDS[harmonyFrame.activeSource],
       activeStepIndex: harmonyFrame.activeStepIndex ?? -1,
-      manualControlAvailable: harmonyFrame.manualControlAvailable,
+      authoringAvailable: harmonyFrame.authoringAvailable,
       notePoolCount: Math.min(harmonyFrame.currentNotePool.length, HARMONY_POOL_MAX_NOTES),
       notePoolMidi: fixedHarmonyPool(harmonyFrame.currentNotePool),
       bassMidi: harmonyFrame.bassNote ?? -1,
@@ -991,12 +964,14 @@ export function createCoreProductSnapshot(sliderState?: Record<string, unknown>)
       nextNotePoolMidi: fixedHarmonyPool(harmonyFrame.nextNotePool),
       nextSource: harmonyFrame.nextSource ? HARMONY_SOURCE_IDS[harmonyFrame.nextSource] : -1,
       nextStepIndex: harmonyFrame.nextStepIndex ?? -1,
-      chordIntervalSeconds: harmonyChordIntervalSeconds(sliderState as unknown as SliderState),
+      syncPolicy: sliderState?.harmonySyncPolicy === 'restartNow' || sliderState?.harmonySyncPolicy === 'free'
+        ? sliderState.harmonySyncPolicy : 'nextPhrase',
+      chordIntervalSeconds: clamp(harmonyChordIntervalSeconds(sliderState as unknown as SliderState), 0.001, 4096),
       seedMaterial: harmonySeedMaterialFromState(sliderState),
       nextPhraseIndex: nextHarmonyPhraseIndex,
-      nextProgressionPhraseIndex,
-      phraseLengthSeconds: transport.phraseSeconds,
-      progressionPhraseSeconds: progressionSeconds,
+      nextProgressionPhraseIndex: nextHarmonyPhraseIndex,
+      phraseLengthSeconds: harmonySeconds,
+      progressionPhraseSeconds: harmonySeconds,
       voicingSpread: clamp(numberFromState(sliderState, 'voicingSpread', 0.5), 0, 1),
       detuneCents: clamp(numberFromState(sliderState, 'detune', 8), 0, 100),
       scaleMode: sliderState?.scaleMode === 'manual' ? 1 : 0,
@@ -1065,35 +1040,6 @@ export function createCoreProductSnapshot(sliderState?: Record<string, unknown>)
       morphScaleHandoverAt: morphPlan.scaleFamilyHandover.at,
       // Momentary Harmony gestures are Product events, never authored snapshot
       // state. A snapshot always starts with the fixed-capacity live layer idle.
-      liveGestureRevision: 0,
-      liveGestureScope: 0,
-      liveGestureTarget: 0,
-      liveGesturePhase: 0,
-      liveGesturePlaybackBehavior: 0,
-      liveGestureIntentPresent: 0,
-      liveGestureIntentQuality: 0,
-      liveGestureIntentRootMode: 0,
-      liveGestureIntentDegree: 0,
-      liveGestureIntentRootNote: 0,
-      liveGestureIntentInversion: 0,
-      liveGestureIntentSpread: 0.5,
-      liveGestureIntentOctave: 4,
-      liveGestureIntentBassMode: 0,
-      liveGestureIntentBassNote: -1,
-      liveGestureIntentExtensionMask: 0,
-      liveGestureIntentAlterationMask: 0,
-      liveGestureCapturedRootMidi: rootMidi,
-      liveGestureCapturedScaleId: scaleId,
-      liveGestureNoteCount: 0,
-      liveGestureNotes: Array.from({ length: 8 }, () => 0),
-      liveGestureExpiresAtFrame: 0,
-      takeoverAnchorCount: 0,
-      takeoverAnchorSource: Array.from({ length: 12 }, () => 0),
-      takeoverAnchorTarget: Array.from({ length: 12 }, () => 0),
-      takeoverAnchorWeight: Array.from({ length: 12 }, () => 0),
-      takeoverTargetRootMidi: rootMidi,
-      takeoverTargetScaleId: scaleId,
-      takeoverProgress: 0,
     },
     sources,
     synthLanes,

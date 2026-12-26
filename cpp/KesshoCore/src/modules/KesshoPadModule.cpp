@@ -239,7 +239,7 @@ public:
     }
 
     for (uint32_t bus = 0; bus < output_bus_count; ++bus) {
-      if (output_l[bus] == nullptr || output_r[bus] == nullptr) {
+      if ((output_l[bus] == nullptr) != (output_r[bus] == nullptr)) {
         return;
       }
     }
@@ -249,7 +249,9 @@ public:
       const int block = std::min(kPadBlockSize, std::min(max_block_size_, frames - rendered));
       pad_instance_process_block(instance_, block);
       for (uint32_t bus = 0; bus < output_bus_count; ++bus) {
-        copyOutputTap(static_cast<int>(bus), output_l[bus] + rendered, output_r[bus] + rendered, block);
+        if (output_l[bus] != nullptr) {
+          copyOutputTap(static_cast<int>(bus), output_l[bus] + rendered, output_r[bus] + rendered, block);
+        }
       }
       rendered += block;
     }

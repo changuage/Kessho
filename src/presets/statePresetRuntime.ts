@@ -1,3 +1,4 @@
+import { migrateLegacyWavesPreset } from '../audio/natureSlots';
 import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
 import { normalizeDegradeReverbCrossfeed } from '../ui/routing';
 import { DEFAULT_STATE, type SliderState } from '../ui/state';
@@ -90,8 +91,11 @@ export function statePresetEntryToSavedPreset(entry: PresetEntry, versionSelecti
 
   const versionData = getVersionData(currentEntry, version.v);
   if (!versionData) return null;
-  const state = enforceProductCorePresetBoundaryState(completeCanonicalPresetState(versionData));
   const metadata = extractPresetVersionMetadata(version) ?? {};
+  const behavior = sanitizePresetParameterBehaviorMetadata(metadata);
+  const presetState = { ...versionData };
+  migrateLegacyWavesPreset({ state: presetState, ...behavior });
+  const state = enforceProductCorePresetBoundaryState(completeCanonicalPresetState(presetState));
   const stateRecord = state as unknown as Record<string, unknown>;
   if (Object.prototype.hasOwnProperty.call(metadata, 'synthSequenceVariationBanks')) {
     try {
@@ -106,7 +110,6 @@ export function statePresetEntryToSavedPreset(entry: PresetEntry, versionSelecti
       stateRecord.synthSequenceVariationBanks = DEFAULT_STATE.synthSequenceVariationBanks;
     }
   }
-  const behavior = sanitizePresetParameterBehaviorMetadata(metadata);
   if (behavior.sliderModes) metadata.sliderModes = behavior.sliderModes;
   else delete metadata.sliderModes;
   if (behavior.dualRanges) metadata.dualRanges = behavior.dualRanges;

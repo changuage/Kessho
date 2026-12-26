@@ -79,6 +79,7 @@ int32_t NativeProductRuntime::reset() {
   event_read_index_.store(0, std::memory_order_release);
   event_write_index_.store(0, std::memory_order_release);
   dropped_event_count_.store(0, std::memory_order_release);
+  pending_event_error_ = KESSHO_PRODUCT_OK;
   telemetry_refresh_requested_.store(false, std::memory_order_release);
   telemetry_publication_count_.store(0u, std::memory_order_release);
   pending_interaction_demand_mask_.store(0u, std::memory_order_release);
@@ -133,28 +134,27 @@ int32_t NativeProductRuntime::loadSnapshot(const KesshoProductSnapshotV2& snapsh
 }
 
 int32_t NativeProductRuntime::enqueueEvent(const KesshoProductEvent& event) {
-  const uint32_t write = event_write_index_.load(std::memory_order_relaxed);
-  const uint32_t next = (write + 1u) % kNativeProductEventQueueCapacity;
-  const uint32_t read = event_read_index_.load(std::memory_order_acquire);
-  if (next == read) {
-    dropped_event_count_.fetch_add(1u, std::memory_order_release);
-    return KESSHO_PRODUCT_ERROR_EVENT_QUEUE_FULL;
-  }
-  event_queue_[write] = event;
-  event_write_index_.store(next, std::memory_order_release);
-  return KESSHO_PRODUCT_OK;
+  return enqueueEvents(&event, 1u);
 }
 
 int32_t NativeProductRuntime::enqueueEvents(const KesshoProductEvent* events, uint32_t event_count) {
-  if (events == nullptr && event_count > 0u) {
-    return KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+  if (engine_ == nullptr) return KESSHO_PRODUCT_ERROR_INVALID_ENGINE;
+  if (event_count == 0u) return KESSHO_PRODUCT_OK;
+  if (events == nullptr) return KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+  const uint32_t write = event_write_index_.load(std::memory_order_relaxed);
+  const uint32_t read = event_read_index_.load(std::memory_order_acquire);
+  const uint32_t free = (read + kNativeProductEventQueueCapacity - write - 1u) % kNativeProductEventQueueCapacity;
+  if (event_count > free) {
+    dropped_event_count_.fetch_add(event_count, std::memory_order_release);
+    return KESSHO_PRODUCT_ERROR_EVENT_QUEUE_FULL;
   }
-  for (uint32_t i = 0; i < event_count; ++i) {
-    const int32_t result = enqueueEvent(events[i]);
-    if (result != KESSHO_PRODUCT_OK) {
-      return result;
-    }
+  // Publish once, only after the entire group and its length exist. No reader
+  // can observe an incomplete Groove/edit group, even at ring wraparound.
+  event_batch_sizes_[write] = event_count;
+  for (uint32_t i = 0u; i < event_count; ++i) {
+    event_queue_[(write + i) % kNativeProductEventQueueCapacity] = events[i];
   }
+  event_write_index_.store((write + event_count) % kNativeProductEventQueueCapacity, std::memory_order_release);
   return KESSHO_PRODUCT_OK;
 }
 
@@ -177,7 +177,8 @@ int32_t NativeProductRuntime::setSequencerVariationBank(
       ? ui_state.drum_lane_count
       : ui_state.synth_lane_count;
   if (lane_index >= lane_count) return KESSHO_PRODUCT_ERROR_INVALID_SEQUENCER_LANE;
-  if (!kessho::product::internal::validateSequencerVariationBank(bank)) {
+  if ((bank.drum_program_bytes && (sequencer_id != KESSHO_PRODUCT_SEQUENCER_DRUM || lane_index >= 6)) ||
+      !kessho::product::internal::validateSequencerVariationBank(bank)) {
     return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
   }
   const uint32_t slot = sequencerVariationRevisionSlot(sequencer_id, lane_index);
@@ -382,35 +383,54 @@ void NativeProductRuntime::drainQueuedEventsOnRenderThread() {
   uint32_t read = event_read_index_.load(std::memory_order_relaxed);
   const uint32_t write = event_write_index_.load(std::memory_order_acquire);
   while (read != write) {
-    const KesshoProductEvent event = event_queue_[read];
-    if (event.event_kind == KESSHO_PRODUCT_EVENT_KIND_GENERATED_SEQUENCER_CAPTURE) {
-      if (event.value >= 0.5f) {
-        recorded_capture_manual_ring_.reset();
-        recorded_capture_source_lane_index_ = event.index;
-        recorded_capture_target_lane_index_ = event.param_id;
-        recorded_capture_source_mode_ = static_cast<uint32_t>(std::lround(event.value2));
-        KesshoProductCaptureClock clock{};
-        if (kessho_product_copy_capture_clock(engine_, &clock) == KESSHO_PRODUCT_OK) {
-          recorded_capture_origin_.publish(clock);
-          recorded_capture_origin_generation_.store(event.flags, std::memory_order_release);
-        }
-        recorded_capture_active_.store(true, std::memory_order_release);
+    const uint32_t count = event_batch_sizes_[read];
+    const KesshoProductEvent* events = event_queue_.data() + read;
+    if (count > kNativeProductEventQueueCapacity - read) {
+      for (uint32_t i = 0u; i < count; ++i) {
+        event_batch_scratch_[i] = event_queue_[(read + i) % kNativeProductEventQueueCapacity];
       }
-    } else if (
-        event.event_kind == KESSHO_PRODUCT_EVENT_KIND_MANUAL_NOTE_ON &&
-        recorded_capture_source_mode_ ==
-            KESSHO_PRODUCT_GENERATED_SEQUENCER_CAPTURE_MODE_EUCLID &&
-        recorded_capture_active_.load(std::memory_order_acquire)) {
-      captureManualNoteOnRenderThread(event);
+      events = event_batch_scratch_.data();
     }
-    (void)kessho_product_enqueue_event(engine_, &event);
-    if (event.event_kind == KESSHO_PRODUCT_EVENT_KIND_GENERATED_SEQUENCER_CAPTURE &&
-        event.value < 0.5f) {
-    recorded_capture_active_.store(false, std::memory_order_release);
+    const int32_t result = kessho_product_enqueue_events(engine_, events, count);
+    if (result != KESSHO_PRODUCT_OK) {
+      // A late or invalid group cannot be safely retimed or partly applied.
+      // Report the whole rejection independently of subsequent valid events.
+      dropped_event_count_.fetch_add(count, std::memory_order_release);
+      pending_event_error_ = result;
+      read = (read + count) % kNativeProductEventQueueCapacity;
+      event_read_index_.store(read, std::memory_order_release);
+      continue;
     }
-    read = (read + 1u) % kNativeProductEventQueueCapacity;
+    for (uint32_t i = 0u; i < count; ++i) {
+      const auto& event = events[i];
+      if (event.event_kind == KESSHO_PRODUCT_EVENT_KIND_GENERATED_SEQUENCER_CAPTURE) {
+        if (event.value >= 0.5f) {
+          recorded_capture_manual_ring_.reset();
+          recorded_capture_source_lane_index_ = event.index;
+          recorded_capture_target_lane_index_ = event.param_id;
+          recorded_capture_source_mode_ = static_cast<uint32_t>(std::lround(event.value2));
+          KesshoProductCaptureClock clock{};
+          if (kessho_product_copy_capture_clock(engine_, &clock) == KESSHO_PRODUCT_OK) {
+            recorded_capture_origin_.publish(clock);
+            recorded_capture_origin_generation_.store(event.flags, std::memory_order_release);
+          }
+          recorded_capture_active_.store(true, std::memory_order_release);
+        }
+      } else if (
+          event.event_kind == KESSHO_PRODUCT_EVENT_KIND_MANUAL_NOTE_ON &&
+          recorded_capture_source_mode_ ==
+              KESSHO_PRODUCT_GENERATED_SEQUENCER_CAPTURE_MODE_EUCLID &&
+          recorded_capture_active_.load(std::memory_order_acquire)) {
+        captureManualNoteOnRenderThread(event);
+      }
+      if (event.event_kind == KESSHO_PRODUCT_EVENT_KIND_GENERATED_SEQUENCER_CAPTURE &&
+          event.value < 0.5f) {
+        recorded_capture_active_.store(false, std::memory_order_release);
+      }
+    }
+    read = (read + count) % kNativeProductEventQueueCapacity;
+    event_read_index_.store(read, std::memory_order_release);
   }
-  event_read_index_.store(read, std::memory_order_release);
 }
 
 void NativeProductRuntime::drainSequencerVariationMailboxesOnRenderThread() {
@@ -574,7 +594,8 @@ void NativeProductRuntime::publishInteractionEventsOnRenderThread() {
 void NativeProductRuntime::publishTelemetryOnRenderThread() {
   const bool explicitly_requested = telemetry_refresh_requested_.exchange(false, std::memory_order_acq_rel);
   ++telemetry_blocks_since_publish_;
-  if (!explicitly_requested && telemetry_blocks_since_publish_ < kNativeProductTelemetryBlockCadence) {
+  if (pending_event_error_ == KESSHO_PRODUCT_OK && !explicitly_requested &&
+      telemetry_blocks_since_publish_ < kNativeProductTelemetryBlockCadence) {
     return;
   }
   telemetry_blocks_since_publish_ = 0u;
@@ -583,6 +604,10 @@ void NativeProductRuntime::publishTelemetryOnRenderThread() {
   }
   const uint32_t inactive = (active_telemetry_index_.load(std::memory_order_relaxed) + 1u) & 1u;
   if (kessho_product_copy_telemetry(engine_, &telemetry_buffers_[inactive]) == KESSHO_PRODUCT_OK) {
+    if (pending_event_error_ != KESSHO_PRODUCT_OK) {
+      telemetry_buffers_[inactive].last_error_code = pending_event_error_;
+      pending_event_error_ = KESSHO_PRODUCT_OK;
+    }
     active_telemetry_index_.store(inactive, std::memory_order_release);
     telemetry_publication_count_.fetch_add(1u, std::memory_order_release);
   }

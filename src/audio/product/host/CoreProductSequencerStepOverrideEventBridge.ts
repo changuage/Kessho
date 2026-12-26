@@ -11,6 +11,7 @@ import { applyCoreProductSequencerStepEventToCache } from './CoreProductSequence
 type ApplyDrumStepOverrideEventResult = {
   handled: boolean;
   committed: boolean;
+  laneMask?: number;
 };
 
 const DRUM_STEP_OVERRIDE_FIELD_MASK = 0xff00;
@@ -27,7 +28,11 @@ export function applyCoreProductDrumSequencerStepOverrideEvent(options: {
   if (event.eventKind !== KESSHO_PRODUCT_EVENT_IDS.SetSequencerStep) return { handled: false, committed: false };
   if ((flags & CORE_PRODUCT_STEP_TOGGLE_FLAGS.stepOverrideState) === 0) return { handled: false, committed: false };
   if (sequencer !== 'drum') return { handled: true, committed: false };
-  if ((flags & CORE_PRODUCT_STEP_TOGGLE_FLAGS.stepOverrideCommit) !== 0) return { handled: true, committed: true };
+  if ((flags & CORE_PRODUCT_STEP_TOGGLE_FLAGS.stepOverrideCommit) !== 0) {
+    const laneMask = event.paramId ?? 0;
+    if (!Number.isInteger(laneMask) || laneMask < 0 || laneMask > 0xffff) throw new RangeError('Invalid drum step commit lane mask');
+    return { handled: true, committed: true, ...(laneMask ? { laneMask } : {}) };
+  }
 
   const cacheEvent = isDrumPitchOffsetValueEvent(event)
     ? drumPitchOffsetEventToMidiEvent(event, options.drumBaseMidi(laneIndex))

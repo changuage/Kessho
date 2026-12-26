@@ -1,16 +1,18 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { productReleaseIdentity, productEvidenceReports, captureEvidence } from './lib/productReleaseEvidence.mjs';
 
 const root = process.cwd();
 const skipFinalGate = process.argv.includes('--skip-final-gate');
 const reportPath = resolve(root, 'docs/reports/kessho-product-ci-latest.json');
 
 const prerequisiteSteps = [
-  'core:product:generate',
+  // The runtime build includes authoritative binding generation.
+  'core:build:wasm',
   'test:pad-synth-tables',
   'test:pad-synth-dsp',
-  'type-check',
+  // build already includes the exact TypeScript and Product WASM/variation checks.
   'build',
   'core:product:schema',
   'core:product:workflow',
@@ -24,6 +26,8 @@ const prerequisiteSteps = [
   'test:document-visibility',
   'test:live-note-input',
   'core:product:live-note-contract',
+  'test:synth-sequencer',
+  'test:slider-system',
   'test:generated-sequencer-capture',
   'core:product:background-audio',
   'core:product:background-audio-docs',
@@ -38,6 +42,9 @@ const prerequisiteSteps = [
   'test:preset-dedup',
   'test:preset-sequencer-hash-coverage',
   'test:product-snapshot-policy',
+  'test:product-state-ordering',
+  'test:mac-native-product-runtime',
+  'test:product-release-evidence',
   'core:product:patch-bridges',
   'core:product:snapshot-authority',
   'core:product:snapshot-regression',
@@ -52,14 +59,17 @@ const prerequisiteSteps = [
   'migration:unsupported-surface:gate',
   'core:product:param-accounting',
   'core:product:abi',
-  'core:build:wasm',
-  'core:product:wasm',
+  'core:product:native-render-path',
+  'core:product:snapshot-transaction',
+  'core:product:realtime-safety',
   'core:product:determinism',
   'core:product:sequencer',
   'core:product:sequencer-evolve',
   'core:product:harmony',
+  'core:product:shape-lfo',
   'core:product:graph',
   'core:product:fx',
+  'core:product:fx-architecture',
   'core:product:level-calibration',
   'core:product:fx-depth',
   'core:product:asset-manifest',
@@ -76,6 +86,7 @@ const prerequisiteSteps = [
   'core:product:granular-artifacts',
   'core:product:reverb-tail-quality',
   'core:product:web-cpu-comparison',
+  'core:product:page-cpu-comparison',
   'core:product:page-cpu-before-after',
   'core:product:module-cpu',
   'core:product:cpu-scenarios',
@@ -95,6 +106,8 @@ const report = {
   prerequisiteSteps,
   expectedSteps,
   steps: [],
+  releaseIdentity: null,
+  evidence: {},
   summary: {
     status: 'running',
     passed: 0,
@@ -152,6 +165,7 @@ for (const step of prerequisiteSteps) {
     ...(evidenceOutcome ? { outcome: evidenceOutcome } : {}),
   });
   report.summary.status = status === 'fail' ? 'fail' : 'running';
+  if (status === 'pass' && step === 'build') report.releaseIdentity = productReleaseIdentity(root);
   writeReport();
   if (process.env.GITHUB_ACTIONS === 'true') {
     console.log('::endgroup::');
@@ -164,6 +178,17 @@ for (const step of prerequisiteSteps) {
   }
 }
 
+// Every accepted report must have been produced by its own successful gate
+// in this exact run, and the final published build must still match.
+for (const [step, path] of Object.entries(productEvidenceReports)) {
+  const receipt = report.steps.find((entry) => entry.step === step && entry.status === 'pass');
+  if (!receipt) throw new Error(`Missing successful evidence step ${step}`);
+  report.evidence[path] = captureEvidence(root, path, receipt);
+}
+const currentIdentity = productReleaseIdentity(root);
+if (JSON.stringify(currentIdentity) !== JSON.stringify(report.releaseIdentity)) {
+  throw new Error('Product build identity changed during prerequisite CI');
+}
 report.summary.status = 'pass';
 writeReport();
 

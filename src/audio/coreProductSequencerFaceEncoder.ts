@@ -77,6 +77,16 @@ export function encodeCoreProductSequencerFaceModes(
     u32(walker.seed);
     u32(0);
 
+    if (lane.grooveProgram) {
+      // The drum program and Orbit notes share snapshot storage.
+      const bytes = new Uint8Array(view.buffer, view.byteOffset + offset, ORBIT_BYTES + RANDOM_BYTES);
+      bytes.fill(0);
+      bytes.set(lane.grooveProgram);
+      if (lane.kitSteps) bytes.set(lane.kitSteps, ORBIT_BYTES);
+      view.setUint32(offset + ORBIT_BYTES + 64, lane.grooveProgram.length, true);
+      offset += bytes.length;
+      continue;
+    }
     const orbit = lane.orbit;
     u32(bool(orbit.enabled));
     u32(orbit.targetSourceId);
@@ -130,6 +140,13 @@ export function encodeCoreProductSequencerFaceModes(
       u32(note?.seed ?? 1);
     }
 
+    if (lane.targetSourceId === CORE_PRODUCT_SOURCE_IDS.drum) {
+      const bytes = new Uint8Array(view.buffer, view.byteOffset + offset, RANDOM_BYTES);
+      bytes.fill(0);
+      if (lane.kitSteps) bytes.set(lane.kitSteps.subarray(0, 64));
+      offset += RANDOM_BYTES;
+      continue;
+    }
     const random = lane.random ?? randomSlotDefaults();
     u32(random.mode);
     u32(random.partId);

@@ -32,7 +32,7 @@ export function normalizePublicSupabaseEnvValue(
 function readPublicSupabaseEnvValue(
   names: readonly PublicSupabaseEnvName[],
 ): string | null {
-  const env = import.meta.env as unknown as Record<string, string | undefined>;
+  const env = (import.meta.env ?? {}) as unknown as Record<string, string | undefined>;
   for (const name of names) {
     const value = normalizePublicSupabaseEnvValue(name, env[name]);
     if (value) return value;

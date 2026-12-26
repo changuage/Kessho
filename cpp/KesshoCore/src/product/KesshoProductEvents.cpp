@@ -108,6 +108,7 @@ void writeHarmonyPoolFromIntent(
   harmony.control_strength = strength > 0u ? 1u : 0u;
   harmony.active_source = source;
   harmony.active_step_index = step_index;
+  harmony.pool_fixed = false;
   harmony.note_pool_count = std::min<uint32_t>(quality_count, 8u);
   for (uint32_t i = 0u; i < 8u; ++i) {
     harmony.note_pool_midi[i] = i < harmony.note_pool_count
@@ -115,7 +116,7 @@ void writeHarmonyPoolFromIntent(
         : 0.0f;
   }
   harmony.bass_midi = -1.0f;
-  harmony.manual_control_available = true;
+  harmony.authoring_available = true;
   harmony.next_source = harmony.next_source == 0u ? source : harmony.next_source;
   (void)root_note;
 }
@@ -231,7 +232,14 @@ const GranularVoiceParamSpec* findGranularExtVoiceParamSpec(uint32_t offset) {
 }
 
 double laneTimingSamplesPerStep(const KesshoProductEngine& engine, const LaneState& lane) {
-  return sequencerSamplesPerStep(engine.transport, engine.sample_rate, lane.clock_division) /
+  const auto division = lane.sequencer_mode == kSequencerModeEuclid
+      ? kessho::product::internal::variationClockDivision(lane.variation_runtime, lane.clock_division)
+      : lane.clock_division;
+  // Auto and Hold use the Walker's rate. Only a transport tempo change retimes them.
+  if (lane.sequencer_mode == kSequencerModeAnchorWalker && lane.anchor_walker.trigger_mode != 1u) {
+    return engine.transport.samplesPerBeat(engine.sample_rate);
+  }
+  return sequencerSamplesPerStep(engine.transport, engine.sample_rate, division) /
       static_cast<double>(clampFloat(lane.tempo_multiplier, 0.25f, 12.0f));
 }
 
@@ -275,6 +283,12 @@ void retimeSequencerLanePreservingPhase(
   lane.sequencer_join_pending = false;
 
   const double timing_ratio = next_samples_per_step / previous_samples_per_step;
+  if (lane.variation_runtime.next_boundary_frame != UINT64_MAX) {
+    lane.variation_runtime.next_boundary_frame = retimedFutureSample(
+        lane.variation_runtime.next_boundary_frame, transition_sample, timing_ratio);
+  }
+  lane.last_candidate_grid_frame = retimedFutureSample(
+      lane.last_candidate_grid_frame, transition_sample, timing_ratio);
   for (uint32_t i = 0u; i < lane.pending_ratchet_count; ++i) {
     lane.pending_ratchets[i].absolute_sample = retimedFutureSample(
         lane.pending_ratchets[i].absolute_sample,
@@ -333,6 +347,37 @@ void retimeSequencerLanePreservingPhase(
     case KESSHO_PRODUCT_EVENT_HARMONY_REGENERATE_UNLOCKED_ID:
     case KESSHO_PRODUCT_EVENT_HARMONY_COMMIT_BASELINE_MAP_ID:
       return KESSHO_PRODUCT_OK;
+    case KESSHO_PRODUCT_EVENT_KIND_GROOVE_CONTROL:
+      return event.target_id < drum_lane_count && event.target_id < kGrooveKitCount &&
+          event.index <= 4 && event.param_id <= 0xffffffu &&
+          ((event.index != 1 && event.index != 2) || event.value == 1 || event.value == 2 || event.value == 4)
+          ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+    case KESSHO_PRODUCT_EVENT_KIND_SET_GROOVE_PROGRAM:
+    case KESSHO_PRODUCT_EVENT_KIND_SET_DRUM_KIT_STEPS: {
+      const bool program = event.event_kind == KESSHO_PRODUCT_EVENT_KIND_SET_GROOVE_PROGRAM;
+      if (event.target_id >= drum_lane_count || event.target_id >= kGrooveKitCount ||
+          event.index >= (program ? kGrooveProgramBytes / 8u : 8u))
+        return KESSHO_PRODUCT_ERROR_INVALID_SEQUENCER_LANE;
+      for (float pair : {event.value, event.value2, event.value3, event.value4}) {
+        if (pair < 0 || pair > 65535 || pair != std::floor(pair)) return KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+      }
+      return KESSHO_PRODUCT_OK;
+    }
+    case KESSHO_PRODUCT_EVENT_KIND_SET_HARMONY_KEY_MOTION:
+      return event.target_id <= 2u && event.flags <= 3u && event.value >= 0 && event.value <= 11 &&
+          event.value2 >= 1 && event.value2 <= 8 && event.value3 >= 1 && event.value3 <= 6 &&
+          event.value4 >= -6 && event.value4 <= 6 ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+    case KESSHO_PRODUCT_EVENT_KIND_SWAP_SYNTH_PARTS:
+      return event.index < synth_lane_count && event.param_id < synth_lane_count &&
+              event.index < kMaxRandomSlotLanes && event.param_id < kMaxRandomSlotLanes &&
+              event.index != event.param_id
+          ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_SEQUENCER_LANE;
+    case KESSHO_PRODUCT_EVENT_KIND_SET_HARMONY_TIMING:
+      return event.value >= 0.001f && event.value <= 4096.0f &&
+              event.value2 >= 0.001f && event.value2 <= 4096.0f &&
+              event.value3 >= 0.001f && event.value3 <= 4096.0f &&
+              event.flags <= KESSHO_PRODUCT_HARMONY_TIMING_RESTART_NOW
+          ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
     case KESSHO_PRODUCT_EVENT_KIND_SET_TRANSPORT:
       return event.value > 0.0f &&
               (event.value2 == 0.0f || (event.value2 >= kMinimumBeatsPerBar && event.value2 <= kMaximumBeatsPerBar)) &&
@@ -384,32 +429,6 @@ void retimeSequencerLanePreservingPhase(
       return event.value >= 0.0f && event.value <= 604800.0f
           ? KESSHO_PRODUCT_OK
           : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
-    case KESSHO_PRODUCT_EVENT_KIND_SET_SCATTER_VOICE_PARAM: {
-      const bool unit_param =
-          event.param_id == KESSHO_PRODUCT_SCATTER_PARAM_ENABLED ||
-          event.param_id == KESSHO_PRODUCT_SCATTER_PARAM_TRIGGER_PROBABILITY ||
-          event.param_id == KESSHO_PRODUCT_SCATTER_PARAM_BURST_PROBABILITY ||
-          event.param_id == KESSHO_PRODUCT_SCATTER_PARAM_RANDOM_WALK ||
-          event.param_id == KESSHO_PRODUCT_SCATTER_PARAM_RANDOM_WALK_ENABLED ||
-          (event.param_id >= KESSHO_PRODUCT_SCATTER_PARAM_ANCHOR &&
-           event.param_id <= KESSHO_PRODUCT_SCATTER_PARAM_SPREAD);
-      const bool feel_param =
-          event.param_id == KESSHO_PRODUCT_SCATTER_PARAM_FEEL_X ||
-          event.param_id == KESSHO_PRODUCT_SCATTER_PARAM_FEEL_Y;
-      return event.index < kProductScatterVoiceCount &&
-              ((unit_param && event.value >= 0.0f && event.value <= 1.0f) ||
-               (feel_param && event.value >= -1.0f && event.value <= 1.0f))
-          ? KESSHO_PRODUCT_OK
-          : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
-    }
-    case KESSHO_PRODUCT_EVENT_KIND_COMMIT_SCATTER_CONFIG:
-      return event.index == 0u && event.param_id == 0u
-          ? KESSHO_PRODUCT_OK
-          : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
-    case KESSHO_PRODUCT_EVENT_KIND_SET_SCATTER_ENABLED:
-      return event.value >= 0.0f && event.value <= 1.0f
-          ? KESSHO_PRODUCT_OK
-          : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
     case KESSHO_PRODUCT_EVENT_KIND_BEGIN_SCENE_PROGRAM:
       return finiteEventValues(event) &&
               event.value >= 0.0f && event.value <= static_cast<float>(kProductSceneMaxEntries) &&
@@ -417,16 +436,22 @@ void retimeSequencerLanePreservingPhase(
               event.value3 >= 0.0f
           ? KESSHO_PRODUCT_OK
           : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+    case KESSHO_PRODUCT_EVENT_KIND_SET_SCENE_PROGRESSION:
+      return finiteEventValues(event) && event.target_id >= 1u && event.target_id <= 7u && event.index <= 2u
+          ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
     case KESSHO_PRODUCT_EVENT_KIND_SET_SCENE_ENTRY: {
       if (!finiteEventValues(event)) return KESSHO_PRODUCT_ERROR_INVALID_EVENT;
       const uint32_t nested_kind = static_cast<uint32_t>(std::lround(event.value4));
       const uint32_t interpolation = event.flags & KESSHO_PRODUCT_SCENE_INTERPOLATION_MASK;
-      const uint32_t nested_index = event.flags >> KESSHO_PRODUCT_SCENE_ENTRY_INDEX_SHIFT;
+      const uint32_t nested_index = (event.flags >> KESSHO_PRODUCT_SCENE_ENTRY_INDEX_SHIFT) & KESSHO_PRODUCT_SCENE_ENTRY_INDEX_MASK;
       return event.index < kProductSceneMaxEntries && event.param_id != 0u &&
               (nested_kind == KESSHO_PRODUCT_EVENT_KIND_SET_PARAM ||
                nested_kind == KESSHO_PRODUCT_EVENT_KIND_SET_SEQUENCER_LANE) &&
               interpolation <= static_cast<uint32_t>(ProductSceneInterpolation::EnableGate) &&
-              nested_index < kMaxLaneCount && event.value3 >= 0.0f && event.value3 <= 1.0f
+              nested_index < kMaxLaneCount &&
+              (event.flags >> KESSHO_PRODUCT_SCENE_ENTRY_ITEM_SHIFT) <=
+                  (nested_kind == KESSHO_PRODUCT_EVENT_KIND_SET_SEQUENCER_LANE ? 0xffu : 0u) &&
+              event.value3 >= 0.0f && event.value3 <= 1.0f
           ? KESSHO_PRODUCT_OK
           : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
     }
@@ -435,8 +460,9 @@ void retimeSequencerLanePreservingPhase(
       const uint32_t nested_kind = static_cast<uint32_t>(std::lround(event.value3));
       const uint32_t direction = static_cast<uint32_t>(std::lround(event.value4));
       const bool forbidden =
-          nested_kind >= KESSHO_PRODUCT_EVENT_KIND_BEGIN_SCENE_PROGRAM &&
-          nested_kind <= KESSHO_PRODUCT_EVENT_KIND_SET_JOURNEY_SCHEDULE_ENABLED;
+          nested_kind == KESSHO_PRODUCT_EVENT_KIND_SET_SCENE_PROGRESSION ||
+          (nested_kind >= KESSHO_PRODUCT_EVENT_KIND_BEGIN_SCENE_PROGRAM &&
+           nested_kind <= KESSHO_PRODUCT_EVENT_KIND_SET_JOURNEY_SCHEDULE_ENABLED);
       return event.index < kProductSceneMaxCommands && !forbidden && nested_kind > 0u &&
               event.value >= 0.0f && event.value2 >= 0.0f && event.value2 <= 1.0f &&
               direction >= KESSHO_PRODUCT_SCENE_COMMAND_FORWARD &&
@@ -479,7 +505,7 @@ void retimeSequencerLanePreservingPhase(
           ? KESSHO_PRODUCT_OK
           : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
     case KESSHO_PRODUCT_EVENT_KIND_SET_JOURNEY_SCHEDULE_ENTRY_MORPH:
-      return finiteEventValues(event) && event.index < kProductJourneyMaxEntries &&
+      return finiteEventValues(event) && event.target_id <= 12u && event.index < kProductJourneyMaxEntries &&
               event.value >= 0.0f && event.value <= 65535.0f &&
               event.value2 >= 0.0f && event.value2 <= 65535.0f &&
               event.value3 >= 0.0f && event.value3 <= 65535.0f &&
@@ -499,6 +525,9 @@ void retimeSequencerLanePreservingPhase(
       const uint32_t nested_kind = static_cast<uint32_t>(std::lround(event.value4));
       const uint32_t interpolation = event.flags & KESSHO_PRODUCT_SCENE_INTERPOLATION_MASK;
       return program < kProductJourneyMaxPrograms && slot < kProductSceneMaxEntries &&
+              ((event.flags >> KESSHO_PRODUCT_SCENE_ENTRY_INDEX_SHIFT) & KESSHO_PRODUCT_SCENE_ENTRY_INDEX_MASK) < kMaxLaneCount &&
+              (event.flags >> KESSHO_PRODUCT_SCENE_ENTRY_ITEM_SHIFT) <=
+                  (nested_kind == KESSHO_PRODUCT_EVENT_KIND_SET_SEQUENCER_LANE ? 0xffu : 0u) &&
               event.param_id != 0u &&
               (nested_kind == KESSHO_PRODUCT_EVENT_KIND_SET_PARAM || nested_kind == KESSHO_PRODUCT_EVENT_KIND_SET_SEQUENCER_LANE) &&
               interpolation <= static_cast<uint32_t>(ProductSceneInterpolation::EnableGate) &&
@@ -512,8 +541,9 @@ void retimeSequencerLanePreservingPhase(
       const uint32_t slot = event.index & 0xffffu;
       const uint32_t nested_kind = static_cast<uint32_t>(std::lround(event.value3));
       const uint32_t direction = static_cast<uint32_t>(std::lround(event.value4));
-      const bool forbidden = nested_kind >= KESSHO_PRODUCT_EVENT_KIND_BEGIN_SCENE_PROGRAM &&
-          nested_kind <= KESSHO_PRODUCT_EVENT_KIND_SET_JOURNEY_SCHEDULE_ENABLED;
+      const bool forbidden = nested_kind == KESSHO_PRODUCT_EVENT_KIND_SET_SCENE_PROGRESSION ||
+          (nested_kind >= KESSHO_PRODUCT_EVENT_KIND_BEGIN_SCENE_PROGRAM &&
+           nested_kind <= KESSHO_PRODUCT_EVENT_KIND_SET_JOURNEY_SCHEDULE_ENABLED);
       return program < kProductJourneyMaxPrograms && slot < kProductSceneMaxCommands &&
               !forbidden && nested_kind > 0u && event.value >= 0.0f &&
               event.value2 >= 0.0f && event.value2 <= 1.0f &&
@@ -533,7 +563,7 @@ void retimeSequencerLanePreservingPhase(
     case KESSHO_PRODUCT_EVENT_KIND_COMMIT_JOURNEY_SCHEDULE:
       return KESSHO_PRODUCT_OK;
     case KESSHO_PRODUCT_EVENT_KIND_SET_JOURNEY_SCHEDULE_ENABLED:
-      return event.value >= 0.0f && event.value <= 1.0f ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+      return event.flags <= KESSHO_PRODUCT_JOURNEY_FOREGROUND_MOVEMENT && event.value >= 0.0f && event.value <= 1.0f ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
     case KESSHO_PRODUCT_EVENT_KIND_BEGIN_ROUTING_MUTE_GROUPS:
       return event.value >= 0.0f && event.value2 >= 1.0f &&
               event.value3 >= 0.0f && event.value3 <= 1.0f &&
@@ -587,6 +617,11 @@ void retimeSequencerLanePreservingPhase(
           ? KESSHO_PRODUCT_OK
           : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
     case KESSHO_PRODUCT_EVENT_KIND_SET_PARAM:
+      if (event.param_id == KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_DYNAMICS_BUS_ID) {
+        if (!isSampleProductSource(event.target_id)) return KESSHO_PRODUCT_ERROR_INVALID_SOURCE;
+        if (event.value < 0.0f || event.value > 4.0f || event.value != std::floor(event.value))
+          return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
+      }
       return event.param_id == 0u ? KESSHO_PRODUCT_ERROR_INVALID_PARAM : KESSHO_PRODUCT_OK;
     case KESSHO_PRODUCT_EVENT_KIND_SET_SOURCE_ENABLED:
       if (!valid_source(event.target_id)) return KESSHO_PRODUCT_ERROR_INVALID_SOURCE;
@@ -685,6 +720,9 @@ void retimeSequencerLanePreservingPhase(
       if (event.param_id == 0u || event.index == 0u) {
         return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
       }
+      if (isRandomSlotRangeTarget(event.target_id)) {
+        return isRandomSlotRangeParam(event.param_id) ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_PARAM;
+      }
       if (
           event.target_id != 0u &&
           event.target_id != kProductControlOnlyModulationTarget &&
@@ -700,6 +738,15 @@ void retimeSequencerLanePreservingPhase(
     case KESSHO_PRODUCT_EVENT_KIND_SET_SEQUENCER_STEP:
       if (!valid_sequencer(event.target_id) || event.index >= kMaxLaneCount) {
         return KESSHO_PRODUCT_ERROR_INVALID_SEQUENCER_LANE;
+      }
+      if (event.flags == KESSHO_PRODUCT_STEP_HOME_CAPTURE_STATE) {
+        return event.param_id != 0u ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+      }
+      if (event.flags == KESSHO_PRODUCT_STEP_PATTERN_MASK) {
+        for (float half : {event.value, event.value2, event.value3, event.value4}) {
+          if (half < 0 || half > 65535 || std::floor(half) != half) return KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+        }
+        return KESSHO_PRODUCT_OK;
       }
       if ((event.flags & KESSHO_PRODUCT_STEP_TOGGLE_CLEAR_LANE) != 0u) {
         return KESSHO_PRODUCT_OK;
@@ -744,95 +791,81 @@ void retimeSequencerLanePreservingPhase(
       return valid_sequencer(event.target_id) && event.index < kMaxLaneCount
           ? KESSHO_PRODUCT_OK
           : KESSHO_PRODUCT_ERROR_INVALID_SEQUENCER_LANE;
-    case KESSHO_PRODUCT_EVENT_KIND_HARMONY_LIVE_CHORD_GESTURE:
-      if (event.target_id > kessho::product::generated::KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_SEQ4 || event.param_id > 0x7fffffffu) {
+    case KESSHO_PRODUCT_EVENT_KIND_HARMONY_LIVE_CHORD_GESTURE: {
+      const auto integer = [](float n, float lo, float hi) {
+        return n >= lo && n <= hi && n == std::floor(n);
+      };
+      if (!event.param_id || event.target_id >= (1u << kessho::product::generated::KESSHO_PRODUCT_HARMONY_PLAY_LANE_COUNT))
         return KESSHO_PRODUCT_ERROR_INVALID_EVENT;
-      }
-      if ((event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_NOTE) != 0u) {
-        return event.index < 8u && event.value >= 0.0f && event.value <= 127.0f &&
-                (event.flags & ~(KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_NOTE)) == 0u
-            ? KESSHO_PRODUCT_OK
-            : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
-      }
-      if ((event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_INTENT) != 0u) {
-        const uint32_t valid_flags = KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_INTENT;
-        if ((event.flags & ~valid_flags) != 0u || event.index > 2u) return KESSHO_PRODUCT_ERROR_INVALID_EVENT;
-        if (event.index == 0u) {
-          return event.value >= 0.0f && event.value <= 1.0f && event.value2 >= 0.0f && event.value2 <= 14.0f &&
-                  event.value3 >= 0.0f && event.value3 <= 2.0f && event.value4 >= 0.0f && event.value4 <= 6.0f
-              ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
-        }
-        if (event.index == 1u) {
-          return event.value >= 0.0f && event.value <= 11.0f && event.value2 >= -4.0f && event.value2 <= 4.0f &&
-                  event.value3 >= 0.0f && event.value3 <= 1.0f && event.value4 >= 0.0f && event.value4 <= 8.0f
-              ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
-        }
-        return event.value >= 0.0f && event.value <= 3.0f && event.value2 >= -1.0f && event.value2 <= 127.0f &&
-                event.value3 >= 0.0f && event.value3 <= 0xffffu && event.value4 >= 0.0f && event.value4 <= 0xffffu
+      if (event.flags == KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_NOTE)
+        return event.index < 8u && event.value >= 0.0f && event.value <= 127.0f
             ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
-      }
-      if ((event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_CONTEXT) != 0u) {
-        return (event.flags & ~KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_CONTEXT) == 0u && event.index == 0u &&
-                event.value >= 0.0f && event.value <= 127.0f && event.value2 >= 1.0f && event.value2 <= 0xffffu
+      if (event.flags == KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_INTENT)
+        return event.index < 8u && integer(event.value, -64, 64) &&
+            integer(event.value2, 0, KESSHO_PRODUCT_CHORD_QUALITY_COUNT - 1) &&
+            integer(event.value3, 0, 63) && event.value4 >= 0 && event.value4 <= 1
             ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
-      }
-      return (event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER) != 0u &&
-              event.index <= kessho::product::generated::KESSHO_PRODUCT_HARMONY_GESTURE_SCOPE_SEQLIVE &&
-              event.target_id <= kessho::product::generated::KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_SEQ4 &&
-              event.param_id <= 0x7fffffffu && event.value >= 0.0f && event.value <= 2.0f &&
-              event.value2 >= 0.0f && event.value2 <= 2.0f && event.value3 >= 0.0f && event.value3 <= 8.0f &&
-              event.value4 >= 0.0f && event.value4 <= 1.0f &&
-              (event.flags & ~(KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER | KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_CLEAR | KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_TAKEOVER)) == 0u
-          ? KESSHO_PRODUCT_OK
-          : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+      if (!(event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER)) return KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+      const uint32_t mode = event.flags & ~(KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER | KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_LATCH);
+      if ((mode & ~KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_IMMEDIATE) == KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_CLEAR)
+        return KESSHO_PRODUCT_OK;
+      const bool fixed = mode == KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_FIXED;
+      return (fixed || !mode || mode == KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_FOLLOW) &&
+          event.index <= 2u && integer(event.value, -11, 11) && integer(event.value2, -3, 3) &&
+          integer(event.value3, fixed ? 1 : 0, fixed ? 8 : 0) && integer(event.value4, 0, 11)
+          ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+    }
     default:
       return KESSHO_PRODUCT_ERROR_INVALID_EVENT;
   }
 }
 
 int32_t KesshoProductEngine::enqueueEvent(const KesshoProductEvent& event) {
-  if (control_event_count >= kessho::product::generated::KESSHO_PRODUCT_MAX_CONTROL_EVENTS) {
-    telemetry.last_error_code = KESSHO_PRODUCT_ERROR_EVENT_QUEUE_FULL;
-    return KESSHO_PRODUCT_ERROR_EVENT_QUEUE_FULL;
+  return enqueueEvents(&event, 1u);
+}
+
+int32_t KesshoProductEngine::enqueueEvents(const KesshoProductEvent* events, uint32_t count) {
+  if (count == 0u) return KESSHO_PRODUCT_OK;
+  if (events == nullptr) return telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_EVENT;
+  if (count > kessho::product::generated::KESSHO_PRODUCT_MAX_CONTROL_EVENTS - control_event_count) {
+    return telemetry.last_error_code = KESSHO_PRODUCT_ERROR_EVENT_QUEUE_FULL;
   }
-  const int32_t validation_result = validateEvent(event);
-  if (validation_result != KESSHO_PRODUCT_OK) {
-    telemetry.last_error_code = validation_result;
-    return validation_result;
+  // Coherent protocol groups (patches, clip writes, scene programs) must not
+  // leave a valid prefix in the queue when any later event is rejected.
+  bool ordered = true;
+  for (uint32_t i = 0u; i < count; ++i) {
+    const int32_t result = validateEvent(events[i]);
+    if (result != KESSHO_PRODUCT_OK) return telemetry.last_error_code = result;
+    if (i > 0u && events[i].sample_offset < events[i - 1u].sample_offset) ordered = false;
   }
-  QueuedProductEvent queued{};
-  queued.event = event;
-  queued.sequence = next_control_sequence++;
-  uint32_t insert_index = control_event_count;
-  while (
-      insert_index > 0u &&
-      (queued.event.sample_offset < control_events[insert_index - 1u].event.sample_offset ||
-       (queued.event.sample_offset == control_events[insert_index - 1u].event.sample_offset &&
-        queued.sequence < control_events[insert_index - 1u].sequence))) {
-    control_events[insert_index] = control_events[insert_index - 1u];
-    --insert_index;
+  if (ordered) {
+    // Merge chronological groups backwards in place. Existing events win
+    // equal-offset ties; no sequence counter or render-time sort is needed.
+    uint32_t old = control_event_count;
+    uint32_t incoming = count;
+    uint32_t write = old + incoming;
+    while (incoming > 0u) {
+      if (old > 0u && control_events[old - 1u].sample_offset > events[incoming - 1u].sample_offset) {
+        control_events[--write] = control_events[--old];
+      } else {
+        control_events[--write] = events[--incoming];
+      }
+    }
+    control_event_count += count;
+  } else {
+    // Unsorted host batches are supported without an allocated sort buffer.
+    for (uint32_t i = 0u; i < count; ++i) {
+      uint32_t j = control_event_count++;
+      while (j > 0u && control_events[j - 1u].sample_offset > events[i].sample_offset) {
+        control_events[j] = control_events[j - 1u];
+        --j;
+      }
+      control_events[j] = events[i];
+    }
   }
-  control_events[insert_index] = queued;
-  ++control_event_count;
   telemetry.control_queue_depth = control_event_count;
   telemetry.last_error_code = KESSHO_PRODUCT_OK;
   return KESSHO_PRODUCT_OK;
-}
-
-void KesshoProductEngine::sortControlEvents() {
-  for (uint32_t i = 1; i < control_event_count; ++i) {
-    QueuedProductEvent key = control_events[i];
-    uint32_t j = i;
-    while (
-        j > 0 &&
-        (key.event.sample_offset < control_events[j - 1].event.sample_offset ||
-         (key.event.sample_offset == control_events[j - 1].event.sample_offset &&
-          key.sequence < control_events[j - 1].sequence))) {
-      control_events[j] = control_events[j - 1];
-      --j;
-    }
-    control_events[j] = key;
-  }
 }
 
   float KesshoProductEngine::manualNoteHoldSeconds(uint32_t source_id, float requested_seconds) const {
@@ -925,11 +958,19 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
 }
 
   void KesshoProductEngine::applyControlEvent(const KesshoProductEvent& event) {
-  if (transport.running &&
-      (event.flags & KESSHO_PRODUCT_TIMING_APPLY_NEXT_PHRASE) != 0u &&
-      isSequencerLaneTimingEvent(event)) {
-    stageNextPhraseTimingEvent(event);
-    return;
+  if (isSequencerLaneTimingEvent(event)) {
+    if (transport.running && (event.flags & KESSHO_PRODUCT_TIMING_APPLY_NEXT_PHRASE) != 0u) {
+      stageNextPhraseTimingEvent(event);
+      return;
+    }
+    // A newer live edit supersedes only the same field on the same part.
+    for (uint32_t i = 0u; i < pending_phrase_timing_event_count; ++i) {
+      const auto& pending = pending_phrase_timing_events[i];
+      if (pending.target_id != event.target_id || pending.index != event.index || pending.param_id != event.param_id) continue;
+      pending_phrase_timing_events[i] = pending_phrase_timing_events[--pending_phrase_timing_event_count];
+      if (pending_phrase_timing_event_count == 0u) pending_phrase_timing_apply_frame = 0u;
+      break;
+    }
   }
   switch (event.event_kind) {
     case KESSHO_PRODUCT_EVENT_KIND_START: {
@@ -959,6 +1000,8 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
     case KESSHO_PRODUCT_EVENT_KIND_STOP: {
       const bool was_running = transport.running;
       transport.running = false;
+      if (harmony.live_release_frame != UINT64_MAX) harmony.clearLive();
+      harmony.pending_live = {};
       stopSoundscapeTransportRuntime();
       for (uint32_t i = 0; i < synth_lane_count; ++i) {
         resetSequencerLaneRuntime(synth_lanes[i]);
@@ -976,12 +1019,50 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
     }
     case KESSHO_PRODUCT_EVENT_KIND_RESET_TRANSPORT:
       transport.reset();
+      if (pending_phrase_timing_event_count > 0u) {
+        pending_phrase_timing_apply_frame = transport.nextPhraseBoundaryFrame(sample_rate);
+      }
       for (uint32_t i = 0; i < synth_lane_count; ++i) {
         resetSequencerLaneRuntime(synth_lanes[i]);
       }
       for (uint32_t i = 0; i < drum_lane_count; ++i) {
         resetSequencerLaneRuntime(drum_lanes[i]);
       }
+      break;
+    case KESSHO_PRODUCT_EVENT_KIND_GROOVE_CONTROL:
+      groove_kits[event.target_id].control(*this, event.target_id, event.index,
+          event.index == 1 || event.index == 2 ? static_cast<uint32_t>(event.value) : 0u, event.param_id);
+      break;
+    case KESSHO_PRODUCT_EVENT_KIND_SET_GROOVE_PROGRAM:
+    case KESSHO_PRODUCT_EVENT_KIND_SET_DRUM_KIT_STEPS: {
+      const bool program = event.event_kind == KESSHO_PRODUCT_EVENT_KIND_SET_GROOVE_PROGRAM;
+      auto& kit = groove_kits[event.target_id];
+      auto* step = (program ? kit.program : drum_lanes[event.target_id].kit_steps) + 8u * event.index;
+      if (program && !event.index && (kit.program[0] + kit.program[1] * 256u) != event.value) kit.clearHistory();
+      for (float pair : {event.value, event.value2, event.value3, event.value4}) {
+        const auto value = static_cast<uint32_t>(pair);
+        *step++ = static_cast<uint8_t>(value);
+        *step++ = static_cast<uint8_t>(value >> 8u);
+      }
+      break;
+    }
+    case KESSHO_PRODUCT_EVENT_KIND_SET_HARMONY_KEY_MOTION:
+      harmony.cof_enabled = event.flags & 1u;
+      harmony.cof_drift_direction = event.target_id;
+      harmony.cof_drift_rate = static_cast<uint32_t>(std::lround(event.value2));
+      harmony.cof_drift_range = static_cast<uint32_t>(std::lround(event.value3));
+      if ((event.flags & 2u) && !harmony.journey_moving) {
+        harmony.cof_home_root = static_cast<int32_t>(std::lround(event.value));
+        harmony.cof_current_step = harmony.cof_enabled ? static_cast<int32_t>(std::lround(event.value4)) : 0;
+        harmony.cof_phrase_counter = 0;
+        harmony.setEffectiveRoot(60.0f + static_cast<float>((harmony.cof_home_root + harmony.cof_current_step * 7 + 48) % 12));
+      }
+      break;
+    case KESSHO_PRODUCT_EVENT_KIND_SWAP_SYNTH_PARTS:
+      swapSynthParts(event.index, event.param_id);
+      break;
+    case KESSHO_PRODUCT_EVENT_KIND_SET_HARMONY_TIMING:
+      setHarmonyTiming(event);
       break;
     case KESSHO_PRODUCT_EVENT_KIND_SET_TRANSPORT:
       if ((event.flags & KESSHO_PRODUCT_TRANSPORT_APPLY_NEXT_PHRASE) != 0u && transport.running) {
@@ -1038,17 +1119,11 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
     case KESSHO_PRODUCT_EVENT_KIND_SET_AUTO_STOP:
       configureProductAutoStop(event.value > 0.0f, event.value);
       break;
-    case KESSHO_PRODUCT_EVENT_KIND_SET_SCATTER_VOICE_PARAM:
-      applyScatterVoiceParamEvent(event);
-      break;
-    case KESSHO_PRODUCT_EVENT_KIND_COMMIT_SCATTER_CONFIG:
-      commitScatterConfig();
-      break;
-    case KESSHO_PRODUCT_EVENT_KIND_SET_SCATTER_ENABLED:
-      setScatterEnabled(event.value >= 0.5f);
-      break;
     case KESSHO_PRODUCT_EVENT_KIND_BEGIN_SCENE_PROGRAM:
       beginSceneProgram(event);
+      break;
+    case KESSHO_PRODUCT_EVENT_KIND_SET_SCENE_PROGRESSION:
+      setSceneProgression(event);
       break;
     case KESSHO_PRODUCT_EVENT_KIND_SET_SCENE_ENTRY:
       setSceneProgramEntry(event);
@@ -1111,7 +1186,10 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
       commitJourneySchedule();
       break;
     case KESSHO_PRODUCT_EVENT_KIND_SET_JOURNEY_SCHEDULE_ENABLED:
-      setJourneyScheduleEnabled(event.value >= 0.5f);
+      if (event.flags == KESSHO_PRODUCT_JOURNEY_PAUSE_CONTROL) setJourneySchedulePaused(event.value < 0.5f);
+      else if (event.flags == KESSHO_PRODUCT_JOURNEY_FOREGROUND_MOVEMENT) {
+        if (!journey_schedule_runtime.running) setJourneyMovement(event.value >= 0.5f);
+      } else setJourneyScheduleEnabled(event.value >= 0.5f);
       break;
     case KESSHO_PRODUCT_EVENT_KIND_SET_SEQUENCER_LANE:
       if (transport.running && isSequencerLaneTimingEvent(event)) {
@@ -1223,7 +1301,7 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
       journey_running = false;
       break;
     case KESSHO_PRODUCT_EVENT_KIND_SET_HARMONY_ROOT:
-      harmony.root_midi = clampFloat(event.value, 0.0f, 127.0f);
+      harmony.setEffectiveRoot(clampFloat(event.value, 0.0f, 127.0f));
       configureFxModules(kFxConfigurationGranular);
       break;
     case KESSHO_PRODUCT_EVENT_KIND_SET_SCALE:
@@ -1247,8 +1325,8 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
       harmony.control_strength = event.value >= 0.5f ? 1u : 0u;
       break;
     case KESSHO_PRODUCT_EVENT_HARMONY_CONTROL_SET_MANUAL_INTENT_ID:
-      harmony.manual_control_available = manualHarmonyAllowed(journey_phase);
-      if (harmony.manual_control_available) {
+      harmony.authoring_available = manualHarmonyAllowed(journey_phase);
+      if (harmony.authoring_available) {
         writeHarmonyPoolFromIntent(
             harmony,
             3u,
@@ -1307,92 +1385,52 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
       applyDiceSequencerLaneEvent(event);
       break;
     case KESSHO_PRODUCT_EVENT_KIND_HARMONY_LIVE_CHORD_GESTURE: {
-      const bool morph_locked = harmony.morph_plan_phase > 0.0f && harmony.morph_plan_phase < 1.0f;
-      const bool is_header = (event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER) != 0u;
-      const bool clear_event = is_header && ((event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_CLEAR) != 0u || event.value >= 2.0f);
-      // Midpoint morph owns the harmony resolver. A stale UI gesture cannot
-      // reintroduce a manual layer until the runtime reaches an endpoint.
-      if (morph_locked && !clear_event) break;
-      if ((event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_NOTE) != 0u) {
-        if (event.index < 8u && (harmony.live_gesture_note_count > event.index || harmony.takeover_progress > 0.0f)) {
-          harmony.live_gesture_notes[event.index] = clampFloat(event.value, 0.0f, 127.0f);
-          if ((harmony.live_gesture_scope == kessho::product::generated::KESSHO_PRODUCT_HARMONY_GESTURE_SCOPE_OVERVIEW ||
-               harmony.live_gesture_scope == kessho::product::generated::KESSHO_PRODUCT_HARMONY_GESTURE_SCOPE_DETAIL) &&
-              harmony.live_gesture_target <= kessho::product::generated::KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_OVERVIEW) {
-            harmony.takeover_anchor_source[event.index] = clampFloat(event.value, 0.0f, 127.0f);
-            harmony.takeover_anchor_target[event.index] = clampFloat(event.value2, 0.0f, 127.0f);
-            harmony.takeover_anchor_weight[event.index] = std::max(0.0f, event.value3);
-            harmony.takeover_anchor_count = std::max(harmony.takeover_anchor_count, event.index + 1u);
+      if (harmony.journey_moving) break;
+      auto& pending = harmony.pending_live;
+      if (event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_HEADER) {
+        pending = {};
+        harmony.pending_live_notes = 0u;
+        if (event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_CLEAR) {
+          if (!transport.running || (event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_IMMEDIATE)) {
+            harmony.clearLive();
+          } else {
+            harmony.live_release_frame = transport.beatBoundaryFrameAt(sample_rate, transport.sample_frame + 1u);
           }
+          break;
         }
-        break;
-      }
-      if ((event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_INTENT) != 0u) {
-        if (event.index == 0u) {
-          harmony.live_gesture_intent_present = event.value >= 0.5f ? 1u : 0u;
-          harmony.live_gesture_intent_quality = static_cast<uint32_t>(std::lround(event.value2));
-          harmony.live_gesture_intent_root_mode = static_cast<uint32_t>(std::lround(event.value3));
-          harmony.live_gesture_intent_degree = static_cast<int32_t>(std::lround(event.value4));
-        } else if (event.index == 1u) {
-          harmony.live_gesture_intent_root_note = clampFloat(event.value, 0.0f, 11.0f);
-          harmony.live_gesture_intent_inversion = std::max(-4, std::min(4, static_cast<int32_t>(std::lround(event.value2))));
-          harmony.live_gesture_intent_spread = clampFloat(event.value3, 0.0f, 1.0f);
-          harmony.live_gesture_intent_octave = std::max(0, std::min(8, static_cast<int32_t>(std::lround(event.value4))));
+        pending.revision = event.param_id;
+        pending.part_mask = event.target_id;
+        pending.root_offset = static_cast<int>(event.value);
+        pending.latched = (event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_LATCH) != 0u;
+        pending.note_count = static_cast<uint32_t>(event.value3);
+        pending.chord.behavior = pending.note_count ? KESSHO_PRODUCT_CHORD_BEHAVIOR_FIXED : KESSHO_PRODUCT_CHORD_BEHAVIOR_FOLLOW;
+        pending.chord.bass_mode = event.index;
+        pending.chord.bass_pitch_class = static_cast<uint32_t>(event.value4);
+        pending.chord.register_octave = static_cast<int>(event.value2);
+        pending.destination = pending.note_count || (event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_FOLLOW);
+        if (pending.destination) break;
+      } else {
+        if (event.param_id != pending.revision || event.target_id != pending.part_mask) break;
+        if (event.flags == KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_NOTE) {
+          if (event.index >= pending.note_count) break;
+          pending.notes[event.index].midi = event.value;
+          harmony.pending_live_notes |= 1u << event.index;
+          if (harmony.pending_live_notes != (1u << pending.note_count) - 1u) break;
         } else {
-          harmony.live_gesture_intent_bass_mode = std::min<uint32_t>(static_cast<uint32_t>(std::lround(event.value)), 3u);
-          harmony.live_gesture_intent_bass_note = clampFloat(event.value2, -1.0f, 127.0f);
-          harmony.live_gesture_intent_extension_mask = static_cast<uint32_t>(std::lround(event.value3));
-          harmony.live_gesture_intent_alteration_mask = static_cast<uint32_t>(std::lround(event.value4));
+          if (pending.note_count) break;
+          pending.chord.degree = static_cast<int>(event.value);
+          pending.chord.quality = static_cast<uint32_t>(event.value2);
+          pending.chord.extensions = static_cast<uint32_t>(event.value3);
+          pending.chord.spread = event.value4;
+          pending.chord.inversion = static_cast<int>(event.index);
         }
-        break;
       }
-      if ((event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_CONTEXT) != 0u) {
-        harmony.live_gesture_captured_root_midi = clampFloat(event.value, 0.0f, 127.0f);
-        harmony.live_gesture_captured_scale_id = std::max<uint32_t>(1u, static_cast<uint32_t>(std::lround(event.value2)));
-        if (harmony.takeover_progress > 0.0f) {
-          harmony.takeover_target_root_midi = harmony.live_gesture_captured_root_midi;
-          harmony.takeover_target_scale_id = harmony.live_gesture_captured_scale_id;
-        }
-        break;
-      }
-      harmony.live_gesture_revision = event.param_id;
-      harmony.live_gesture_scope = std::min<uint32_t>(event.index, kessho::product::generated::KESSHO_PRODUCT_HARMONY_GESTURE_SCOPE_SEQLIVE);
-      harmony.live_gesture_target = std::min<uint32_t>(event.target_id, kessho::product::generated::KESSHO_PRODUCT_HARMONY_TAKEOVER_TARGET_SEQ4);
-      harmony.live_gesture_phase = std::min<uint32_t>(static_cast<uint32_t>(std::lround(event.value)), 2u);
-      harmony.live_gesture_playback_behavior = std::min<uint32_t>(static_cast<uint32_t>(std::lround(event.value2)), 2u);
-      harmony.live_gesture_note_count = std::min<uint32_t>(static_cast<uint32_t>(std::lround(event.value3)), 8u);
-      harmony.live_gesture_intent_present = 0u;
-      harmony.live_gesture_intent_quality = 0u;
-      harmony.live_gesture_intent_root_mode = 0u;
-      harmony.live_gesture_intent_degree = 0;
-      harmony.live_gesture_intent_root_note = 0.0f;
-      harmony.live_gesture_intent_inversion = 0;
-      harmony.live_gesture_intent_spread = 0.5f;
-      harmony.live_gesture_intent_octave = 4;
-      harmony.live_gesture_intent_bass_mode = 0u;
-      harmony.live_gesture_intent_bass_note = -1.0f;
-      harmony.live_gesture_intent_extension_mask = 0u;
-      harmony.live_gesture_intent_alteration_mask = 0u;
-      harmony.live_gesture_captured_root_midi = harmony.root_midi;
-      harmony.live_gesture_captured_scale_id = harmony.scale_id;
-      if ((event.flags & KESSHO_PRODUCT_HARMONY_LIVE_GESTURE_TAKEOVER) != 0u) {
-        harmony.live_gesture_note_count = 0u;
-        harmony.takeover_progress = clampFloat(event.value4, 0.0f, 1.0f);
-        harmony.takeover_anchor_count = 0u;
-      } else {
-        harmony.takeover_progress = 0.0f;
-        harmony.takeover_anchor_count = 0u;
-      }
-      if (clear_event) {
-        harmony.live_gesture_note_count = 0u;
-        harmony.live_gesture_expires_at_frame = transport.sample_frame;
-        harmony.takeover_progress = 0.0f;
-        harmony.takeover_anchor_count = 0u;
-      } else {
-        harmony.live_gesture_expires_at_frame = UINT64_MAX;
-      }
+      harmony.live = pending;
+      pending.revision = 0;
+      harmony.live_release_frame = UINT64_MAX;
+      harmony.refreshLiveVoicing();
       harmony.harmony_play_dispatch_count += 1u;
-      harmony.harmony_play_last_dispatch_frame = transport.sample_frame + event.sample_offset;
+      harmony.harmony_play_last_dispatch_frame = transport.sample_frame;
       harmony.harmony_play_last_dispatch_latency_ms = static_cast<float>(
           static_cast<double>(event.sample_offset) * 1000.0 / std::max(1.0, sample_rate));
       break;
@@ -1829,7 +1867,6 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
       telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_EVENT;
       return true;
     }
-    routing.syncLegacyFxRoutes();
     if (topology_changed) configureFxModulesForRoute(from, to);
     telemetry.last_error_code = KESSHO_PRODUCT_OK;
     return true;
@@ -1876,7 +1913,6 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
       telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_EVENT;
       return true;
     }
-    routing.syncLegacyFxRoutes();
     configureFxModulesForRoute(legacy_from, legacy_to);
     telemetry.last_error_code = KESSHO_PRODUCT_OK;
     return true;
@@ -2064,6 +2100,7 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_LOOP_ENABLED_ID:
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_MAX_VOICES_ID:
     case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_VARIANT_MODE_ID:
+    case KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_DYNAMICS_BUS_ID:
       applySourceParam(event);
       break;
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_ENABLED_ID:
@@ -2080,7 +2117,6 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_VELOCITY_ID:
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_HOLD_SECONDS_ID:
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_SEED_ID:
-    case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_PITCH_BINDING_MODE_ID:
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_INITIAL_START_DELAY_SECONDS_ID:
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_TEMPO_MULTIPLIER_ID:
     case KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_PITCH_MODE_ID:
@@ -2133,7 +2169,7 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
       setMasterLimiterCeilingDb(event.value);
       break;
     case KESSHO_PRODUCT_PARAM_HARMONY_ROOT_MIDI_ID:
-      harmony.root_midi = clampFloat(event.value, 0.0f, 127.0f);
+      harmony.setEffectiveRoot(clampFloat(event.value, 0.0f, 127.0f));
       configureFxModules(kFxConfigurationGranular);
       break;
     case KESSHO_PRODUCT_PARAM_HARMONY_SCALE_ID_ID:
@@ -2873,9 +2909,9 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
   void KesshoProductEngine::compactControlEvents(uint32_t frames, uint32_t first_unprocessed) {
   uint32_t write = 0;
   for (uint32_t read = first_unprocessed; read < control_event_count; ++read) {
-    QueuedProductEvent queued = control_events[read];
-    if (queued.event.sample_offset >= frames) {
-      queued.event.sample_offset -= frames;
+    KesshoProductEvent queued = control_events[read];
+    if (queued.sample_offset >= frames) {
+      queued.sample_offset -= frames;
       control_events[write++] = queued;
     }
   }

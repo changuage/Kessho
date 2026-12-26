@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { productEngine } from '../audio/product/ProductEngineProxy';
 import type { ProductSnapshotPatchReason } from '../audio/product/ProductEngineTypes';
-import { commitProductControlPatchForProduct } from '../product-control';
+import { commitProductControlPatchForProduct, commitVisibleSliderStateForProduct } from '../product-control';
 import { collectChangedStatePatch } from './audioEngineStatePatch';
 import type { SliderState } from './state';
 import { isTransportClockStateKey } from './transportTimingPolicy';
@@ -51,6 +51,7 @@ const SEQUENCER_CONTROL_KEY_PATTERNS: readonly RegExp[] = [
   /^synthEuclid[1-6]/,
   /^synthSequencerFaces$/,
   /^drumEuclid/,
+  /^drumKits$/,
 ];
 
 const SEQUENCER_TRANSPORT_TRIGGER_KEYS = new Set<string>([
@@ -280,8 +281,9 @@ export function useAudioEngineParamSync(): ((
 
   const applyAudioEngineStateUpdate = useCallback(async (nextState: SliderState, options?: AudioEngineParamUpdateOptions): Promise<void> => {
     const previousState = lastAppliedAudioEngineStateRef.current;
+    const journeyBoundary = options?.reason === 'journey-morph-change' && options.immediate === true;
     const patch = previousState && !options?.forceFullSnapshot
-      ? collectChangedStatePatch(previousState, nextState)
+      ? collectChangedStatePatch(previousState, nextState, journeyBoundary)
       : { ...nextState };
     lastAppliedAudioEngineStateRef.current = nextState;
     if (previousState && Object.keys(patch).length === 0) return;
@@ -291,7 +293,7 @@ export function useAudioEngineParamSync(): ((
     if (spectralFreezeGesture || requiresResolvedCommit(reason, patch, options)) {
       const triggerCritical = (spectralFreezeGesture || resolvedCommitTriggerCritical(reason, forceFullSnapshot, patch, options)) &&
         canWaitForProductSnapshotAck();
-      await commitProductControlPatchForProduct(productEngine, nextState, patch, {
+      const commitOptions = {
         reason,
         triggerCritical,
         forceFullSnapshot,
@@ -301,6 +303,23 @@ export function useAudioEngineParamSync(): ((
               productEvents: createSpectralFreezeGestureEvents(nextState, patch),
             }
           : {}),
+      };
+      if (journeyBoundary) {
+        // A Journey boundary owns an authored sound, not a local UI delta.
+        // Rebase against the engine's last accepted control state so shared
+        // on/off values and FX graph ownership cannot fall back to defaults.
+        await commitVisibleSliderStateForProduct(productEngine, nextState, commitOptions);
+      } else {
+        await commitProductControlPatchForProduct(productEngine, nextState, patch, commitOptions);
+      }
+      return;
+    }
+    if (patch.drumKits !== undefined) {
+      // A local transport commit must inherit the playing kit, not its last preset value.
+      await commitProductControlPatchForProduct(productEngine, nextState, patch, {
+        reason,
+        triggerCritical: false,
+        scopeToChangedSliders: true,
       });
       return;
     }

@@ -80,14 +80,8 @@ assert(
     && harmonyLiveProjection.includes('createCoreProductHarmonyLiveChordGestureEvents(next'),
   'All UI Harmony live layers must enter the one Product-Core event executor',
 );
-for (const contract of [
-  "scope: 'detail'",
-  "target: 'detail'",
-  "scope: 'overview'",
-  "target: 'overview'",
-]) {
-  assert(harmonyPanel.includes(contract), `Harmony Detail/Overview must retain explicit Product-Core ${contract}`);
-}
+assert(harmonyPanel.includes("kind: 'harmony-live'") && harmonyPanel.includes('<BrainPads'),
+  'Global pads and keyboard must share the live Harmony gesture path');
 for (const [path, source] of activeSources) {
   assert(
     !source.includes('setCoreProductHarmonyLiveLayer'),
@@ -101,9 +95,11 @@ assert(
   'Chord Generator must remain a renderer of canonical Harmony rather than a second chord authority',
 );
 assert(
-  synthPage.includes('props.harmonyProjection.activeFrame.currentNotePool')
+  synthPage.includes('useFrameChordName(props.harmonyProjection.activeFrame)')
+    && synthPage.includes('notePoolMidi: props.harmonyProjection.underlyingFrame.currentNotePool')
+    && !synthPage.includes('notePoolMidi: props.harmonyProjection.activeFrame.currentNotePool')
     && synthPage.includes('<RandomSlotSurface'),
-  'Synth page must expose the Harmony projection and the Random slot controls',
+  'Synth must display the live chord, keep authored notes on the underlying Harmony pool and expose Random controls',
 );
 
 for (const [path, source] of activeSources) {
@@ -135,9 +131,9 @@ assert(
 assert(
   app.includes('onLiveHarmonyNoteStart={productRuntimeManualTriggers.startSynthLiveNote}')
     && app.includes('onLiveHarmonyNoteStop={productRuntimeManualTriggers.stopSynthLiveNote}')
-    && harmonyPanel.includes('detailLiveNoteInput.noteOn(`harmony-detail:${source}:${midi}`')
-    && harmonyPanel.includes('detailLiveNoteInput.noteOff(`harmony-detail:${source}:${midi}`'),
-  'Global Detail keyboard must own a paired Product live-note audition lifecycle',
+    && harmonyPanel.includes('liveNoteInput.noteOn(id,')
+    && harmonyPanel.includes('liveNoteInput.noteOff(id)'),
+  'Global keyboard must own a paired Product live-note audition lifecycle',
 );
 assert(
   liveKeyboardGeometry.includes('const highMidi = lowMidi + 11')

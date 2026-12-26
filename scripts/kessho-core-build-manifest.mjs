@@ -77,7 +77,6 @@ export const kesshoCoreSourceFiles = Object.freeze([
   'cpp/KesshoCore/src/product/transport/ProductHostPosition.cpp',
   'cpp/KesshoCore/src/product/transport/MusicalClock.cpp',
   'cpp/KesshoCore/src/product/sequencer/SynthEuclidSequencer.cpp',
-  'cpp/KesshoCore/src/product/sequencer/ProductScatterRuntime.cpp',
   'cpp/KesshoCore/src/product/sequencer/ProductSceneProgramRuntime.cpp',
   'cpp/KesshoCore/src/product/sequencer/ProductJourneyScheduleRuntime.cpp',
   'cpp/KesshoCore/src/product/sequencer/ProductAutoCycleRuntime.cpp',
@@ -223,6 +222,7 @@ export const kesshoCoreWasmExportedFunctions = Object.freeze([
   'kessho_product_set_sequencer_variation_bank',
   'kessho_product_select_sequencer_variation',
   'kessho_product_copy_sequencer_variation_runtime',
+  'kessho_product_synth_variation_indices',
   'kessho_product_register_asset_buffer',
   'kessho_product_unregister_asset_buffer',
 ]);

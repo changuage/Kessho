@@ -159,45 +159,29 @@ float KesshoProductEngine::advanceSidechainEnvelope(SidechainEnvelope& envelope)
 }
 
 void KesshoProductEngine::renderSidechainGains(uint32_t start, uint32_t frames) {
-  if (start + frames > kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES) {
-    return;
-  }
+  if (start + frames > kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES) return;
   if (!fx.sidechain_enabled) {
-    for (uint32_t target = 0; target < kSidechainTargetCount; ++target) {
-      sidechain_envelopes[target].current_gain = 1.0f;
-      sidechain_envelopes[target].start_gain = 1.0f;
-      sidechain_envelopes[target].target_gain = 1.0f;
-      sidechain_envelopes[target].attack_elapsed = 0u;
-      sidechain_envelopes[target].attack_frames = 0u;
-      sidechain_envelopes[target].hold_remaining = 0u;
-      sidechain_envelopes[target].release_elapsed = 0u;
-      sidechain_envelopes[target].release_frames = 0u;
-      sidechain_envelopes[target].release_coeff = 0.0f;
-      if (graph_taps_enabled) {
-        for (uint32_t i = 0; i < frames; ++i) {
-          sidechain_gains[target][start + i] = 1.0f;
-        }
-      }
+    for (uint32_t target = 0u; target < kSidechainTargetCount; ++target) {
+      sidechain_envelopes[target] = {};
+      if (graph_taps_enabled) std::fill_n(sidechain_gains[target] + start, frames, 1.0f);
     }
-    sidechain_bus_envelope.current_gain = 1.0f;
-    sidechain_bus_envelope.start_gain = 1.0f;
-    sidechain_bus_envelope.target_gain = 1.0f;
-    sidechain_bus_envelope.attack_elapsed = 0u;
-    sidechain_bus_envelope.attack_frames = 0u;
-    sidechain_bus_envelope.hold_remaining = 0u;
-    sidechain_bus_envelope.release_elapsed = 0u;
-    sidechain_bus_envelope.release_frames = 0u;
-    sidechain_bus_envelope.release_coeff = 0.0f;
-    for (uint32_t i = 0; i < frames; ++i) {
-      sidechain_bus_gains[start + i] = 1.0f;
-    }
+    sidechain_bus_envelope = {};
+    std::fill_n(sidechain_bus_gains + start, frames, 1.0f);
     return;
   }
-  for (uint32_t i = 0; i < frames; ++i) {
-    const uint32_t frame = start + i;
-    for (uint32_t target = 0; target < kSidechainTargetCount; ++target) {
-      sidechain_gains[target][frame] = advanceSidechainEnvelope(sidechain_envelopes[target]);
+  // Idle envelopes are exactly unity. Preserve every legacy diagnostic
+  // trace and shared bus value, but avoid the per-sample idle state machine.
+  const auto render = [this, start, frames](SidechainEnvelope& envelope, float* gains) {
+    if (envelope.current_gain == 1.0f && envelope.start_gain == 1.0f &&
+        envelope.target_gain == 1.0f && envelope.attack_elapsed >= envelope.attack_frames &&
+        envelope.hold_remaining == 0u && envelope.release_coeff == 0.0f) {
+      std::fill_n(gains + start, frames, 1.0f);
+    } else {
+      for (uint32_t i = 0u; i < frames; ++i) gains[start + i] = advanceSidechainEnvelope(envelope);
     }
-    sidechain_bus_gains[frame] = advanceSidechainEnvelope(sidechain_bus_envelope);
+  };
+  for (uint32_t target = 0u; target < kSidechainTargetCount; ++target) {
+    render(sidechain_envelopes[target], sidechain_gains[target]);
   }
+  render(sidechain_bus_envelope, sidechain_bus_gains);
 }

@@ -53,6 +53,7 @@ const SEQUENCER_ARRANGEMENT_KEYS = new Set([
   'synthSequencerFaces',
   'synthSequencerChain',
   'drumSequencerChain',
+  'drumKits',
   'synthEuclideanMasterEnabled',
   'synthEuclidBaseBPM',
   'synthEuclideanTempo',
@@ -104,17 +105,15 @@ const METADATA_OWNERS: Readonly<Record<string, PresetPersistenceOwner>> = Object
   synthSubLaneStates: 'portable-content',
   drumPitchSettings: 'portable-content',
   synthPitchSettings: 'portable-content',
-  synthPitchBindingModes: 'portable-content',
   synthSequenceVariationBanks: 'portable-content',
-  drumScatterState: 'portable-content',
   journeyPreview: 'identity-metadata',
   presetPool: 'user-preference',
   refs: 'identity-metadata',
 });
 
 function isSequencerBindingKey(key: string): boolean {
-  return /^synthEuclid\d+(?:Enabled|Solo|Level|Source|VoiceMask|ResumeQuantization|NoteMin|NoteMax)$/.test(key)
-    || /^drumEuclid\d+(?:Enabled|Solo|Level|ResumeQuantization|Target[A-Za-z0-9]+)$/.test(key);
+  return /^synthEuclid\d+(?:Enabled|Solo|Level|Source|VoiceMask|ClockSource|JoinPolicy|ResumeQuantization|NoteMin|NoteMax)$/.test(key)
+    || /^drumEuclid\d+(?:Enabled|Solo|Level|ClockSource|JoinPolicy|ResumeQuantization|Target[A-Za-z0-9]+)$/.test(key);
 }
 
 function isMixBindingKey(key: string, level: ParamLevel): boolean {

@@ -6,6 +6,7 @@
 #include <iostream>
 #include <atomic>
 #include <thread>
+#include <vector>
 
 #include "KesshoCore/KesshoProductCore.h"
 #include "KesshoNativeProductRuntime.h"
@@ -317,6 +318,38 @@ void runNativeRuntimeAdapterSmoke() {
   require(runtime.queuedEventCount() == 0, "native runtime adapter reset left queued events");
 }
 
+void runNativeAtomicEventGroupSmoke() {
+  using namespace kessho::product::native;
+  NativeProductRuntime runtime({48000.0, kBlockFrames, 0});
+  require(runtime.valid(), "native event group runtime failed to create engine");
+  require(runtime.loadSnapshot(makeNativeSmokeSnapshot()) == KESSHO_PRODUCT_OK, "native event group snapshot failed");
+  KesshoProductEvent bad{};
+  bad.event_kind = 0xffffffffu;
+  const KesshoProductEvent invalid[]{startEvent(), bad};
+  require(runtime.enqueueEvents(invalid, 2u) == KESSHO_PRODUCT_OK, "native asynchronous admission failed");
+  require(runtime.renderIntoPreallocatedBuffers(kBlockFrames) == KESSHO_PRODUCT_OK, "native invalid group render failed");
+  KesshoProductTelemetry telemetry{};
+  require(runtime.copyTelemetry(telemetry) == KESSHO_PRODUCT_OK && telemetry.transport_running == 0u &&
+      telemetry.last_error_code == KESSHO_PRODUCT_ERROR_INVALID_EVENT && runtime.droppedEventCount() == 2u,
+      "native invalid suffix applied a start prefix or hid rejection");
+  KesshoProductEvent unchanged{};
+  unchanged.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_PARAM;
+  unchanged.param_id = KESSHO_PRODUCT_PARAM_TRANSPORT_RUNNING_ID;
+  unchanged.value = 0.0f;
+  const uint32_t max = kNativeProductEventQueueCapacity - 1u;
+  const std::vector<KesshoProductEvent> fill(max - 3u, unchanged);
+  require(runtime.enqueueEvents(fill.data(), fill.size()) == KESSHO_PRODUCT_OK, "native full-size valid group rejected");
+  require(runtime.enqueueEvents(fill.data(), 4u) == KESSHO_PRODUCT_ERROR_EVENT_QUEUE_FULL &&
+      runtime.queuedEventCount() == fill.size(), "native overflow inserted prefix");
+  require(runtime.renderIntoPreallocatedBuffers(kBlockFrames) == KESSHO_PRODUCT_OK && runtime.queuedEventCount() == 0u,
+      "native valid group failed to drain");
+  const std::vector<KesshoProductEvent> wrapped(257u, unchanged);
+  require(runtime.enqueueEvents(wrapped.data(), wrapped.size()) == KESSHO_PRODUCT_OK &&
+      runtime.queuedEventCount() == wrapped.size(), "native 257-event wrapped group rejected");
+  require(runtime.renderIntoPreallocatedBuffers(kBlockFrames) == KESSHO_PRODUCT_OK && runtime.queuedEventCount() == 0u &&
+      runtime.droppedEventCount() == 6u, "native wrapped group did not drain atomically");
+}
+
 void runNativeCaptureClockConcurrencySmoke() {
   kessho::product::native::NativeProductRuntime runtime({48000.0, kBlockFrames, 0});
   require(runtime.valid(), "native capture clock runtime failed to create Product Core engine");
@@ -541,6 +574,7 @@ int main() {
   runHostPositionSmoke();
   runNativeAssetSmoke();
   runNativeRuntimeAdapterSmoke();
+  runNativeAtomicEventGroupSmoke();
   runNativeCaptureClockConcurrencySmoke();
   runNativeVariationMailboxSmoke();
   runNativeRecordedCaptureSmoke();

@@ -1,3 +1,5 @@
+import { presetValuesEqual } from './contentCanonicalization';
+export { presetValuesEqual } from './contentCanonicalization';
 import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
 // src/presets/presetUtils.ts
 // Shared helpers for preset identity, normalization, compatibility checks, and diffing.
@@ -41,9 +43,7 @@ export const PRESET_VERSION_METADATA_FIELDS = [
   'synthSubLaneStates',
   'drumPitchSettings',
   'synthPitchSettings',
-  'synthPitchBindingModes',
   'synthSequenceVariationBanks',
-  'drumScatterState',
   'journeyPreview',
   'presetPool',
 ] as const;
@@ -96,50 +96,6 @@ function cloneJson<T>(value: T): T {
     }
   }
   return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function stableStringify(value: unknown): string {
-  if (value === undefined) return 'undefined';
-  if (value === null) return 'null';
-  if (typeof value === 'string') return JSON.stringify(value);
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) {
-    return `[${value.map(item => stableStringify(item)).join(',')}]`;
-  }
-  if (isPlainObject(value)) {
-    const keys = Object.keys(value).sort();
-    return `{${keys.map(key => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
-
-export function presetValuesEqual(left: unknown, right: unknown, epsilon = 1e-6): boolean {
-  if (left === right) return true;
-
-  if (typeof left === 'number' && typeof right === 'number') {
-    return Math.abs(left - right) <= epsilon;
-  }
-
-  if (Array.isArray(left) && Array.isArray(right)) {
-    if (left.length !== right.length) return false;
-    for (let i = 0; i < left.length; i++) {
-      if (!presetValuesEqual(left[i], right[i], epsilon)) return false;
-    }
-    return true;
-  }
-
-  if (isPlainObject(left) && isPlainObject(right)) {
-    const leftKeys = Object.keys(left);
-    const rightKeys = Object.keys(right);
-    if (leftKeys.length !== rightKeys.length) return false;
-    const keys = new Set([...leftKeys, ...rightKeys]);
-    for (const key of keys) {
-      if (!presetValuesEqual(left[key], right[key], epsilon)) return false;
-    }
-    return true;
-  }
-
-  return stableStringify(left) === stableStringify(right);
 }
 
 function isPresetLevel(value: unknown): value is PresetLevel {
@@ -211,6 +167,7 @@ function migrateLegacyDelayAKeys(record: Record<string, unknown>): void {
 function normalizePresetData(value: unknown): Record<string, unknown> {
   const data = isPlainObject(value) ? cloneJson(value) : {};
   migrateLegacyDelayAKeys(data);
+  delete data.drumScatterState;
   return data;
 }
 

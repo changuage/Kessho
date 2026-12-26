@@ -26,7 +26,7 @@ float KesshoProductEngine::resolveFxRouteAmount(uint8_t from, uint8_t to) {
 
   const double bpm = std::max(1.0, static_cast<double>(transport.bpm));
   const double samples_per_beat = sample_rate * 60.0 / bpm;
-  const double beat = static_cast<double>(transport.sample_frame) / samples_per_beat;
+  const double beat = static_cast<double>(fx_mute_gains_prepared ? fx_graph_transport_frame : transport.sample_frame) / samples_per_beat;
   float position = 0.5f;
   if (mode == 1u) {
     const double cycle_beats = transport.beats_per_bar * 4.0;

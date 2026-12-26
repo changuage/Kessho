@@ -1,0 +1,83 @@
+.groove, .groove-inspector, .groove-style, .groove-tracks {
+  display: grid; min-width: 0; gap: var(--k-sp-3, 12px);
+}
+.groove {
+  padding: 14px; container-type: inline-size; font-size: var(--k-fs-3); color: var(--k-text);
+  --groove-line: 1px solid var(--k-border);
+}
+.groove .role-0 { --role: var(--k-amber, #efb16f); }
+.groove .role-1 { --role: var(--k-sage, #92c499); }
+.groove .role-2 { --role: var(--k-icy, #86c3df); }
+.groove .role-3 { --role: var(--k-lilac, #ba9de1); }
+.groove-row, .kit-players { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.kit-players { padding: 8px; }
+.kit-players .seq-part-timing { margin-left: auto; }
+.groove-heading, .groove-bottom { justify-content: space-between; }
+.groove-heading span, .groove-label span { color: var(--k-text-muted); font-size: var(--k-fs-2); }
+.groove button, .groove select, .kit-players > button, .groove-row > button {
+  appearance: auto; cursor: pointer; min-width: var(--k-hit-min); min-height: var(--k-hit-min); color: var(--k-text-soft);
+  border: 1px solid var(--k-border); background: var(--k-control); border-radius: 6px; font: inherit; padding: 4px 8px;
+}
+.groove button:is([aria-pressed=true],[aria-expanded=true]), .kit-players > button[aria-pressed=true] {
+  color: var(--role, var(--sc)); border-color: currentColor;
+}
+.groove button:disabled { opacity: .5; cursor: default; }
+.groove button:focus-visible { outline: 2px solid var(--k-icy); outline-offset: -2px; }
+.groove-body { display: grid; grid-template-columns: minmax(180px, 23%) minmax(0, 1fr); gap: 20px; align-items: center; }
+.groove-style { justify-items: center; }
+.groove-pad {
+  touch-action: none; user-select: none; display: grid; grid-template-columns: repeat(3, 1fr); position: relative; width: 100%;
+  aspect-ratio: 1; background: var(--k-bg-low); border: var(--groove-line); border-radius: 10px;
+}
+.groove-pad > span {
+  display: grid; place-items: center; color: var(--k-text-muted); font-size: var(--k-fs-1); opacity: .76;
+  box-shadow: inset 0 0 0 .5px var(--k-border);
+}
+.groove .groove-dot {
+  padding: 0; width: 44px; height: 44px; position: absolute; transform: translate(-50%,-50%); background: none;
+  border: none; display: grid; place-items: center; touch-action: none; cursor: grab;
+}
+.groove-dot::before { content: ''; width: 10px; height: 10px; border: 2px solid var(--role); border-radius: 50%; }
+.groove-dot:focus-visible { outline: 2px solid var(--role); border-radius: 50%; }
+.groove-dot[aria-pressed=true] { z-index: 1; }
+.groove-dot[aria-pressed=true]::before { background: var(--role); box-shadow: 0 0 12px var(--role); }
+.groove-scroll { overflow-x: auto; min-width: 0; }
+.groove-tracks { gap: 5px; position: relative; min-width: calc(var(--columns) * 22px); }
+.groove-tracks.loop { outline: 1px solid var(--k-amber, #efb16f); outline-offset: -1px; border-radius: 6px; }
+.groove .groove-label {
+  display: flex; align-items: center; gap: 8px; padding: 3px 4px; background: none; border: none;
+  font-size: var(--k-fs-3); opacity: .75; position: sticky; left: 0;
+}
+.groove .groove-label[aria-pressed=true] { opacity: 1; }
+.groove-cells { display: grid; grid-template-columns: repeat(var(--columns),1fr); border-radius: 6px; overflow: hidden;
+  background: repeating-linear-gradient(to right, var(--k-border) 0 1px, transparent 1px 25%), var(--k-control); }
+.groove-label[aria-pressed=true] + .groove-cells { background-color: color-mix(in srgb,var(--role) 8%,var(--k-control)); }
+.groove .groove-cell { position: relative; padding: 0; background: none; border: 0; border-radius: 0; min-height: 34px; min-width: 0; }
+.groove-cell i, .groove-cell b { position: absolute; bottom: 10%; left: 48%; width: 2px; background: var(--role); opacity: .28; max-height: 80%; }
+.groove-cell b { height: 65%; left: 29%; width: 42%; bottom: 18%; border-radius: 3px; }
+.groove-cell b.split { background: linear-gradient(to right,var(--role) 40%,transparent 40% 60%,var(--role) 60%); }
+.groove-cell.fill { background: #d9984920; }
+.groove-cell[aria-pressed=true] { box-shadow: inset 0 -3px var(--k-text); }
+.groove-cell[aria-pressed=false]::before { content: '−'; color: var(--k-text-muted); }
+.groove-head { position: absolute; inset-block: 0; left: calc(100% * var(--head) / var(--columns)); width: calc(100% / var(--columns));
+  background: #ffffff10; pointer-events: none; }
+.groove-inspector, .groove-bottom { border-top: var(--groove-line); padding-top: 12px; }
+.groove-inspector strong, .groove-matrix th { color: var(--role); }
+.groove-macros, .groove-controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); gap: 10px; align-items: center; }
+.groove-controls .groove-row { grid-column: span 2; justify-content: end; }
+.groove-matrix { width: 100%; }
+.groove-matrix td { text-align: center; }
+@container (max-width: 820px) {
+  .groove-body { grid-template-columns: minmax(0,1fr); }
+  .groove-style { grid-template-columns: minmax(0, 280px) auto; align-items: center; justify-content: center; }
+}
+@container (max-width: 400px) {
+  .groove-style { grid-template-columns: minmax(0, 260px); }
+  .groove-controls, .groove-macros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .groove-controls .groove-row { justify-content: start; }
+}
+@media (pointer: coarse), (max-width: 680px) {
+  .groove-tracks { min-width: calc(var(--columns) * 44px); }
+  .groove .groove-cell { min-height: 44px; min-width: 44px; }
+  .drum-root .groove button, .drum-root .groove select, .kit-players > button, .groove-row > button { min-width: 44px; min-height: 44px; height: auto; }
+}

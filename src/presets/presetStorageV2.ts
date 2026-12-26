@@ -582,7 +582,6 @@ function extractEuclideanSourceSequenceState(
         evolveConfigs: metadata.synthEvolveConfigs,
         subLaneStates: metadata.synthSubLaneStates,
         pitchSettings: metadata.synthPitchSettings,
-        pitchBindingModes: metadata.synthPitchBindingModes,
         variationBanks: metadata.synthSequenceVariationBanks,
       }
     : {

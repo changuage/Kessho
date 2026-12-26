@@ -34,6 +34,8 @@
 }
 
 bool KesshoProductEngine::manualMaskHit(const LaneState& lane, uint32_t step) const {
+  if (lane.target_source_id == KESSHO_PRODUCT_SOURCE_DRUM && step < 64u && (lane.kit_steps[step] & 128u))
+    return (lane.kit_steps[step] & 127u) != 0u;
   if (const auto* variation = activeVariationSnapshot(lane.variation_runtime);
       variation != nullptr && step < variation->step_count) {
     return (variation->trigger_mask & (1u << step)) != 0u;

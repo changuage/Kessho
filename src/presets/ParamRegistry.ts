@@ -2,6 +2,7 @@
 // Phase 0 — Canonical mapping of live preset-owned keys to their preset level + scope.
 // Intentional exclusions: `granularPreset` (UI shortcut) and `leadTimbre` (legacy/ignored).
 
+import { PART_TIMING_KEYS } from '../audio/sequencerPartTiming';
 import {
   SYNTH_RANDOM_DUAL_KEYS,
   SYNTH_RANDOM_LANE_NUMBERS,
@@ -1022,6 +1023,9 @@ export const PARAM_REGISTRY: Record<string, { level: ParamLevel; scope: string }
   synthEuclid6Source:      { level: 1, scope: 'synthEuclidean' },
   synthEuclid6VoiceMask:   { level: 1, scope: 'synthEuclidean' },
   // Per-slot Random settings (`synthEuclid<N>Random<Param>`)
+  ...Object.fromEntries(PART_TIMING_KEYS.map(key => [
+    key, { level: 1, scope: key.startsWith('synth') ? 'synthEuclidean' : 'drumEuclidean' },
+  ] as const)),
   ...Object.fromEntries(SYNTH_RANDOM_LANE_NUMBERS.flatMap((lane) => (
     SYNTH_RANDOM_PARAMS.map((param) => [synthRandomKey(lane, param), { level: 1, scope: 'synthEuclidean' }] as const)
   ))),
@@ -1170,6 +1174,7 @@ export const PARAM_REGISTRY: Record<string, { level: ParamLevel; scope: string }
   drumEuclidTempo:         { level: 1, scope: 'drumEuclidean' },
   drumEuclidSwing:         { level: 1, scope: 'drumEuclidean' },
   drumEuclidDivision:      { level: 1, scope: 'drumEuclidean' },
+  drumKits:                { level: 1, scope: 'drumEuclidean' },
   drumSequencerChain:      { level: 1, scope: 'drumEuclidean' },
   // Lane 1 (17)
   drumEuclid1Enabled:      { level: 1, scope: 'drumEuclidean' },
@@ -1747,7 +1752,7 @@ export const PARAM_MODULATION_CAPABILITIES: Readonly<Record<string, ParamModulat
 // Runtime assertion — catches accidental registry drift.
 if (typeof globalThis !== 'undefined') {
   const count = Object.keys(PARAM_REGISTRY).length;
-  if (count !== 1444) {
-    console.error(`PARAM_REGISTRY has ${count} entries, expected 1444`);
+  if (count !== 1469) {
+    console.error(`PARAM_REGISTRY has ${count} entries, expected 1469`);
   }
 }

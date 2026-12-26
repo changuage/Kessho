@@ -14,6 +14,7 @@ type UseLazySequencerTransportOptions = {
   playbackIsRunning: boolean;
   isJourneyPlaying: boolean;
   stateRef: MutableRefObject<SliderState>;
+  hasUserInteractedRef: MutableRefObject<boolean>;
   handleSelectChange: SelectStateChange;
   startPlayback: (state?: SliderState) => void | Promise<void>;
   isEditableShortcutTarget: (target: EventTarget | null) => boolean;
@@ -30,6 +31,7 @@ export function useLazySequencerTransport({
   playbackIsRunning,
   isJourneyPlaying,
   stateRef,
+  hasUserInteractedRef,
   handleSelectChange,
   startPlayback,
   isEditableShortcutTarget,
@@ -37,11 +39,14 @@ export function useLazySequencerTransport({
 }: UseLazySequencerTransportOptions): LazySequencerTransportControls {
   const requestSequencerPlaybackStart = useCallback((statePatch?: Partial<SliderState>): void => {
     if (playbackIsRunning || isJourneyPlaying) return;
+    // An explicit sequencer start owns its current pattern and any armed take.
+    // The global first-play preset would replace both during audio startup.
+    hasUserInteractedRef.current = true;
     const patchedState = statePatch && Object.keys(statePatch).length > 0
       ? { ...stateRef.current, ...statePatch }
       : undefined;
     void startPlayback(patchedState);
-  }, [isJourneyPlaying, playbackIsRunning, startPlayback, stateRef]);
+  }, [hasUserInteractedRef, isJourneyPlaying, playbackIsRunning, startPlayback, stateRef]);
 
   const toggleLazySequencerTransport = useCallback((target: 'synth' | 'drums'): void => {
     const currentState = stateRef.current;

@@ -1,5 +1,6 @@
 import type { SliderMode } from './state';
 import {
+  getRuntimeSliderPosition,
   mergeRuntimeWalkPositions,
   removeRuntimeWalkPositions,
   replaceRuntimeWalkPositions,
@@ -22,11 +23,19 @@ export function resetRuntimeWalkPositionsForKeys(keys: Iterable<string>, positio
   mergeRuntimeWalkPositions(positions);
 }
 
-export function resetRuntimeWalkPositionsForModes(modes: Record<string, SliderMode>): void {
-  const nextPositions: Record<string, number> = {};
+export function syncRuntimeWalkPositionsForModes(modes: Record<string, SliderMode>): void {
+  // Morph updates can arrive every frame. Keep the engine's last position
+  // until the control actually leaves walk/shape mode.
+  const removed: string[] = [];
+  const added: Record<string, number> = {};
   for (const [key, mode] of Object.entries(modes)) {
-    if (mode === 'single') continue;
-    nextPositions[key] = 0.5;
+    const present = getRuntimeSliderPosition(key, 'walk') !== undefined;
+    if (mode === 'walk' || mode === 'shape') {
+      if (!present) added[key] = 0.5;
+    } else if (present) {
+      removed.push(key);
+    }
   }
-  resetRuntimeWalkPositionsForKeys(Object.keys(modes), nextPositions);
+  if (removed.length) removeRuntimeWalkPositions(removed);
+  if (Object.keys(added).length) mergeRuntimeWalkPositions(added);
 }

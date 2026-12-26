@@ -31,6 +31,10 @@ targets:
     platform: macOS
     sources:
       - Extension
+    postBuildScripts:
+      - path: CopyStemAssets.sh
+        name: Copy Factory Stem Assets
+        basedOnDependencyAnalysis: false
     dependencies:
       - package: KesshoProductCore
         product: KesshoProductCore

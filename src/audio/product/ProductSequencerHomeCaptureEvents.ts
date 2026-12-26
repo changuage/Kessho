@@ -16,8 +16,9 @@ export function createCoreProductSequencerLaneHomeCaptureEvent(
   sequencer: SequencerKind,
   laneIndex: number,
   pitchState?: SequencerPitchHomeState,
+  captureToken?: number,
 ): CoreProductEvent {
-  return createCoreProductSequencerHomeCaptureEvent(sequencer, laneIndex, pitchState, { force: true });
+  return createCoreProductSequencerHomeCaptureEvent(sequencer, laneIndex, pitchState, { force: true, captureToken });
 }
 
 export function createCoreProductSequencerPresetHomeCaptureEvents(

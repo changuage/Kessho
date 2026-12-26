@@ -170,6 +170,19 @@ function checkRenderSources() {
 function checkRequiredRuntimeArtifacts() {
   const productRender = read('cpp/KesshoCore/src/product/KesshoProductRender.cpp');
   const productApi = read('cpp/KesshoCore/src/product/KesshoProductApi.cpp');
+  const snapshot = read('cpp/KesshoCore/src/product/KesshoProductSnapshot.cpp');
+  const snapshotBody = snapshot.slice(snapshot.indexOf('int32_t KesshoProductEngine::loadSnapshot('));
+  assert(snapshotBody.includes('snapshot_load_scratch = incoming_snapshot'), 'Snapshot normalization must reuse owned scratch');
+  assert(!/\b(?:make_unique|make_shared|malloc|calloc|realloc)\s*(?:<|\()|\bnew\s+[A-Za-z_]/.test(snapshotBody),
+    'Audio-boundary Product snapshot normalization must not allocate');
+  const worklet = read('public/worklets/kessho-core-product.worklet.js');
+  const snapshotCopy = worklet.slice(worklet.indexOf('  loadSnapshot(snapshot) {'), worklet.indexOf('  rejectSnapshot('));
+  assert(worklet.includes('this.snapshotPtr = this.api.malloc(SNAPSHOT_BYTES)'),
+    'Product worklet must allocate snapshot scratch during initialization');
+  assert(snapshotCopy.includes('this.heapU8.set(bytes, this.snapshotPtr)') &&
+    !/this\.api\.(?:malloc|free)\(/.test(snapshotCopy), 'Product worklet snapshot copies must reuse owned scratch');
+  assert(worklet.includes('MAX_PENDING_RENDER_MESSAGES') && worklet.includes('this.applyPendingRenderMessages()'),
+    'Product full snapshots must remain bounded at render boundaries');
   const cpuBudget = read('cpp/KesshoCore/tests/ProductCpuBudgetTests.cpp');
   assert(productRender.includes('KesshoProductEngine::render('), 'Product render entry point is missing');
   assert(productApi.includes('kessho_product_render('), 'Product C ABI render entry point is missing');

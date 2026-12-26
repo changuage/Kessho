@@ -1,13 +1,9 @@
-import { CORE_PRODUCT_SEQUENCER_IDS } from '../../coreProductEvents';
 import {
   type CoreProductTelemetrySnapshot,
   type CoreProductSequencerLaneUiState,
 } from '../../coreProductTelemetry';
 import {
   type SequencerKind,
-  type SequencerStepToggleOverride,
-  type SequencerStepValueConfig,
-  type SequencerStepValueOverride,
 } from '../../CoreProductHostSequencerAdapter';
 import {
   coreProductDrumEvolvePayloadFromLane,
@@ -15,22 +11,17 @@ import {
   coreProductSynthEvolvePayloadFromLane,
 } from '../../CoreProductHostSequencerUiState';
 import { reconcileCoreProductSequencerSynthNoteRange } from './CoreProductSequencerNoteRangeEvolveBridge';
+import { ensureCoreProductSequencerLaneCache, selectCoreProductSequencerCache, type CoreProductSequencerCacheState } from './CoreProductSequencerCacheBridge';
 import { coreProductStepValueConfigsFromLaneOrPrevious } from './CoreProductSequencerSparseTelemetryBridge';
 
 const CORE_PRODUCT_SEQUENCER_UI_CHANGE_DICE = 3;
 const CORE_PRODUCT_SEQUENCER_UI_CHANGE_RESET_HOME = 4;
 
-type SequencerLaneState = {
-  toggles: SequencerStepToggleOverride[];
-  values: SequencerStepValueOverride[];
-  configs: SequencerStepValueConfig[];
-  swing: number;
-};
-
 type CoreProductSequencerUiAdapterOptions = {
   telemetry: CoreProductTelemetrySnapshot;
   lastRevision: number;
   visibleSynthLaneCount: number;
+  acceptLaneChange: (sequencer: SequencerKind, laneIndex: number, homeCaptureToken: number) => boolean;
   synthPitchSettings: unknown;
   synthBaseMidi: (laneIndex: number) => number;
   drumBaseMidi: (laneIndex: number) => number;
@@ -38,11 +29,8 @@ type CoreProductSequencerUiAdapterOptions = {
   manualSynthDiceChanged: (laneIndex: number, lane: CoreProductSequencerLaneUiState) => boolean;
   completeManualSynthDice: (laneIndex: number) => void;
   consumeManualDrumDice: (laneIndex: number) => boolean;
-  ensureLaneCache: (sequencer: SequencerKind, laneIndex: number) => void;
-  getLaneState: (sequencer: SequencerKind, laneIndex: number) => SequencerLaneState;
+  cache: CoreProductSequencerCacheState;
   captureLaneHome: (sequencer: SequencerKind, laneIndex: number) => void;
-  setSynthLaneState: (laneIndex: number, state: SequencerLaneState) => void;
-  setDrumLaneState: (laneIndex: number, state: SequencerLaneState) => void;
   setLaneSwing: (sequencer: SequencerKind, laneIndex: number, swing: number) => void;
   setSynthNoteRangeOverride: (laneIndex: number, range: { min: number; max: number } | null) => void;
   publishNoteRange: (laneIndex: number, noteMin: number, noteMax: number) => void;
@@ -51,41 +39,46 @@ type CoreProductSequencerUiAdapterOptions = {
 
 export function reconcileCoreProductSequencerUiState(options: CoreProductSequencerUiAdapterOptions): number {
   const state = options.telemetry.sequencerUiState;
-  const revision = options.telemetry.sequencerUiStateRevision ?? state?.revision ?? 0;
-  if (!state || revision === 0 || revision === options.lastRevision) return options.lastRevision;
+  if (!state || state.revision === 0 || state.revision === options.lastRevision) return options.lastRevision;
+  const revision = state.revision;
+  if (options.telemetry.sequencerUiStateRevision !== undefined &&
+      options.telemetry.sequencerUiStateRevision !== revision) return options.lastRevision;
+  const advance = (revision - options.lastRevision) >>> 0;
+  if (options.lastRevision !== 0 && advance >= 0x80000000) return options.lastRevision;
 
-  const laneIndex = state.lastChangedLaneIndex;
-  if (!Number.isInteger(laneIndex) || laneIndex < 0 || laneIndex >= 16) return revision;
-
-  const shouldNotify =
-    state.lastChangeKind === CORE_PRODUCT_SEQUENCER_UI_CHANGE_DICE ||
-    state.lastChangeKind === CORE_PRODUCT_SEQUENCER_UI_CHANGE_RESET_HOME;
-
-  if (state.lastChangedTargetId === CORE_PRODUCT_SEQUENCER_IDS.synth) {
-    if (laneIndex >= options.visibleSynthLaneCount) return revision;
-    const lane = state.synthLanes[laneIndex];
-    if (!lane) return revision;
-    const diceChange = state.lastChangeKind === CORE_PRODUCT_SEQUENCER_UI_CHANGE_DICE;
-    const manualDice = options.hasManualSynthDice(laneIndex) && (diceChange || options.manualSynthDiceChanged(laneIndex, lane));
-    reconcileSynthSequencerLane(options, laneIndex, lane, shouldNotify || manualDice, manualDice, state.lastChangeKind);
-    if (manualDice || diceChange) {
-      options.captureLaneHome('synth', laneIndex);
+  // A poll can cover a whole bar of independent lane updates. Use the latest
+  // native change for each lane, in revision order, not the last global lane.
+  const changed: Array<{ sequencer: SequencerKind; laneIndex: number; lane: CoreProductSequencerLaneUiState; changeKind: number; age: number }> = [];
+  for (const [sequencer, lanes, changes, count] of [
+    ['synth', state.synthLanes, state.synthLaneChanges, Math.min(state.synthLaneCount, options.visibleSynthLaneCount)],
+    ['drum', state.drumLanes, state.drumLaneChanges, state.drumLaneCount],
+  ] as const) {
+    for (let laneIndex = 0; laneIndex < Math.min(16, count, lanes.length, changes.length); laneIndex += 1) {
+      const lane = lanes[laneIndex];
+      const change = changes[laneIndex];
+      if (!lane || !change) continue;
+      if (!options.acceptLaneChange(sequencer, laneIndex, change.homeCaptureToken)) continue;
+      if (change.revision === 0) continue;
+      const age = (revision - change.revision) >>> 0;
+      if (age >= 0x80000000 || (options.lastRevision !== 0 && age >= advance)) continue;
+      changed.push({ sequencer, laneIndex, lane, changeKind: change.changeKind, age });
     }
-    if (manualDice) {
-      options.completeManualSynthDice(laneIndex);
+  }
+  changed.sort((a, b) => b.age - a.age);
+  for (const { sequencer, laneIndex, lane, changeKind } of changed) {
+    const diceChange = changeKind === CORE_PRODUCT_SEQUENCER_UI_CHANGE_DICE;
+    const shouldNotify = diceChange || changeKind === CORE_PRODUCT_SEQUENCER_UI_CHANGE_RESET_HOME;
+    if (sequencer === 'synth') {
+      const manualDice = options.hasManualSynthDice(laneIndex) && (diceChange || options.manualSynthDiceChanged(laneIndex, lane));
+      reconcileSynthSequencerLane(options, laneIndex, lane, shouldNotify || manualDice, manualDice, changeKind);
+      if (manualDice || diceChange) options.captureLaneHome('synth', laneIndex);
+      if (manualDice) options.completeManualSynthDice(laneIndex);
+    } else {
+      const manualDice = diceChange && options.consumeManualDrumDice(laneIndex);
+      reconcileDrumSequencerLane(options, laneIndex, lane, shouldNotify, diceChange);
+      if (manualDice) options.captureLaneHome('drum', laneIndex);
     }
-    return revision;
   }
-
-  if (state.lastChangedTargetId === CORE_PRODUCT_SEQUENCER_IDS.drum) {
-    const lane = state.drumLanes[laneIndex];
-    if (!lane) return revision;
-    const diceChange = state.lastChangeKind === CORE_PRODUCT_SEQUENCER_UI_CHANGE_DICE;
-    const manualDice = diceChange && options.consumeManualDrumDice(laneIndex);
-    reconcileDrumSequencerLane(options, laneIndex, lane, shouldNotify, diceChange);
-    if (manualDice) options.captureLaneHome('drum', laneIndex);
-  }
-
   return revision;
 }
 
@@ -97,16 +90,9 @@ function reconcileSynthSequencerLane(
   denseStepValues = false,
   changeKind = 0,
 ): void {
-  options.ensureLaneCache('synth', laneIndex);
-  const previous = options.getLaneState('synth', laneIndex);
+  reconcileLaneCache(options.cache, 'synth', laneIndex, lane, denseStepValues);
   const includeEmpty = lane.mutationFlags === 0;
-  const values = coreProductStepValueOverridesFromLane(lane, true, denseStepValues);
-  options.setSynthLaneState(laneIndex, {
-    toggles: lane.triggerToggles.map(([step, value]) => ({ step, value })),
-    values,
-    configs: coreProductStepValueConfigsFromLaneOrPrevious(lane, true, previous.configs, denseStepValues),
-    swing: lane.swing,
-  });
+  if (!notify) return;
   options.setLaneSwing('synth', laneIndex, lane.swing);
   const baseMidi = laneBaseMidi(lane, options.synthBaseMidi(laneIndex));
   const payload = coreProductSynthEvolvePayloadFromLane(
@@ -116,11 +102,9 @@ function reconcileSynthSequencerLane(
     options.synthPitchSettings,
     laneIndex,
   );
-  if (notify) {
-    if (denseStepValues) payload.manualDiceHome = true;
-    options.publish('synthEvolveOverrides', laneIndex, payload);
-    reconcileCoreProductSequencerSynthNoteRange({ laneIndex, lane, synthPitchSettings: options.synthPitchSettings, clearOverride: changeKind === CORE_PRODUCT_SEQUENCER_UI_CHANGE_RESET_HOME, setSynthNoteRangeOverride: options.setSynthNoteRangeOverride, publishNoteRange: options.publishNoteRange });
-  }
+  if (denseStepValues) payload.manualDiceHome = true;
+  options.publish('synthEvolveOverrides', laneIndex, payload);
+  reconcileCoreProductSequencerSynthNoteRange({ laneIndex, lane, synthPitchSettings: options.synthPitchSettings, clearOverride: changeKind === CORE_PRODUCT_SEQUENCER_UI_CHANGE_RESET_HOME, setSynthNoteRangeOverride: options.setSynthNoteRangeOverride, publishNoteRange: options.publishNoteRange });
 }
 
 function reconcileDrumSequencerLane(
@@ -130,15 +114,9 @@ function reconcileDrumSequencerLane(
   notify: boolean,
   denseStepValues = false,
 ): void {
-  options.ensureLaneCache('drum', laneIndex);
-  const previous = options.getLaneState('drum', laneIndex);
+  reconcileLaneCache(options.cache, 'drum', laneIndex, lane, denseStepValues);
   const includeEmpty = lane.mutationFlags === 0;
-  options.setDrumLaneState(laneIndex, {
-    toggles: lane.triggerToggles.map(([step, value]) => ({ step, value })),
-    values: coreProductStepValueOverridesFromLane(lane, true, denseStepValues),
-    configs: coreProductStepValueConfigsFromLaneOrPrevious(lane, true, previous.configs, denseStepValues),
-    swing: lane.swing,
-  });
+  if (!notify) return;
   options.setLaneSwing('drum', laneIndex, lane.swing);
   const baseMidi = laneBaseMidi(lane, options.drumBaseMidi(laneIndex));
   const payload = coreProductDrumEvolvePayloadFromLane(
@@ -147,9 +125,16 @@ function reconcileDrumSequencerLane(
     baseMidi,
     includeEmpty,
   );
-  if (notify) {
-    options.publish('drumEvolveOverrides', laneIndex, payload);
-  }
+  options.publish('drumEvolveOverrides', laneIndex, payload);
+}
+
+function reconcileLaneCache(cache: CoreProductSequencerCacheState, sequencer: SequencerKind, laneIndex: number,
+  lane: CoreProductSequencerLaneUiState, denseStepValues: boolean): void {
+  ensureCoreProductSequencerLaneCache(cache, sequencer, laneIndex);
+  const lanes = selectCoreProductSequencerCache(cache, sequencer);
+  lanes.toggles[laneIndex] = lane.triggerToggles.map(([step, value]) => ({ step, value }));
+  lanes.values[laneIndex] = coreProductStepValueOverridesFromLane(lane, true, denseStepValues);
+  lanes.configs[laneIndex] = coreProductStepValueConfigsFromLaneOrPrevious(lane, true, lanes.configs[laneIndex] ?? [], denseStepValues);
 }
 
 function laneBaseMidi(lane: CoreProductSequencerLaneUiState, fallback: number): number {

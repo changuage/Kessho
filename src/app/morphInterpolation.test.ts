@@ -7,7 +7,9 @@ import {
   prepareMorphPair,
   type MorphInterpolationPreset,
 } from './morphInterpolation';
-import { DEFAULT_STATE, type SliderState } from '../ui/state';
+import { alignSynthParts } from '../ui/sequencer/synthPartOrder';
+import { autoPrintSynthSequenceVariation } from '../ui/sequencer/synthSequenceVariations';
+import { DEFAULT_STATE, migratePreset, type SliderState } from '../ui/state';
 
 function makePreset(overrides: Partial<SliderState>, extras: Partial<MorphInterpolationPreset> = {}): MorphInterpolationPreset {
   return {
@@ -50,10 +52,10 @@ test('prepared morphs preserve endpoint direction, off-side fades, dual ranges a
 
   assert.equal(atA.state.synthLevel, atA.endpointStateA.synthLevel);
   assert.equal(atB.state.synthLevel, atB.endpointStateB.synthLevel);
-  assert.equal(nearA.state.synthLevel, 0.8 * 0.01);
-  assert.equal(nearB.state.synthLevel, 0.8 * 0.99);
+  assert.ok(Math.abs(nearA.state.synthLevel - 0.8 * 0.004375) < 1e-12, "first percent should ease toward A");
+  assert.ok(Math.abs(nearB.state.synthLevel - 0.8 * 0.995625) < 1e-12, "last percent should ease toward B");
   assert.equal(middle.state.synthLevel, 0.8 * 0.5);
-  assert.equal(reverseNearA.state.synthLevel, 0.8 * 0.01);
+  assert.equal(reverseNearA.state.synthLevel, nearA.state.synthLevel);
   assert.equal(reverseMiddle.state.synthLevel, middle.state.synthLevel);
   assert.equal(reverseAtA.state.synthLevel, reverseAtA.endpointStateA.synthLevel);
   assert.deepEqual(middle.dualRanges.delayATime, { min: 200, max: 350 });
@@ -191,4 +193,76 @@ test('morphing to a single slider removes its previous modulation assignment', (
   const result = evaluatePreparedMorphPair(prepareMorphPair(a, b), 75);
   assert.equal(result.dualModes.nature1FilterCutoff, 'single');
   assert.equal(result.dualConfigs.nature1FilterCutoff, undefined);
+});
+
+test('L4 pairs swapped Random parts by identity through save, load, mode changes and both morph directions', () => {
+  const faces = structuredClone(DEFAULT_STATE.synthSequencerFaces);
+  faces.slots[4]!.mode = faces.slots[5]!.mode = 'random';
+  const swapped = structuredClone(faces);
+  swapped.slots.splice(4, 2, faces.slots[5]!, faces.slots[4]!);
+  const a = makePreset({
+    synthSequencerFaces: faces, synthEuclid5RandomDensity: 2, synthEuclid6RandomDensity: 9,
+    synthEuclid5RandomMode: 'chords', synthEuclid6RandomMode: 'notes',
+  }, {
+    dualSliderConfigs: { synthEuclid5RandomDensity: { source: 'a', range: [1, 3] } },
+  });
+  const printed = autoPrintSynthSequenceVariation({
+    baseLane: { overrides: {}, state: {} }, phraseBeats: 4, targetVariation: 'B', bank: null,
+    notes: [{ onsetBeats: 1, durationBeats: 0.5, velocity: 0.7, pitch: 65 }],
+  }).bank!;
+  const b = migratePreset(JSON.parse(JSON.stringify({
+    name: 'Swapped', timestamp: 'x',
+    state: { ...DEFAULT_STATE, synthSequencerFaces: swapped,
+      synthEuclid6RandomDensity: 6, synthEuclid5RandomDensity: 11,
+      synthEuclid6RandomMode: 'notes', synthEuclid5RandomMode: 'chords',
+      synthEuclid6Source: 'lead2', synthEuclid6VoiceMask: 128,
+      synthEuclid6ClockSource: 'globalBeat', synthEuclid6JoinPolicy: 'grid',
+      synthSequenceVariationBanks: [null, null, null, null, null, printed],
+      synthSequencerChain: { version: 1, enabled: true, entries: [{ laneIndex: 5, repeats: 3 }] },
+    },
+    dualSliderConfigs: { synthEuclid6RandomDensity: { source: 'b', range: [5, 7] } },
+    dualRanges: { synthEuclid6RandomDensity: { min: 5, max: 7 }, synthEuclid5RandomWaveSpread: { min: 0.25, max: 0.75 } },
+    sliderModes: { synthEuclid6RandomDensity: 'sampleHold', synthEuclid5RandomWaveSpread: 'walk' },
+    synthSwings: [0, 0, 0, 0, 0.1, 0.2],
+    synthStepOverrides: { pitch: [null, null, null, null, [7], [12]] },
+  })));
+  const original = JSON.stringify(b);
+  const pair = prepareMorphPair(a, b);
+  for (const direction of ['toA', 'toB'] as const) {
+    const mid = evaluatePreparedMorphPair(pair, 50, 0, undefined, direction);
+    assert.equal(mid.state.synthEuclid5RandomDensity, 4);
+    assert.equal(mid.state.synthEuclid6RandomDensity, 10);
+    assert.equal(mid.state.synthEuclid5RandomMode, 'notes');
+    assert.deepEqual(mid.dualConfigs.synthEuclid5RandomDensity, { source: 'b', range: [3, 5] });
+    assert.equal(mid.dualConfigs.synthEuclid6RandomDensity, undefined);
+  }
+  const end = evaluatePreparedMorphPair(pair, 100);
+  assert.deepEqual(end.state.synthSequencerFaces.slots.map(s => s.partId), faces.slots.map(s => s.partId));
+  assert.equal(end.state.synthEuclid5Source, 'lead2');
+  assert.equal(end.state.synthEuclid5VoiceMask, 128);
+  assert.equal(end.state.synthEuclid5ClockSource, 'globalBeat');
+  assert.equal(end.state.synthEuclid5JoinPolicy, 'grid');
+  assert.equal(end.state.synthSequenceVariationBanks[4]?.playVariation, 1);
+  assert.deepEqual(end.state.synthSequencerChain.entries, [{ laneIndex: 4, repeats: 3 }]);
+  assert.deepEqual(end.dualConfigs.synthEuclid5RandomDensity, { source: 'b', range: [5, 7] });
+  const aligned = alignSynthParts(a.state, b);
+  assert.deepEqual(aligned.synthSwings?.slice(4), [0.2, 0.1]);
+  assert.deepEqual(aligned.synthStepOverrides?.pitch?.slice(4), [[12], [7]]);
+  assert.equal(aligned.sliderModes?.synthEuclid6RandomWaveSpread, 'walk');
+  assert.deepEqual(aligned.dualRanges?.synthEuclid6RandomWaveSpread, { min: 0.25, max: 0.75 });
+  assert.equal(alignSynthParts(a.state, aligned), aligned);
+  assert.equal(JSON.stringify(b), original);
+});
+
+test('partial matches reserve shared parts once and keep unrelated presets positional', () => {
+  const makeFaces = (ids: number[]) => ({
+    ...DEFAULT_STATE.synthSequencerFaces,
+    slots: DEFAULT_STATE.synthSequencerFaces.slots.map((slot, i) => ({ ...slot, partId: ids[i]! })),
+  });
+  const reference = makePreset({ synthSequencerFaces: makeFaces([1, 2, 3, 4, 5, 6]) }).state;
+  const mixed = makePreset({ synthSequencerFaces: makeFaces([8, 3, 9, 10, 11, 12]) });
+  assert.deepEqual(alignSynthParts(reference, mixed).state.synthSequencerFaces.slots.map(s => s.partId),
+    [8, 9, 3, 10, 11, 12]);
+  const unrelated = makePreset({ synthSequencerFaces: makeFaces([7, 8, 9, 10, 11, 12]) });
+  assert.equal(alignSynthParts(reference, unrelated), unrelated);
 });

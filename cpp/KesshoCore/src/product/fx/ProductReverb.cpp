@@ -80,26 +80,14 @@ constexpr float kReverbBoostEpsilon = 0.001f;
       (boost_active_before_decay && !boost_active_after_decay);
 }
 
-bool KesshoProductEngine::prepareReverbInput(uint32_t start, uint32_t frames) {
-  const bool spectral_freeze_enabled =
-      fx.spectral_freeze_enabled && fx.spectral_freeze_mix > 0.0f;
-  const bool degrade_send_active = routing.reverb_to_degrade > 0.0001f && routing.degrade_to_reverb <= 0.0001f;
-  const bool reverb_active =
-      reverb_module != nullptr && frames > 0u &&
-      (fx_graph_rendering || !(fx.reverb_mix <= 0.0f) || degrade_send_active || spectral_freeze_enabled);
-  float reverb_input_peak = 0.0f;
+bool KesshoProductEngine::prepareReverbInput(uint32_t start, uint32_t frames, float reverb_input_peak) {
+  if (!reverb_module || frames == 0u) return false;
   for (uint32_t i = 0; i < frames; ++i) {
     const uint32_t frame = start + i;
-    reverb_input_peak = std::max(
-        reverb_input_peak,
-        std::max(std::abs(reverb_bus_l[frame]), std::abs(reverb_bus_r[frame])));
     if (graph_taps_enabled) {
       graph_reverb_input_l[frame] = reverb_bus_l[frame];
       graph_reverb_input_r[frame] = reverb_bus_r[frame];
     }
-  }
-  if (!reverb_active) {
-    return false;
   }
   processReverbPreconditioner(start, frames, reverb_input_peak);
   if (graph_taps_enabled) {
@@ -112,48 +100,14 @@ bool KesshoProductEngine::prepareReverbInput(uint32_t start, uint32_t frames) {
   return true;
 }
 
-void KesshoProductEngine::renderReverb(float* out_l, float* out_r, uint32_t start, uint32_t frames) {
-  if (reverb_module == nullptr || frames == 0u) {
-    return;
-  }
-  const bool degrade_send_active = routing.reverb_to_degrade > 0.0001f && routing.degrade_to_reverb <= 0.0001f;
+void KesshoProductEngine::renderReverb(uint32_t start, uint32_t frames) {
+  if (!reverb_module || frames == 0u) return;
   reverb_module->processPlanarStereo(reverb_bus_l + start, reverb_bus_r + start, module_l, module_r, static_cast<int>(frames));
-  const float reverb_output_trim = kessho::product::generated::KESSHO_PRODUCT_GENERATED_REVERB_OUTPUT_TRIM;
-  const float return_gain = fx.reverb_mix * reverb_output_trim;
-  const float degrade_gain = routing.reverb_to_degrade * kessho::product::generated::KESSHO_PRODUCT_GENERATED_REVERB_OUTPUT_TRIM;
-  if (fx_graph_rendering) {
-    for (uint32_t i = 0; i < frames; ++i) {
-      const uint32_t frame = start + i;
-      const float mute_gain = routingMuteGainForFrame(kRoutingMuteRowReverb, transport.sample_frame + i);
-      fx_node_output_l[kFxNodeReverb][frame] = module_l[i] * reverb_output_trim * mute_gain;
-      fx_node_output_r[kFxNodeReverb][frame] = module_r[i] * reverb_output_trim * mute_gain;
-    }
-    return;
-  }
-  if (graph_taps_enabled) {
-    for (uint32_t i = 0; i < frames; ++i) {
-      const uint32_t frame = start + i;
-      graph_reverb_output_l[frame] = module_l[i] * return_gain;
-      graph_reverb_output_r[frame] = module_r[i] * return_gain;
-    }
-  }
-  if (degrade_send_active) {
-    for (uint32_t i = 0; i < frames; ++i) {
-      const uint32_t frame = start + i;
-      const float mute_gain = routingMuteGainForFrame(kRoutingMuteRowReverb, transport.sample_frame + i);
-      degrade_bus_l[frame] += module_l[i] * degrade_gain * mute_gain;
-      degrade_bus_r[frame] += module_r[i] * degrade_gain * mute_gain;
-    }
-  }
+  const float trim = kessho::product::generated::KESSHO_PRODUCT_GENERATED_REVERB_OUTPUT_TRIM;
   for (uint32_t i = 0; i < frames; ++i) {
     const uint32_t frame = start + i;
-    const float mute_gain = routingMuteGainForFrame(kRoutingMuteRowReverb, transport.sample_frame + i);
-    const float left = module_l[i] * return_gain * mute_gain;
-    const float right = module_r[i] * return_gain * mute_gain;
-    routeTerminalSample(routing.dynamics_routes[kDynamicsRouteReverb], out_l, out_r, frame, left, right);
-    if (captureStems()) {
-      stem_l[KESSHO_PRODUCT_STEM_FX][frame] += left;
-      stem_r[KESSHO_PRODUCT_STEM_FX][frame] += right;
-    }
+    const float mute_gain = fxMuteGain(kFxNodeReverb, frame, i);
+    fx_node_output_l[kFxNodeReverb][frame] = module_l[i] * trim * mute_gain;
+    fx_node_output_r[kFxNodeReverb][frame] = module_r[i] * trim * mute_gain;
   }
 }

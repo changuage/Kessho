@@ -1,7 +1,7 @@
 /**
  * useEuclideanSequencer — Generic reusable hook for euclidean sequencer state management.
  *
- * Used by drums (4 lanes), and designed to be reused by lead/synth (1-4 lanes).
+ * Shared by the drum and synth sequencers.
  * Parameterized by `prefix` so drums uses 'drum' → drumEuclid1Steps, etc.
  * and lead could use 'lead' → synthEuclid1Steps, etc.
  */
@@ -38,18 +38,18 @@ import { EUCLIDEAN_SUB_LANE_STEP_MAX, clampEuclideanSubLaneSteps } from './seque
 import type { TriggerClip } from './triggerClip';
 import {
   countTriggerHits,
-  deserializeTriggerClip,
   flattenTriggerClipToManual,
   retagTriggerClipAsEuclidean,
   resolveTriggerClip,
   resizeTriggerClip,
   rotateTriggerClip,
-  serializeTriggerClip,
   setTriggerClipStep,
   toggleTriggerClipStep,
 } from './triggerClip';
 import {
-  legacyEuclideanParamsToTriggerClip,
+  cloneTriggerClip,
+  triggerClipForLane,
+  triggerPatternForLane,
 } from './triggerClipLegacyBridge';
 import { createEuclideanTriggerClip } from './euclideanTriggerGenerator';
 import { clampNudge } from './nudgeTiming';
@@ -65,11 +65,14 @@ import {
 /** Pitch sub-lane display settings (mode, root note, scale) */
 export type PitchSettings = { mode: PitchMode; root: number; scale: ScaleName };
 
-export type LaneKind = 'trigger' | 'pitch' | 'expression' | 'morph' | 'distance' | 'nudge' | 'slice' | 'reverse';
+export type LaneKind = 'trigger' | 'probability' | 'ratchet' | 'trigCondition' | 'pitch' | 'expression' | 'morph' | 'distance' | 'nudge' | 'slice' | 'reverse';
 export type SubLaneKind = Exclude<LaneKind, 'trigger'>;
+/** Lanes whose per-step values live on the Trigger lane's override arrays. */
+export type OverrideSubLaneKind = Extract<SubLaneKind, 'probability' | 'ratchet' | 'trigCondition'>;
+export type ValueSubLaneKind = Exclude<SubLaneKind, OverrideSubLaneKind>;
 export type RangeSubLaneKind = Extract<SubLaneKind, 'expression' | 'morph' | 'distance'>;
 export type SubLaneValueMode = 'sequence' | 'range';
-export type SequencerViewMode = 'detail' | 'overview' | 'scatter' | 'chain';
+export type SequencerViewMode = 'part' | 'overview';
 type StepArrayOverrideKey =
   | 'probability'
   | 'ratchet'
@@ -93,8 +96,8 @@ export interface SubLaneState {
   valueMode?: SubLaneValueMode;
   rangeMin?: number;
   rangeMax?: number;
-  /** Nudge remains indexed by active trigger hits even when global linking is off. */
-  followTriggerHits?: boolean;
+  /** Advance: true indexes the lane by emitted trigger hits, false by trigger steps. */
+  followTriggerHits: boolean;
 }
 
 export interface StepOverrides {
@@ -147,7 +150,7 @@ export interface UseEuclideanSequencerOptions {
   onSelectChange: (key: keyof SliderState, value: SliderState[keyof SliderState]) => void;
   /** Prefix for param keys: 'drum' → drumEuclid1Steps, 'lead' → synthEuclid1Steps */
   prefix: string;
-  /** Number of sequencer lanes (4 for drums, 1–4 for lead/synth) */
+  /** Number of parts in this sequencer */
   laneCount: number;
   /** Per-lane visual config */
   lanes: EuclideanLaneConfig[];
@@ -155,10 +158,12 @@ export interface UseEuclideanSequencerOptions {
   playheads: number[];
   /** External hit counts per lane (for sub-lane playheads, Elektron-style) */
   hitCounts?: number[];
+  candidateCounts?: number[];
   /** External evolve flash state (set from audio engine callback) */
   evolveFlashing?: boolean[];
   /** Initial view mode to restore (persisted across tab switches) */
   initialViewMode?: SequencerViewMode;
+  initialPartIndex?: number;
   /** Initial step overrides to restore (persisted across tab switches) */
   initialStepOverrides?: StepOverrides;
   /** Initial sub-lane states to restore (persisted across tab switches) */
@@ -194,6 +199,7 @@ export interface UseEuclideanSequencerResult {
   activeSeq: SequencerState;
   playheads: number[];
   hitCounts: number[];
+  candidateCounts: number[];
 
   // ── Step Overrides ──
   stepOverrides: StepOverrides;
@@ -243,7 +249,12 @@ export interface UseEuclideanSequencerResult {
   subLaneStates: Record<SubLaneKind, SubLaneState>[];
   setSubLaneStates: React.Dispatch<React.SetStateAction<Record<SubLaneKind, SubLaneState>[]>>;
   toggleSubLaneEnabled: (seqIdx: number, lane: SubLaneKind) => void;
+  /** Turns a lane on or off. Off keeps the lane's values; the engine ignores a lane that is off. */
+  setSubLaneEnabled: (seqIdx: number, lane: SubLaneKind, enabled: boolean) => void;
+  /** Advance: true moves the lane on emitted hits, false on every trigger step. */
+  setSubLaneFollowTriggerHits: (seqIdx: number, lane: SubLaneKind, followTriggerHits: boolean) => void;
   setSubLaneSteps: (seqIdx: number, lane: SubLaneKind, steps: number) => void;
+  setSubLaneDirection: (seqIdx: number, lane: SubLaneKind, direction: LaneDirection) => void;
   cycleSubLaneDirection: (seqIdx: number, lane: SubLaneKind) => void;
   setSubLaneValueMode: (seqIdx: number, lane: RangeSubLaneKind, mode: SubLaneValueMode) => void;
   setSubLaneRange: (seqIdx: number, lane: RangeSubLaneKind, min: number, max: number) => void;
@@ -401,8 +412,8 @@ function getDefaultSubLaneState(lane: SubLaneKind): SubLaneState {
     enabled: false,
     steps: lane === 'pitch' ? 5 : 4,
     direction: 'forward' as LaneDirection,
+    followTriggerHits: true,
     ...(lane === 'pitch' ? { scaleQuantize: false } : {}),
-    ...(lane === 'nudge' ? { followTriggerHits: true } : {}),
   };
   if (isRangeSubLane(lane)) {
     return {
@@ -424,12 +435,10 @@ function normalizeSubLaneState(lane: SubLaneKind, state?: Partial<SubLaneState>)
     enabled: state?.enabled === true,
     steps,
     direction: normalizeSequencerLaneDirection(state?.direction, fallback.direction),
+    followTriggerHits: typeof state?.followTriggerHits === 'boolean' ? state.followTriggerHits : fallback.followTriggerHits,
   };
   if (lane === 'pitch') {
     next.scaleQuantize = false;
-  }
-  if (lane === 'nudge') {
-    next.followTriggerHits = true;
   }
   if (isRangeSubLane(lane)) {
     Object.assign(next, normalizeRangeState(lane, state));
@@ -501,7 +510,8 @@ const STEP_ARRAY_OVERRIDE_KEYS: StepArrayOverrideKey[] = [
   'reverse',
 ];
 
-const SUB_LANE_KINDS: SubLaneKind[] = ['pitch', 'expression', 'morph', 'distance', 'nudge', 'slice', 'reverse'];
+/** Value lanes that Link and stamping rewrite; Probability, Ratchet and trig conditions keep their own length. */
+const SUB_LANE_KINDS: ValueSubLaneKind[] = ['pitch', 'expression', 'morph', 'distance', 'nudge', 'slice', 'reverse'];
 
 function positiveModulo(value: number, divisor: number): number {
   const safeDivisor = Math.max(1, Math.round(divisor));
@@ -519,8 +529,9 @@ function rotateFullStepArray(values: readonly unknown[] | null | undefined, step
   return rotateArray(values, direction);
 }
 
-function defaultSubLaneValue(lane: SubLaneKind): number {
-  if (lane === 'expression') return 1;
+function defaultSubLaneValue(lane: SubLaneKind): number | TrigCondition {
+  if (lane === 'trigCondition') return [1, 1];
+  if (lane === 'expression' || lane === 'probability' || lane === 'ratchet') return 1;
   return 0;
 }
 
@@ -544,50 +555,6 @@ function ensureStepArray<T>(
   return next;
 }
 
-function cloneTriggerClip(clip: TriggerClip | null | undefined): TriggerClip | null {
-  return deserializeTriggerClip(serializeTriggerClip(clip ?? null));
-}
-
-function legacyTriggerClipForLane(
-  sliderState: SliderState,
-  prefix: string,
-  laneIdx: number,
-  toggleMap?: Map<number, boolean>,
-): TriggerClip {
-  const laneNum = laneIdx + 1;
-  const preset = sliderState[makeKey(prefix, laneNum, 'Preset')] as string;
-  const steps = sliderState[makeKey(prefix, laneNum, 'Steps')] as number;
-  const hits = sliderState[makeKey(prefix, laneNum, 'Hits')] as number;
-  const rotation = sliderState[makeKey(prefix, laneNum, 'Rotation')] as number;
-  const resolved = resolveDrumEuclidPatternParams(preset, steps, hits, rotation);
-  return legacyEuclideanParamsToTriggerClip({
-    preset,
-    steps: resolved.steps,
-    hits: resolved.hits,
-    rotation: resolved.rotation,
-    triggerToggles: toggleMap,
-  });
-}
-
-function triggerClipForLane(
-  sliderState: SliderState,
-  prefix: string,
-  laneIdx: number,
-  overrides: StepOverrides,
-): TriggerClip {
-  return cloneTriggerClip(overrides.triggerClips?.[laneIdx])
-    ?? legacyTriggerClipForLane(sliderState, prefix, laneIdx, overrides.triggerToggles?.[laneIdx]);
-}
-
-function triggerPatternForLane(
-  sliderState: SliderState,
-  prefix: string,
-  laneIdx: number,
-  overrides: StepOverrides,
-): boolean[] {
-  return resolveTriggerClip(triggerClipForLane(sliderState, prefix, laneIdx, overrides));
-}
-
 function manualTriggerClipFromPattern(pattern: readonly boolean[], label = 'Stamp'): TriggerClip {
   const basePattern = pattern.map(Boolean);
   return {
@@ -609,17 +576,17 @@ function activeHitCount(pattern: readonly boolean[]): number {
   return count;
 }
 
-function normalizeLinkedSubLanes(subLanes?: readonly SubLaneKind[]): SubLaneKind[] {
+function normalizeLinkedSubLanes(subLanes?: readonly SubLaneKind[]): ValueSubLaneKind[] {
   if (!subLanes || subLanes.length === 0) return [...SUB_LANE_KINDS];
-  const unique: SubLaneKind[] = [];
+  const unique: ValueSubLaneKind[] = [];
   for (const lane of subLanes) {
-    if (SUB_LANE_KINDS.includes(lane) && !unique.includes(lane)) unique.push(lane);
+    if (SUB_LANE_KINDS.includes(lane as ValueSubLaneKind) && !unique.includes(lane as ValueSubLaneKind)) unique.push(lane as ValueSubLaneKind);
   }
   return unique.length > 0 ? unique : [...SUB_LANE_KINDS];
 }
 
 function sequencerStampSubLane(
-  lane: SubLaneKind,
+  lane: ValueSubLaneKind,
   laneIdx: number,
   overrides: StepOverrides,
   subLaneStates: Record<SubLaneKind, SubLaneState>[],
@@ -633,7 +600,7 @@ function sequencerStampSubLane(
     values: ensureStepArray(
       overrides[lane][laneIdx] as number[] | null | undefined,
       steps,
-      defaultSubLaneValue(lane),
+      defaultSubLaneValue(lane) as number,
     ),
   };
 }
@@ -681,13 +648,16 @@ function normalizeStepOverrides(overrides: StepOverrides | undefined, laneCount:
   };
 }
 
-function normalizeSubLaneStates(
+export function normalizeSubLaneStates(
   states: Record<SubLaneKind, SubLaneState>[] | undefined,
   laneCount: number,
 ): Record<SubLaneKind, SubLaneState>[] {
   return Array.from({ length: laneCount }, (_, index) => {
     const incoming = states?.[index];
     return {
+      probability: normalizeSubLaneState('probability', incoming?.probability),
+      ratchet: normalizeSubLaneState('ratchet', incoming?.ratchet),
+      trigCondition: normalizeSubLaneState('trigCondition', incoming?.trigCondition),
       pitch: normalizeSubLaneState('pitch', incoming?.pitch),
       expression: normalizeSubLaneState('expression', incoming?.expression),
       morph: normalizeSubLaneState('morph', incoming?.morph),
@@ -709,6 +679,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
     lanes,
     playheads,
     hitCounts: hitCountsOpt,
+    candidateCounts,
     evolveFlashing: externalEvolveFlashing,
     initialViewMode,
     initialStepOverrides,
@@ -730,8 +701,8 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
   stateRef.current = state;
 
   // ── View State ──
-  const [viewMode, setViewMode] = useState<SequencerViewMode>(initialViewMode ?? 'detail');
-  const [activeTab, setActiveTab] = useState(0);
+  const [viewMode, setViewMode] = useState<SequencerViewMode>(initialViewMode ?? 'part');
+  const [activeTab, setActiveTab] = useState(() => Math.max(0, Math.min(laneCount - 1, opts.initialPartIndex ?? 0)));
   const [openLane, setOpenLane] = useState<LaneKind>('trigger');
 
   // ── Step Overrides ──
@@ -756,7 +727,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
 
   // ── Per-Seq Clock/Swing ──
   const [clockDivs, setClockDivs] = useState<ClockDivision[]>(() =>
-    normalizeSequencerClockDivisions(initialClockDivs, laneCount)
+    normalizeSequencerClockDivisions(initialClockDivs, laneCount, prefix === 'drum' ? 'drum' : 'synth')
   );
   const [swings, setSwings] = useState<number[]>(() =>
     normalizeSequencerSwings(initialSwings, laneCount)
@@ -780,7 +751,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
       prevResetKey.current = resetKey;
       setStepOverrides(normalizeStepOverrides(initialStepOverrides, laneCount));
       setSubLaneStates(normalizeSubLaneStates(initialSubLaneStates, laneCount));
-      setClockDivs(normalizeSequencerClockDivisions(initialClockDivs, laneCount));
+      setClockDivs(normalizeSequencerClockDivisions(initialClockDivs, laneCount, prefix === 'drum' ? 'drum' : 'synth'));
       setSwings(normalizeSequencerSwings(initialSwings, laneCount));
       setLinked(initialLinked ?? Array.from({ length: laneCount }, () => false));
       setPitchSettings(normalizeSequencerPitchSettingsArray(initialPitchSettings, laneCount, defaultPitchSettings) as PitchSettings[]);
@@ -814,36 +785,33 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
     setSwings(prev => prev.map((s, i) => i === seqIdx ? normalizeSequencerSwing(value, s) : s));
   }, []);
 
-  const toggleSubLaneEnabled = useCallback((seqIdx: number, lane: SubLaneKind) => {
+  const setSubLaneEnabled = useCallback((seqIdx: number, lane: SubLaneKind, enabled: boolean) => {
     setSubLaneStates(prev => {
-      const wasEnabled = prev[seqIdx]?.[lane]?.enabled ?? false;
-      const nowEnabled = !wasEnabled;
-      const updated = prev.map((s, i) =>
-        i === seqIdx ? { ...s, [lane]: { ...s[lane], enabled: nowEnabled } } : s
-      );
-      // Sync default values into stepOverrides so the audio engine gets them immediately
+      if ((prev[seqIdx]?.[lane]?.enabled ?? false) === enabled) return prev;
       const subSteps = prev[seqIdx]?.[lane]?.steps ?? 5;
-      if (nowEnabled) {
-        // Populate defaults if no data exists yet
+      if (enabled) {
+        // Populate defaults if no data exists yet so the audio engine gets them immediately.
         setStepOverrides(old => {
-          if (old[lane][seqIdx] != null) return old; // already has data
+          if (old[lane][seqIdx] != null) return old;
           const next = { ...old, [lane]: [...old[lane]] };
-          const defaultValue = defaultSubLaneValue(lane);
-          const defaults = new Array(subSteps).fill(defaultValue);
-          (next[lane] as (number[] | null)[])[seqIdx] = defaults;
-          return next;
-        });
-      } else if (lane !== 'nudge') {
-        // Clear override data when disabling
-        setStepOverrides(old => {
-          if (old[lane][seqIdx] == null) return old; // already null
-          const next = { ...old, [lane]: [...old[lane]] };
-          (next[lane] as (number[] | null)[])[seqIdx] = null;
+          (next[lane] as (number[] | null)[])[seqIdx] = new Array(subSteps).fill(defaultSubLaneValue(lane));
           return next;
         });
       }
-      return updated;
+      return prev.map((s, i) =>
+        i === seqIdx ? { ...s, [lane]: { ...s[lane], enabled } } : s
+      );
     });
+  }, []);
+
+  const toggleSubLaneEnabled = useCallback((seqIdx: number, lane: SubLaneKind) => {
+    setSubLaneEnabled(seqIdx, lane, !(subLaneStates[seqIdx]?.[lane]?.enabled ?? false));
+  }, [setSubLaneEnabled, subLaneStates]);
+
+  const setSubLaneFollowTriggerHits = useCallback((seqIdx: number, lane: SubLaneKind, followTriggerHits: boolean) => {
+    setSubLaneStates(prev => prev.map((s, i) =>
+      i === seqIdx ? { ...s, [lane]: { ...s[lane], followTriggerHits } } : s
+    ));
   }, []);
 
   const setSubLaneSteps = useCallback((seqIdx: number, lane: SubLaneKind, steps: number) => {
@@ -861,7 +829,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
       if (resized.length < newSteps) {
         resized.push(...new Array(newSteps - resized.length).fill(defaultVal));
       }
-      (next[lane] as (number[] | null)[])[seqIdx] = resized;
+      (next[lane] as (unknown[] | null)[])[seqIdx] = resized;
       if (lane === 'expression' && old.ratchet[seqIdx]) {
         next.ratchet = [...old.ratchet];
         const ratchets = [...(old.ratchet[seqIdx] as number[])];
@@ -909,26 +877,23 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
     )));
   }, []);
 
-  const cycleSubLaneDirection = useCallback((seqIdx: number, lane: SubLaneKind) => {
-    setSubLaneStates(prev => {
-      const updated = prev.map((s, i) => {
-        if (i !== seqIdx) return s;
-        const cur = s[lane].direction;
-        const curIdx = DIRECTION_ORDER.indexOf(cur);
-        const nextIdx = ((curIdx >= 0 ? curIdx : 0) + 1) % DIRECTION_ORDER.length;
-        return { ...s, [lane]: { ...s[lane], direction: DIRECTION_ORDER[nextIdx] } };
-      });
-      // Also sync direction into stepOverrides so it flows to audio engine
-      const newDir = updated[seqIdx]?.[lane]?.direction ?? 'forward';
-      const dirKey = `${lane}Direction` as keyof StepOverrides;
-      setStepOverrides(old => {
-        const arr = [...(old[dirKey] as (LaneDirection | null)[])];
-        arr[seqIdx] = newDir;
-        return { ...old, [dirKey]: arr };
-      });
-      return updated;
+  const setSubLaneDirection = useCallback((seqIdx: number, lane: SubLaneKind, direction: LaneDirection) => {
+    setSubLaneStates(prev => prev.map((s, i) =>
+      i === seqIdx ? { ...s, [lane]: { ...s[lane], direction } } : s
+    ));
+    // Also sync direction into stepOverrides so it flows to audio engine
+    const dirKey = `${lane}Direction` as keyof StepOverrides;
+    setStepOverrides(old => {
+      const arr = [...(old[dirKey] as (LaneDirection | null)[])];
+      arr[seqIdx] = direction;
+      return { ...old, [dirKey]: arr };
     });
   }, []);
+
+  const cycleSubLaneDirection = useCallback((seqIdx: number, lane: SubLaneKind) => {
+    const curIdx = DIRECTION_ORDER.indexOf(subLaneStates[seqIdx]?.[lane]?.direction ?? 'forward');
+    setSubLaneDirection(seqIdx, lane, DIRECTION_ORDER[((curIdx >= 0 ? curIdx : 0) + 1) % DIRECTION_ORDER.length]!);
+  }, [setSubLaneDirection, subLaneStates]);
 
   const toggleLinked = useCallback((seqIdx: number) => {
     setLinked(prev => prev.map((v, i) => i === seqIdx ? !v : v));
@@ -1623,20 +1588,37 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
     setParam(laneIdx, 'Rotation', currentRotation + normalizedDirection);
   }, [laneCount, onParamChange, prefix, setParam, stepOverrides]);
 
+  /** Writing a Probability, Ratchet or trig-condition value turns its lane on; a lane that is off has no effect. */
+  const enableOverrideLane = useCallback((laneIdx: number, lane: OverrideSubLaneKind) => {
+    setSubLaneStates((prev) => {
+      const current = prev[laneIdx]?.[lane];
+      if (!current || current.enabled) return prev;
+      return prev.map((laneState, index) => (
+        index === laneIdx ? { ...laneState, [lane]: { ...current, enabled: true } } : laneState
+      ));
+    });
+  }, []);
+
   const setStepProbability = useCallback(
     (laneIdx: number, step: number, value: number) => {
+      enableOverrideLane(laneIdx, 'probability');
       setStepOverrides((prev) => {
         const next = { ...prev, probability: [...prev.probability] };
-        const steps = triggerClipForLane(stateRef.current, prefix, laneIdx, prev).steps;
+        const steps = Math.max(
+          triggerClipForLane(stateRef.current, prefix, laneIdx, prev).steps,
+          subLaneStates[laneIdx]?.probability?.steps ?? 0,
+          step + 1,
+        );
         const arr = next.probability[laneIdx]
           ? [...(next.probability[laneIdx] as number[])]
           : new Array(steps).fill(1.0);
+        while (arr.length < steps) arr.push(1.0);
         arr[step] = Math.max(0, Math.min(1, Math.round(value * 20) / 20)); // 5% snap
         next.probability[laneIdx] = arr;
         return next;
       });
     },
-    [prefix]
+    [enableOverrideLane, prefix, subLaneStates]
   );
 
   const resetStepProbability = useCallback(
@@ -1655,23 +1637,22 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
 
   const cycleStepRatchet = useCallback(
     (laneIdx: number, step: number) => {
+      enableOverrideLane(laneIdx, 'ratchet');
       setStepOverrides((prev) => {
         const next = { ...prev, ratchet: [...prev.ratchet] };
-        // Use expression sub-lane step count so ratchet can be polyrhythmic
-        const exprSteps = subLaneStates[laneIdx]?.expression?.steps ?? 5;
+        // The Ratchet lane has its own length, so its values index the lane, not the trigger step.
+        const laneSteps = subLaneStates[laneIdx]?.ratchet?.steps ?? 5;
         const arr = next.ratchet[laneIdx]
           ? [...(next.ratchet[laneIdx] as number[])]
-          : new Array(exprSteps).fill(1);
-        // Resize if expression step count changed
-        while (arr.length < exprSteps) arr.push(1);
-        if (arr.length > exprSteps) arr.length = exprSteps;
-        const ratchetStep = ratchetSubLaneStepIndex(step, exprSteps);
+          : new Array(laneSteps).fill(1);
+        while (arr.length < laneSteps) arr.push(1);
+        const ratchetStep = ratchetSubLaneStepIndex(step, laneSteps);
         arr[ratchetStep] = cycleSequencerRatchet(arr[ratchetStep]);
         next.ratchet[laneIdx] = arr;
         return next;
       });
     },
-    [subLaneStates]
+    [enableOverrideLane, subLaneStates]
   );
 
   /* Elektron-style trig conditions: cycle through n:N pairs */
@@ -1680,12 +1661,18 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
   ];
   const cycleTrigCondition = useCallback(
     (laneIdx: number, step: number) => {
+      enableOverrideLane(laneIdx, 'trigCondition');
       setStepOverrides((prev) => {
         const next = { ...prev, trigCondition: [...prev.trigCondition] };
-        const steps = triggerClipForLane(stateRef.current, prefix, laneIdx, prev).steps;
+        const steps = Math.max(
+          triggerClipForLane(stateRef.current, prefix, laneIdx, prev).steps,
+          subLaneStates[laneIdx]?.trigCondition?.steps ?? 0,
+          step + 1,
+        );
         const arr = next.trigCondition[laneIdx]
           ? [...(next.trigCondition[laneIdx] as TrigCondition[])]
           : new Array(steps).fill([1, 1] as TrigCondition);
+        while (arr.length < steps) arr.push([1, 1] as TrigCondition);
         const cur = arr[step] ?? [1, 1];
         const curIdx = TRIG_COND_CYCLE.findIndex(
           (c) => c[0] === cur[0] && c[1] === cur[1]
@@ -1696,7 +1683,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
         return next;
       });
     },
-    [prefix]
+    [enableOverrideLane, prefix, subLaneStates]
   );
 
   // ── Mute/Solo ──
@@ -1733,6 +1720,10 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
     []
   );
 
+  // A muted clock can keep phase in the engine. Its display stays unlit.
+  const visiblePlayheads = useMemo(() =>
+    playheads.map((step, index) => sequencerModels[index]?.muted ? -1 : step),
+  [playheads, sequencerModels]);
   const fallbackSeq = sequencerModels[0];
   if (!fallbackSeq) {
     throw new Error('Expected at least one sequencer model');
@@ -1749,8 +1740,9 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
     openLane,
     setOpenLane,
     activeSeq,
-    playheads,
+    playheads: visiblePlayheads,
     hitCounts,
+    candidateCounts: candidateCounts ?? hitCounts,
     stepOverrides,
     setStepOverrides,
     toggleTriggerStep,
@@ -1780,7 +1772,10 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
     subLaneStates,
     setSubLaneStates,
     toggleSubLaneEnabled,
+    setSubLaneEnabled,
+    setSubLaneFollowTriggerHits,
     setSubLaneSteps,
+    setSubLaneDirection,
     cycleSubLaneDirection,
     setSubLaneValueMode,
     setSubLaneRange,

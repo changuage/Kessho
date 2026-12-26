@@ -11,6 +11,7 @@ namespace {
 
 using kessho::product::internal::ModulationRange;
 using kessho::product::internal::kProductControlOnlyModulationTarget;
+using kessho::product::internal::kRandomSlotRangeTargetBase;
 
 constexpr double kSampleRate = 48000.0;
 constexpr uint32_t kBlock = 128u;
@@ -88,10 +89,11 @@ ModulationRange* applyWalk(
     float current_value,
     float speed = 4.25f,
     bool source_b = false,
-    uint32_t timing = KESSHO_PRODUCT_MODULATION_TIMING_LINK) {
+    uint32_t timing = KESSHO_PRODUCT_MODULATION_TIMING_LINK,
+    uint32_t target = kProductControlOnlyModulationTarget) {
   KesshoProductEvent event{};
   event.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_MODULATION_RANGE;
-  event.target_id = kProductControlOnlyModulationTarget;
+  event.target_id = target;
   event.index = control_id;
   event.param_id = param_id;
   event.value = min_value;
@@ -108,7 +110,37 @@ ModulationRange* applyWalk(
       (source_b ? KESSHO_PRODUCT_MODULATION_RANGE_SOURCE_B : 0u);
   engine.applyModulationRangeEvent(event);
   require(engine.telemetry.last_error_code == KESSHO_PRODUCT_OK, "linked walk apply failed");
-  return engine.findModulationRange(kProductControlOnlyModulationTarget, param_id);
+  return engine.findModulationRange(target, param_id);
+}
+
+void requireIndependentPartRanges() {
+  KesshoProductEngine* engine = makeEngine();
+  constexpr uint32_t density = KESSHO_PRODUCT_PARAM_SEQUENCER_RANDOM_DENSITY_ID;
+  constexpr uint32_t five = kRandomSlotRangeTargetBase + 4u;
+  constexpr uint32_t six = kRandomSlotRangeTargetBase + 5u;
+  constexpr uint32_t link = KESSHO_PRODUCT_MODULATION_TIMING_LINK;
+  const auto* a = applyWalk(*engine, density, 501u, 1.0f, 3.0f, 2.0f, 4.25f, false, link, five);
+  const auto* b = applyWalk(*engine, density, 601u, 8.0f, 10.0f, 9.0f, 1.5f, true, link, six);
+  require(engine->active_modulation_range_count == 2u,
+      "two Random parts sharing a parameter must own independent ranges");
+  engine->advanceModulationRanges(4800u);
+  require(a && b && a->source_slot == 0u && b->source_slot == 1u &&
+      a->current_value <= 3.0f && b->current_value >= 8.0f, "Mod A and B crossed parts");
+  const float before = b->current_value;
+  applyWalk(*engine, density, 501u, 2.0f, 4.0f, 3.0f, 4.25f, false, link, five);
+  require(engine->active_modulation_range_count == 2u && b->current_value == before,
+      "reassigning part five should not restart part six");
+  KesshoProductEvent clear{};
+  clear.target_id = five;
+  clear.param_id = density;
+  clear.index = 501u;
+  engine->applyModulationRangeEvent(clear);
+  require(engine->active_modulation_range_count == 1u && !engine->findModulationRange(five, density) &&
+      engine->findModulationRange(six, density) == b,
+      "removing part five should leave part six running");
+  engine->advanceModulationRanges(4800u);
+  require(b->current_value != before, "remaining part stopped moving");
+  kessho_product_destroy(engine);
 }
 
 void requireWaveformValues() {
@@ -386,6 +418,7 @@ void requireSyncDivisionSemantics() {
 } // namespace
 
 int main() {
+  requireIndependentPartRanges();
   requireWaveformValues();
   requireLinkAndFreeModes();
   requirePhraseRelativeFreeAndLinkRate();

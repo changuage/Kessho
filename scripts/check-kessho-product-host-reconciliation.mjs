@@ -59,6 +59,9 @@ function setPitchSettingsViaEvents(harness, sequencer, settings) {
 }
 
 const SUB_LANE_ENABLED_FIELD_KEYS = [
+  ['probability', 'probability'],
+  ['ratchet', 'ratchet'],
+  ['trigCondition', 'trigCondition'],
   ['pitch', 'midiNote'],
   ['expression', 'expression'],
   ['morph', 'morph'],
@@ -282,6 +285,8 @@ function makeProductLane(overrides = {}) {
 function makeSequencerUiTelemetry({ revision, targetId, laneIndex, changeKind, lane, sequencer }) {
   const synthLanes = [];
   const drumLanes = [];
+  const synthLaneChanges = [], drumLaneChanges = [];
+  (sequencer === 'synth' ? synthLaneChanges : drumLaneChanges)[laneIndex] = { revision, changeKind, homeCaptureToken: 0 };
   if (sequencer === 'synth') {
     synthLanes[laneIndex] = lane;
   } else {
@@ -310,6 +315,8 @@ function makeSequencerUiTelemetry({ revision, targetId, laneIndex, changeKind, l
       lastChangeKind: changeKind,
       synthLanes,
       drumLanes,
+      synthLaneChanges,
+      drumLaneChanges,
     },
   };
 }
@@ -433,14 +440,13 @@ await runCheckWithReport({
         postSequencerBody.includes('const post = () => this.postRuntimeProductEvent(event);'),
       'runtime-ready sequencer control events must post before any snapshot bootstrap path',
     );
-    const postManualSynthDiceBody = hostMethodBody('postManualSynthDiceEvent');
     for (const token of [
       'if (this.runtimeReady)',
       'this.postRuntimeProductEvent(event)',
       'this.runtime.ensureStarted().then',
       "this.loadLatestSnapshot('runtime-bootstrap')",
     ]) {
-      assert(postManualSynthDiceBody.includes(token), `manual synth dice cold post path is missing ${token}`);
+      assert(postSequencerBody.includes(token), `manual synth dice cold post path is missing ${token}`);
     }
     const postProductEventBody = hostMethodBody('postProductEvent');
     assert(
@@ -450,7 +456,7 @@ await runCheckWithReport({
     );
     const applyManualSynthDiceBody = hostMethodBody('applyManualSynthDice');
     assert(
-      applyManualSynthDiceBody.includes('post: (event) => this.postManualSynthDiceEvent(event)'),
+      applyManualSynthDiceBody.includes('post: (event) => this.postSequencerControlEvent(event)'),
       'manual synth dice must route native dice events through the host cold-runtime post helper',
     );
     const sequencerEventBody = hostMethodBody('handleSequencerUiProductEvent');
@@ -459,10 +465,8 @@ await runCheckWithReport({
       'applyCoreProductSequencerEvolveConfigEvent({',
       'KESSHO_PRODUCT_PARAM_IDS.SequencerLaneClockDivision',
       'KESSHO_PRODUCT_PARAM_IDS.SequencerLaneSwing',
-      'KESSHO_PRODUCT_PARAM_IDS.SequencerLanePitchBindingMode',
       "patchCoreProductSequencerLaneAdapterParam(this.adapterState, sequencer, laneIndex, 'ClockDivision', normalizeClockDivisionValue(event.value, 16))",
       "patchCoreProductSequencerLaneAdapterParam(this.adapterState, sequencer, laneIndex, 'Swing', normalizeSequencerSwing(event.value, 0))",
-      'patchCoreProductSynthPitchBindingModeFromEvent(this.adapterState, laneIndex, event)',
       'if (this.runtimeReady) this.postRuntimeProductEvent(event)',
       'handleCoreProductSequencerControlEvent({',
       'restoreLaneHome: (restoreSequencer, restoreLaneIndex) => this.restoreSequencerLaneHome(restoreSequencer, restoreLaneIndex)',
@@ -518,15 +522,6 @@ await runCheckWithReport({
     ]) {
       assert(laneParamEventBody.includes(token), `ProductEvent sequencer lane-param adapter patch is missing ${token}`);
     }
-    const pitchBindingPatchBody = hostMethodBody('patchCoreProductSynthPitchBindingModeFromEvent');
-    for (const token of [
-      'sequencerPitchBindingModeFromEventId',
-      "event.value === 1 ? 'sequence' : 'polyrhythmic'",
-      'synthPitchBindingModes: modes',
-    ]) {
-      assert(pitchBindingPatchBody.includes(token), `ProductEvent synth pitch-binding cache patch is missing ${token}`);
-    }
-
     const updateBody = hostMethodBody('applyLatestSnapshotUpdate');
     const coordinatorBody = methodBody(snapshotCoordinator, 'applyCoreProductSnapshotUpdate');
     assert(updateBody.includes('previousSnapshot: this.latestProductSnapshot'), 'snapshot update must compare against last host snapshot');
@@ -586,8 +581,7 @@ await runCheckWithReport({
     for (const token of [
       'reconcileCoreProductSequencerUiState({',
       'this.lastSequencerUiStateRevision',
-      'setSynthLaneState:',
-      'setDrumLaneState:',
+      'cache: this.sequencerCache',
       'setLaneSwing:',
       'setSynthNoteRangeOverride:',
       'publishNoteRange:',
@@ -598,8 +592,9 @@ await runCheckWithReport({
     const sequencerUiAdapterBody = methodBody(sequencerUiAdapter, 'reconcileCoreProductSequencerUiState');
     for (const token of [
       'options.telemetry.sequencerUiState',
-      'state.lastChangedTargetId === CORE_PRODUCT_SEQUENCER_IDS.synth',
-      'state.lastChangedTargetId === CORE_PRODUCT_SEQUENCER_IDS.drum',
+      'state.synthLaneChanges',
+      'state.drumLaneChanges',
+      'options.acceptLaneChange(',
       'CORE_PRODUCT_SEQUENCER_UI_CHANGE_DICE',
       'CORE_PRODUCT_SEQUENCER_UI_CHANGE_RESET_HOME',
     ]) {
@@ -609,14 +604,16 @@ await runCheckWithReport({
     for (const methodName of ['reconcileSynthSequencerLane', 'reconcileDrumSequencerLane']) {
       const body = methodBody(sequencerUiAdapter, `function ${methodName}`);
       for (const token of [
-        'coreProductStepValueOverridesFromLane(lane',
-        'coreProductStepValueConfigsFromLaneOrPrevious(lane',
-        'lane.triggerToggles.map',
+        'reconcileLaneCache(options.cache,',
         'options.setLaneSwing(',
         'options.publish(',
       ]) {
         assert(body.includes(token), `${methodName}() must update host caches and UI callbacks from Product Core state: ${token}`);
       }
+    }
+    const laneCacheBody = methodBody(sequencerUiAdapter, 'function reconcileLaneCache');
+    for (const token of ['coreProductStepValueOverridesFromLane(lane', 'coreProductStepValueConfigsFromLaneOrPrevious(lane', 'lane.triggerToggles.map']) {
+      assert(laneCacheBody.includes(token), `shared lane cache must preserve Core state: ${token}`);
     }
     assert(
       methodBody(sequencerUiAdapter, 'function reconcileSynthSequencerLane').includes('reconcileCoreProductSequencerSynthNoteRange('),
@@ -835,7 +832,7 @@ await runCheckWithReport({
     const stepValueHarness = loadCoreProductHostHarness();
     stepValueHarness.host.runtimeReady = true;
     const { CORE_PRODUCT_STEP_VALUE_FIELDS, CORE_PRODUCT_SUBLANE_DIRECTIONS } = stepValueHarness.context;
-    setSubLaneEnabledViaEvents(stepValueHarness, 'synth', [{ expression: true, morph: true, nudge: true }]);
+    setSubLaneEnabledViaEvents(stepValueHarness, 'synth', [{ expression: true, ratchet: true, morph: true, nudge: true }]);
     const beforeSynthStepValueEvents = stepValueHarness.runtime.events.length;
     stepValueHarness.host.setSynthStepOverrides({
       expression: [[0.55, 0.65]],
@@ -906,7 +903,7 @@ await runCheckWithReport({
       'Product host must post live synth nudge step values into Core',
     );
 
-    setSubLaneEnabledViaEvents(stepValueHarness, 'drum', [{ expression: true, morph: true, nudge: true }]);
+    setSubLaneEnabledViaEvents(stepValueHarness, 'drum', [{ expression: true, ratchet: true, morph: true, nudge: true }]);
     const beforeDrumStepValueEvents = stepValueHarness.runtime.events.length;
     setDrumStepOverridesViaEvents(stepValueHarness, {
       expressionDirection: ['reverse'],
@@ -1203,45 +1200,6 @@ await runCheckWithReport({
       'Product evolve clock must publish visible evolve feedback for scheduled host-owned passes even when clamped values do not change',
     );
 
-    harness.host.setSynthPitchBindingModes(['sequence']);
-    assert(
-      harness.runtime.events.some((event) =>
-        event.type === 'sequencer-lane-param' &&
-          event.sequencer === 'synth' &&
-          event.laneIndex === 0 &&
-          event.paramId === 'SequencerLanePitchBindingMode' &&
-          event.value === 1),
-      'Product host must post live synth pitch binding mode events',
-    );
-    assert(
-      harness.runtime.events.some((event) =>
-        event.type === 'sequencer-lane-param' &&
-          event.sequencer === 'synth' &&
-          event.laneIndex === 1 &&
-          event.paramId === 'SequencerLanePitchBindingMode' &&
-          event.value === 0),
-      'Product host must reset omitted synth pitch binding modes to polyrhythmic',
-    );
-    const eventCountBeforePitchBindingEvent = harness.runtime.events.length;
-    const runtimeReadyBeforePitchBindingEvent = harness.host.runtimeReady;
-    harness.host.runtimeReady = false;
-    harness.host.postProductEvent({
-      eventKind: 8,
-      targetId: 1,
-      index: 1,
-      paramId: 'SequencerLanePitchBindingMode',
-      value: 0,
-      value2: 1,
-    });
-    assert(
-      harness.host.adapterState.synthPitchBindingModes[1] === 'linked',
-      'ProductEvent synth pitch binding mode route must preserve linked UI cache state',
-    );
-    assert(
-      harness.runtime.events.length === eventCountBeforePitchBindingEvent,
-      'pre-runtime ProductEvent synth pitch binding mode route must update host cache without bootstrapping audio',
-    );
-    harness.host.runtimeReady = runtimeReadyBeforePitchBindingEvent;
     harness.host.synthNoteRangeOverrides = [{ min: 40, max: 52 }, null, null, null];
     harness.host.running = true;
     await harness.host.stop();
@@ -1680,14 +1638,14 @@ await runCheckWithReport({
 
     const synthLane = makeLane();
     harness.host.reconcileSequencerUiState(makeSequencerUiTelemetry({
-      revision: 1,
+      revision: 51,
       targetId: harness.context.CORE_PRODUCT_SEQUENCER_IDS.synth,
       laneIndex: 1,
       changeKind: 3,
       lane: synthLane,
       sequencer: 'synth',
     }));
-    assert(harness.host.lastSequencerUiStateRevision === 1, 'synth reconciliation must record Core UI revision');
+    assert(harness.host.lastSequencerUiStateRevision === 51, 'synth reconciliation must record Core UI revision');
     assert(
       JSON.stringify(harness.host.sequencerCache.synth.toggles[1]) === JSON.stringify([
         { step: 0, value: true },
@@ -1754,14 +1712,14 @@ await runCheckWithReport({
       stepValueConfigEnabledMask: 0,
     });
     harness.host.reconcileSequencerUiState(makeSequencerUiTelemetry({
-      revision: 2,
+      revision: 52,
       targetId: harness.context.CORE_PRODUCT_SEQUENCER_IDS.drum,
       laneIndex: 2,
       changeKind: 4,
       lane: resetLane,
       sequencer: 'drum',
     }));
-    assert(harness.host.lastSequencerUiStateRevision === 2, 'drum reset-home reconciliation must record Core UI revision');
+    assert(harness.host.lastSequencerUiStateRevision === 52, 'drum reset-home reconciliation must record Core UI revision');
     assert(harness.host.sequencerCache.drum.toggles[2].length === 0, 'reset-home reconciliation must clear drum trigger overrides');
     assert(
       Math.abs(harness.host.adapterState.drumEuclid3Swing - 0.27) < 1.0e-6,
@@ -1797,7 +1755,7 @@ await runCheckWithReport({
       expressionDirection: [null, null, 'forward'],
     });
     harness.host.reconcileSequencerUiState(makeSequencerUiTelemetry({
-      revision: 3,
+      revision: 53,
       targetId: harness.context.CORE_PRODUCT_SEQUENCER_IDS.drum,
       laneIndex: 2,
       changeKind: 3,
@@ -1834,9 +1792,8 @@ await runCheckWithReport({
     assert(harness.runtime.snapshots.length === 1, 'full snapshot reload must call runtime.loadSnapshot');
     assert(
       replayedEvents.some((event) => event.type === 'sequencer-clear-steps' && event.sequencer === 'synth' && event.laneIndex === 1) &&
-        replayedEvents.some((event) => event.type === 'sequencer-step' && event.sequencer === 'synth' && event.laneIndex === 1) &&
-        replayedEvents.some((event) => event.type === 'sequencer-lane-param' && event.paramId === 'SequencerLanePitchBindingMode'),
-      'full snapshot reload must replay reconciled synth dice step state and pitch binding from host cache',
+        replayedEvents.some((event) => event.type === 'sequencer-step' && event.sequencer === 'synth' && event.laneIndex === 1),
+      'full snapshot reload must replay reconciled synth dice step state from host cache',
     );
     addEvidence(report, {
       id: 'host-reconciliation-behavior',

@@ -4,6 +4,7 @@
 
 #include "KesshoCore/KesshoProductEvents.h"
 #include "KesshoProductSceneCapacities.h"
+#include "ProductSceneProgression.h"
 
 namespace kessho::product::internal {
 
@@ -35,6 +36,7 @@ struct ProductSceneEntry {
   ProductSceneInterpolation interpolation = ProductSceneInterpolation::Linear;
   float last_applied_value = 0.0f;
   bool applied = false;
+  uint8_t item_index = 0u;
 };
 
 struct ProductSceneCommand {
@@ -46,6 +48,8 @@ struct ProductSceneCommand {
 };
 
 struct ProductSceneProgramBuffer {
+  SceneProgressionSlot progressions[2]{};
+  uint32_t progression_pair = 0u;
   ProductSceneEntry entries[kProductSceneMaxEntries]{};
   ProductSceneCommand commands[kProductSceneMaxCommands]{};
   uint32_t entry_count = 0u;

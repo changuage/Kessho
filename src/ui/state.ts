@@ -1,3 +1,4 @@
+import { normalizeDrumKits, type DrumKits } from './drums/drumKits';
 ﻿/**
  * UI State Management
  * 
@@ -8,8 +9,9 @@
  * - Stable serialization
  */
 
+import { normalizeSynthEuclidSource } from '../audio/coreProductSourceMapping';
 import { SCALE_FAMILIES } from '../audio/scales';
-import type { ClockDivision, LaneDirection, PitchBindingMode, PitchMode, ScaleName, TrigCondition } from '../audio/drumSeqTypes';
+import type { ClockDivision, LaneDirection, PitchMode, ScaleName, TrigCondition } from '../audio/drumSeqTypes';
 import {
   defaultManualHarmonyControlState,
   sanitizeHarmonyPalette,
@@ -28,7 +30,6 @@ import {
 import { hydrateOptimizedStatePresetData } from '../presets/statePresetOptimization';
 import { normalizePresetPoolMetadata } from '../presets/presetPool';
 import type { PresetPoolMetadata } from '../presets/types';
-import type { SerializedSeqScatterState } from './drums/scatter/scatterTypes';
 import {
   createDefaultSynthSequencerFaceState,
   normalizeSynthSequencerFaceState,
@@ -36,7 +37,12 @@ import {
   type SynthSequencerFaceState,
 } from './sequencer/sequencerModeTypes';
 import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
+import {
+  isPartTimingKey, normalizePartTimingValue, PART_TIMING_DEFAULTS, PART_TIMING_KEYS, type SequencerPartTimingState,
+} from '../audio/sequencerPartTiming';
 import { migrateSynthRandomSlots } from '../presets/synthRandomMigration';
+import { RETIRED_STATE_KEYS } from '../presets/retiredStateKeys';
+export { RETIRED_STATE_KEYS, RETIRED_ARRANGEMENT_STATE_KEYS } from '../presets/retiredStateKeys';
 import {
   SYNTH_RANDOM_STATE_KEYS,
   parseSynthRandomKey,
@@ -77,9 +83,11 @@ import {
   type SampleSelectionMode,
   type SampleVariantMode,
 } from '../audio/sampleLibraries/SampleLibraryTypes';
+import { migrateLegacySampleDynamicsRoutes } from '../audio/sampleLibraries/sampleSlotState';
 import {
   defaultNatureSlotState,
   migrateLegacyNatureSlotState,
+  migrateLegacyWavesPreset,
   type NatureSlotState,
 } from '../audio/natureSlots';
 import {
@@ -353,14 +361,12 @@ export interface SavedPreset {
   synthSubLaneStates?: Record<string, SerializedSubLaneState>[];
   drumPitchSettings?: SerializedPitchSettings[];
   synthPitchSettings?: SerializedPitchSettings[];
-  synthPitchBindingModes?: PitchBindingMode[];
   /** Persisted four-variation banks; UI playback selection is transient. */
   synthSequenceVariationBanks?: SynthSequenceVariationBanks;
-  drumScatterState?: SerializedSeqScatterState;
   presetPool?: PresetPoolMetadata;
 }
 
-export interface SliderState extends NatureSlotState, SynthRandomSlotState {
+export interface SliderState extends NatureSlotState, SynthRandomSlotState, SequencerPartTimingState {
   fxRoutingGraph: FxRoutingGraphState;
   // Master Mixer
   masterVolume: number;       // 0..1 step 0.01
@@ -1387,6 +1393,7 @@ export interface SliderState extends NatureSlotState, SynthRandomSlotState {
   drumEuclidBaseBPM: number;               // Base BPM mirror (40-300)
   drumEuclidTempo: number;                 // 0.25..4 tempo multiplier
   drumSequencerChain: SequencerChainState;
+  drumKits: DrumKits;
   drumEuclidSwing: number;                 // 0..100% swing
   drumEuclidDivision: number;              // 4, 8, 16, 32
   
@@ -2583,6 +2590,7 @@ const STATE_KEYS: (keyof SliderState)[] = [
   'synthEuclid6Source',
   'synthEuclid6VoiceMask',
   ...SYNTH_RANDOM_STATE_KEYS,
+  ...PART_TIMING_KEYS,
   // Drum Synth
   'drumEnabled',
   'drumLevel',
@@ -2770,6 +2778,7 @@ const STATE_KEYS: (keyof SliderState)[] = [
   'drumEuclidBaseBPM',
   'drumEuclidTempo',
   'drumSequencerChain',
+  'drumKits',
   'drumEuclidSwing',
   'drumEuclidDivision',
   'drumEuclid1Enabled',
@@ -3011,34 +3020,8 @@ const HARMONY_JSON_STATE_KEYS = new Set<keyof SliderState>([
   'synthSequencerChain',
   'synthSequenceVariationBanks',
   'drumSequencerChain',
+  'drumKits',
 ]);
-
-/** Retired state keys. They are ignored on load and never saved. The chord keys
- * have no decoders. The arrangement keys are decoded exactly once, by the M3
- * behaviour-version step in `synthRandomMigration.ts`, which moves the singleton
- * Random Chords and Random Notes generators into Random slots. */
-/** The singleton generator keys the M3 step folds into Random slots. */
-export const RETIRED_ARRANGEMENT_STATE_KEYS = [
-  'synthChordGeneratorEnabled', 'synthChordGeneratorSource', 'synthChordGeneratorVoiceCount',
-  'leadRandomEnabled', 'leadRandomSource', 'leadRandomClockSource', 'leadRandomSyncPolicy',
-  'leadTensionMode', 'leadTensionValue',
-  'waveSpread', 'synthOctave', 'synthVoiceMask', 'pad2VoiceAssign',
-  'padFitEnvelopeToChord', 'pad2FitEnvelopeToChord',
-  'lead1Density', 'lead1Octave', 'lead1OctaveRange',
-] as const;
-
-export const RETIRED_STATE_KEYS = [
-  'harmonyChordSlots', 'harmonyChordSlotsA', 'harmonyChordSlotsB',
-  'harmonyChordSequence', 'harmonyChordSequenceA', 'harmonyChordSequenceB',
-  'harmonyChordSequenceEnabled', 'harmonyChordSequenceLength', 'harmonyChordSequenceStepIndex',
-  'chordProgressionEnabled', 'chordProgressionPattern', 'chordProgressionSteps', 'chordProgressionHits',
-  'chordProgressionRotation', 'chordProgressionStepEnabled', 'chordProgressionPhraseMultiplier',
-  'chordProgressionClockSource',
-  // The Play chord sequencer is gone; lane ARP lives in Notes-cell articulation.
-  'synthPlayConfigs', 'synthArpConfigs',
-  // The singleton Random Chords and Random Notes generators (now Random slots).
-  ...RETIRED_ARRANGEMENT_STATE_KEYS,
-] as const;
 
 /**
  * Default slider state with conservative values for performance
@@ -3811,6 +3794,7 @@ export const DEFAULT_STATE: SliderState = {
   synthEuclid6VoiceMask: 128,
   // Per-slot Random settings (slots 1-6)
   ...synthRandomDefaults(),
+  ...PART_TIMING_DEFAULTS,
 
   // Harmony-driven automatic chord texture
 
@@ -4027,6 +4011,7 @@ export const DEFAULT_STATE: SliderState = {
   drumEuclidBaseBPM: 120,
   drumEuclidTempo: 1,
   drumSequencerChain: createDefaultSequencerChainState(),
+  drumKits: normalizeDrumKits(null),
   drumEuclidSwing: 0,
   drumEuclidDivision: 8,
   
@@ -5756,6 +5741,23 @@ const LEGACY_STATE_KEY_FALLBACKS = Object.entries(LEGACY_STATE_KEY_ALIASES).redu
 
 export function applyLegacyStateKeyAliases(record: Record<string, unknown>): void {
   deriveMissingWaterLayerEnabledFlags(record);
+  migrateLegacySampleDynamicsRoutes(record);
+  // Both the stored-entry decoder and file import pass values and modulation
+  // maps through this boundary. Explicit per-pad values always win.
+  for (const [legacyKey, suffix] of [
+    ['padDelayASend', 'DelayASend'],
+    ['padDelayBSend', 'DelayBSend'],
+    ['synthReverbSend', 'ReverbSend'],
+  ] as const) {
+    if (!(legacyKey in record)) continue;
+    const value = record[legacyKey];
+    for (const pad of ['pad1', 'pad2']) {
+      const key = pad + suffix;
+      if (!(key in record)) record[key] = value && typeof value === 'object' ? structuredClone(value) : value;
+    }
+    delete record[legacyKey];
+  }
+
 
   const legacyMasterSatDrive = record.masterSatDrive;
   if (
@@ -5884,6 +5886,10 @@ function decodeHarmonyJsonStateValue(state: SliderState, key: keyof SliderState,
     }
     return true;
   }
+  if (key === 'drumKits') {
+    state.drumKits = normalizeDrumKits(parsed);
+    return true;
+  }
   if (key === 'drumSequencerChain') {
     state.drumSequencerChain = normalizeSequencerChainState(parsed);
     return true;
@@ -5899,7 +5905,7 @@ export function encodeStateToUrl(state: SliderState): string {
 
   for (const key of STATE_KEYS) {
     const value = state[key];
-    if (value === undefined) continue;
+    if (value === undefined || (value === 'inherit' && isPartTimingKey(key))) continue;
     params.set(key, encodeStateValueForUrl(key, value));
   }
 
@@ -5985,11 +5991,10 @@ export function decodeStateFromUrl(search: string): SliderState | null {
           (value === 'immediate' || value === 'nextBeat' || value === 'nextBar')
         ) {
           (state as Record<string, unknown>)[key] = value;
-        } else if (
-          /^synthEuclid[1-6]Source$/.test(key) &&
-          (value === 'lead' || value === 'lead1' || value === 'lead2' || value === 'piano' || value === 'sample1' || value === 'sample2' || value === 'synth1' || value === 'synth2' || value === 'synth3' || value === 'synth4' || value === 'synth5' || value === 'synth6' || value === 'synth7' || value === 'synth8')
-        ) {
-          (state as Record<string, unknown>)[key] = value === 'piano' ? 'sample1' : value === 'lead' ? 'lead1' : value;
+        } else if (/^synthEuclid[1-6]Source$/.test(key)) {
+          (state as Record<string, unknown>)[key] = value === 'piano' ? 'sample1' : normalizeSynthEuclidSource(value);
+        } else if (isPartTimingKey(key)) {
+          (state as Record<string, unknown>)[key] = normalizePartTimingValue(key, value);
         } else if (parseSynthRandomKey(key)) {
           // Enumerated per-slot Random settings (Mode, PhraseSource, TensionMode).
           const random = parseSynthRandomKey(key)!;
@@ -6453,6 +6458,8 @@ const PRESET_MIGRATION_MAP: Array<{
 export function migratePreset(preset: any): SavedPreset {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const state: Record<string, any> = { ...preset.state };
+  delete state.drumScatterState;
+  state.drumKits = normalizeDrumKits(state.drumKits);
   const dualRanges: Record<string, { min: number; max: number }> = { ...(preset.dualRanges || {}) };
   const sliderModes: Record<string, SliderMode> = { ...(preset.sliderModes || {}) };
   const dualSliderConfigs: DualSliderConfigMap<string> = {
@@ -6465,7 +6472,9 @@ export function migratePreset(preset: any): SavedPreset {
   applyLegacyStateKeyAliases(dualRanges as Record<string, unknown>);
   applyLegacyStateKeyAliases(sliderModes as Record<string, unknown>);
   applyLegacyStateKeyAliases(dualSliderConfigs as Record<string, unknown>);
-  Object.assign(state, migrateLegacyNatureSlotState(state));
+  if (!migrateLegacyWavesPreset({ state, dualRanges, sliderModes, dualSliderConfigs })) {
+    Object.assign(state, migrateLegacyNatureSlotState(state));
+  }
   if (typeof state.insectsMasterEnabled !== 'boolean') {
     state.insectsMasterEnabled = state.insectsEnabled === true || state.insects2Enabled === true;
   }
@@ -6545,55 +6554,6 @@ export function migratePreset(preset: any): SavedPreset {
       }
       delete sliderModes[key];
     }
-  }
-
-  // ═══ Legacy combined pad delay sends → split pad sends ═══
-  if (typeof state.padDelayASend === 'number') {
-    if (typeof state.pad1DelayASend !== 'number') state.pad1DelayASend = state.padDelayASend;
-    if (typeof state.pad2DelayASend !== 'number') state.pad2DelayASend = state.padDelayASend;
-    delete state.padDelayASend;
-  }
-  if (typeof state.padDelayBSend === 'number') {
-    if (typeof state.pad1DelayBSend !== 'number') state.pad1DelayBSend = state.padDelayBSend;
-    if (typeof state.pad2DelayBSend !== 'number') state.pad2DelayBSend = state.padDelayBSend;
-    delete state.padDelayBSend;
-  }
-  if (dualRanges.padDelayASend) {
-    if (!dualRanges.pad1DelayASend) dualRanges.pad1DelayASend = { ...dualRanges.padDelayASend };
-    if (!dualRanges.pad2DelayASend) dualRanges.pad2DelayASend = { ...dualRanges.padDelayASend };
-    delete dualRanges.padDelayASend;
-  }
-  if (dualRanges.padDelayBSend) {
-    if (!dualRanges.pad1DelayBSend) dualRanges.pad1DelayBSend = { ...dualRanges.padDelayBSend };
-    if (!dualRanges.pad2DelayBSend) dualRanges.pad2DelayBSend = { ...dualRanges.padDelayBSend };
-    delete dualRanges.padDelayBSend;
-  }
-  if (sliderModes.padDelayASend) {
-    if (!sliderModes.pad1DelayASend) sliderModes.pad1DelayASend = sliderModes.padDelayASend;
-    if (!sliderModes.pad2DelayASend) sliderModes.pad2DelayASend = sliderModes.padDelayASend;
-    delete sliderModes.padDelayASend;
-  }
-  if (sliderModes.padDelayBSend) {
-    if (!sliderModes.pad1DelayBSend) sliderModes.pad1DelayBSend = sliderModes.padDelayBSend;
-    if (!sliderModes.pad2DelayBSend) sliderModes.pad2DelayBSend = sliderModes.padDelayBSend;
-    delete sliderModes.padDelayBSend;
-  }
-
-  // ═══ Legacy shared pad reverb send → split pad reverb sends ═══
-  if (typeof state.synthReverbSend === 'number') {
-    if (typeof state.pad1ReverbSend !== 'number') state.pad1ReverbSend = state.synthReverbSend;
-    if (typeof state.pad2ReverbSend !== 'number') state.pad2ReverbSend = state.synthReverbSend;
-    delete state.synthReverbSend;
-  }
-  if (dualRanges.synthReverbSend) {
-    if (!dualRanges.pad1ReverbSend) dualRanges.pad1ReverbSend = { ...dualRanges.synthReverbSend };
-    if (!dualRanges.pad2ReverbSend) dualRanges.pad2ReverbSend = { ...dualRanges.synthReverbSend };
-    delete dualRanges.synthReverbSend;
-  }
-  if (sliderModes.synthReverbSend) {
-    if (!sliderModes.pad1ReverbSend) sliderModes.pad1ReverbSend = sliderModes.synthReverbSend;
-    if (!sliderModes.pad2ReverbSend) sliderModes.pad2ReverbSend = sliderModes.synthReverbSend;
-    delete sliderModes.synthReverbSend;
   }
 
   // ═══ Normalize legacy reverbLevel from old 0–2 range to 0–1 ═══
@@ -6757,17 +6717,6 @@ export function migratePreset(preset: any): SavedPreset {
       delete dualSliderConfigs[key];
     }
   }
-  for (const [legacyKey, nextKeys] of [
-    ['padDelayASend', ['pad1DelayASend', 'pad2DelayASend']],
-    ['padDelayBSend', ['pad1DelayBSend', 'pad2DelayBSend']],
-    ['synthReverbSend', ['pad1ReverbSend', 'pad2ReverbSend']],
-  ] as const) {
-    const config = dualSliderConfigs[legacyKey];
-    if (!config) continue;
-    for (const nextKey of nextKeys) if (!dualSliderConfigs[nextKey]) dualSliderConfigs[nextKey] = config;
-    delete dualSliderConfigs[legacyKey];
-  }
-
   // Canonical modulation behavior is authoritative for new callers while the
   // legacy maps remain populated as a lossless projection for older surfaces.
   // Legacy walk entries intentionally use a free relationship: the historical
@@ -6813,9 +6762,7 @@ export function migratePreset(preset: any): SavedPreset {
     synthSubLaneStates: preset.synthSubLaneStates,
     drumPitchSettings: preset.drumPitchSettings,
     synthPitchSettings: preset.synthPitchSettings,
-    synthPitchBindingModes: preset.synthPitchBindingModes,
     synthSequenceVariationBanks: state.synthSequenceVariationBanks,
-    drumScatterState: preset.drumScatterState,
     presetPool: normalizePresetPoolMetadata(preset.presetPool),
   };
 }

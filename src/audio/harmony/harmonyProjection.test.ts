@@ -20,8 +20,8 @@ test('endpoint ownership is A below midpoint and B at midpoint', () => {
   const b = resolveHarmonyProjection({ ...state, harmonyMorphPercent: 50 });
   assert.equal(a.bank, 'A');
   assert.equal(b.bank, 'B');
-  assert.equal(a.engine.morphLocked, true);
-  assert.equal(b.engine.morphLocked, true);
+  assert.equal(a.authoringAvailable, false);
+  assert.equal(b.authoringAvailable, false);
   assert.equal(a.progression[0]?.chord?.degree, 0);
   assert.equal(b.progression[0]?.chord?.degree, 5);
   assert.equal(a.progression[0]?.source, 'chord');
@@ -57,25 +57,32 @@ test('common tones stay paired and CoF path is bounded', () => {
   assert.ok(plan.cofRootPath.length <= 13);
 });
 
-test('live layer priority selects takeover and morph suppresses performance layers', () => {
-  const liveLayer = { kind: 'harmony-takeover' as const, latched: true };
-  const scope = { kind: 'harmony-takeover' };
-  const takeoverFrame = resolveHarmonyProjection({}).underlyingFrame;
-  const projection = resolveHarmonyProjection({}, { liveLayers: [{ kind: 'draft-live' }, { ...liveLayer, frame: { ...takeoverFrame, rootMidi: 72 } }], activeLiveInputScope: scope });
-  assert.equal(projection.liveLayer?.kind, liveLayer.kind);
-  assert.equal(projection.activeLiveInputScope, scope);
-  assert.equal(projection.activeFrame.rootMidi, 72);
-  const morphProjection = resolveHarmonyProjection({ harmonyMorphPercent: 50 }, { liveLayer, activeLiveInputScope: scope });
-  assert.equal(morphProjection.liveLayer, null);
-  assert.equal(morphProjection.activeLiveInputScope, null);
-  assert.equal(resolveHarmonyProjection({ harmonyMorphPercent: 0 }, { morphPercent: 50 }).bank, 'B');
+test('Brain plays over a held blend and yields only to active Journey movement', () => {
+  const liveLayer = { kind: 'harmony-live' as const, latched: true, rootOffset: 2, destination: null };
+  const state = { harmonyMorphPercent: 50 };
+  for (const morphPercent of [0, 25, 50, 75, 100]) {
+    const held = resolveHarmonyProjection(state, { liveLayer, morphPercent });
+    assert.equal(held.liveAvailable, true);
+    assert.equal(held.authoringAvailable, morphPercent === 0 || morphPercent === 100);
+    assert.equal(held.activeFrame.rootMidi, held.underlyingFrame.rootMidi + 2);
+    const drift = { effectiveRoot: 7 };
+    const moved = resolveHarmonyProjection(state, { liveLayer, morphPercent, harmonyState: drift });
+    assert.equal(moved.activeFrame.rootMidi % 12, 9);
+    const returned = resolveHarmonyProjection(state, { morphPercent, harmonyState: drift });
+    assert.equal(returned.activeFrame.rootMidi % 12, 7);
+  }
+  const moving = resolveHarmonyProjection(state, { liveLayer, journeyTransitioning: true });
+  assert.equal(moving.owner, 'journey');
+  assert.equal(moving.liveAvailable, false);
+  assert.equal(moving.liveLayer, null);
+  assert.equal(moving.activeFrame, moving.underlyingFrame);
 });
 
 test('latched live layers survive ordinary release and clear only on explicit Stop', () => {
-  const latched = { kind: 'draft-live' as const, latched: true };
+  const latched = { kind: 'harmony-live' as const, rootOffset: 1, destination: null, latched: true };
   assert.equal(resolveHarmonyLiveLayerChange(latched, null), latched);
   assert.equal(resolveHarmonyLiveLayerChange(latched, null, { explicitStop: true }), null);
-  const replacement = { kind: 'harmony-takeover' as const, latched: false };
+  const replacement = { kind: 'harmony-live' as const, rootOffset: 1, destination: null, latched: false };
   assert.equal(resolveHarmonyLiveLayerChange(latched, replacement), replacement);
   assert.equal(resolveHarmonyLiveLayerChange(replacement, null), null);
 });
@@ -143,13 +150,14 @@ test('auto pools stay unavailable until the first native Product pool arrives', 
     harmonyRootMidi: 60,
     harmonyScaleId: 1,
     harmonyTension: 0.35,
-    harmonyChordDegree: 0,
+    harmonyChordDegree: 2,
     harmonyChordMidi: [60, 64, 67, 72],
     harmonyNotePoolMidi: [60, 64, 67, 72],
     harmonyNextNotePoolMidi: [62, 65, 69, 74],
   });
   assert.equal(firstNative.harmonyState?.runtimeHarmonyReady, true);
   const firstProjection = resolveHarmonyProjection(state, { harmonyState: firstNative.harmonyState });
+  assert.equal(firstProjection.activeFrame.degree, 2);
   assert.deepEqual(firstProjection.activeFrame.currentNotePool, [60, 64, 67, 72]);
   assert.deepEqual(firstProjection.activeFrame.nextNotePool, [62, 65, 69, 74]);
 });

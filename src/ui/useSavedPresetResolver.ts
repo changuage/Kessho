@@ -1,4 +1,5 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
+import { isLocalPresetStoreOverride } from '../presets/sharedMode';
 
 type DeferredSavedPreset = {
   id?: string;
@@ -59,7 +60,7 @@ export function useSavedPresetResolver<TSavedPreset extends DeferredSavedPreset>
     const preset = savedPresets.find(item => item.name === presetName);
     if (preset) return resolveSavedPresetForLoad(preset);
 
-    if (!usesCloudBackedStatePresetLibrary) return null;
+    if (!usesCloudBackedStatePresetLibrary && !isLocalPresetStoreOverride()) return null;
 
     try {
       const loadedPreset = await loadPresetByName(presetName);

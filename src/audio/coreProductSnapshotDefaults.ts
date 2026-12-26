@@ -63,7 +63,7 @@ export function sourceDefaults(sourceId: number): ProductSourceSnapshot {
     sampleLoopEnabled: true,
     sampleMaxVoices: 16,
     sampleVariantMode: 0,
-    sampleReserved0: 0,
+    sampleDynamicsBus: 0,
     padOverrideCount: 0, padOverrideIndices: emptyPadOverrideIndices(), padOverrideValues: emptyPadOverrideValues(),
     leadOverrideCount: 0, leadOverrideIndices: emptyLeadOverrideIndices(), leadOverrideValues: emptyLeadOverrideValues(),
     drumOverrideCount: 0, drumOverrideIndices: emptyDrumOverrideIndices(), drumOverrideValues: emptyDrumOverrideValues(),

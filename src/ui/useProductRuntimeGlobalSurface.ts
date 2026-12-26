@@ -6,7 +6,6 @@ import type { ProductRuntimeAutoStopSurface } from './productRuntimeConstruction
 type ProductRuntimeGlobalProps = Pick<
   GlobalPageProps,
   | 'runtimeComparison'
-  | 'onResetCofDrift'
   | 'isRecording'
   | 'recordFormats'
   | 'recordStems'
@@ -41,7 +40,6 @@ type ProductRuntimeGlobalSurfaceOptions = {
   playbackIsRunning: boolean;
   productRuntimeAutoStop: ProductRuntimeAutoStopSurface;
   runtimeComparison: ProductRuntimeGlobalProps['runtimeComparison'];
-  onResetCofDrift: ProductRuntimeGlobalProps['onResetCofDrift'];
   recordingProps: ProductRuntimeGlobalRecordingProps;
 };
 
@@ -49,7 +47,6 @@ export function useProductRuntimeGlobalSurface({
   playbackIsRunning,
   productRuntimeAutoStop,
   runtimeComparison,
-  onResetCofDrift,
   recordingProps,
 }: ProductRuntimeGlobalSurfaceOptions) {
   const [playbackTimerEnabled, setPlaybackTimerEnabled] = useState(false);
@@ -122,7 +119,6 @@ export function useProductRuntimeGlobalSurface({
 
   const globalRuntimeProps = useMemo((): ProductRuntimeGlobalProps => ({
     runtimeComparison,
-    onResetCofDrift,
     ...recordingProps,
     playbackTimerEnabled,
     playbackTimerMinutes,
@@ -131,7 +127,6 @@ export function useProductRuntimeGlobalSurface({
     onTimerMinutesChange: setPlaybackTimerMinutes,
     onTimerRemainingChange: setPlaybackTimerRemaining,
   }), [
-    onResetCofDrift,
     playbackTimerEnabled,
     playbackTimerMinutes,
     playbackTimerRemaining,

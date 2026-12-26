@@ -48,8 +48,10 @@ export function arrangementRestartKey(state: Record<string, unknown>): string {
 
 export function padEuclidOwnedVoiceMask(state: Record<string, unknown>): number {
   if (!booleanFromState(state, 'synthEuclideanMasterEnabled', false)) return 0;
+  const slots = (state.synthSequencerFaces as { slots?: { mode?: string }[] } | undefined)?.slots;
   let mask = 0;
   for (const laneNumber of SYNTH_EUCLIDEAN_LANE_NUMBERS) {
+    if (slots?.[laneNumber - 1]?.mode === 'random') continue;
     const prefix = `synthEuclid${laneNumber}`;
     if (!booleanFromState(state, `${prefix}Enabled`, laneNumber === 1)) continue;
     const source = String(state[`${prefix}Source`] ?? 'lead').toLowerCase();

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { createCoreProductHostHarmonySnapshot } from './CoreProductHostHarmonyState';
+import { CoreProductArrangementBridge } from './product/host/CoreProductArrangementBridge';
+import { CoreProductHarmonyStateBridge } from './product/host/CoreProductHarmonyStateBridge';
+import type { CoreProductTelemetrySnapshot } from './coreProductTelemetry';
 import { CoreProductArrangementScheduler } from './reference/CoreProductArrangementSchedulerReference';
 import { createHarmonyState } from './harmony';
+import { harmonySeedMaterialFromState } from './harmonySeedMaterial';
 import { PRODUCT_HARMONY_SCALE_IDS } from './coreProductHarmonyScaleIds';
 import { createCoreProductSnapshot } from './coreProductSnapshot';
 import {
@@ -162,6 +166,50 @@ assert.equal(productHostTelemetryHarmony.harmonyState?.scaleFamily.name, 'Phrygi
 assert.equal(productHostTelemetryHarmony.harmonyState?.effectiveRoot, 7, 'Product host UI harmony should follow Product telemetry root');
 assert.deepEqual(productHostTelemetryHarmony.harmonyState?.currentChord.midiNotes, [67, 68, 71, 72], 'Product host UI harmony should expose Product telemetry chord notes');
 assert.equal(productHostTelemetryHarmony.harmonyState?.currentDegree, 3, 'Product host UI harmony should expose Product telemetry chord degree');
+
+// Display-only telemetry must not rebuild the whole preset and revoice chords.
+{
+  const arrangement = new CoreProductArrangementBridge();
+  const harmony = new CoreProductHarmonyStateBridge();
+  const sliders = { rootNote: 4, tension: 0.3 };
+  const adapter = { voicingSpread: 0.5 };
+  const initial = arrangement.createState(sliders, adapter)!;
+  arrangement.setRuntimeWalkStatePatch({ tension: 0.7 });
+  const walking = arrangement.createState(sliders, adapter)!;
+  assert.notEqual(walking, initial);
+  assert.equal(walking.tension, 0.7);
+  assert.equal(initial.tension, 0.3);
+  assert.equal(Reflect.get(walking.__arrangementRestartState as object, 'tension'), 0.3);
+  assert.ok(!Object.keys(walking).includes('__arrangementRestartState'));
+  let resolutions = 0;
+  const observed = { ...walking, get rootNote() { resolutions++; return 4; } };
+  // Pin the starting native scale so the Lydian change below always changes the projection.
+  const sample = { harmonyRootMidi: 64, harmonyScaleId: 1, harmonyNotePoolMidi: [64, 67, 71], harmonyNextNotePoolMidi: [65, 69, 72],
+    barIndex: 1, phraseIndex: 0, transportBarsPerPhrase: 4 } as CoreProductTelemetrySnapshot;
+  assert.equal(harmony.refresh(observed, sample), true);
+  for (let frame = 0; frame < 100; frame++) {
+    arrangement.setRuntimeWalkStatePatch({ tension: 0.7 });
+    assert.equal(arrangement.createState(sliders, adapter), walking);
+    assert.equal(harmony.refresh(observed, { ...sample, activeVoices: frame % 8,
+      harmonyNotePoolMidi: [64, 67, 71], harmonyNextNotePoolMidi: [65, 69, 72] }), false);
+  }
+  assert.equal(resolutions, 1, '100 visual updates must reuse one musical resolution');
+  for (const change of [
+    { harmonyNotePoolMidi: [64, 68, 71] }, { harmonyNextNotePoolMidi: [65, 68, 72] },
+    { harmonyNextStepIndex: 2 }, { harmonyNextSource: 1 }, { harmonyTension: 0.1 },
+    { harmonyRootMidi: 66 }, { harmonyScaleId: 5 }, { harmonyChordDegree: 4 },
+    { barIndex: 2 }, { phraseIndex: 1 }, { transportBarsPerPhrase: 3 },
+  ]) {
+    assert.ok(harmony.refresh(observed, { ...sample, ...change }), JSON.stringify(change));
+    assert.ok(harmony.refresh(observed, sample), 'return to the previous input must also refresh');
+  }
+  arrangement.setRuntimeWalkStatePatch({});
+  assert.ok(harmony.refresh(arrangement.createState(sliders, adapter), sample));
+  assert.ok(harmony.refresh(arrangement.createState({ ...sliders, rootNote: 5 }, adapter), sample));
+  assert.equal(arrangement.createState(sliders, { ...adapter, tension: 0.2 })?.tension, 0.2);
+  assert.ok(harmony.refresh(null, null));
+  assert.equal(arrangement.createState(null, {}), null);
+}
 
 const productHostTelemetryCofHarmony = createCoreProductHostHarmonySnapshot({
   scaleMode: 'manual',
@@ -1191,10 +1239,21 @@ assertNoWebExactPatchFields(customUnknownDrumVoicePresetSource, 'Product drum un
 assert.ok((customUnknownDrumVoicePresetSource?.drumVoicePresetAIds[0] ?? 0) > 0, 'Product drum unknown voice preset should fall back to a valid generated endpoint ID');
 assert.ok((customUnknownDrumVoicePresetSource?.drumOverrideCount ?? 0) > 0, 'Product drum unknown voice preset should carry slider-derived sparse overrides');
 
+for (const rootNote of [0, 4, 11]) {
+  const state = { ...DEFAULT_STATE, rootNote, tension: 0.28, voicingSpread: 0.77 };
+  const expected = createHarmonyState(harmonySeedMaterialFromState(state), state.tension, 16, state.voicingSpread,
+    state.detune, state.scaleMode, state.manualScale, rootNote);
+  const { harmony } = createCoreProductSnapshot(state);
+  assert.deepEqual(harmony.notePoolMidi.slice(0, harmony.notePoolCount), expected.currentChord.midiNotes,
+    'The opening automatic chord must match the generated voicing');
+  assert.deepEqual(harmony.resolvedHarmonyFrame.currentNotePool, expected.currentChord.midiNotes);
+  assert.equal(harmony.resolvedHarmonyFrame.degree, expected.currentDegree);
+}
+
 const harmonyDefaultsSnapshot = createCoreProductSnapshot({ rootMidi: 60, tension: 0.35 });
 assert.equal(harmonyDefaultsSnapshot.harmony.canonicalProgressionEventCount, 8, 'Product harmony should initialize 8 progression events');
 assert.equal(harmonyDefaultsSnapshot.harmony.resolvedHarmonyFrame.activeSource, 'baseline', 'Product harmony baseline should remain default authority');
-assert.equal(harmonyDefaultsSnapshot.harmony.manualControlAvailable, true, 'manual harmony control should be available at endpoint morph');
+assert.equal(harmonyDefaultsSnapshot.harmony.authoringAvailable, true, 'manual harmony control should be available at endpoint morph');
 assert.ok(harmonyDefaultsSnapshot.harmony.notePoolCount > 0, 'Product harmony should expose a current note pool');
 assert.ok(harmonyDefaultsSnapshot.harmony.nextNotePoolCount > 0, 'Product harmony should expose a next note pool');
 
@@ -1251,7 +1310,7 @@ const harmonyManualDuringMorph = createCoreProductSnapshot({
     },
   },
 });
-assert.equal(harmonyManualDuringMorph.harmony.manualControlAvailable, false, 'manual harmony control should be locked during morph');
+assert.equal(harmonyManualDuringMorph.harmony.authoringAvailable, false, 'manual harmony control should be locked during morph');
 assert.equal(harmonyManualDuringMorph.harmony.resolvedHarmonyFrame.activeSource, 'baseline', 'manual harmony control should not mutate active harmony during morph');
 
 const idleLiveWireSnapshot = createCoreProductSnapshot({
@@ -1262,10 +1321,8 @@ const idleLiveWireSnapshot = createCoreProductSnapshot({
   harmonyLiveGestureTarget: 5,
   harmonyLiveGestureNoteCount: 4,
 });
-assert.equal(idleLiveWireSnapshot.harmony.liveGestureRevision, 0, 'momentary live gestures must not enter authored snapshots');
-assert.equal(idleLiveWireSnapshot.harmony.liveGestureScope, 0, 'snapshot live scope must start idle');
-assert.equal(idleLiveWireSnapshot.harmony.liveGestureTarget, 0, 'snapshot live target must start idle');
-assert.equal(idleLiveWireSnapshot.harmony.liveGestureNoteCount, 0, 'snapshot live notes must start empty');
+assert.deepEqual(Object.keys(idleLiveWireSnapshot.harmony).filter(key => /^(liveGesture|takeover)/.test(key)), [],
+  'live gestures must not enter authored snapshots');
 const morphBankState = resolveProductHarmonyState({
   state: {
     harmonyMorphPercent: 50,

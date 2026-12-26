@@ -10,6 +10,7 @@ export interface PaletteRowProps {
   /** Where Place puts the chord, for the button's accessible name; null when nothing is selected. */
   targetLabel: string | null;
   disabled?: boolean;
+  onPlay?: (chord: Chord) => void;
   /** Receives the selected chip's index; hosts copy it with `placeChordFromPalette`. */
   onPlace: (index: number) => void;
   onRemove: (index: number) => void;
@@ -19,7 +20,7 @@ export interface PaletteRowProps {
  * The Palette: one row of up to 16 saved chords. A chip selects; Place copies
  * it into the current target. Pressing a chip never plays it.
  */
-export const PaletteRow: React.FC<PaletteRowProps> = ({ palette, keyRoot, scaleId, targetLabel, disabled = false, onPlace, onRemove }) => {
+export const PaletteRow: React.FC<PaletteRowProps> = ({ palette, keyRoot, scaleId, targetLabel, disabled = false, onPlay, onPlace, onRemove }) => {
   const [selected, setSelected] = useState<number | null>(null);
   const keyPc = ((Math.round(keyRoot) % 12) + 12) % 12;
   useEffect(() => {
@@ -44,8 +45,13 @@ export const PaletteRow: React.FC<PaletteRowProps> = ({ palette, keyRoot, scaleI
                 className="palette-chip"
                 aria-pressed={selected === index}
                 aria-label={`Palette chord ${label}`}
-                disabled={disabled}
-                onClick={() => setSelected(selected === index ? null : index)}
+                disabled={disabled && !onPlay}
+                draggable={!disabled}
+                onDragStart={event => {
+                  event.dataTransfer.effectAllowed = 'copy';
+                  event.dataTransfer.setData('application/x-kessho-palette', String(index));
+                }}
+                onClick={() => { setSelected(index); onPlay?.(saved); }}
               >
                 {label}
               </button>

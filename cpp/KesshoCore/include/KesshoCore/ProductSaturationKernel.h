@@ -1,5 +1,8 @@
 #pragma once
 
+// Swift imports the public headers as an Objective-C module.
+#ifdef __cplusplus
+
 #include <cmath>
 #include <cstdint>
 
@@ -143,3 +146,5 @@ inline float process(float value, const Params& params, State& state, float samp
 }
 
 } // namespace kessho::product::saturation
+
+#endif // __cplusplus

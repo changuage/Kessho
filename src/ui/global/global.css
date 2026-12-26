@@ -11,7 +11,7 @@
 }
 
 .global-root * { box-sizing: border-box; }
-.global-root { overflow-x: hidden; max-width: 100%; }
+.global-root { overflow-x: clip; max-width: 100%; }
 
 /* Preserve the established summary-left / Harmony-right desktop workspace. */
 .global-root .global-container {
@@ -62,7 +62,7 @@
 
   .global-root .presets-card { order: 1; }
   .global-root .scene-card-ultra { order: 2; }
-  .global-root .harmony-engine-panel { order: 3; }
+  .global-root .harmony-card.harmony-workspace { order: 3; }
   .global-root .harmony-card { order: 4; }
   .global-root .modulation-card { order: 5; }
   .global-root .utility-card { order: 6; }
@@ -97,17 +97,7 @@
   margin: 0;
 }
 
-/* ── Chord Harmony card uses the shared global card shell ── */
-.global-root .harmony-engine-panel {
-  margin-bottom: 10px;
-  padding: 0;
-  overflow: hidden;
-  background: var(--k-bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: none;
-  color: var(--text-primary);
-}
+.global-root .harmony-workspace { --fx-card-bg: var(--k-bg-low); padding: 6px 12px 8px; }
 
 .global-root .harmony-engine-panel .harmony-summary-card {
   padding: 0;
@@ -912,195 +902,10 @@
   gap: 10px;
 }
 
-.global-root .modulation-source {
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--mod-color) 42%, var(--border-subtle));
-  border-radius: 10px;
-  background: var(--k-bg-card);
-}
-
-.global-root .modulation-source--a { --mod-color: #4d9aba; }
-.global-root .modulation-source--b { --mod-color: #e58a2b; }
-
-.global-root .modulation-source-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 9px;
-  color: var(--mod-color);
-}
-
-.global-root .modulation-source-heading > div {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.global-root .modulation-source-heading strong {
-  font-size: var(--k-fs-5);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.global-root .modulation-source-heading span:not(.modulation-source-icon) {
-  color: var(--text-muted);
-  font-size: var(--k-fs-2);
-}
-
-.global-root .modulation-source-icon {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 24px;
-  border: 1px solid color-mix(in srgb, var(--mod-color) 65%, transparent);
-  border-radius: 6px;
-  background: var(--k-bg-inset);
-}
-
-.global-root .modulation-source-icon .sl-slider-mode-icon {
-  width: 1.25rem;
-  height: 0.8rem;
-}
-
-.global-root .modulation-scope {
-  overflow: hidden;
-  margin: 0 -2px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  color: var(--mod-color);
-  background: var(--k-bg-inset);
-}
-
-.global-root .modulation-scope-meta,
-.global-root .modulation-scope-footer {
-  display: flex;
-  align-items: center;
-  color: color-mix(in srgb, var(--mod-color) 76%, white);
-  font-size: var(--k-fs-1);
-  font-weight: var(--k-fw-semi);
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-
-.global-root .modulation-scope-meta {
-  justify-content: space-between;
-  padding: 7px 9px 3px;
-}
-
-.global-root .modulation-scope-meta span:last-child {
-  color: var(--text-muted);
-  font-weight: var(--k-fw-semi);
-}
-
-.global-root .modulation-scope svg {
-  display: block;
-  width: 100%;
-  height: 68px;
-}
-
-.global-root .modulation-scope-grid path {
-  fill: none;
-  stroke: rgba(255, 255, 255, 0.045);
-  stroke-width: 1;
-}
-
-.global-root .modulation-scope-trace {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.global-root .modulation-scope-dot {
-  fill: color-mix(in srgb, var(--mod-color) 76%, white);
-  stroke: color-mix(in srgb, var(--mod-color) 40%, white);
-  stroke-width: 1;
-}
-
-.global-root .modulation-scope-footer {
-  gap: 5px;
-  padding: 2px 9px 7px;
-  color: var(--text-muted);
-  font-size: var(--k-fs-1);
-}
-
-.global-root .modulation-scope-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-right: auto;
-  color: color-mix(in srgb, var(--mod-color) 72%, white);
-}
-
-.global-root .modulation-scope-status i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.global-root .modulation-scope-axis {
-  width: 36px;
-  height: 1px;
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.global-root .modulation-field,
-.global-root .modulation-field-row {
-  display: grid;
-  gap: 5px;
-}
-
-.global-root .modulation-field {
-  margin-top: 8px;
-}
-
-.global-root .modulation-field-row {
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.global-root .modulation-field > span {
-  display: flex;
-  justify-content: space-between;
-  color: var(--text-secondary);
-  font-size: var(--k-fs-2);
-  font-weight: var(--k-fw-bold);
-}
-
-.global-root .modulation-field select {
-  width: 100%;
-  min-width: 0;
-  padding: 7px 9px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 6px;
-  background: #111;
-  color: var(--text-primary);
-  font: inherit;
-}
-
-.global-root .modulation-speed-slider {
-  --thb-value: var(--mod-color);
-}
-
-.global-root .modulation-source-note {
-  min-height: 45px;
-  margin: 10px 0 0;
-  color: var(--text-muted);
-  font-size: var(--k-fs-2);
-  line-height: 1.45;
-}
-
 @media (max-width: 640px) {
   .global-root .modulation-source-grid {
     grid-template-columns: 1fr;
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .global-root .modulation-scope-dot { display: none; }
 }
 
 .global-root .evolution-block-label {
@@ -1776,23 +1581,6 @@
   margin-bottom: 8px;
 }
 
-.global-root .morph-position-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-
-.global-root .morph-position-label {
-  font-size: var(--font-sm);
-  color: var(--text-secondary);
-}
-
-.global-root .morph-position-value {
-  font-size: var(--font-sm);
-  color: var(--text-dim);
-}
-
 .global-root .morph-position-track {
   display: flex;
   align-items: center;
@@ -1805,15 +1593,7 @@
 .global-root .morph-endpoint.a { color: #6ee7b7; }
 .global-root .morph-endpoint.b { color: #a78bfa; }
 
-.global-root .morph-position-track input[type="range"] {
-  flex: 1;
-  height: 6px;
-  cursor: pointer;
-}
-.global-root .morph-position-track input[type="range"]:disabled {
-  cursor: not-allowed;
-  opacity: 0.4;
-}
+.global-root .morph-position-track .sl-slider { flex: 1; min-width: 0; }
 
 .global-root .morph-position-hint {
   text-align: center;
@@ -1867,26 +1647,11 @@
   margin-bottom: 8px;
 }
 
-.global-root .morph-auto-slider-header {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 3px;
-}
-
-.global-root .morph-auto-slider-label {
-  font-size: var(--font-sm);
-  color: var(--text-secondary);
-}
-
-.global-root .morph-auto-slider-val {
-  font-size: var(--font-sm);
-  color: var(--text-dim);
-}
-
-.global-root .morph-auto-slider input[type="range"] {
-  width: 100%;
-  height: 6px;
-  cursor: pointer;
+@media (pointer: coarse), (max-width: 600px) {
+  .global-root .presets-card :is(.morph-mode-btn, .morph-clear-btn, .sl-slider-rail, .morph-slot select) {
+    min-height: var(--k-hit-touch);
+    min-width: var(--k-hit-touch);
+  }
 }
 
 .global-root .morph-cycle-text {
@@ -1914,4 +1679,23 @@
   font-size: var(--k-fs-7);
   font-weight: var(--k-fw-bold);
   color: #c4b5fd;
+}
+
+.part-timing-summary, .transport-clock-defaults {
+  font-size: var(--k-fs-3);
+  border-top: 1px solid var(--k-border);
+  padding-block: 10px;
+}
+.part-timing-summary dl { margin: 6px 0 0; }
+.part-timing-summary dl > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 4px 12px;
+  padding-block: 4px;
+}
+.part-timing-summary dt { color: var(--k-text-soft); }
+.part-timing-summary dd { margin: 0; text-wrap: pretty; }
+.transport-clock-defaults summary { cursor: pointer; min-height: var(--k-hit-min); align-content: center; }
+@media (pointer: coarse) {
+  .transport-clock-defaults summary { min-height: var(--k-hit-touch); }
 }

@@ -7,6 +7,7 @@
 
 #include "KesshoCore/KesshoProductCore.h"
 #include "KesshoCore/KesshoProductSequencerVariations.h"
+#include "KesshoProductSchema.h"
 
 namespace kessho::product::native {
 
@@ -116,7 +117,10 @@ struct PublishedCaptureClock {
 };
 
 inline constexpr uint32_t kNativeProductMaxBlockFrames = 1024;
-inline constexpr uint32_t kNativeProductEventQueueCapacity = 256;
+// One empty ring slot distinguishes full/empty; a complete legal core batch
+// (including a 257-event Groove edit) must fit without splitting it.
+inline constexpr uint32_t kNativeProductEventQueueCapacity =
+    kessho::product::generated::KESSHO_PRODUCT_MAX_CONTROL_EVENTS + 1u;
 inline constexpr uint32_t kNativeProductTelemetryBlockCadence = 16;
 inline constexpr uint32_t kNativeProductInteractionEventQueueCapacity = 257;
 
@@ -212,6 +216,9 @@ class NativeProductRuntime {
   KesshoProductEngine* engine_ = nullptr;
   uint32_t max_block_size_ = 0;
   std::array<KesshoProductEvent, kNativeProductEventQueueCapacity> event_queue_{};
+  std::array<uint32_t, kNativeProductEventQueueCapacity> event_batch_sizes_{};
+  std::array<KesshoProductEvent, kNativeProductEventQueueCapacity - 1u> event_batch_scratch_{};
+  int32_t pending_event_error_ = KESSHO_PRODUCT_OK;
   std::atomic<uint32_t> event_write_index_{0};
   std::atomic<uint32_t> event_read_index_{0};
   std::atomic<uint32_t> dropped_event_count_{0};

@@ -146,12 +146,29 @@ function chordOffsets(degree: number, quality: ChordQuality, extensions: readonl
   return [...new Set(tones.map(pc))].sort((a, b) => a - b);
 }
 
-/** Display name: roman numeral plus quality for Follow, pitch names for Fixed. */
 /** Pitch-class name of a Follow chord's root in the given key (sharps). */
 export function chordRootName(chord: Chord, keyRoot: number, scale: number): string {
   return PITCH_NAMES[pc(keyRoot + degreeOffset(chord.degree, scale))] ?? 'C';
 }
 
+/** Sounding name for the dial and live pads. Derive quality from the actual intervals. */
+export function soundingChordName(chord: Chord, key: number, scale: number): string {
+  if (chord.behavior === 'fixed') {
+    const notes = chord.notes.map(note => note.midi);
+    if (!notes.length) return '—';
+    const match = recognizeChord(notes, key, scale);
+    if (match) return soundingChordName({ ...chord, ...match, behavior: 'follow' }, key, scale);
+    return PITCH_NAMES[pc(notes[0]!)] + (notes.length > 1 ? ' +' + (notes.length - 1) : '');
+  }
+  const tones = chordOffsets(chord.degree, chord.quality, chord.extensions, scale);
+  const minor = tones.includes(3);
+  const quality = minor ? (tones.includes(6) ? '°' : 'm') :
+    tones.includes(4) ? (tones.includes(8) ? '+' : '') : tones.includes(5) ? 'sus4' : tones.includes(2) ? 'sus2' : '';
+  const extension = ['13', '11', '9', '7', '6'].find(e => chord.extensions.includes(e as ChordExtension)) ?? '';
+  return chordRootName(chord, key, scale) + quality + (extension && tones.includes(11) ? 'maj' : '') + extension;
+}
+
+/** Roman numeral plus quality for Follow, pitch names for Fixed. */
 export function chordName(chord: Chord, keyRoot: number, scale: number): string {
   if (chord.behavior === 'fixed') {
     return chord.notes.map((note) => `${PITCH_NAMES[pc(note.midi)]}${Math.floor(Math.round(note.midi) / 12) - 1}`).join(' ') || 'Empty';
@@ -180,27 +197,77 @@ export function chordName(chord: Chord, keyRoot: number, scale: number): string 
 
 const RECOGNIZED_EXTENSIONS: readonly ChordExtension[][] = [[], ['7'], ['7', 'dominant'], ['6']];
 
-/** Nearest in-scale degree, quality and extensions whose pitch-class set equals
- * the notes'. Prefers the bass note as root, the diatonic quality, then fewer
- * extensions. Null when nothing matches exactly. */
-export function recognizeChord(notes: readonly number[], keyRoot: number, scale: number): Pick<Chord, 'degree' | 'quality' | 'extensions'> | null {
-  if (notes.length === 0) return null;
-  const target = [...new Set(notes.map(pc))].sort((a, b) => a - b).join(',');
-  const bassPc = pc(Math.min(...notes));
-  const count = scaleOf(scale).length;
-  let best: { score: number; result: Pick<Chord, 'degree' | 'quality' | 'extensions'> } | null = null;
-  for (let degree = 0; degree < count; degree += 1) {
-    const rootPc = pc(keyRoot + degreeOffset(degree, scale));
+type Recognition = Pick<Chord, 'degree' | 'quality' | 'extensions'>;
+type Candidate = Recognition & { root: number; score: number };
+// The same pitch-class sets recur in every cell, key and octave. Build the
+// candidates once per shared scale table and apply the bass preference on lookup.
+const recognitionTables = new WeakMap<readonly number[], Map<number, Candidate[]>>();
+
+function recognitionTable(scale: number) {
+  const intervals = scaleOf(scale);
+  const existing = recognitionTables.get(intervals);
+  if (existing) return existing;
+  const table = new Map<number, Candidate[]>();
+  intervals.forEach((root, degree) => {
     for (const extensions of RECOGNIZED_EXTENSIONS) {
-      CHORD_QUALITIES.forEach((quality, qualityIndex) => {
-        const set = chordOffsets(degree, quality, extensions, scale).map((offset) => pc(rootPc + offset)).sort((a, b) => a - b).join(',');
-        if (set !== target) return;
-        const score = (rootPc === bassPc ? 100 : 0) - qualityIndex - extensions.length * 10;
-        if (!best || score > best.score) best = { score, result: { degree, quality, extensions: [...extensions] } };
+      CHORD_QUALITIES.forEach((quality, index) => {
+        let mask = 0;
+        for (const offset of chordOffsets(degree, quality, extensions, scale)) mask |= 1 << pc(root + offset);
+        const candidates = table.get(mask) ?? [];
+        candidates.push({ root: pc(root), degree, quality, extensions, score: -index - extensions.length * 10 });
+        table.set(mask, candidates);
       });
     }
+  });
+  recognitionTables.set(intervals, table);
+  return table;
+}
+
+/** Exact pitch set, preferring the bass as root, then diatonic and fewer extensions. */
+export function recognizeChord(notes: readonly number[], keyRoot: number, scale: number): Recognition | null {
+  if (!notes.length) return null;
+  let mask = 0;
+  let bass = Infinity;
+  for (const note of notes) {
+    mask |= 1 << pc(pc(note) - pc(keyRoot));
+    bass = Math.min(bass, note);
   }
-  return (best as { result: Pick<Chord, 'degree' | 'quality' | 'extensions'> } | null)?.result ?? null;
+  const matches = recognitionTable(scale).get(mask);
+  if (!matches) return null;
+  const root = pc(pc(bass) - pc(keyRoot));
+  let best: Candidate | undefined;
+  let bestScore = -Infinity;
+  for (const candidate of matches) {
+    const score = candidate.score + (candidate.root === root ? 100 : 0);
+    if (score > bestScore) { best = candidate; bestScore = score; }
+  }
+  return best ? { degree: best.degree, quality: best.quality, extensions: [...best.extensions] } : null;
+}
+
+/** An explicit shape gesture chooses the closest scale degree in the played register. */
+export function shapeChordAt(midi: number, quality: ChordQuality, keyRoot: number, scale: number): Chord {
+  let nearest = 0;
+  let distance = Infinity;
+  scaleOf(scale).forEach((offset, index) => {
+    const delta = pc(midi - keyRoot - offset);
+    const steps = Math.min(delta, 12 - delta);
+    if (steps < distance) { nearest = index; distance = steps; }
+  });
+  const result = createFollowChord(nearest, quality);
+  const root = 48 + pc(keyRoot + degreeOffset(nearest, scale));
+  result.voicing.register = clamp(Math.round((midi - root) / 12), -3, 3);
+  return result;
+}
+
+/** Restore the authored intent when the notes still match the pinned voicing. */
+export function followFromFixed(value: Chord, keyRoot: number, scale: number): Chord {
+  const follow: Chord = { ...value, behavior: 'follow', notes: [] };
+  const notes = value.notes.map(note => note.midi);
+  if (!notes.length) return follow;
+  const pinned = previewChordNotes(follow, keyRoot, scale);
+  if (pinned.length === notes.length && pinned.every((midi, i) => midi === notes[i])) return follow;
+  const recognized = recognizeChord(notes, keyRoot, scale);
+  return recognized ? { ...follow, ...recognized } : shapeChordAt(Math.min(...notes), 'diatonic', keyRoot, scale);
 }
 
 /** Degree labels for a key's scale steps, as the editor's picker shows them. */

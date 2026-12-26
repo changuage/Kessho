@@ -17,7 +17,6 @@ import { computeGranularMacroModel, type GranularMacroModel } from './granularMa
 import { ENGINE_TRIMS } from './outputTrims';
 import { applyPadDistanceToState } from './distanceMacro';
 import { sequencerClockDivisionToNumericValue } from './sequencerClockDivisions';
-import { normalizeSequencerPitchBindingMode, sequencerPitchBindingModeToEventId, sequencerPitchBindingModeToProductId } from './sequencerPitchBinding';
 import { normalizeSequencerPitchSettings } from './sequencerPitchSettings';
 import { normalizeSequencerSwing } from './sequencerSwing';
 import { DEFAULT_STATE, getIndexedDelayDivisionValue, type IndexedDelayDivisionKey, type SliderState } from '../ui/state';
@@ -54,6 +53,7 @@ import { resolveSequencerLaneAudibility } from './sequencerAudibility';
 import { SYNTH_EUCLIDEAN_LANE_NUMBERS } from './sequencerLaneCounts';
 import { normalizeSynthSequencerFaceState } from '../ui/sequencer/sequencerModeTypes';
 import { parseSynthRandomKey } from '../ui/sequencer/synthRandomSlot';
+import { chordIntentFields, CHORD_MAX_NOTES } from './harmony/chord';
 import type { HarmonyLiveLayer } from './harmony/harmonyProjection';
 import type { ProductRuntimeModulationConfig } from './product/ProductEngineTypes';
 import { FX_ROUTING_NODE_IDS, type FxRoutingNodeId } from './fxRoutingGraph';
@@ -109,78 +109,48 @@ export const CORE_PRODUCT_HARMONY_LIVE_GESTURE_FLAGS = Object.freeze({
   note: 1 << 1,
   clear: 1 << 2,
   intent: 1 << 3,
-  context: 1 << 4,
-  takeover: 1 << 5,
+  latch: 1 << 4,
+  follow: 1 << 5,
+  fixed: 1 << 6,
+  immediate: 1 << 7,
 } as const);
 
-function harmonyLiveTarget(layer: HarmonyLiveLayer | null): number {
-  const explicitTarget = typeof layer?.target === 'string' ? layer.target : null;
-  if (explicitTarget === 'global') return 0;
-  if (explicitTarget === 'detail') return 1;
-  if (explicitTarget === 'overview') return 2;
-  if (explicitTarget === 'seq1' || explicitTarget === 'seq2' || explicitTarget === 'seq3' || explicitTarget === 'seq4') return 3 + Number(explicitTarget.slice(3)) - 1;
-  if (layer?.kind === 'harmony-takeover') return 2;
-  if (layer?.scope === 'overview' || (layer?.scope && typeof layer.scope === 'object' && (layer.scope as { kind?: unknown }).kind === 'overview')) return 2;
-  if (layer?.scope === 'suggestion') return 0;
-  return 1;
-}
-
-function harmonyLiveScope(layer: HarmonyLiveLayer | null): number {
-  const explicitScope = typeof layer?.scope === 'string' ? layer.scope : null;
-  if (explicitScope === 'detail') return 0;
-  if (explicitScope === 'overview') return 1;
-  if (explicitScope === 'suggestion') return 2;
-  if (layer?.kind === 'harmony-takeover') return 1;
-  if (layer?.scope === 'overview' || (layer?.scope && typeof layer.scope === 'object' && (layer.scope as { kind?: unknown }).kind === 'overview')) return 1;
-  return 0;
-}
-
-/**
- * Build the bounded Product-Core gesture batch. The first event is a header;
- * it is followed by at most eight note records. No authored note list is
- * copied into a sequencer event, and the batch is safe to enqueue on the audio
- * thread's existing fixed-capacity control queue.
- */
+/** One revision publishes a key, a Follow intent or up to eight Fixed voices. */
 export function createCoreProductHarmonyLiveChordGestureEvents(
   layer: HarmonyLiveLayer | null,
   revision: number,
+  partMask = 63,
+  immediate = false,
 ): CoreProductEvent[] {
-  const safeRevision = requireIntegerInRange(revision, 'revision', 0, Number.MAX_SAFE_INTEGER);
-  const notes = (layer?.frame?.currentNotePool ?? [])
-    .filter((note): note is number => Number.isFinite(note))
-    .slice(0, 8)
-    .map((note) => requireNumberInRange(note, 'note', 0, 127));
-  const clearing = layer === null;
-  const isTakeover = layer?.kind === 'harmony-takeover';
-  const capturedRootMidi = layer?.frame?.rootMidi ?? 60;
-  const capturedScaleId = layer?.frame?.scaleId ?? 1;
-  const takeoverProgress = isTakeover ? 1 : 0;
-  const header: CoreProductEvent = {
+  const flags = CORE_PRODUCT_HARMONY_LIVE_GESTURE_FLAGS;
+  const base = {
     eventKind: KESSHO_PRODUCT_EVENT_IDS.HarmonyLiveChordGesture,
-    targetId: harmonyLiveTarget(layer),
-    index: harmonyLiveScope(layer),
-    paramId: safeRevision,
-    value: clearing ? 2 : layer?.latched ? 1 : 0,
-    value2: 0,
-    value3: notes.length,
-    value4: takeoverProgress,
-    flags: CORE_PRODUCT_HARMONY_LIVE_GESTURE_FLAGS.header | (clearing ? CORE_PRODUCT_HARMONY_LIVE_GESTURE_FLAGS.clear : 0) | (isTakeover ? CORE_PRODUCT_HARMONY_LIVE_GESTURE_FLAGS.takeover : 0),
+    paramId: requireIntegerInRange(revision, 'revision', 1, 0xffffffff),
+    targetId: requireIntegerInRange(partMask, 'partMask', 0, 63),
   };
-  if (clearing) return [header];
-  const events: CoreProductEvent[] = [header];
-  if (isTakeover) {
-    events.push({ eventKind: KESSHO_PRODUCT_EVENT_IDS.HarmonyLiveChordGesture, targetId: harmonyLiveTarget(layer), index: 0, paramId: safeRevision, value: capturedRootMidi, value2: capturedScaleId, flags: CORE_PRODUCT_HARMONY_LIVE_GESTURE_FLAGS.context });
-  }
-  events.push(...notes.map((note, index) => ({
-    eventKind: KESSHO_PRODUCT_EVENT_IDS.HarmonyLiveChordGesture,
-    targetId: harmonyLiveTarget(layer),
-    index,
-    value: note,
-    value2: isTakeover ? (layer?.frame?.nextNotePool?.[index] ?? note) : note,
-    value3: isTakeover ? 1 : 0,
-    flags: CORE_PRODUCT_HARMONY_LIVE_GESTURE_FLAGS.note,
-  })));
-  return events;
+  if (!layer) return [{ ...base, value: 0, flags: flags.header | flags.clear | (immediate ? flags.immediate : 0) }];
+  const chord = layer.destination;
+  const intent = chord && chordIntentFields(chord);
+  const fixed = chord?.behavior === 'fixed';
+  const notes = fixed ? chord.notes.slice(0, CHORD_MAX_NOTES) : [];
+  if (fixed && !notes.length) throw new RangeError('A fixed destination requires at least one note');
+  const header = {
+    ...base,
+    flags: flags.header | (layer.latched ? flags.latch : 0) | (fixed ? flags.fixed : intent ? flags.follow : 0),
+    index: intent?.bassMode ?? 0,
+    value: requireIntegerInRange(layer.rootOffset, 'rootOffset', -11, 11),
+    value2: intent?.registerOctave ?? 0,
+    value3: notes.length,
+    value4: intent?.bassPitchClass ?? 0,
+  };
+  if (!intent) return [header];
+  if (!fixed) return [header, {
+    ...base, flags: flags.intent, index: intent.inversion,
+    value: intent.degree, value2: intent.quality, value3: intent.extensions, value4: intent.spread,
+  }];
+  return [header, ...notes.map(({ midi }, index) => ({
+    ...base, flags: flags.note, index, value: requireNumberInRange(midi, 'note', 0, 127),
+  }))];
 }
 
 export const CORE_PRODUCT_SOURCE_IDS = Object.freeze({
@@ -195,6 +165,7 @@ export const CORE_PRODUCT_SOURCE_IDS = Object.freeze({
 } as const);
 
 export const CORE_PRODUCT_CONTROL_ONLY_MODULATION_TARGET_ID = 0x7ffffff0;
+export const CORE_PRODUCT_RANDOM_SLOT_RANGE_TARGET_BASE = 0x55000000;
 export const CORE_PRODUCT_SOUNDSCAPE_ASSET_LEVEL_TARGET_BASE = 0x51000000;
 export const CORE_PRODUCT_SOUNDSCAPE_TEXTURE_PARAM_TARGET_BASE = 0x52000000;
 export const CORE_PRODUCT_SOUNDSCAPE_MODULE_PARAM_TARGET_BASE = 0x53000000;
@@ -249,78 +220,6 @@ export function createCoreProductAutoStopEvent(durationSeconds: number | null): 
   return {
     eventKind: KESSHO_PRODUCT_EVENT_IDS.SetAutoStop,
     value,
-  };
-}
-
-const CORE_PRODUCT_SCATTER_PARAM_IDS = Object.freeze({
-  enabled: 1,
-  triggerProbability: 2,
-  burstProbability: 3,
-  randomWalk: 4,
-  randomWalkEnabled: 5,
-  feelX: 6,
-  feelY: 7,
-  anchor: 8,
-  breath: 9,
-  memory: 10,
-  motion: 11,
-  fracture: 12,
-  spread: 13,
-} as const);
-
-type CoreProductScatterVoiceConfig = {
-  enabled: boolean;
-  triggerProbability: number;
-  burstProbability: number;
-  randomWalk?: number;
-  randomWalkEnabled?: boolean;
-  feelX: number;
-  feelY: number;
-  rules: {
-    anchor: number;
-    breath: number;
-    memory: number;
-    motion: number;
-    fracture: number;
-    spread: number;
-  };
-};
-
-export function createCoreProductScatterConfigEvents(
-  configs: readonly CoreProductScatterVoiceConfig[],
-): CoreProductEvent[] {
-  const events: CoreProductEvent[] = [];
-  const push = (index: number, paramId: number, value: number) => {
-    events.push({
-      eventKind: KESSHO_PRODUCT_EVENT_IDS.SetScatterVoiceParam,
-      index,
-      paramId,
-      value,
-    });
-  };
-  configs.slice(0, 7).forEach((config, index) => {
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.enabled, config.enabled ? 1 : 0);
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.triggerProbability, config.triggerProbability);
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.burstProbability, config.burstProbability);
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.randomWalk, config.randomWalk ?? 0);
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.randomWalkEnabled, config.randomWalkEnabled ? 1 : 0);
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.feelX, config.feelX);
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.feelY, config.feelY);
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.anchor, config.rules.anchor);
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.breath, config.rules.breath);
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.memory, config.rules.memory);
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.motion, config.rules.motion);
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.fracture, config.rules.fracture);
-    push(index, CORE_PRODUCT_SCATTER_PARAM_IDS.spread, config.rules.spread);
-  });
-  events.push({ eventKind: KESSHO_PRODUCT_EVENT_IDS.CommitScatterConfig });
-  return events;
-}
-
-export function createCoreProductScatterEnabledEvent(enabled: boolean): CoreProductEvent {
-  return {
-    eventKind: KESSHO_PRODUCT_EVENT_IDS.SetScatterEnabled,
-    value: enabled ? 1 : 0,
   };
 }
 
@@ -657,6 +556,7 @@ export const CORE_PRODUCT_STEP_TOGGLE_FLAGS = Object.freeze({
   drumPitchOffsetValue: 1 << 26,
   stepOverrideCommit: 1 << 27,
   homeCaptureState: 1 << 28,
+  patternMask: 1 << 29,
 } as const);
 
 export const CORE_PRODUCT_HOME_CAPTURE_FLAGS = Object.freeze({
@@ -952,8 +852,7 @@ export const CORE_PRODUCT_LIVE_TRIGGER_RUNTIME_WALK_KEYS = [
 ] as const;
 
 export function isCoreProductArrangementRuntimeWalkKey(key: string): boolean {
-  return (CORE_PRODUCT_ARRANGEMENT_RUNTIME_WALK_KEYS as readonly string[]).includes(key)
-    || SYNTH_RANDOM_RANGE_PARAM_IDS[parseSynthRandomKey(key)?.param ?? ''] !== undefined;
+  return (CORE_PRODUCT_ARRANGEMENT_RUNTIME_WALK_KEYS as readonly string[]).includes(key);
 }
 
 export function isCoreProductRuntimeWalkStatePatchKey(key: string): boolean {
@@ -2029,6 +1928,8 @@ const RANGE_KEY_TARGETS: Record<string, CoreProductRangeTargetResolver> = {
   dynamicsPad2Bus: (key) => [productParamTarget(KESSHO_PRODUCT_PARAM_IDS.RoutingDynamicsPad2Bus, key, dynamicsBusParamValue)],
   dynamicsLead1Bus: (key) => [productParamTarget(KESSHO_PRODUCT_PARAM_IDS.RoutingDynamicsLead1Bus, key, dynamicsBusParamValue)],
   dynamicsLead2Bus: (key) => [productParamTarget(KESSHO_PRODUCT_PARAM_IDS.RoutingDynamicsLead2Bus, key, dynamicsBusParamValue)],
+  dynamicsSample1Bus: (key) => [sourceTarget(CORE_PRODUCT_SOURCE_IDS.sample1, KESSHO_PRODUCT_PARAM_IDS.SourceSampleDynamicsBus, key, (value) => dynamicsBusParamValue(value) + 1)],
+  dynamicsSample2Bus: (key) => [sourceTarget(CORE_PRODUCT_SOURCE_IDS.sample2, KESSHO_PRODUCT_PARAM_IDS.SourceSampleDynamicsBus, key, (value) => dynamicsBusParamValue(value) + 1)],
   dynamicsPianoBus: (key) => [productParamTarget(KESSHO_PRODUCT_PARAM_IDS.RoutingDynamicsPianoBus, key, dynamicsBusParamValue)],
   dynamicsDrumBus: (key) => [productParamTarget(KESSHO_PRODUCT_PARAM_IDS.RoutingDynamicsDrumBus, key, dynamicsBusParamValue)],
   dynamicsGranularBus: (key) => [productParamTarget(KESSHO_PRODUCT_PARAM_IDS.RoutingDynamicsGranularBus, key, dynamicsBusParamValue)],
@@ -2259,8 +2160,8 @@ const DRUM_RUNTIME_RANGE_VOICES: Array<[RegExp, number]> = [
   [/^drumMembrane/, 6],
 ];
 
-// Per-slot Random settings: `synthEuclid<N>Random<Param>` walks write back to the
-// slot's own state key, which the snapshot turns into that lane's native param.
+// Native Random players sample these ranges at phrase boundaries, including
+// when the UI is hidden and no telemetry is being delivered.
 const SYNTH_RANDOM_RANGE_PARAM_IDS: Partial<Record<string, ProductParamIdName>> = {
   WaveSpread: 'SequencerRandomWaveSpread',
   Octave: 'SequencerRandomOctave',
@@ -2272,7 +2173,12 @@ const SYNTH_RANDOM_RANGE_PARAM_IDS: Partial<Record<string, ProductParamIdName>> 
 function resolveCoreProductRandomSlotRangeTargets(key: string): CoreProductRangeTarget[] | undefined {
   const random = parseSynthRandomKey(key);
   const paramName = random ? SYNTH_RANDOM_RANGE_PARAM_IDS[random.param] : undefined;
-  return paramName ? [controlOnlyRangeTarget(KESSHO_PRODUCT_PARAM_IDS[paramName], key)] : undefined;
+  if (!random || !paramName) return undefined;
+  return [{
+    targetId: CORE_PRODUCT_RANDOM_SLOT_RANGE_TARGET_BASE + random.laneNumber - 1,
+    paramId: KESSHO_PRODUCT_PARAM_IDS[paramName],
+    controlId: stableControlId(key),
+  }];
 }
 
 function resolveCoreProductDrumRuntimeRangeTargets(key: string): CoreProductRangeTarget[] {
@@ -2456,6 +2362,15 @@ export function createCoreProductJourneyEvent(enabled: boolean): CoreProductEven
   };
 }
 
+/** Schedule pause/resume preserves deadlines. Foreground only transfers harmony ownership. */
+export function createJourneyMovementEvent(kind: 'schedule' | 'foreground', moving: boolean): CoreProductEvent {
+  return {
+    eventKind: KESSHO_PRODUCT_EVENT_IDS.SetJourneyScheduleEnabled,
+    flags: kind === 'schedule' ? 1 : 2,
+    value: moving ? 1 : 0,
+  };
+}
+
 export function createCoreProductJourneyStateEvent(
   enabled: boolean,
   phase = 0,
@@ -2561,6 +2476,19 @@ export function createCoreProductSourceEnabledEvent(
     targetId: requireIntegerInRange(sourceId, 'sourceId', 1, Number.MAX_SAFE_INTEGER),
     value: enabled ? 1 : 0,
     flags: options.immediate ? CORE_PRODUCT_SOURCE_ENABLE_FLAGS.immediate : 0,
+  };
+}
+
+export function createCoreProductHarmonyTimingEvent(
+  harmony: Pick<import('./coreProductSnapshotTypes').CoreProductSnapshot['harmony'],
+    'phraseLengthSeconds' | 'chordIntervalSeconds' | 'progressionPhraseSeconds' | 'syncPolicy'>,
+): CoreProductEvent {
+  return {
+    eventKind: KESSHO_PRODUCT_EVENT_IDS.SetHarmonyTiming,
+    value: requireNumberInRange(harmony.phraseLengthSeconds, 'phraseLengthSeconds', 0.001, 4096),
+    value2: requireNumberInRange(harmony.chordIntervalSeconds, 'chordIntervalSeconds', 0.001, 4096),
+    value3: requireNumberInRange(harmony.progressionPhraseSeconds, 'progressionPhraseSeconds', 0.001, 4096),
+    flags: harmony.syncPolicy === 'restartNow' ? 2 : harmony.syncPolicy === 'free' ? 0 : CORE_PRODUCT_TIMING_FLAGS.applyNextPhrase,
   };
 }
 
@@ -2705,7 +2633,8 @@ export function createCoreProductAnchorWalkerPerformanceEvent(
   };
 }
 
-export type CoreProductGeneratedSequencerCaptureMode = 'anchorWalker' | 'orbit';
+const generatedCaptureModes = { anchorWalker: 1, orbit: 2, randomChords: 3, randomNotes: 4 } as const;
+export type CoreProductGeneratedSequencerCaptureMode = keyof typeof generatedCaptureModes;
 
 export function createCoreProductGeneratedSequencerCaptureEvent(request: {
   enabled: boolean;
@@ -2713,9 +2642,7 @@ export function createCoreProductGeneratedSequencerCaptureEvent(request: {
   targetLaneIndex: number;
   sourceMode: CoreProductGeneratedSequencerCaptureMode;
 }): CoreProductEvent {
-  const sourceModeId = request.sourceMode === 'anchorWalker'
-    ? 1
-    : 2;
+  const sourceModeId = generatedCaptureModes[request.sourceMode];
   return {
     eventKind: KESSHO_PRODUCT_EVENT_IDS.GeneratedSequencerCapture,
     targetId: requireSequencerId('synth'),
@@ -2816,21 +2743,6 @@ export function createCoreProductSequencerSwingEvents(
       normalizeSequencerSwing(swings[laneIndex], 0),
       timingApplyFlags('live'),
     ));
-}
-
-export function createCoreProductSequencerPitchBindingModeEvents(modes: readonly unknown[]): CoreProductEvent[] {
-  return Array.from({ length: Math.min(modes.length, 16) }, (_, laneIndex) => {
-    const mode = normalizeSequencerPitchBindingMode(modes[laneIndex]);
-    return {
-      ...createCoreProductSequencerLaneParamEvent(
-        'synth',
-        laneIndex,
-        KESSHO_PRODUCT_PARAM_IDS.SequencerLanePitchBindingMode,
-        sequencerPitchBindingModeToProductId(mode),
-      ),
-      value2: sequencerPitchBindingModeToEventId(mode),
-    };
-  });
 }
 
 const CORE_PRODUCT_SEQUENCER_PITCH_MODE_IDS = Object.freeze({
@@ -2963,12 +2875,35 @@ export function createCoreProductSequencerExtendedStepValueEvent(
   };
 }
 
+// Scene commands carry floats. Four uint16 limbs preserve all 64 steps
+// without writing into the separate per-step performance override layer.
+export function createCoreProductSequencerPatternMaskEvent(
+  sequencer: keyof typeof CORE_PRODUCT_SEQUENCER_IDS,
+  laneIndex: number,
+  low: number,
+  high: number,
+  partId: number,
+): CoreProductEvent {
+  return {
+    eventKind: KESSHO_PRODUCT_EVENT_IDS.SetSequencerStep,
+    targetId: requireSequencerId(sequencer),
+    index: requireIntegerInRange(laneIndex, 'laneIndex', 0, 15),
+    paramId: requireIntegerInRange(partId, 'partId', 0, 0xffffffff),
+    flags: CORE_PRODUCT_STEP_TOGGLE_FLAGS.patternMask,
+    value: low & 0xffff,
+    value2: low >>> 16,
+    value3: high & 0xffff,
+    value4: high >>> 16,
+  };
+}
+
 export function createCoreProductSequencerSubLaneConfigEvent(
   sequencer: keyof typeof CORE_PRODUCT_SEQUENCER_IDS,
   laneIndex: number,
   field: CoreProductStepValueField,
   steps: number,
   direction: CoreProductSubLaneDirection,
+  followTriggerHits: boolean,
   enabled = true,
   extraFlags = 0,
 ): CoreProductEvent {
@@ -2981,6 +2916,8 @@ export function createCoreProductSequencerSubLaneConfigEvent(
     value: enabled ? 1 : 0,
     value2: requireIntegerInRange(steps, 'steps', 1, 64),
     value3: requireSubLaneDirection(direction),
+    // value4 = 1 advances by trigger steps; the default (0) advances by emitted hits.
+    value4: followTriggerHits ? 0 : 1,
     flags: CORE_PRODUCT_STEP_TOGGLE_FLAGS.active | CORE_PRODUCT_STEP_VALUE_FIELDS.subLaneConfig | extraFlags,
   };
 }
@@ -3014,7 +2951,7 @@ export function createCoreProductSequencerHomeCaptureEvent(
   sequencer: keyof typeof CORE_PRODUCT_SEQUENCER_IDS,
   laneIndex: number,
   pitchState?: { steps?: unknown; direction?: unknown; scaleQuantize?: unknown } | null,
-  options: { force?: boolean; requireContent?: boolean } = {},
+  options: { force?: boolean; requireContent?: boolean; captureToken?: number } = {},
 ): CoreProductEvent {
   const pitchSteps = typeof pitchState?.steps === 'number' && Number.isFinite(pitchState.steps)
     ? requireIntegerInRange(Math.round(pitchState.steps), 'pitchState.steps', 1, 64)
@@ -3025,6 +2962,7 @@ export function createCoreProductSequencerHomeCaptureEvent(
     eventKind: KESSHO_PRODUCT_EVENT_IDS.SetSequencerStep,
     targetId: requireSequencerId(sequencer),
     index: requireIntegerInRange(laneIndex, 'laneIndex', 0, 15),
+    ...(options.captureToken === undefined ? {} : { paramId: requireIntegerInRange(options.captureToken, 'captureToken', 1, 0xffffffff) }),
     value: (options.force ? CORE_PRODUCT_HOME_CAPTURE_FLAGS.force : 0) |
       (options.requireContent ? CORE_PRODUCT_HOME_CAPTURE_FLAGS.requireContent : 0) |
       (hasPitchState ? CORE_PRODUCT_HOME_CAPTURE_FLAGS.hasPitchState : 0) |

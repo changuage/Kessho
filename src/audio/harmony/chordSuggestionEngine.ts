@@ -1,3 +1,4 @@
+import { createFollowChord, previewChordNotes, type Chord } from './chord';
 import { defaultHarmonyIntent, formatHarmonyIntentChordLabel, resolveHarmonyIntentToNotePool } from '../CoreProductHarmonyControl';
 import { HARMONY_SCALE_INTERVALS, DEFAULT_HARMONY_SCALE_INTERVALS } from './harmonyScaleIntervals';
 import type { HarmonyChordExtension, HarmonyChordQuality, HarmonyIntent, HarmonyRootMode } from './harmonyTypes';
@@ -201,6 +202,20 @@ export function rerankHarmonySuggestions(candidates: HarmonySuggestion[], input:
 }
 
 const rerank = rerankHarmonySuggestions;
+
+/** Rank every actual scale step using the same voice-leading and phrase model as Auto. */
+export function rankHarmonyDestinations(input: HarmonySuggestionInput): Chord[] {
+  const { rootMidi = 60, scaleId = 1, tension = 0.35, previousChord = [] } = input;
+  const intervals = HARMONY_SCALE_INTERVALS[scaleId] ?? DEFAULT_HARMONY_SCALE_INTERVALS;
+  const chords = intervals.map((_, degree) => createFollowChord(degree));
+  const candidates = chords.map(chord => {
+    const seed: CandidateSeed = { degree: chord.degree, quality: 'auto', category: chord.degree ? 'movement' : 'safe' };
+    const notes = previewChordNotes(chord, rootMidi, scaleId);
+    return metricFor(seed, seedIntent(seed, null), notes, { rootMidi, scaleId, tension }, previousChord ?? [], pc(rootMidi));
+  });
+  const byId = new Map(candidates.map((candidate, i) => [candidate.id, chords[i]!]));
+  return rerank(candidates, input).map(candidate => byId.get(candidate.id)!);
+}
 
 /** Generate a deterministic, bounded bank. This function does no I/O and is safe
  * to call from UI/controller code; audio scheduling should consume its result. */

@@ -4,7 +4,7 @@ export type SequencerVariationId = 'A' | 'B' | 'C' | 'D';
 
 export interface SequencerVariationSummary {
   id: SequencerVariationId;
-  /** Number of printed cells in this variation. The UI caps this at 32. */
+  /** Number of steps in the variation. */
   steps: number;
   noteCount?: number;
   hitCount?: number;
@@ -14,6 +14,7 @@ export interface SequencerVariationSummary {
 
 export interface SequencerVariationRailProps {
   variations: readonly SequencerVariationSummary[];
+  maxSteps?: number;
   /** Variation currently selected for editing. */
   selectedVariation: SequencerVariationId;
   /** Variation currently driving audio. This may differ from selectedVariation. */
@@ -29,13 +30,14 @@ export interface SequencerVariationRailProps {
 
 const VARIATION_IDS: readonly SequencerVariationId[] = ['A', 'B', 'C', 'D'];
 
-function safeSteps(value: number): number {
-  return Math.max(0, Math.min(32, Math.round(Number.isFinite(value) ? value : 0)));
+function safeSteps(value: number, maxSteps: number): number {
+  return Math.max(0, Math.min(maxSteps, Math.round(Number.isFinite(value) ? value : 0)));
 }
 
 /** Compact per-lane variation selector. It has no playback authority. */
 export const SequencerVariationRail: React.FC<SequencerVariationRailProps> = ({
   variations,
+  maxSteps = 32,
   selectedVariation,
   audibleVariation = null,
   queuedVariation = null,
@@ -75,7 +77,7 @@ export const SequencerVariationRail: React.FC<SequencerVariationRailProps> = ({
           const audible = audibleVariation === id;
           const queued = queuedVariation === id;
           const hasProgress = progress?.variation === id;
-          const steps = safeSteps(variation?.steps ?? 0);
+          const steps = safeSteps(variation?.steps ?? 0, maxSteps);
           const available = variation?.available !== false;
           return (
             <button
@@ -90,7 +92,7 @@ export const SequencerVariationRail: React.FC<SequencerVariationRailProps> = ({
             >
               <span className="seq-variation-tab-label">{id}</span>
               <span className="seq-variation-tab-meta">
-                {steps}/32{variation?.noteCount != null
+                {steps}/{maxSteps}{variation?.noteCount != null
                   ? ` · ${variation.noteCount} notes${variation.hitCount != null && variation.hitCount !== variation.noteCount ? ` / ${variation.hitCount} hits` : ''}`
                   : ''}
               </span>

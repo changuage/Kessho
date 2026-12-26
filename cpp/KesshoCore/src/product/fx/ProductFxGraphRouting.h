@@ -6,6 +6,8 @@ struct KesshoProductEngine;
 
 namespace kessho::product::internal {
 
+struct FxStereoBus { float* left; float* right; };
+FxStereoBus fxInputBus(KesshoProductEngine& engine, uint8_t node);
 void routeFxGraphNode(
     KesshoProductEngine& engine,
     uint8_t node,

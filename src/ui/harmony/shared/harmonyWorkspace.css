@@ -10,7 +10,7 @@
   border: 0;
 }
 
-/* Compact pitch visualization shared by Overview, Seq, and suggestions. */
+/* Compact pitch visualization shared by Overview and Seq. */
 .harmony-relative-dot-map {
   position: relative;
   height: 18px;
@@ -201,91 +201,6 @@
   background: var(--k-control, rgba(255, 255, 255, .055));
 }
 
-/* Contextual menus and disclosures. */
-.harmony-overview-more-actions {
-  position: relative;
-}
-
-.harmony-overview-more-actions > summary {
-  min-height: 28px;
-  padding: 5px 8px;
-  border: 1px solid var(--k-border, rgba(247, 250, 252, .12));
-  border-radius: var(--k-radius-control, 6px);
-  color: var(--k-text-soft, rgba(247, 250, 252, .7));
-  background: var(--k-control, rgba(255, 255, 255, .055));
-  cursor: pointer;
-  list-style: none;
-  box-sizing: border-box;
-  font-size: var(--k-fs-2);
-}
-
-.harmony-overview-more-actions > summary::-webkit-details-marker {
-  display: none;
-}
-
-.harmony-overview-more-actions > div {
-  position: absolute;
-  z-index: 10;
-  top: calc(100% + 4px);
-  right: 0;
-  display: flex;
-  min-width: 220px;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 7px;
-  border: 1px solid var(--k-border-strong, rgba(247, 250, 252, .24));
-  border-radius: var(--k-radius-control, 6px);
-  background: var(--k-glass-strong, rgba(34, 33, 30, .96));
-  box-shadow: var(--k-shadow-glass);
-}
-
-/* Suggestions stay a compact horizontal rail until explicitly opened. */
-.harmony-suggestion-grid {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 5px;
-  padding: 2px 0;
-  overflow-x: auto;
-}
-
-.harmony-suggestion-grid-wrap,
-.harmony-suggestion-card {
-  position: relative;
-}
-
-.harmony-suggestion-grid button,
-.harmony-suggestion-grid-empty {
-  display: inline-flex;
-  min-width: max-content;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 7px;
-  border: 1px solid var(--k-border, rgba(247, 250, 252, .12));
-  border-radius: var(--k-radius-control, 6px);
-  color: var(--k-text-soft, rgba(247, 250, 252, .7));
-  background: var(--k-control, rgba(255, 255, 255, .055));
-  white-space: nowrap;
-}
-
-.harmony-suggestion-card > button:first-child {
-  padding-right: 24px;
-}
-
-.harmony-suggestion-grid button strong,
-.harmony-suggestion-grid button small {
-  font-size: var(--k-fs-1);
-}
-
-.harmony-suggestion-grid button .harmony-relative-dot-map {
-  display: none;
-}
-
-.harmony-suggestion-grid kbd,
-.harmony-suggestion-grid-empty kbd {
-  color: var(--k-gold, #d4a520);
-}
-
 /* Overview uses the same compact rows and only scrolls once virtualization
    starts at row 25. */
 .harmony-overview-row-viewport {
@@ -316,26 +231,11 @@
   outline-offset: 2px;
 }
 
-.harmony-overview-header,
 .harmony-overview-action-bar {
   display: flex;
   align-items: center;
   gap: 7px;
   flex-wrap: wrap;
-}
-
-.harmony-overview-header {
-  justify-content: space-between;
-}
-
-.harmony-overview-header > div:first-child {
-  display: grid;
-  gap: 2px;
-}
-
-.harmony-overview-header small {
-  color: var(--k-text-muted, rgba(247, 250, 252, .44));
-  font-size: var(--k-fs-1);
 }
 
 .harmony-overview-action-bar button {
@@ -358,12 +258,12 @@
   font-size: var(--k-fs-2);
 }
 
-@media (max-width: 680px) {
+@container harmony (max-width: 630px) {
   .harmony-compact-chord-row {
     grid-template-columns: 36px minmax(96px, 1fr) 62px 36px;
     grid-template-areas:
       "event source duration preview"
-      "identity visual visual visual";
+      "identity identity visual visual";
     min-height: 78px;
     gap: 4px 5px;
   }
@@ -383,16 +283,6 @@
     flex-wrap: nowrap;
     padding-bottom: 2px;
     overflow-x: auto;
-  }
-
-  .harmony-suggestion-grid button,
-  .harmony-suggestion-grid-empty {
-    min-height: 44px;
-  }
-
-  .harmony-overview-more-actions > div {
-    right: auto;
-    left: 0;
   }
 }
 

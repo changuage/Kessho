@@ -1,3 +1,4 @@
+import { mountProbe } from './mountSequencerProbe';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React, { act } from 'react';
@@ -15,6 +16,13 @@ import {
   type RecordedNoteCaptureBatch,
   type RecordedNoteCaptureStartRequest,
 } from './recordedNoteCaptureTypes';
+import { planSynthTakePlayback } from './sequencerTransportPolicy';
+import { editSynthPartBank, takeDestination } from './synthPartEditing';
+import { useSynthPartSelection } from '../synth/useSynthPartSelection';
+import { SynthTakeSession, useSynthTake } from '../synth/useSynthTake';
+import { createDefaultSynthSequencerFaceState } from './sequencerModeTypes';
+import { autoPrintSynthSequenceVariation, type SynthSequenceVariationBank } from './synthSequenceVariations';
+import type { SliderState } from '../state';
 import type { RecordedNoteSource } from './recordedNoteSession';
 
 type Harness = {
@@ -113,7 +121,10 @@ test('hook turns runtime overflow telemetry into a non-committable draft', async
   assert.deepEqual(harness.controls.map((control) => control.action), ['start', 'stop']);
 });
 
-test('hook coalesces silent previews across hidden resume and rapid re-arm', async () => {
+test('hook coalesces silent previews across hidden resume and rapid re-arm', () => exercisePreview(false));
+test('clock and note previews update the meter without rendering the editor', () => exercisePreview(true));
+
+async function exercisePreview(detached: boolean) {
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const previousPerformance = Object.getOwnPropertyDescriptor(globalThis, 'performance');
@@ -171,6 +182,8 @@ test('hook coalesces silent previews across hidden resume and rapid re-arm', asy
   let api: RecordedNoteCaptureApi | null = null;
   let lastView: RecordedNoteCaptureApi['view'] = null;
   let previewPublicationCount = 0;
+  const meterBeats: number[] = [];
+  const onPreview = (view: RecordedNoteCaptureApi['view']) => { if (view) meterBeats.push(view.currentClockBeat); };
   let root: ReturnType<typeof createRoot> | null = null;
   let messageCount = 0;
   let emptyMessageCount = 0;
@@ -180,6 +193,7 @@ test('hook coalesces silent previews across hidden resume and rapid re-arm', asy
   };
   function Probe() {
     const next = useRecordedNoteCapture({
+      onPreview: detached ? onPreview : undefined,
       activeLaneIndex: 0,
       activeSource: 'keyboard',
       defaultDurationBeats: 4,
@@ -217,7 +231,8 @@ test('hook coalesces silent previews across hidden resume and rapid re-arm', asy
     assert.equal(timers.size, 1, 'silent capture should keep one pending preview task');
     assert.equal(timerDelays[0], 50, 'silent previews should use the 20 Hz interval');
     await flushPreview();
-    assert.equal(previewPublicationCount, 2);
+    assert.equal(previewPublicationCount, detached ? 1 : 2);
+    if (detached) assert.deepEqual(meterBeats, [0, 7 / 8]);
 
     await feed(batch(token, 1, {
       events: [{ sessionToken: token, eventId: 1, source: 'orbit', onsetBeats: 1, durationBeats: 0.25, pitch: 60, velocity: 0.8 }],
@@ -232,20 +247,21 @@ test('hook coalesces silent previews across hidden resume and rapid re-arm', asy
       noteClosed = requireApi().recordNoteOff({ inputId: 'keyboard-1', clockBeat: 1.5 });
     });
     assert.equal(noteClosed, true);
-    assert.equal(previewPublicationCount, 5, 'generated and keyboard notes should publish promptly');
+    assert.equal(previewPublicationCount, detached ? 1 : 5);
+    if (detached) assert.deepEqual(meterBeats.slice(-3), [1, 1.25, 1.5]);
 
     await act(async () => {
       documentShim.visibilityState = 'hidden';
       for (const listener of [...visibilityListeners]) listener();
     });
     assert.equal(timers.size, 0, 'hiding should cancel the pending preview task');
-    const hiddenPreviewCount = previewPublicationCount;
+    const hiddenPreviewCount = detached ? meterBeats.length : previewPublicationCount;
     await feed(batch(token, 2));
     assert.equal(timers.size, 0, 'hidden silence should not schedule periodic previews');
     await feed(batch(token, 2.1, {
       events: [{ sessionToken: token, eventId: 2, source: 'orbit', onsetBeats: 2.1, durationBeats: 0.25, pitch: 67, velocity: 0.8 }],
     }));
-    assert.ok(previewPublicationCount > hiddenPreviewCount, 'hidden note delivery should remain immediate');
+    assert.ok((detached ? meterBeats.length : previewPublicationCount) > hiddenPreviewCount, 'hidden note delivery should remain immediate');
 
     await act(async () => {
       documentShim.visibilityState = 'visible';
@@ -267,7 +283,7 @@ test('hook coalesces silent previews across hidden resume and rapid re-arm', asy
     assert.notEqual(requireApi().view, oldView, 'rapid re-arm should replace the old preview');
     assert.equal(messageCount, 13);
     assert.equal(emptyMessageCount, 9);
-    assert.equal(previewPublicationCount, 10, 'only immediate event/control updates plus one resumed anchor should publish');
+    assert.equal(previewPublicationCount, detached ? 4 : 10, 'the detached editor sees only arm, finish, ready and re-arm');
   } finally {
     if (root) await act(async () => root!.unmount());
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
@@ -279,8 +295,7 @@ test('hook coalesces silent previews across hidden resume and rapid re-arm', asy
     if (previousActEnvironment) Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', previousActEnvironment);
     else Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
   }
-});
-
+}
 
 type LiveHook = {
   api: () => RecordedNoteCaptureApi;
@@ -289,45 +304,7 @@ type LiveHook = {
   cleanup: () => Promise<void>;
 };
 
-/** Mounts the hook in a minimal DOM shim so the published view can be read back. */
 async function mountLiveHook(): Promise<LiveHook> {
-  const previous = {
-    window: Object.getOwnPropertyDescriptor(globalThis, 'window'),
-    document: Object.getOwnPropertyDescriptor(globalThis, 'document'),
-    performance: Object.getOwnPropertyDescriptor(globalThis, 'performance'),
-    act: Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT'),
-  };
-  const documentShim: any = {
-    visibilityState: 'visible',
-    activeElement: null,
-    body: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  };
-  const container: any = {
-    nodeType: 1,
-    tagName: 'DIV',
-    namespaceURI: 'http://www.w3.org/1999/xhtml',
-    ownerDocument: documentShim,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  };
-  documentShim.documentElement = container;
-  const windowShim: any = {
-    document: documentShim,
-    setTimeout: () => 0,
-    clearTimeout: () => undefined,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  };
-  for (const name of ['HTMLIFrameElement', 'HTMLElement', 'SVGElement', 'Element', 'Node']) {
-    windowShim[name] = class {};
-  }
-  Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: windowShim });
-  Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: documentShim });
-  Object.defineProperty(globalThis, 'performance', { configurable: true, writable: true, value: { now: () => 0 } });
-  Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, writable: true, value: true });
-
   const controls: RecordedNoteCaptureStartRequest[] = [];
   let current: RecordedNoteCaptureApi | null = null;
   function Probe() {
@@ -340,12 +317,7 @@ async function mountLiveHook(): Promise<LiveHook> {
     });
     return null;
   }
-  const root = createRoot(container);
-  await act(async () => root.render(React.createElement(Probe)));
-  const restore = (name: string, descriptor: PropertyDescriptor | undefined) => {
-    if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-    else Reflect.deleteProperty(globalThis, name);
-  };
+  const cleanup = await mountProbe(Probe);
   return {
     api: () => {
       assert.ok(current);
@@ -355,13 +327,7 @@ async function mountLiveHook(): Promise<LiveHook> {
     feed: async (batch) => {
       await act(async () => current!.ingestBatch(batch));
     },
-    cleanup: async () => {
-      await act(async () => root.unmount());
-      restore('window', previous.window);
-      restore('document', previous.document);
-      restore('performance', previous.performance);
-      restore('IS_REACT_ACT_ENVIRONMENT', previous.act);
-    },
+    cleanup,
   };
 }
 
@@ -498,4 +464,236 @@ test('fixed capture opens at the next bar boundary', () => {
   assert.equal(harness.controls[0]!.policy, 'fixed');
   assert.equal(harness.controls[0]!.originBeat, 8);
   assert.equal(harness.controls[0]!.beatsPerBar, 4);
+});
+
+test('a first keyboard take cannot stamp keys against a guessed clock or before the count-in', async () => {
+  const live = await mountLiveHook();
+  try {
+    await act(async () => live.api().start({ durationBeats: 4 }));
+    const token = live.controls[0]!.sessionToken;
+    assert.equal(live.api().view?.waitingForClock, true);
+    assert.equal(live.api().recordNoteOn('early', 60, 1, 0), null);
+    await live.feed(batch(token, 3.5, { originBeat: 4 }));
+    assert.equal(live.api().recordNoteOn('before', 60, 1, 3.99), null);
+    await act(async () => {
+      assert.ok(live.api().recordNoteOn('during', 64, 1, 4.25));
+      assert.ok(live.api().recordNoteOff({ inputId: 'during', clockBeat: 4.5 }));
+    });
+    await live.feed(batch(token, 8, { originBeat: 4, phase: 'ready', finalEventId: 0 }));
+    const view = live.api().view!;
+    assert.equal(view.waitingForClock, false);
+    assert.deepEqual(view.recorder.draft?.notes.map(note => [note.pitch, note.onsetBeats, note.durationBeats]), [[64, .25, .25]]);
+  } finally {
+    await live.cleanup();
+  }
+});
+
+test('leaving the keyboard releases held keys without ending the fixed take', async () => {
+  const live = await mountLiveHook();
+  try {
+    await act(async () => live.api().start({ durationBeats: 4, originBeat: 8 }));
+    const token = live.controls[0]!.sessionToken;
+    await act(async () => {
+      live.api().recordNoteOn('held', 60, .7, 8.25);
+      live.api().releaseKeys(8.75);
+    });
+    assert.equal(live.api().isCapturing, true);
+    assert.equal(live.api().view?.recorder.openNoteCount, 0);
+    await live.feed(batch(token, 12, { originBeat: 8, phase: 'ready', finalEventId: 0 }));
+    assert.equal(live.api().view?.recorder.draft?.notes[0]?.durationBeats, .5);
+  } finally { await live.cleanup(); }
+});
+
+test('recording prepares only the selected sound and Print respects the generator clock', () => {
+  const state = { synthEuclid5Source: 'pad1', synthEuclid6Source: 'lead2', padEnabled: true } as SliderState;
+  assert.deepEqual(planSynthTakePlayback(state, 5, 'euclid'), { lead2Enabled: true });
+  assert.deepEqual(planSynthTakePlayback(state, 4, 'random'), { synthEuclid5Enabled: true });
+  assert.deepEqual(planSynthTakePlayback(state, 5, 'anchorWalker'), {
+    synthEuclid6Enabled: true, lead2Enabled: true, synthEuclideanMasterEnabled: true,
+  });
+});
+
+test('a full Print bank falls back to the selected occupied variation', () => {
+  const base = autoPrintSynthSequenceVariation({
+    baseLane: { overrides: {}, state: { clockDiv: '1/8' } }, phraseBeats: 4, targetVariation: 'A', bank: null,
+    notes: [{ onsetBeats: 0, durationBeats: 0.5, pitch: 60, velocity: 1 }],
+  }).bank!;
+  const A = base.variations.A!;
+  assert.equal(takeDestination(base, 'D', 'random'), 'B');
+  assert.equal(takeDestination({ ...base, variations: { A, B: A, C: A, D: A } }, 'D', 'random'), 'D');
+});
+
+// Invoke the exact handlers on the control strip returned to both views.
+async function clickTake(controls: React.ReactNode, label: string) {
+  let handler: (() => void) | undefined;
+  function visit(node: React.ReactNode) {
+    React.Children.forEach(node, child => {
+      if (!React.isValidElement<{ children?: React.ReactNode; onClick?: () => void; disabled?: boolean }>(child)) return;
+      const { children, onClick, disabled } = child.props;
+      if (child.type === 'button' && !disabled && React.Children.toArray(children).join('') === label) handler = onClick;
+      else visit(children);
+    });
+  }
+  visit(controls);
+  assert.ok(handler, label + ' unavailable in ' + renderToStaticMarkup(controls));
+  await act(async () => handler!());
+}
+
+test('Print follows part six while browsing, keeps a rejected take, retries, undoes and re-arms', async () => {
+  const base = autoPrintSynthSequenceVariation({
+    baseLane: { overrides: {}, state: { clockDiv: '1/8' } }, phraseBeats: 4, targetVariation: 'A', bank: null,
+    notes: [{ onsetBeats: 0, durationBeats: 0.5, pitch: 60, velocity: 1 }],
+  }).bank!;
+  const faces = createDefaultSynthSequencerFaceState();
+  faces.slots[5]!.mode = 'random';
+  let state = { synthSequencerFaces: faces, synthEuclid6RandomMode: 'notes', transportBeatsPerBar: 4,
+    synthSequenceVariationBanks: [null, null, null, null, null, base] } as SliderState;
+  const controls: RecordedNoteCaptureStartRequest[] = [];
+  const commits: number[] = [];
+  let activeTab = 5;
+  let take!: ReturnType<typeof useSynthTake>;
+  type Options = Parameters<typeof useSynthTake>[0];
+  const props = {
+    recordedNoteCaptureAvailable: true, isRunning: true,
+    subscribeRecordedNoteCapture: () => () => undefined,
+    setRecordedNoteCapture: (control: RecordedNoteCaptureStartRequest) => controls.push(control),
+    commitSynthSequenceVariationBank: async (lane: number, bank: SynthSequenceVariationBank | null) => {
+      assert.equal(lane, 5);
+      commits.push(bank!.playVariation);
+      return commits.length !== 1;
+    },
+  };
+  function Probe() {
+    const [current, update] = React.useState(state);
+    state = current;
+    return <SynthTakeSession {...props} onStateChange={update} state={current} getRecordedNoteCaptureClockBeat={() => null}>
+      <Editor />
+    </SynthTakeSession>;
+  }
+  function Editor() {
+    take = useSynthTake({
+      seq: { activeTab, viewMode: 'part', setActiveTab: (lane: number) => { activeTab = lane; } } as Options['seq'],
+      selected: ['A', 'A', 'A', 'A', 'A', 'A'], snapshotLane: () => base, onApplied: () => {},
+    });
+    return null;
+  }
+  const click = (label: string) => clickTake(take.controls, label);
+  const cleanup = await mountProbe(Probe);
+  try {
+    await click('Print');
+    await click('Next bar');
+    const start = controls[0]!;
+    assert.equal(start.source, 'randomNotes');
+    assert.equal(start.sourceLaneIndex, 5);
+    activeTab = 0;
+    const token = start.sessionToken;
+    await act(async () => take.capture.ingestBatch(batch(token, 5, {
+      originBeat: 4, events: [captureEvent(token, 1, 1, 67)],
+    })));
+    await act(async () => take.capture.ingestBatch(batch(token, 8, { originBeat: 4, phase: 'ready', finalEventId: 1 })));
+    assert.equal(take.row, 5);
+    await click('Keep take');
+    assert.equal(state.synthSequencerFaces.slots[5]!.mode, 'random');
+    assert.equal(take.busy, true);
+    await click('Keep take');
+    assert.equal(state.synthSequencerFaces.slots[5]!.mode, 'euclid');
+    assert.equal(state.synthSequenceVariationBanks?.[5]?.playVariation, 1);
+    assert.equal(take.busy, false);
+    await click('Undo print · 6B');
+    assert.equal(state.synthSequencerFaces.slots[5]!.mode, 'random');
+    assert.equal(state.synthSequenceVariationBanks?.[5], base);
+    assert.deepEqual(commits, [1, 1, 0]);
+    await click('Record');
+    await click('Next bar');
+    assert.equal(controls[controls.length - 1]!.source, 'keyboard');
+    await click('Discard');
+    await click('Record');
+    await click('Close');
+    assert.equal(take.busy, false);
+  } finally {
+    await cleanup();
+  }
+});
+
+test('a move follows the selected part, clears the queued display and rejects late edits and Print receipts', async () => {
+  const base = autoPrintSynthSequenceVariation({
+    baseLane: { overrides: {}, state: { clockDiv: '1/8' } }, phraseBeats: 4, targetVariation: 'A', bank: null,
+    notes: [{ onsetBeats: 0, durationBeats: 0.5, pitch: 60, velocity: 1 }],
+  }).bank!;
+  const faces = createDefaultSynthSequencerFaceState();
+  faces.slots[5]!.mode = 'random';
+  const id = faces.slots[5]!.partId;
+  let state = { synthSequencerFaces: faces, synthEuclid6RandomMode: 'notes', transportBeatsPerBar: 4,
+    synthSequenceVariationBanks: [null, null, null, null, null, null] } as SliderState;
+  let selection!: ReturnType<typeof useSynthPartSelection>;
+  let take!: ReturnType<typeof useSynthTake>;
+  let rerender!: () => void;
+  let activeTab = 5;
+  let version = 1;
+  let submitted = 0;
+  let release!: (ok: boolean) => void;
+  const receipt = new Promise<boolean>(resolve => { release = resolve; });
+  const controls: RecordedNoteCaptureStartRequest[] = [];
+  type Options = Parameters<typeof useSynthTake>[0];
+  const setTab = (next: React.SetStateAction<number>) => { activeTab = typeof next === 'function' ? next(activeTab) : next; };
+  const props = {
+    recordedNoteCaptureAvailable: true, isRunning: true,
+    subscribeRecordedNoteCapture: () => () => undefined,
+    setRecordedNoteCapture: (control: RecordedNoteCaptureStartRequest) => controls.push(control),
+    commitSynthSequenceVariationBank: async () => { submitted++; return receipt; },
+    onStateChange: (update: React.SetStateAction<SliderState>) => { state = typeof update === 'function' ? update(state) : update; },
+  };
+  function Probe() {
+    [, rerender] = React.useReducer(n => n + 1, 0);
+    return <SynthTakeSession {...props} state={state} presetVersion={version} getRecordedNoteCaptureClockBeat={() => null}><Editor /></SynthTakeSession>;
+  }
+  function Editor() {
+    selection = useSynthPartSelection(state, version, setTab);
+    take = useSynthTake({
+      seq: { activeTab, viewMode: 'part', setActiveTab: setTab } as Options['seq'],
+      selected: selection.selectedVariations, snapshotLane: () => base, onApplied: () => assert.fail('stale receipt'),
+    });
+    return null;
+  }
+  const cleanup = await mountProbe(Probe);
+  try {
+    await act(async () => {
+      selection.setSelectedVariations(['A', 'A', 'A', 'A', 'B', 'C']);
+      selection.setQueuedVariations([null, null, null, null, null, 'C']);
+      selection.setPitchKeyboardSteps([0, 0, 0, 0, 2, 7]);
+      selection.setNotesSelections([[], [], [], [], [], [2, 3]]);
+      selection.notesUndoRef.current.set(id + ':C', [[]]);
+    });
+    await clickTake(take.controls, 'Print');
+    await clickTake(take.controls, 'Next bar');
+    const token = controls[0]!.sessionToken;
+    await act(async () => take.capture.ingestBatch(batch(token, 8, {
+      originBeat: 4, events: [captureEvent(token, 1, 1, 67)], phase: 'ready', finalEventId: 1,
+    })));
+    await clickTake(take.controls, 'Keep take');
+    assert.equal(submitted, 1);
+    const swapped = structuredClone(faces);
+    swapped.slots.splice(4, 2, faces.slots[5]!, faces.slots[4]!);
+    state = { ...state, synthSequencerFaces: swapped, synthEuclid5RandomMode: 'notes' };
+    const moved = state;
+    await act(async () => rerender());
+    assert.equal(activeTab, 4);
+    assert.deepEqual(selection.selectedVariations.slice(4), ['C', 'B']);
+    assert.deepEqual(selection.pitchKeyboardSteps.slice(4), [7, 2]);
+    assert.deepEqual(selection.notesSelections.slice(4), [[2, 3], []]);
+    assert.ok(selection.notesUndoRef.current.has(id + ':C'));
+    assert.ok(selection.queuedVariations.every(value => value === null));
+    assert.equal(take.busy, false);
+    assert.equal(editSynthPartBank(state, 5, id, () => base), state);
+    await act(async () => release(true));
+    assert.equal(state, moved);
+    assert.equal(submitted, 1);
+    version++;
+    await act(async () => rerender());
+    assert.equal(selection.notesUndoRef.current.size, 0);
+    assert.equal(selection.selectedVariations[4], 'A');
+    assert.deepEqual(selection.notesSelections[4], []);
+  } finally {
+    await cleanup();
+  }
 });

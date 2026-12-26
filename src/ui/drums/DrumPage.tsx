@@ -1,10 +1,14 @@
+import type { EvolvedOverrideDelivery, SequencerHomeCaptureRequest } from '../sequencer/evolvedLaneInbox';
+import { useSequencerPlaybackPositions } from '../sequencer/useSequencerPlaybackPositions';
+import { PerformanceSwitch, usePerformanceSession } from '../performanceSession';
+import { SequencerSlider } from '../sequencer/SequencerSlider';
 /**
  * DrumPage — Top-level layout for the Drums tab.
  * Uses the generic useEuclideanSequencer hook for all sequencer state.
  * Renders the prototype's two-panel layout:
  *   .container → .sound-panel + .sequencer-panel
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import '../sequencer/sequencer.css';
 import './drums.css';
 import type { SerializedStepOverrides, SliderMode, SliderState } from '../state';
@@ -15,12 +19,10 @@ import type { ClockDivision } from '../../audio/drumSeqTypes';
 import {
   SCALES,
   clampMidiNote,
-  normalizeNoteDegreeOffset,
   scaleDegreeToSemitone,
   semitoneToScaleDegree,
 } from '../../audio/drumSeqTypes';
 import { getPresetNames as getDrumPresetNames } from '../../audio/drumPresets';
-import { drumVoiceBaseMidi } from '../../audio/drumVoiceMidi';
 import { DRUM_VOICES as VOICE_CONFIG, DRUM_VOICE_ORDER } from '../../audio/drumVoiceConfig';
 import { useEuclideanSequencer, type EvolveConfig, type PitchSettings, type SequencerViewMode, type StepOverrides, type SubLaneKind, type SubLaneState } from '../sequencer/useEuclideanSequencer';
 import SequencerChainRail, {
@@ -36,20 +38,18 @@ import {
   evolvedDrumPitchOffsetToUiValue,
 } from '../sequencer/drumPitchSequencer';
 import { normalizeSequencerPitchSettings } from '../../audio/sequencerPitchSettings';
-import { normalizeSequencerSwing } from '../../audio/sequencerSwing';
-import { SequencerResumeQuantizeButton } from '../sequencer/SequencerResumeQuantizeButton';
+import { SequencerTimingControls } from '../sequencer/SequencerTimingControls';
+import { SequencerPartTiming } from '../sequencer/SequencerPartTiming';
 import DrumPanel from './DrumPanel';
-import DragNumber from './DragNumber';
-import SeqOverview from './SeqOverview';
-import type { SeqSimpleState } from './SeqSimple';
-import ScatterPage from './scatter/ScatterPage';
-import type { GeneratedDrumPhrase, SeqScatterState } from './scatter/scatterTypes';
-import type { ScatterPreviewTriggerOptions } from './scatter/useScatterPhrasePlayer';
-import { normalizeSeqScatterState, seqSimpleStateFromScatterState } from './scatter/scatterDefaults';
-import { printGeneratedPhraseToLane, type PhrasePrintMode } from './scatter/scatterPhrasePrinter';
+import NumberStepper from '../sliderSystem/NumberStepper';
+import { DrumKitOverview, DrumKitRows, recordKitVoice } from './DrumKitRows';
+import { kitAt } from './drumKits';
+import { DEFAULT_GROOVE, type Groove } from '../../audio/groove';
+import { GroovePanel } from './GroovePanel';
+import type { GrooveTakeController } from './useGrooveTake';
 import SeqMiniOverview from './SeqMiniOverview';
-import SeqLane from './SeqLane';
-import SeqSparkline from './SeqSparkline';
+import SeqLane from '../sequencer/lanes/SeqLane';
+import PartLaneStack from '../sequencer/PartLaneStack';
 import {
   DRUM_LANE_ENABLED_KEYS,
   applySequencerTransportPlan,
@@ -98,16 +98,10 @@ function makeDrumLaneArray<T>(factory: (laneIndex: number) => T): T[] {
 
 const LANE_CONFIGS = makeDrumLaneArray((laneIndex) => ({
   color: SEQUENCER_LANE_COLORS[laneIndex] ?? SEQUENCER_LANE_COLORS[0],
-  name: `Seq ${laneIndex + 1}`,
+  name: `Kit ${laneIndex + 1}`,
 }));
 
-type EvolvedSequencerPatch = {
-  laneIndex: number;
-  version: number;
-  data: Partial<StepOverrides> & { pitchSettings?: (PitchSettings | null)[] };
-  swing?: number;
-  subLaneStates?: Partial<Record<SubLaneKind, Partial<SubLaneState>>>;
-};
+
 
 // ── Keyboard shortcuts: A S D F G H J → voice triggers ──
 const KEY_TO_VOICE: Record<string, DrumVoiceType> = {
@@ -126,20 +120,6 @@ const DRUM_TARGET_SUFFIX_BY_VOICE: Record<DrumVoiceType, string> = {
 
 function drumTargetParamForVoice(voice: DrumVoiceType): string {
   return `Target${DRUM_TARGET_SUFFIX_BY_VOICE[voice]}`;
-}
-
-function drumStateWithPrintedLaneTarget(
-  baseState: SliderState,
-  laneIndex: number,
-  engine: DrumVoiceType,
-): SliderState {
-  const next = { ...baseState } as SliderState;
-  const nextRecord = next as unknown as Record<string, unknown>;
-  const laneNumber = laneIndex + 1;
-  for (const voice of DRUM_VOICE_ORDER) {
-    nextRecord[`drumEuclid${laneNumber}${drumTargetParamForVoice(voice)}`] = voice === engine;
-  }
-  return next;
 }
 
 function drumStepOverridesForEngineState(
@@ -198,10 +178,6 @@ function makeDefaultKeyboardLaneSteps(): Record<DrumKeyboardLane, number[]> {
   };
 }
 
-function drumBaseMidiForVoice(voice: DrumVoiceType): number {
-  return drumVoiceBaseMidi(voice);
-}
-
 function convertDrumPitchValuesForMode(
   values: readonly number[],
   settings: PitchSettings,
@@ -241,7 +217,7 @@ export interface DrumPageProps {
     dualRanges?: Record<string, { min: number; max: number }>,
     sliderModes?: Record<string, SliderMode>,
   ) => void;
-  triggerVoice: (voice: DrumVoiceType, options?: ScatterPreviewTriggerOptions) => void;
+  triggerVoice: (voice: DrumVoiceType) => void;
   previewTriggerVoice?: (voice: DrumVoiceType, externalState: SliderState, velocity?: number) => void;
   getAnalyserNode?: (voice: DrumVoiceType) => AnalyserNode | undefined;
   preloadAudioEngine?: () => Promise<unknown>;
@@ -249,7 +225,8 @@ export interface DrumPageProps {
   setEvolveTriggerCallback: (callback: ((laneIndex: number) => void) | null) => void;
   setTriggerCallback: (callback: ((voice: string, velocity: number) => void) | null) => void;
   resetEvolveHome: (laneIdx: number) => void;
-  captureEvolveHome?: (laneIdx: number, pitchState?: SubLaneState | null) => void;
+  captureEvolveHome?: (laneIdx: number, pitchState?: SubLaneState | null, request?: SequencerHomeCaptureRequest) => void;
+  beginHomeCapture?: (laneIndex: number) => SequencerHomeCaptureRequest;
   diceLane?: (laneIdx: number, intensity: number) => void;
   SliderComponent: React.ComponentType<SliderRendererProps<keyof SliderState>>;
   editingVoice: string | null;
@@ -260,8 +237,9 @@ export interface DrumPageProps {
   initialEvolveConfigs?: EvolveConfig[];
   /** Preset version counter for triggering UI reset on preset load */
   presetVersion?: number;
+  grooveTake: GrooveTakeController;
   /** Called when step overrides change, so parent can sync to audio engine */
-  onStepOverridesChange?: (overrides: DrumStepOverrides, subLaneStates?: Record<SubLaneKind, SubLaneState>[]) => void;
+  onStepOverridesChange?: (overrides: DrumStepOverrides, subLaneStates?: Record<SubLaneKind, SubLaneState>[], laneIndices?: readonly number[]) => void;
   /** Called with unconverted UI step overrides for preset round trips */
   onRawStepOverridesChange?: (overrides: StepOverrides) => void;
   /** Initial step overrides to restore across tab switches */
@@ -279,7 +257,7 @@ export interface DrumPageProps {
   /** Called when view mode changes so parent can persist it */
   onViewModeChange?: (mode: SequencerViewMode) => void;
   /** Evolved step overrides pushed from audio engine (for visual sync) */
-  evolvedOverrides?: EvolvedSequencerPatch;
+  evolvedOverrides?: EvolvedOverrideDelivery;
   /** Called when per-lane clock divisions change */
   onClockDivsChange?: (divs: ClockDivision[]) => void;
   initialClockDivs?: ClockDivision[];
@@ -288,13 +266,7 @@ export interface DrumPageProps {
   initialSwings?: number[];
   onLinkedChange?: (linked: boolean[]) => void;
   initialLinked?: boolean[];
-  /** Initial simple sequencer state to restore across tab switches */
-  initialSeqSimpleState?: SeqSimpleState;
-  /** Called when simple sequencer state changes */
-  onSeqSimpleStateChange?: (state: SeqSimpleState) => void;
-  initialSeqScatterState?: SeqScatterState;
-  onSeqScatterStateChange?: (state: SeqScatterState) => void;
-  scatterRuntimeActivePulses?: Record<string, number>;
+
 }
 
 const DrumPage: React.FC<DrumPageProps> = (props) => {
@@ -342,9 +314,6 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     initialSwings,
     onLinkedChange,
     initialLinked,
-    onSeqScatterStateChange,
-    onSeqSimpleStateChange,
-    scatterRuntimeActivePulses,
   } = props;
   const onStateChange = props.onStateChange;
   const evolvedOverrides = props.evolvedOverrides;
@@ -359,16 +328,14 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
 
   const [diceIntensity, setDiceIntensity] = useState(0.5);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [seqScatterState, setSeqScatterState] = useState<SeqScatterState>(() =>
-    normalizeSeqScatterState(props.initialSeqScatterState, props.initialSeqSimpleState)
-  );
   const [keyboardLaneSteps, setKeyboardLaneSteps] = useState<Record<DrumKeyboardLane, number[]>>(() => makeDefaultKeyboardLaneSteps());
   const [triggerStampReady, setTriggerStampReady] = useState(false);
   const [triggerStampMode, setTriggerStampMode] = useState(false);
   const [triggerStampPickSource, setTriggerStampPickSource] = useState(false);
   const [triggerStampSummary, setTriggerStampSummary] = useState('');
-  const [playheads, setPlayheads] = useState<number[]>(() => makeDrumLaneArray(() => 0));
-  const [hitCounts, setHitCounts] = useState<number[]>(() => makeDrumLaneArray(() => 0));
+  const { playheads, hitCounts } = useSequencerPlaybackPositions(
+    'drum', setStepPositionCallback, isRunning && state.drumEnabled && state.drumEuclidMasterEnabled,
+  );
   const [evolveFlashing, setEvolveFlashing] = useState<boolean[]>(() => makeDrumLaneArray(() => false));
   const [triggeredVoices, setTriggeredVoices] = useState<Record<string, boolean>>({});
   const leftShiftHeldRef = useRef(false);
@@ -397,7 +364,9 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     setKitPresetName(entry.name);
   }, []);
   // ── Reusable sequencer hook ──
+  const drumCursor = usePerformanceSession()?.drums;
   const seq = useEuclideanSequencer({
+    initialPartIndex: drumCursor?.index,
     state,
     onParamChange,
     onSelectChange,
@@ -418,116 +387,9 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     resetKey: presetVersion,
   });
 
-  useEffect(() => {
-    setSeqScatterState(normalizeSeqScatterState(props.initialSeqScatterState, props.initialSeqSimpleState));
-  }, [presetVersion, props.initialSeqScatterState, props.initialSeqSimpleState]);
-
-  const updateSeqScatterState = useCallback((next: SeqScatterState) => {
-    setSeqScatterState(next);
-    onSeqScatterStateChange?.(next);
-    onSeqSimpleStateChange?.(seqSimpleStateFromScatterState(next));
-  }, [onSeqScatterStateChange, onSeqSimpleStateChange]);
-
-  const getScatterBpm = useCallback(() => (
-    Number(state.sequencerMasterBPM ?? state.drumEuclidBaseBPM ?? 120)
-  ), [state.drumEuclidBaseBPM, state.sequencerMasterBPM]);
-
   const auditionDrumPresetPreview = useCallback((voice: DrumVoiceType, previewState: SliderState) => {
     previewTriggerVoice?.(voice, previewState, 0.84);
   }, [previewTriggerVoice]);
-
-  const handlePrintScatterPhrase = useCallback((phrase: GeneratedDrumPhrase, laneIndex: number, mode: PhrasePrintMode) => {
-    const safeLaneIndex = Math.max(0, Math.min(seq.sequencerModels.length - 1, laneIndex));
-    const printedTargetState = drumStateWithPrintedLaneTarget(state, safeLaneIndex, phrase.engine);
-    const laneEnabledKey = DRUM_LANE_ENABLED_KEYS[safeLaneIndex] ?? DRUM_LANE_ENABLED_KEYS[0];
-    const startPatch: Partial<SliderState> = {
-      drumEnabled: true,
-      drumEuclidMasterEnabled: true,
-    };
-    const startPatchRecord = startPatch as Record<string, unknown>;
-    if (laneEnabledKey) startPatch[laneEnabledKey] = true;
-    const phraseSteps = phrase.summary.steps;
-    const phraseHits = phrase.summary.hits;
-    const phraseRotation = phrase.summary.rotation ?? 0;
-    startPatchRecord[`drumEuclid${safeLaneIndex + 1}Preset`] = 'custom';
-    startPatchRecord[`drumEuclid${safeLaneIndex + 1}Steps`] = phraseSteps;
-    startPatchRecord[`drumEuclid${safeLaneIndex + 1}Hits`] = phraseHits;
-    startPatchRecord[`drumEuclid${safeLaneIndex + 1}Rotation`] = phraseRotation;
-    for (const voice of DRUM_VOICE_ORDER) {
-      startPatchRecord[`drumEuclid${safeLaneIndex + 1}${drumTargetParamForVoice(voice)}`] = voice === phrase.engine;
-    }
-    if (!state.drumEnabled) onSelectChange('drumEnabled', true);
-    if (!state.drumEuclidMasterEnabled) onSelectChange('drumEuclidMasterEnabled', true);
-    if (laneEnabledKey && !Boolean(state[laneEnabledKey])) onSelectChange(laneEnabledKey, true);
-    onSelectChange(`drumEuclid${safeLaneIndex + 1}Preset` as keyof SliderState, 'custom' as never);
-    onParamChange(`drumEuclid${safeLaneIndex + 1}Steps` as keyof SliderState, phraseSteps);
-    onParamChange(`drumEuclid${safeLaneIndex + 1}Hits` as keyof SliderState, phraseHits);
-    onParamChange(`drumEuclid${safeLaneIndex + 1}Rotation` as keyof SliderState, phraseRotation);
-    DRUM_VOICE_ORDER.forEach((voice) => {
-      seq.setParamSelect(
-        safeLaneIndex,
-        drumTargetParamForVoice(voice),
-        (voice === phrase.engine) as never,
-      );
-    });
-    const printed = printGeneratedPhraseToLane({
-      phrase,
-      laneIndex: safeLaneIndex,
-      mode,
-      currentStepOverrides: seq.stepOverrides,
-      currentSubLaneStates: seq.subLaneStates,
-    });
-    const nextPitchSettings = seq.pitchSettings.map((settings, index) => (
-      index === safeLaneIndex
-        ? {
-            ...settings,
-            mode: 'semitones' as const,
-            root: drumBaseMidiForVoice(phrase.engine),
-            scale: 'Chromatic' as const,
-          }
-        : settings
-    ));
-    const nextClockDivs = printed.clockDiv
-      ? seq.clockDivs.map((clockDiv, index) => (index === safeLaneIndex ? printed.clockDiv! : clockDiv))
-      : seq.clockDivs;
-    const nextSwings = typeof printed.swing === 'number'
-      ? seq.swings.map((swing, index) => (index === safeLaneIndex ? normalizeSequencerSwing(printed.swing, swing) : swing))
-      : seq.swings;
-    seq.setStepOverrides(printed.stepOverrides);
-    seq.setSubLaneStates(printed.subLaneStates);
-    seq.setPitchSettings(nextPitchSettings);
-    if (printed.clockDiv) seq.setClockDiv(safeLaneIndex, printed.clockDiv);
-    if (typeof printed.swing === 'number') seq.setSwing(safeLaneIndex, printed.swing);
-    onRawStepOverridesChange?.(printed.stepOverrides);
-    onSubLaneStatesChange?.(printed.subLaneStates);
-    onPitchSettingsChange?.(nextPitchSettings);
-    if (printed.clockDiv) onClockDivsChange?.(nextClockDivs);
-    if (typeof printed.swing === 'number') onSwingsChange?.(nextSwings);
-    onStepOverridesChange?.(
-      drumStepOverridesForEngineState(
-        printed.stepOverrides,
-        printed.subLaneStates,
-        nextPitchSettings,
-        printedTargetState,
-      ),
-      printed.subLaneStates,
-    );
-    seq.setActiveTab(safeLaneIndex);
-    if (!isRunning) onRequestPlaybackStart?.(startPatch);
-  }, [
-    isRunning,
-    onClockDivsChange,
-    onParamChange,
-    onPitchSettingsChange,
-    onRawStepOverridesChange,
-    onRequestPlaybackStart,
-    onSelectChange,
-    onStepOverridesChange,
-    onSubLaneStatesChange,
-    onSwingsChange,
-    seq,
-    state,
-  ]);
 
   const setDrumPitchMode = useCallback((laneIdx: number, mode: PitchSettings['mode']) => {
     const baseMidi = drumPitchBaseMidiFromState(state, laneIdx);
@@ -585,15 +447,18 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     customApply: (currentState, data) => applyEuclideanPatternToDrumLaneState(currentState, data, laneIdx),
   })), [seq.clockDivs, seq.evolveConfigs, seq.linked, seq.pitchSettings, seq.stepOverrides, seq.subLaneStates, seq.swings]);
 
-  const pendingSequenceHomeCaptureRef = useRef<number | null>(null);
-  const pendingSequenceResetHomeRef = useRef<number | null>(null);
-  const sequenceLoadCallbackGuardUntilRef = useRef(0);
+  const pendingSequenceHomeCaptureRef = useRef(new Map<number, SequencerHomeCaptureRequest | undefined>());
+  const pendingSequenceResetHomeRef = useRef(new Set<number>());
+  const sequenceLoadCallbackGuardUntilRef = useRef<number[]>(Array.from({ length: LANE_CONFIGS.length }, () => 0));
   const sequenceSubLaneHomeRef = useRef<(Record<SubLaneKind, SubLaneState> | null)[]>(makeDrumLaneArray(() => null));
   const sequencePitchHomeRef = useRef<(PitchSettings | null)[]>(makeDrumLaneArray(() => null));
   const [sequenceHomeCaptureVersion, setSequenceHomeCaptureVersion] = useState(0);
   const handleEuclidSequenceLoad = useCallback((laneIdx: number, entry: PresetEntry, data: Record<string, unknown>) => {
-    pendingSequenceResetHomeRef.current = null;
-    sequenceLoadCallbackGuardUntilRef.current = performance.now() + 10000;
+    pendingSequenceResetHomeRef.current.delete(laneIdx);
+    // Product uses an actual lane capture receipt; reference-only playback
+    // does not expose that receipt and keeps its narrow legacy guard.
+    const request = props.beginHomeCapture?.(laneIdx);
+    sequenceLoadCallbackGuardUntilRef.current[laneIdx] = request ? 0 : performance.now() + 10000;
     setEuclidPresetNameForLane(laneIdx, entry.name);
     const stepOverrides = data[EUCLIDEAN_PATTERN_STEP_OVERRIDES_KEY] as SerializedStepOverrides | undefined;
     const sequenceState = data[EUCLIDEAN_PATTERN_SEQUENCE_STATE_KEY] as SerializedSequenceLanePresetState | undefined;
@@ -610,9 +475,9 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     const nextPitchSettings = applySequencePresetPitchSettings(seq.pitchSettings, sequenceState, laneIdx);
     sequencePitchHomeRef.current[laneIdx] = nextPitchSettings[laneIdx] ?? null;
     seq.setPitchSettings(nextPitchSettings);
-    pendingSequenceHomeCaptureRef.current = laneIdx;
+    pendingSequenceHomeCaptureRef.current.set(laneIdx, request);
     setSequenceHomeCaptureVersion((version) => version + 1);
-  }, [seq, setEuclidPresetNameForLane]);
+  }, [props.beginHomeCapture, seq, setEuclidPresetNameForLane]);
 
   const renderSequencePresetControl = useCallback((laneIdx: number) => (
     <div className="seq-sequence-preset-control" onClick={(e) => e.stopPropagation()}>
@@ -638,12 +503,12 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
   ), [drumEuclideanPatternOptions, euclidPresetNames, handleEuclidSequenceLoad, onStateChange, state]);
 
   const handleResetEvolveHome = useCallback((laneIdx: number) => {
-    sequenceLoadCallbackGuardUntilRef.current = 0;
-    pendingSequenceResetHomeRef.current = laneIdx;
+    sequenceLoadCallbackGuardUntilRef.current[laneIdx] = 0;
+    pendingSequenceResetHomeRef.current.add(laneIdx);
     resetEvolveHome(laneIdx);
   }, [resetEvolveHome]);
   const handleDiceEvolveLane = useCallback((laneIdx: number, intensity: number) => {
-    sequenceLoadCallbackGuardUntilRef.current = 0;
+    sequenceLoadCallbackGuardUntilRef.current[laneIdx] = 0;
     diceLane?.(laneIdx, intensity);
   }, [diceLane]);
 
@@ -655,29 +520,6 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
   useEffect(() => {
     onViewModeChange?.(seq.viewMode);
   }, [seq.viewMode, onViewModeChange]);
-
-  useEffect(() => {
-    let rafId: number | null = null;
-    let pendingSteps: number[] = makeDrumLaneArray(() => 0);
-    let pendingHitCounts: number[] = makeDrumLaneArray(() => 0);
-    setStepPositionCallback((nextSteps: number[], nextHitCounts: number[]) => {
-      if (document.visibilityState !== 'visible') return;
-      pendingSteps = [...nextSteps];
-      pendingHitCounts = [...nextHitCounts];
-      if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = null;
-        setPlayheads(pendingSteps);
-        setHitCounts(pendingHitCounts);
-      });
-    });
-    return () => {
-      if (rafId !== null) {
-        window.cancelAnimationFrame(rafId);
-      }
-      setStepPositionCallback(null);
-    };
-  }, [setStepPositionCallback]);
 
   useEffect(() => {
     setEvolveTriggerCallback((laneIndex: number) => {
@@ -746,145 +588,140 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
   }, [seq.evolveConfigs, onEvolveConfigsChange]);
 
   // Merge evolved overrides from audio engine into visualizer state
-  const evolvedVersionRef = useRef(-1);
   useEffect(() => {
-    if (!evolvedOverrides || evolvedOverrides.version === evolvedVersionRef.current) return;
-    evolvedVersionRef.current = evolvedOverrides.version;
-    if (performance.now() < sequenceLoadCallbackGuardUntilRef.current) return;
-    const { laneIndex, data, swing, subLaneStates } = evolvedOverrides;
-    const restoredPitchSettings = data.pitchSettings?.[laneIndex]
-      ? normalizeSequencerPitchSettings(data.pitchSettings[laneIndex], seq.pitchSettings[laneIndex]) as PitchSettings
-      : null;
-    const restoreSequenceHome = pendingSequenceResetHomeRef.current === laneIndex;
-    if (restoreSequenceHome) pendingSequenceResetHomeRef.current = null;
-    const effectiveRestoredPitchSettings = restoreSequenceHome
-      ? sequencePitchHomeRef.current[laneIndex] ?? restoredPitchSettings
-      : restoredPitchSettings;
-    const sequenceHome = sequenceSubLaneHomeRef.current[laneIndex];
-    const effectiveSubLaneStates = sequenceHome
-      ? Object.fromEntries(Object.entries(sequenceHome).map(([key, value]) => [
-          key,
-          { ...((subLaneStates as Record<string, Partial<SubLaneState>> | undefined)?.[key] ?? {}), ...value },
-        ])) as Partial<Record<SubLaneKind, Partial<SubLaneState>>>
-      : subLaneStates;
-    if (effectiveRestoredPitchSettings && restoreSequenceHome) {
-      seq.setPitchSettings(prev => prev.map((settings, index) => (index === laneIndex ? effectiveRestoredPitchSettings : settings)));
-    }
-    if (typeof swing === 'number' && Number.isFinite(swing)) {
-      seq.setSwings(prev => prev.map((value, index) => (index === laneIndex ? swing : value)));
-    }
-    if (restoreSequenceHome && effectiveSubLaneStates && typeof effectiveSubLaneStates === 'object') {
-      seq.setSubLaneStates(prev => prev.map((laneState, index) => (
-        index === laneIndex
-          ? {
-              ...laneState,
-              ...Object.fromEntries(Object.entries(effectiveSubLaneStates).map(([key, patch]) => [
-                key,
-                { ...laneState[key as SubLaneKind], ...(patch ?? {}) },
-              ])) as Record<SubLaneKind, SubLaneState>,
-            }
-          : laneState
-      )));
-    }
-    seq.setStepOverrides(prev => {
-      const next = { ...prev };
-      if (data.triggerToggles?.[laneIndex] != null) {
-        const arr = [...prev.triggerToggles];
-        arr[laneIndex] = new Map(data.triggerToggles[laneIndex]);
-        next.triggerToggles = arr;
+    for (const { laneIndex, data, swing, subLaneStates } of evolvedOverrides?.drain() ?? []) {
+      if (performance.now() < (sequenceLoadCallbackGuardUntilRef.current[laneIndex] ?? 0)) continue;
+      const restoredPitchSettings = data.pitchSettings?.[laneIndex]
+        ? normalizeSequencerPitchSettings(data.pitchSettings[laneIndex], seq.pitchSettings[laneIndex]) as PitchSettings
+        : null;
+      const restoreSequenceHome = pendingSequenceResetHomeRef.current.delete(laneIndex);
+      const effectiveRestoredPitchSettings = restoreSequenceHome
+        ? sequencePitchHomeRef.current[laneIndex] ?? restoredPitchSettings
+        : restoredPitchSettings;
+      const sequenceHome = sequenceSubLaneHomeRef.current[laneIndex];
+      const effectiveSubLaneStates = sequenceHome
+        ? Object.fromEntries(Object.entries(sequenceHome).map(([key, value]) => [
+            key,
+            { ...((subLaneStates as Record<string, Partial<SubLaneState>> | undefined)?.[key] ?? {}), ...value },
+          ])) as Partial<Record<SubLaneKind, Partial<SubLaneState>>>
+        : subLaneStates;
+      if (effectiveRestoredPitchSettings && restoreSequenceHome) {
+        seq.setPitchSettings(prev => prev.map((settings, index) => (index === laneIndex ? effectiveRestoredPitchSettings : settings)));
       }
-      const keys = ['probability', 'ratchet', 'trigCondition', 'expression', 'pitch', 'morph', 'distance', 'nudge', 'slice', 'reverse'] as const;
-      for (const key of keys) {
-        if (data[key] && data[key]![laneIndex] != null) {
-          const arr = [...prev[key]];
-          const values = data[key]![laneIndex];
-          arr[laneIndex] = key === 'pitch' && Array.isArray(values)
-            ? (values as number[]).map((value) => evolvedDrumPitchOffsetToUiValue(value, restoredPitchSettings ?? seq.pitchSettings[laneIndex], drumPitchBaseMidiFromState(state, laneIndex)))
-            : values;
-          (next as Record<string, unknown>)[key] = arr;
-        }
+      if (typeof swing === 'number' && Number.isFinite(swing)) {
+        seq.setSwings(prev => prev.map((value, index) => (index === laneIndex ? swing : value)));
       }
-      const rangeKeys = ['expressionRanges', 'morphRanges', 'distanceRanges'] as const;
-      for (const key of rangeKeys) {
-        if (data[key]?.[laneIndex] != null) {
-          const arr = [...(prev[key] ?? makeDrumLaneArray(() => null))];
-          arr[laneIndex] = data[key]![laneIndex];
-          (next as Record<string, unknown>)[key] = arr;
-        }
+      if (restoreSequenceHome && effectiveSubLaneStates && typeof effectiveSubLaneStates === 'object') {
+        seq.setSubLaneStates(prev => prev.map((laneState, index) => (
+          index === laneIndex
+            ? {
+                ...laneState,
+                ...Object.fromEntries(Object.entries(effectiveSubLaneStates).map(([key, patch]) => [
+                  key,
+                  { ...laneState[key as SubLaneKind], ...(patch ?? {}) },
+                ])) as Record<SubLaneKind, SubLaneState>,
+              }
+            : laneState
+        )));
       }
-      const directionKeys = ['expressionDirection', 'pitchDirection', 'morphDirection', 'distanceDirection', 'nudgeDirection', 'sliceDirection', 'reverseDirection'] as const;
-      for (const key of directionKeys) {
-        if (data[key]?.[laneIndex] != null) {
-          const arr = [...prev[key]];
-          arr[laneIndex] = data[key]![laneIndex] ?? null;
-          next[key] = arr;
+      seq.setStepOverrides(prev => {
+        const next = { ...prev };
+        if (data.triggerToggles?.[laneIndex] != null) {
+          const arr = [...prev.triggerToggles];
+          arr[laneIndex] = new Map(data.triggerToggles[laneIndex]);
+          next.triggerToggles = arr;
         }
+        const keys = ['probability', 'ratchet', 'trigCondition', 'expression', 'pitch', 'morph', 'distance', 'nudge', 'slice', 'reverse'] as const;
+        for (const key of keys) {
+          if (data[key] && data[key]![laneIndex] != null) {
+            const arr = [...prev[key]];
+            const values = data[key]![laneIndex];
+            arr[laneIndex] = key === 'pitch' && Array.isArray(values)
+              ? (values as number[]).map((value) => evolvedDrumPitchOffsetToUiValue(value, restoredPitchSettings ?? seq.pitchSettings[laneIndex], drumPitchBaseMidiFromState(state, laneIndex)))
+              : values;
+            (next as Record<string, unknown>)[key] = arr;
+          }
+        }
+        const rangeKeys = ['expressionRanges', 'morphRanges', 'distanceRanges'] as const;
+        for (const key of rangeKeys) {
+          if (data[key]?.[laneIndex] != null) {
+            const arr = [...(prev[key] ?? makeDrumLaneArray(() => null))];
+            arr[laneIndex] = data[key]![laneIndex];
+            (next as Record<string, unknown>)[key] = arr;
+          }
+        }
+        const directionKeys = ['expressionDirection', 'pitchDirection', 'morphDirection', 'distanceDirection', 'nudgeDirection', 'sliceDirection', 'reverseDirection'] as const;
+        for (const key of directionKeys) {
+          if (data[key]?.[laneIndex] != null) {
+            const arr = [...prev[key]];
+            arr[laneIndex] = data[key]![laneIndex] ?? null;
+            next[key] = arr;
+          }
+        }
+        return next;
+      });
+      if (!sequenceHome) {
+        seq.setSubLaneStates(prev => prev.map((laneState, index) => {
+          if (index !== laneIndex) return laneState;
+          const nextLane = { ...laneState };
+          const lengthFields = {
+            expression: data.expression?.[laneIndex]?.length,
+            pitch: data.pitch?.[laneIndex]?.length,
+            morph: data.morph?.[laneIndex]?.length,
+            distance: data.distance?.[laneIndex]?.length,
+            nudge: data.nudge?.[laneIndex]?.length,
+            slice: data.slice?.[laneIndex]?.length,
+            reverse: data.reverse?.[laneIndex]?.length,
+          } as const;
+          const directionFields = {
+            expression: data.expressionDirection?.[laneIndex],
+            pitch: data.pitchDirection?.[laneIndex],
+            morph: data.morphDirection?.[laneIndex],
+            distance: data.distanceDirection?.[laneIndex],
+            nudge: data.nudgeDirection?.[laneIndex],
+            slice: data.sliceDirection?.[laneIndex],
+            reverse: data.reverseDirection?.[laneIndex],
+          } as const;
+          for (const lane of ['expression', 'pitch', 'morph', 'distance', 'nudge', 'slice', 'reverse'] as const) {
+            const steps = lengthFields[lane];
+            const direction = directionFields[lane];
+            if (steps == null && direction == null) continue;
+            nextLane[lane] = {
+              ...nextLane[lane],
+              ...(typeof steps === 'number' ? { steps } : {}),
+              ...(direction ? { direction } : {}),
+            };
+          }
+          return nextLane;
+        }));
       }
-      return next;
-    });
-    if (!sequenceHome) {
-      seq.setSubLaneStates(prev => prev.map((laneState, index) => {
-        if (index !== laneIndex) return laneState;
-        const nextLane = { ...laneState };
-        const lengthFields = {
-          expression: data.expression?.[laneIndex]?.length,
-          pitch: data.pitch?.[laneIndex]?.length,
-          morph: data.morph?.[laneIndex]?.length,
-          distance: data.distance?.[laneIndex]?.length,
-          nudge: data.nudge?.[laneIndex]?.length,
-          slice: data.slice?.[laneIndex]?.length,
-          reverse: data.reverse?.[laneIndex]?.length,
-        } as const;
-        const directionFields = {
-          expression: data.expressionDirection?.[laneIndex],
-          pitch: data.pitchDirection?.[laneIndex],
-          morph: data.morphDirection?.[laneIndex],
-          distance: data.distanceDirection?.[laneIndex],
-          nudge: data.nudgeDirection?.[laneIndex],
-          slice: data.sliceDirection?.[laneIndex],
-          reverse: data.reverseDirection?.[laneIndex],
-        } as const;
-        for (const lane of ['expression', 'pitch', 'morph', 'distance', 'nudge', 'slice', 'reverse'] as const) {
-          const steps = lengthFields[lane];
-          const direction = directionFields[lane];
-          if (steps == null && direction == null) continue;
-          nextLane[lane] = {
-            ...nextLane[lane],
-            ...(typeof steps === 'number' ? { steps } : {}),
-            ...(direction ? { direction } : {}),
-          };
-        }
-        return nextLane;
-      }));
     }
   }, [evolvedOverrides, seq, state]);
 
   // Sync engine-ready step overrides while preserving raw UI pitch values for presets.
-  const engineStepOverridesRef = useRef<StepOverrides | null>(null);
-  const enginePitchSettingsRef = useRef<PitchSettings[] | null>(null);
-  const engineSubLaneStatesRef = useRef<Record<SubLaneKind, SubLaneState>[] | null>(null);
+  const rawStepSignature = useMemo(() => JSON.stringify(serializeStepOverrides(seq.stepOverrides)) ?? '', [seq.stepOverrides]);
+  const rawStepSignatureRef = useRef<string | null>(null);
+  const engineLaneSignaturesRef = useRef<string[]>([]);
   useEffect(() => {
-    const overridesChanged = engineStepOverridesRef.current !== seq.stepOverrides;
-    const settingsChanged = enginePitchSettingsRef.current !== seq.pitchSettings;
-    const subLaneStatesChanged = engineSubLaneStatesRef.current !== seq.subLaneStates;
-    if (!overridesChanged && !settingsChanged && !subLaneStatesChanged) return;
-    engineStepOverridesRef.current = seq.stepOverrides;
-    enginePitchSettingsRef.current = seq.pitchSettings;
-    engineSubLaneStatesRef.current = seq.subLaneStates;
-    if (overridesChanged) {
+    if (rawStepSignatureRef.current !== rawStepSignature) {
+      rawStepSignatureRef.current = rawStepSignature;
       onRawStepOverridesChange?.(seq.stepOverrides);
     }
-
+    const laneSignatures = seq.subLaneStates.map((subLanes, laneIndex) => JSON.stringify([
+      serializeStepOverrides(copySequenceLaneForPreset(seq.stepOverrides, laneIndex)),
+      subLanes,
+      seq.pitchSettings[laneIndex],
+      drumPitchBaseMidiFromState(state, laneIndex),
+    ]));
+    const changedLanes = laneSignatures.flatMap((signature, laneIndex) => engineLaneSignaturesRef.current[laneIndex] !== signature ? [laneIndex] : []);
+    if (changedLanes.length === 0) return;
+    engineLaneSignaturesRef.current = laneSignatures;
     onStepOverridesChange?.(
-      drumStepOverridesForEngineState(
-        seq.stepOverrides,
-        seq.subLaneStates,
-        seq.pitchSettings,
-        state,
-      ),
+      drumStepOverridesForEngineState(seq.stepOverrides, seq.subLaneStates, seq.pitchSettings, state),
       seq.subLaneStates,
+      changedLanes,
     );
-  }, [seq.stepOverrides, seq.pitchSettings, seq.subLaneStates, state, onStepOverridesChange, onRawStepOverridesChange]);
+  }, [rawStepSignature, seq.stepOverrides, seq.pitchSettings, seq.subLaneStates, state, onStepOverridesChange, onRawStepOverridesChange]);
 
   // Persist sub-lane states (enabled/steps/direction) across tab switches
   const subLaneStatesRef = useRef<Record<SubLaneKind, SubLaneState>[] | null>(null);
@@ -930,16 +767,23 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
   }, [seq.linked, onLinkedChange]);
 
   useEffect(() => {
-    const laneIndex = pendingSequenceHomeCaptureRef.current;
-    if (laneIndex == null) return;
-    pendingSequenceHomeCaptureRef.current = null;
-    captureEvolveHome?.(laneIndex, sequenceSubLaneHomeRef.current[laneIndex]?.pitch ?? null);
-    // The UI already owns the freshly loaded home snapshot. Do not let a
-    // late callback from the previous reference-runtime snapshot restore over it.
-    if (pendingSequenceResetHomeRef.current === laneIndex) pendingSequenceResetHomeRef.current = null;
+    for (const [laneIndex, request] of pendingSequenceHomeCaptureRef.current) {
+      if (captureEvolveHome) captureEvolveHome(laneIndex, sequenceSubLaneHomeRef.current[laneIndex]?.pitch ?? null, request);
+      else request?.cancel();
+      pendingSequenceResetHomeRef.current.delete(laneIndex);
+    }
+    pendingSequenceHomeCaptureRef.current.clear();
   }, [sequenceHomeCaptureVersion, captureEvolveHome]);
 
   const activeSeq = seq.activeSeq;
+  const { grooveTake } = props;
+  const { editKit } = grooveTake;
+  const activeKit = kitAt(state.drumKits, seq.activeTab);
+  const updateGroove = useCallback((groove: Groove) => {
+    editKit(seq.activeTab, kit => ({ ...kit, groove }));
+  }, [editKit, seq.activeTab]);
+  const grooveActive = activeKit.mode === 'groove';
+  const drumPrint = activeKit.prints?.[activeKit.selected];
   const triggerSourceIsEuclidean = (activeSeq.trigger.sourceOrigin ?? 'euclidean') === 'euclidean';
   const triggerSourceModeLabel = triggerSourceIsEuclidean ? 'Euclid' : 'Step';
   const activeKeyboardLane = getDrumKeyboardLane(seq.openLane);
@@ -1056,13 +900,13 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     const currentIndex = DRUM_KEYBOARD_LANES.indexOf(currentLane);
     const nextLane = DRUM_KEYBOARD_LANES[(currentIndex + direction + DRUM_KEYBOARD_LANES.length) % DRUM_KEYBOARD_LANES.length] ?? 'trigger';
     seq.setOpenLane(nextLane);
-    seq.setViewMode('detail');
+    seq.setViewMode('part');
   }, [seq.openLane, seq.setOpenLane, seq.setViewMode]);
 
   const cycleDrumKeyboardSequencer = useCallback((direction: 1 | -1) => {
     const nextLaneIdx = (seq.activeTab + direction + LANE_CONFIGS.length) % LANE_CONFIGS.length;
     seq.setActiveTab(nextLaneIdx);
-    seq.setViewMode('detail');
+    seq.setViewMode('part');
   }, [seq]);
 
   const adjustDrumKeyboardLaneSteps = useCallback((direction: 1 | -1) => {
@@ -1150,9 +994,9 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
 
   // ── Keyboard shortcuts ──
   const cycleDrumViewMode = useCallback((direction: 1 | -1) => {
-    const modes: SequencerViewMode[] = ['overview', 'detail', 'scatter'];
+    const modes: SequencerViewMode[] = ['overview', 'part'];
     const currentIndex = modes.indexOf(seq.viewMode);
-    const nextMode = modes[(currentIndex + direction + modes.length) % modes.length] ?? 'detail';
+    const nextMode = modes[(currentIndex + direction + modes.length) % modes.length] ?? 'part';
     seq.setViewMode(nextMode);
   }, [seq.viewMode, seq.setViewMode]);
 
@@ -1203,64 +1047,22 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     if (triggerStepCount <= 0) return;
     const targetStep = liveOverdubTargetStep(seq.playheads[laneIdx], activeTriggerKeyboardStep, triggerStepCount);
 
-    const voiceBaseMidi = drumBaseMidiForVoice(voice);
-    seq.setPitchSettings((previous) => previous.map((settings, index) => (
-      index === laneIdx
-        ? { ...settings, mode: 'semitones', root: voiceBaseMidi, scale: 'Chromatic' }
-        : settings
-    )));
-    seq.setSubLaneStates((prev) => prev.map((laneState, index) => (
-      index === laneIdx
-        ? {
-            ...laneState,
-            pitch: {
-              ...laneState.pitch,
-              enabled: true,
-              steps: triggerStepCount,
-            },
-          }
-        : laneState
-    )));
-    DRUM_VOICE_ORDER.forEach((candidate) => {
-      seq.setParamSelect(laneIdx, drumTargetParamForVoice(candidate), candidate === voice);
-    });
-    seq.setTriggerStep(laneIdx, targetStep, true);
-    seq.changeStepValue(laneIdx, 'pitch', targetStep, 0);
-    setKeyboardLaneSteps((prev) => ({
+    const model = seq.activeSeq;
+    editKit(laneIdx, kit => recordKitVoice(kit, model, targetStep, DRUM_VOICE_ORDER.indexOf(voice)));
+    setKeyboardLaneSteps(prev => ({
       ...prev,
       trigger: prev.trigger.map((value, index) => index === laneIdx ? targetStep : value),
-      pitch: prev.pitch.map((value, index) => index === laneIdx ? targetStep : value),
     }));
-    seq.setViewMode('detail');
-    seq.setOpenLane('pitch');
-  }, [
-    activeTriggerKeyboardStep,
-    seq,
-  ]);
+    seq.setViewMode('part');
+  }, [activeTriggerKeyboardStep, editKit, seq]);
 
   const toggleDrumLiveOverdub = useCallback(() => {
     if (drumLiveOverdub.isArmed) {
       drumLiveOverdub.stop();
       return;
     }
-    const laneIdx = seq.activeTab;
-    const triggerStepCount = seq.sequencerModels[laneIdx]?.trigger.steps ?? 16;
-    seq.setViewMode('detail');
+    seq.setViewMode('part');
     seq.setOpenLane('trigger');
-    if (triggerStepCount > 0) {
-      seq.setSubLaneStates((prev) => prev.map((laneState, index) => (
-        index === laneIdx
-          ? {
-              ...laneState,
-              pitch: {
-                ...laneState.pitch,
-                enabled: true,
-                steps: triggerStepCount,
-              },
-            }
-          : laneState
-      )));
-    }
     drumLiveOverdub.start();
   }, [
     drumLiveOverdub.isArmed,
@@ -1556,6 +1358,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
 
         {/* ═══ SEQUENCER PANEL (right, flex: 1) ═══ */}
         <div className="sequencer-panel">
+          <PerformanceSwitch page="drums" part={seq.activeTab} />
           {/* Transport */}
           <div className="seq-transport">
             <button
@@ -1566,7 +1369,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
             >
               {state.drumEuclidMasterEnabled ? '■' : '▶'}
             </button>
-            <DragNumber
+            <NumberStepper
               value={state.sequencerMasterBPM as number}
               min={40}
               max={300}
@@ -1602,42 +1405,18 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                 Overview
               </button>
               <button
-                className={`seq-view-btn${seq.viewMode === 'detail' ? ' active' : ''}`}
-                onClick={() => seq.setViewMode('detail')}
+                className={`seq-view-btn${seq.viewMode === 'part' ? ' active' : ''}`}
+                onClick={() => seq.setViewMode('part')}
                 {...bindHelp('drumSeqViewDetail')}
               >
-                Detail
-              </button>
-              <button
-                className={`seq-view-btn${seq.viewMode === 'scatter' ? ' active' : ''}`}
-                onClick={() => seq.setViewMode('scatter')}
-                {...bindHelp('drumSeqViewSimple')}
-              >
-                Scatter
+                Part
               </button>
 
             </div>
           </div>
 
-          {/* ── Scatter Mode ── */}
-          {seq.viewMode === 'scatter' && (
-            <ScatterPage
-              state={seqScatterState}
-              sliderState={state}
-              laneCount={seq.sequencerModels.length}
-              laneNames={seq.sequencerModels.map((model) => model.name)}
-              laneColors={seq.sequencerModels.map((model) => model.color)}
-              getBpm={getScatterBpm}
-              runtimeActivePulses={scatterRuntimeActivePulses}
-              onStateChange={updateSeqScatterState}
-              onPrintPhrase={handlePrintScatterPhrase}
-              onPreviewEngine={(voice) => triggerVoiceRef.current(voice)}
-              onPreviewEngineWithState={(voice, options) => triggerVoiceRef.current(voice, options)}
-            />
-          )}
-
-          {/* ── Detail Mode ── */}
-          {seq.viewMode === 'detail' && (
+          {/* ── Part Mode ── */}
+          {seq.viewMode === 'part' && (
             <div>
               {/* Tab bar */}
               <div className="seq-tab-bar">
@@ -1668,6 +1447,23 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
               {/* Seq body */}
               <div className={`seq-body${seq.evolveFlashing[seq.activeTab] ? ' seq-evolve-flash' : ''}`} style={{ '--sc': activeSeq.color } as React.CSSProperties}>
 
+                <div className="kit-players" role="group" aria-label="Kit player">
+                  <button type="button" aria-pressed={!grooveActive} disabled={grooveTake.busy}
+                    onClick={() => {
+                      grooveTake.clearLoop(seq.activeTab);
+                      editKit(seq.activeTab, kit => ({ ...kit, mode: undefined }));
+                    }}>Steps</button>
+                  <button type="button" aria-pressed={grooveActive} disabled={grooveTake.busy}
+                    onClick={() => editKit(seq.activeTab, kit => ({ ...kit, mode: 'groove', groove: kit.groove ?? DEFAULT_GROOVE }))}>
+                    {drumPrint && !grooveActive ? 'Return to Groove' : 'Groove'}</button>
+                  <SequencerPartTiming state={state} kind="drum" laneIndex={seq.activeTab} onSelectChange={onSelectChange} />
+                </div>
+                {grooveActive ? <GroovePanel key={seq.activeTab} index={seq.activeTab}
+                  groove={activeKit.groove ?? DEFAULT_GROOVE} playhead={seq.playheads[seq.activeTab] ?? -1}
+                  onChange={updateGroove}
+                  {...grooveTake.controls(seq.activeTab, isRunning && !!state.drumEuclidMasterEnabled && !activeSeq.muted)} />
+                  : drumPrint ? <DrumKitRows kit={activeKit} model={activeSeq} playhead={seq.playheads[seq.activeTab] ?? -1} edit={editKit} />
+                  : <>
                 {/* ── Source voice toggles + per-seq controls (inline) ── */}
                 <div className="seq-sources">
                   {DRUM_VOICE_ORDER.map((voice) => {
@@ -1689,37 +1485,16 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
 
                   {/* ── Per-seq controls: Clock / Swing / Link / Evolve (inline) ── */}
                   <div className="seq-per-controls">
-                  <label className="seq-clock-label">
-                    Clock
-                    <select
-                      className="seq-clock-select"
-                      value={seq.clockDivs[seq.activeTab]}
-                      onChange={(e) => seq.setClockDiv(seq.activeTab, e.target.value as any)}
-                      {...bindHelp('drumSeqClockSelect')}
-                    >
-                      <option value="1/4">1/4</option>
-                      <option value="1/4T">1/4T</option>
-                      <option value="1/8">1/8</option>
-                      <option value="1/8T">1/8T</option>
-                      <option value="1/16">1/16</option>
-                      <option value="1/16T">1/16T</option>
-                      <option value="1/32">1/32</option>
-                      <option value="1/32T">1/32T</option>
-                    </select>
-                  </label>
-                  <label className="seq-swing-label">
-                    Swing
-                    <input
-                      type="range"
-                      className="seq-swing-range"
-                      min={0}
-                      max={0.75}
-                      step={0.05}
-                      value={seq.swings[seq.activeTab] ?? 0}
-                      onChange={(event) => seq.setSwing(seq.activeTab, Number.parseFloat(event.currentTarget.value))}
-                    />
-                    <span className="seq-swing-val">{Math.round((seq.swings[seq.activeTab] ?? 0) * 100)}%</span>
-                  </label>
+                  <SequencerTimingControls
+                    kind="drum"
+                    key={seq.activeTab}
+                    laneIndex={seq.activeTab}
+                    clock={seq.clockDivs[seq.activeTab]}
+                    swing={seq.swings[seq.activeTab]}
+                    onClock={div => seq.setClockDiv(seq.activeTab, div)}
+                    onSwing={value => seq.setSwing(seq.activeTab, value)}
+                    clockHelp={bindHelp('drumSeqClockSelect')}
+                  />
                   <button
                     className={`seq-link-btn${seq.linked[seq.activeTab] ? ' on' : ''}`}
                     onClick={() => seq.toggleLinked(seq.activeTab)}
@@ -1739,7 +1514,6 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                   >
                     Evolve
                   </button>
-                  <SequencerResumeQuantizeButton state={state} kind="drum" laneIndex={seq.activeTab} onSelectChange={onSelectChange} />
                   </div>{/* end seq-per-controls */}
                 </div>{/* end seq-sources */}
                 <div className="seq-sequence-preset-row">
@@ -1749,7 +1523,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                 {/* Evolution panel */}
                 <div className={`seq-evolve-panel${seq.evolveConfigs[seq.activeTab]?.enabled ? ' open' : ''}`}>
                   <div className="seq-evolve-row">
-                    <DragNumber
+                    <NumberStepper
                       value={seq.evolveConfigs[seq.activeTab]?.everyBars ?? 4}
                       min={1}
                       max={32}
@@ -1762,13 +1536,12 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                     />
                     <span className="seq-drag-num-label">bars</span>
                     <div className="seq-evolve-zone-wrap">
-                      <label>
-                        Evolution
-                        <input
-                          type="range" min={0} max={100} step={5}
+                      <SequencerSlider
+                          label="Evolution" min={0} max={100} step={5}
+                          format={value => value + '%'}
                           value={Math.round((seq.evolveConfigs[seq.activeTab]?.evolution ?? 0.25) * 100)}
-                          onChange={(e) => {
-                            const evolution = parseInt(e.target.value, 10) / 100;
+                          onChange={value => {
+                            const evolution = value / 100;
                             seq.setEvolveConfigs(prev => prev.map((cfg, idx) => {
                               if (idx !== seq.activeTab) return cfg;
                               const pct = evolution * 100;
@@ -1790,8 +1563,6 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                             }));
                           }}
                         />
-                        <span>{Math.round((seq.evolveConfigs[seq.activeTab]?.evolution ?? 0.25) * 100)}%</span>
-                      </label>
                       {(() => {
                         const pct = Math.round((seq.evolveConfigs[seq.activeTab]?.evolution ?? 0.25) * 100);
                         return (
@@ -1855,10 +1626,10 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                         >Manual</button>
                       </span>
                       {typeof (seq.evolveConfigs[seq.activeTab]?.writeOffset ?? 'auto') === 'number' && (
-                        <input
-                          type="range" min={0} max={Math.max(1, (activeSeq?.trigger?.steps ?? 16) - 1)} step={1}
+                        <SequencerSlider
+                          label="Write offset" min={0} max={Math.max(1, (activeSeq?.trigger?.steps ?? 16) - 1)} step={1}
                           value={seq.evolveConfigs[seq.activeTab]?.writeOffset as number}
-                          onChange={(e) => seq.setEvolveConfigs(prev => prev.map((cfg, idx) => idx === seq.activeTab ? { ...cfg, writeOffset: parseInt(e.target.value, 10) } : cfg))}
+                          onChange={writeOffset => seq.setEvolveConfigs(prev => prev.map((cfg, idx) => idx === seq.activeTab ? { ...cfg, writeOffset } : cfg))}
                         />
                       )}
                     </div>
@@ -1898,7 +1669,17 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                   </div>
                 </div>
 
-                {/* ── TRIGGER LANE – always visible ── */}
+                <PartLaneStack seq={seq} playhead={seq.playheads[seq.activeTab] ?? -1}
+                  selectedStep={activeKeyboardStep}
+                  keyboardStep={lane => lane === activeKeyboardLane ? activeKeyboardStep : null}
+                  keyboardTargetLabel="⌖"
+                  onSelectStep={(lane, step) => selectDrumKeyboardStep(seq.activeTab, getDrumKeyboardLane(lane), step)}
+                  pitch={{
+                    displayRoot: activeSeq.pitch.root,
+                    displayScaleIntervals: SCALES[activeSeq.pitch.scale] ?? SCALES.Major,
+                    onMode: mode => setDrumPitchMode(seq.activeTab, mode),
+                  }}>
+
                 <div className="seq-trigger-always">
                   {/* Trigger lane header: Steps / Hits / Rotation */}
                   <div className="seq-lane-header">
@@ -1926,7 +1707,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                           {triggerSourceModeLabel}
                         </button>
                       </div>
-                      <DragNumber
+                      <NumberStepper
                         value={activeSeq.trigger.steps}
                         min={2}
                         max={EUCLIDEAN_STEP_MAX}
@@ -1942,7 +1723,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                           Hits {activeSeq.trigger.hits}
                         </span>
                       ) : (
-                        <DragNumber
+                        <NumberStepper
                           value={activeSeq.trigger.hits}
                           min={0}
                           max={activeSeq.trigger.steps}
@@ -1969,6 +1750,8 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                       ) : null}
                     </div>
                   </div>
+                  <DrumKitRows kit={kitAt(state.drumKits, seq.activeTab)} model={activeSeq}
+                    playhead={seq.playheads[seq.activeTab] ?? -1} edit={editKit} />
                   <SeqLane
                     sequencer={activeSeq}
                     lane="trigger"
@@ -1993,96 +1776,9 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                   />
                 </div>
 
-                {/* ── Sub-lane sparkline accordion (4 sub-lanes only) ── */}
-                <div className="seq-spark-container">
-                  {(['pitch', 'expression', 'morph', 'distance', 'nudge'] as const).map((laneKind) => {
-                    const subState = seq.subLaneStates[seq.activeTab]?.[laneKind];
-                    const laneColor = SEQUENCER_SUB_LANE_COLORS[laneKind];
-                    return (
-                      <React.Fragment key={laneKind}>
-                        <SeqSparkline
-                          label={`${laneKind.charAt(0).toUpperCase()}:`}
-                          steps={subState?.steps ?? 5}
-                          values={
-                            laneKind === 'pitch'
-                              ? activeSeq.pitch.offsets.map(off =>
-                                  activeSeq.pitch.mode === 'semitones'
-                                    ? normalizeNoteDegreeOffset(off)
-                                    : activeSeq.pitch.mode === 'notes'
-                                      ? clampMidiNote(off) / 127
-                                      : 0.5
-                                )
-                              : laneKind === 'expression' && subState?.valueMode === 'range'
-                                ? new Array(subState.steps).fill(((subState.rangeMin ?? 0.75) + (subState.rangeMax ?? 1)) * 0.5)
-                                : laneKind === 'expression'
-                                  ? activeSeq.expression.velocities
-                                  : laneKind === 'morph' && subState?.valueMode === 'range'
-                                    ? new Array(subState.steps).fill(((subState.rangeMin ?? 0.25) + (subState.rangeMax ?? 0.75)) * 0.5)
-                                    : laneKind === 'morph'
-                                      ? activeSeq.morph.values
-                                      : laneKind === 'distance' && subState?.valueMode === 'range'
-                                        ? new Array(subState.steps).fill(((subState.rangeMin ?? 0) + (subState.rangeMax ?? 1)) * 0.5)
-                                        : laneKind === 'distance'
-                                          ? activeSeq.distance.values
-                                          : activeSeq.nudge.values
-                          }
-                          color={laneColor}
-                          playhead={seq.playheads[seq.activeTab]}
-                          hitCount={seq.hitCounts[seq.activeTab]}
-                          direction={subState?.direction ?? 'forward'}
-                          bipolar={laneKind === 'morph'}
-                          mode={laneKind === 'nudge' ? 'signed' : undefined}
-                          invertFill={laneKind === 'expression'}
-                          enabled={subState?.enabled ?? false}
-                          expanded={seq.openLane === laneKind}
-                          selectedStep={activeKeyboardLane === laneKind ? activeKeyboardStep : null}
-                          onClick={() => seq.setOpenLane(seq.openLane === laneKind ? 'trigger' : laneKind)}
-                          onToggleEnabled={() => seq.toggleSubLaneEnabled(seq.activeTab, laneKind)}
-                        />
-                        {/* Expanded sub-lane editor */}
-                        {seq.openLane === laneKind && (
-                          <div className="seq-lane-editor-wrap">
-                            <SeqLane
-                              sequencer={activeSeq}
-                              lane={laneKind}
-                              color={laneColor}
-                              playhead={seq.playheads[seq.activeTab] ?? 0}
-                              hitCount={seq.hitCounts[seq.activeTab] ?? 0}
-                              selectedStep={activeKeyboardLane === laneKind ? activeKeyboardStep : null}
-                              selectedStepLabel="⌖"
-                              onSelectStep={(step) => selectDrumKeyboardStep(seq.activeTab, laneKind, step)}
-                              enabled={subState?.enabled ?? false}
-                              direction={subState?.direction ?? 'forward'}
-                              onToggleEnabled={() => seq.toggleSubLaneEnabled(seq.activeTab, laneKind)}
-                              onChangeSteps={(v) => seq.setSubLaneSteps(seq.activeTab, laneKind, v)}
-                              onCycleDirection={() => seq.cycleSubLaneDirection(seq.activeTab, laneKind)}
-                              onChangeValue={(step, value) => seq.changeStepValue(seq.activeTab, laneKind, step, value)}
-                              valueMode={laneKind === 'expression' || laneKind === 'morph' || laneKind === 'distance' ? subState?.valueMode ?? 'sequence' : undefined}
-                              rangeMin={laneKind === 'expression' || laneKind === 'morph' || laneKind === 'distance' ? subState?.rangeMin : undefined}
-                              rangeMax={laneKind === 'expression' || laneKind === 'morph' || laneKind === 'distance' ? subState?.rangeMax : undefined}
-                              onChangeValueMode={laneKind === 'expression' || laneKind === 'morph' || laneKind === 'distance'
-                                ? (mode) => seq.setSubLaneValueMode(seq.activeTab, laneKind, mode)
-                                : undefined}
-                              onChangeRange={laneKind === 'expression' || laneKind === 'morph' || laneKind === 'distance'
-                                ? (min, max) => seq.setSubLaneRange(seq.activeTab, laneKind, min, max)
-                                : undefined}
-                              linked={seq.linked[seq.activeTab]}
-                              {...(laneKind === 'expression' ? {
-                                onCycleRatchet: (step: number) => seq.cycleStepRatchet(seq.activeTab, step),
-                              } : {})}
-                              {...(laneKind === 'pitch' ? {
-                                onChangePitchMode: (mode) => setDrumPitchMode(seq.activeTab, mode),
-                                onChangePitchRoot: (root) => seq.setPitchRoot(seq.activeTab, root),
-                                onChangePitchScale: (scale) => seq.setPitchScale(seq.activeTab, scale),
-                                hidePitchNoteRange: true,
-                              } : {})}
-                            />
-                          </div>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
+                </PartLaneStack>
+                </>}
+                {grooveTake.notice(seq.activeTab)}
               </div>
 
               {/* Mini overview at bottom — clickable to switch seq */}
@@ -2107,36 +1803,9 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                 onChange={setDrumSequencerChain}
                 onSelectLane={(index) => seq.setActiveTab(index)}
               />
-              <SeqOverview
-                sequencers={seq.sequencerModels}
-                playheads={seq.playheads}
-                chain={state.drumSequencerChain}
-                activeChainLaneIndex={drumChainPosition?.activeLaneIndex ?? null}
-                onSelectSequencer={(index) => {
-                  seq.setActiveTab(index);
-                  seq.setViewMode('detail');
-                }}
-                onSetParam={(seqIdx, param, value) => seq.setParam(seqIdx, param, value)}
-                onRotateSequence={(seqIdx, direction) => seq.rotateSequence(seqIdx, direction)}
-                onToggleSource={(seqIdx, voice, on) => seq.setParamSelect(seqIdx, drumTargetParamForVoice(voice as DrumVoiceType), on as any)}
-                onToggleMute={toggleDrumLaneMute}
-                onToggleSolo={(seqIdx) => seq.toggleSolo(seqIdx)}
-                onSetClockDiv={(seqIdx, div) => seq.setClockDiv(seqIdx, div)}
-                onToggleTriggerStep={(seqIdx, step) => seq.toggleTriggerStep(seqIdx, step)}
-                onSetProbability={(seqIdx, step, value) => seq.setStepProbability(seqIdx, step, value)}
-                onResetProbability={(seqIdx, step) => seq.resetStepProbability(seqIdx, step)}
-                onCycleTrigCondition={(seqIdx, step) => seq.cycleTrigCondition(seqIdx, step)}
-              />
-              <SeqMiniOverview
-                patterns={seq.miniPatterns}
-                playheads={seq.playheads}
-                colors={LANE_CONFIGS.map(c => c.color)}
-                sequencers={seq.sequencerModels}
-                onRowClick={(idx) => {
-                  seq.setActiveTab(idx);
-                  seq.setViewMode('detail');
-                }}
-              />
+              <DrumKitOverview seq={seq} kits={state.drumKits} edit={editKit} toggleEnabled={toggleDrumLaneMute}
+                chainLane={drumChainPosition?.activeLaneIndex ?? null} record={toggleDrumLiveOverdub}
+                notice={grooveTake.notice} />
             </>
           )}
 

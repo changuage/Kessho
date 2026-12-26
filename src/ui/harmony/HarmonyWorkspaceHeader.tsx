@@ -1,6 +1,6 @@
+import { soundingChordName } from '../../audio/harmony/chord';
 import type { HarmonyProjection } from '../../audio/harmony/harmonyProjection';
 import type { ResolvedHarmonyFrame } from '../../audio/CoreProductHarmonyControl';
-import type { HarmonyWorkspaceView } from './harmonyWorkspaceState';
 import type { TonalContextDisplay } from '../../audio/harmony/tonalContextAnalysis';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
@@ -12,16 +12,6 @@ function noteName(value: number): string {
 function frameLabel(frame: ResolvedHarmonyFrame): string {
   const quality = frame.quality === 'auto' ? 'Auto' : frame.quality;
   return `${noteName(frame.rootMidi)} ${quality}`;
-}
-
-function liveScopeLabel(scope: unknown): string {
-  if (!scope || typeof scope !== 'object') return 'None';
-  const kind = (scope as { kind?: unknown }).kind;
-  if (typeof kind !== 'string') return 'Live';
-  if (kind === 'harmony-takeover') return 'Harmony takeover';
-  if (kind === 'draft-live') return 'Draft';
-  if (kind === 'seq-live') return 'Seq live';
-  return kind;
 }
 
 function sourceLabel(source: HarmonyProjection['underlyingFrame']['activeSource']): string {
@@ -37,9 +27,7 @@ function trackLabel(projection: HarmonyProjection): string {
 
 export interface HarmonyWorkspaceHeaderProps {
   projection: HarmonyProjection;
-  view: HarmonyWorkspaceView;
-  onViewChange: (view: HarmonyWorkspaceView) => void;
-  morphReadOnly?: boolean;
+  chord?: string;
   tonalContext?: TonalContextDisplay | null;
   adoption?: {
     targetLabel: string | null;
@@ -76,45 +64,42 @@ function tonalLabel(context: TonalContextDisplay): { engine: string; context: st
   };
 }
 
-export function deriveHarmonyWorkspaceHeader(projection: HarmonyProjection, tonalContext?: TonalContextDisplay | null, adoption?: HarmonyWorkspaceHeaderProps['adoption']): HarmonyWorkspaceHeaderModel {
+export function deriveHarmonyWorkspaceHeader(projection: HarmonyProjection, tonalContext?: TonalContextDisplay | null, adoption?: HarmonyWorkspaceHeaderProps['adoption'], chord?: string): HarmonyWorkspaceHeaderModel {
   const position = projection.position.eventIndex >= 0
     ? `${projection.position.eventIndex + 1}/${Math.max(1, projection.progression.length)} · bar ${projection.position.barInEvent + 1}`
     : '—';
   return {
     home: `${noteName(projection.engine.homeRootNote)} · ${projection.engine.homeScaleName}`,
     track: trackLabel(projection),
-    effective: frameLabel(projection.activeFrame),
+    effective: chord ?? (projection.liveLayer?.destination
+      ? soundingChordName(projection.liveLayer.destination, projection.activeFrame.rootMidi, projection.engine.scaleId)
+      : frameLabel(projection.activeFrame)),
     position,
-    scope: liveScopeLabel(projection.activeLiveInputScope ?? projection.liveLayer?.scope),
+    scope: projection.owner === 'journey' ? 'Journey' : projection.liveLayer ? 'Brain' : 'Engine',
     ...(tonalContext ? { tonal: tonalLabel(tonalContext) } : {}),
     ...(adoption?.targetLabel && adoption.mode ? { adoption: { target: adoption.targetLabel, mode: adoption.mode, active: adoption.active } } : {}),
   };
 }
 
-export function HarmonyWorkspaceHeader({ projection, view, onViewChange, morphReadOnly = false, tonalContext = null, adoption }: HarmonyWorkspaceHeaderProps) {
-  const header = deriveHarmonyWorkspaceHeader(projection, tonalContext, adoption);
+export function HarmonyWorkspaceHeader({ projection, chord, tonalContext = null, adoption }: HarmonyWorkspaceHeaderProps) {
+  const header = deriveHarmonyWorkspaceHeader(projection, tonalContext, adoption, chord);
   return (
     <header className="harmony-workspace-header">
-      <div className="harmony-workspace-context" aria-label="Harmony context">
-        <div><span>Home</span><strong>{header.home}</strong></div>
-        <div><span>Track</span><strong>{header.track}</strong></div>
-        <div><span>Effective</span><strong>{header.effective}</strong></div>
-        <div><span>Position</span><strong>{header.position}</strong></div>
-        <div><span>Live scope</span><strong>{header.scope}</strong></div>
-        {header.tonal && <div aria-label="Tonal context"><span>Engine</span><strong>{header.tonal.engine}</strong><span>{header.tonal.mode === 'preview' ? 'Preview' : 'Playing'}</span><strong>{header.tonal.context}</strong></div>}
-      </div>
-      {morphReadOnly && <div className="harmony-workspace-morph-banner" role="status" aria-live="polite">Morph in progress · Harmony is read-only; live and authoring controls are disabled</div>}
+      <details className="harmony-evidence">
+        <summary className="harmony-workspace-context" aria-label="Harmony context" title="Show harmony details">
+          <strong>Harmony</strong>
+          <span>{noteName(projection.activeFrame.rootMidi)} {projection.engine.scaleName}</span>
+          <span>{projection.liveLayer?.latched ? 'Latched' : header.scope}</span>
+        </summary>
+        <div>{header.effective} · Home {header.home}</div>
+        <div>{header.position}</div>
+        <div>Track {header.track}</div>
+        {header.tonal && <div aria-label="Tonal context">{header.tonal.mode === 'preview' ? 'Preview' : 'Playing'} {header.tonal.context}</div>}
       {adoption?.targetLabel && adoption.mode && <div className="harmony-workspace-adoption" role="status">
         <span>{adoption.active ? `Adopting ${adoption.targetLabel} at Harmony boundaries` : `Advisory ${adoption.mode}: ${adoption.targetLabel}`}</span>
         <button type="button" onClick={adoption.active ? adoption.onCancel : adoption.onAdopt} disabled={adoption.disabled}>{adoption.active ? 'Cancel' : 'Adopt'}</button>
       </div>}
-      <nav className="harmony-workspace-tabs" aria-label="Harmony views" role="tablist">
-        {(['simple', 'detail', 'overview'] as const).map((item) => (
-          <button key={item} type="button" role="tab" id={`harmony-tab-${item}`} aria-controls={`harmony-view-panel-${item}`} className={view === item ? 'active' : ''} aria-selected={view === item} aria-current={view === item ? 'page' : undefined} onClick={() => onViewChange(item)}>
-            {item[0]!.toUpperCase() + item.slice(1)}
-          </button>
-        ))}
-      </nav>
+      </details>
     </header>
   );
 }

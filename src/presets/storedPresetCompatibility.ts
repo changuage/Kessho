@@ -1,7 +1,9 @@
+import { migrateLegacyWavesPreset } from '../audio/natureSlots';
 import type { PresetLevel } from './types';
 import { RETIRED_STATE_KEYS, applyLegacyStateKeyAliases } from '../ui/state';
 import { migrateSynthRandomSlots, stripRetiredStateKeys } from './synthRandomMigration';
 import { convertLegacyPadPitchFields } from '../ui/synth/padPitch';
+import { migrateStoredLaneModel } from './legacyLaneModel';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -183,12 +185,15 @@ function canonicalizeStoredVersion(
       dualSliderConfigs: isRecord(version.dualSliderConfigs) ? { ...version.dualSliderConfigs } : undefined,
     };
     const target = { state: data, ...metadataMaps };
-    if (type === 'state') migrateSynthRandomSlots(target);
-    else stripRetiredStateKeys(target);
+    if (type === 'state') {
+      migrateSynthRandomSlots(target);
+      migrateLegacyWavesPreset(target);
+    } else stripRetiredStateKeys(target);
     for (const [field, map] of Object.entries(metadataMaps)) {
       if (map) version[field] = map;
     }
   }
+  if (type !== 'journey') migrateStoredLaneModel(version, data);
   if (type === 'state') {
     canonicalizeLegacyOscillatorBrightness(data);
     canonicalizeLegacyGranularMix(data);

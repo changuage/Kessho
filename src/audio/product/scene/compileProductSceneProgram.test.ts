@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { DEFAULT_STATE, migratePreset } from '../../../ui/state';
+import { buildCoreProductSnapshotDiff } from '../../CoreProductRuntimeAdapter';
+import { KESSHO_PRODUCT_EVENT_IDS as events } from '../../generated/kesshoProductEvents';
 
+import { normalizeChord } from '../../harmony/chord';
 import { createCoreProductSnapshot } from '../../coreProductSnapshot';
 import { KESSHO_PRODUCT_PARAM_IDS } from '../../generated/kesshoProductParams';
 import {
@@ -152,4 +157,117 @@ test('prepared Journey enables compatible FX routes for continuous fades and rej
   assert.equal(evaluateProductSceneEntry(enabled, 0.01), 1);
   assert.equal(evaluateProductSceneEntry(enabled, 0), 0);
   assert.ok(compileProductSceneProgram(forward, reverse).unsupportedKeys.includes('fx-route-union-cycle'));
+});
+
+test('prepares real String Waves in both directions with its own parts and source patches', t => {
+  const host = globalThis as { window?: unknown };
+  if (!host.window) {
+    host.window = { location: { origin: 'http://localhost' } };
+    t.after(() => { delete host.window; });
+  }
+  const bundle = migratePreset(JSON.parse(readFileSync('public/presets/StringWaves.json', 'utf8')));
+  const waves = createCoreProductSnapshot({ ...DEFAULT_STATE, ...bundle.state });
+  const current = createCoreProductSnapshot({ ...DEFAULT_STATE });
+  const old = structuredClone(waves);
+  assert.equal(buildCoreProductSnapshotDiff(waves, current).applied, false);
+  for (const [a, b] of [[waves, current], [current, waves]] as const) {
+    const program = compileProductSceneProgram(a, b);
+    assert.deepEqual(program.unsupportedKeys, []);
+    assert.ok(program.requiredAssetIds.includes(7101));
+    assert.ok(program.revision > 0 && program.revision <= 0xffffff);
+    const upload = createCoreProductSceneProgramEvents(program);
+    const notes = program.entries.filter(e => e.paramId === KESSHO_PRODUCT_PARAM_IDS.SequencerOrbitNoteVelocity);
+    assert.ok(notes.some(e => e.itemIndex && e.itemIndex > 0));
+    for (const note of notes) {
+      const flags = upload[1 + program.entries.indexOf(note)]!.flags!;
+      assert.equal((flags >> 8) & 255, note.index);
+      assert.equal(flags >> 16, note.itemIndex ?? 0);
+      assert.equal(note.interpolation, 'discrete-a');
+    }
+    for (const direction of ['forward', 'reverse'] as const) {
+      const target = direction === 'forward' ? b : a;
+      const cmds = program.boundaryCommands.filter(c => c.direction === direction).map(c => c.event);
+      assert.equal(cmds.find(c => c.eventKind === events.SetSourcePreset && c.targetId === 1 && c.index === 1)?.value,
+        target.sources[0]!.sourcePresetAId);
+      const overrides = cmds.filter(c => c.eventKind === events.SetSourceOverride && c.targetId === 1);
+      assert.equal(overrides.length, target.sources[0]!.padOverrideCount + 1);
+      assert.equal(overrides[overrides.length - 1]?.index, target.sources[0]!.padOverrideCount);
+      const part = cmds.find(c => c.eventKind === events.SetSequencerStep && c.targetId === 1 && c.index === 5);
+      assert.equal(part?.paramId, target.synthLanes[5]!.random.partId);
+    }
+  }
+  assert.deepEqual(waves, old);
+});
+
+test('scene mask restores all 64 steps and rejects an invalid sparse patch', () => {
+  const a = createCoreProductSnapshot({ ...DEFAULT_STATE });
+  const b = structuredClone(a);
+  Object.assign(b.synthLanes[0]!, { manualStepMaskLow: 0xffff0001, manualStepMaskHigh: 0x8000ffff, stepCount: 64 });
+  const program = compileProductSceneProgram(a, b);
+  assert.deepEqual(program.unsupportedKeys, []);
+  const event = program.boundaryCommands.find(c => c.direction === 'forward')!.event;
+  assert.deepEqual([event.value, event.value2, event.value3, event.value4], [1, 65535, 65535, 32768]);
+  assert.equal(program.entries.find(e => e.paramId === KESSHO_PRODUCT_PARAM_IDS.SequencerLaneStepCount)?.interpolation, 'discrete-a');
+  Object.assign(b.sources[0]!, { padOverrideCount: 1, padOverrideIndices: [999], padOverrideValues: [0.42] });
+  assert.throws(() => createCoreProductSceneProgramEvents(compileProductSceneProgram(a, b)), /pad-override-change/);
+});
+
+test('inactive progression edits stay with their preset and never block automatic playback', () => {
+  const a = createCoreProductSnapshot({ ...DEFAULT_STATE });
+  const b = structuredClone(a);
+  b.harmony.canonicalProgressionEventCount = 9;
+  b.harmony.canonicalProgressionDurationValue![1] = 2;
+  const draft = structuredClone(b.harmony);
+  assert.deepEqual(compileProductSceneProgram(a, b).unsupportedKeys, []);
+  assert.deepEqual(b.harmony, draft);
+  assert.equal(buildCoreProductSnapshotDiff(a, b).applied, false);
+  b.harmony.canonicalProgressionEnabled = true;
+  const scene = compileProductSceneProgram(a, b);
+  assert.deepEqual(scene.unsupportedKeys, []);
+  assert.equal(scene.progressions?.[0].length, 1);
+  assert.equal(scene.progressions?.[1][0]?.value2, 9);
+  b.harmony.canonicalProgressionDurationValue![1] = 3;
+  assert.ok(compileProductSceneProgram(a, b).unsupportedKeys.includes('invalid-harmony-progression'));
+});
+
+test('scene endpoints keep all 64 events, eight Fixed voices, Follow intent and Auto', () => {
+  const fixed = normalizeChord({ behavior: 'fixed', notes: Array.from({ length: 8 }, (_, j) => ({
+    midi: 60.5 + j, velocity: 0.75, gate: 1.5, offset: 0.125, destination: 7,
+  })) })!;
+  const follow = normalizeChord({ behavior: 'follow', degree: -2, quality: 'major', extensions: ['7', 'dominant'],
+    voicing: { inversion: 2, spread: 0.75, register: -1, bass: 11 } })!;
+  const a = createCoreProductSnapshot({ ...DEFAULT_STATE, harmonyProgression: {
+    version: 2, enabled: true, currentEventIndex: 1, events: [
+      { id: 'follow', source: { type: 'chord', chord: follow }, duration: { unit: 'bar', value: 2 } },
+      { id: 'auto', source: { type: 'auto' }, duration: { unit: 'phrase', value: 4 } },
+    ],
+  } });
+  const b = createCoreProductSnapshot({ ...DEFAULT_STATE, harmonyProgression: {
+    version: 2, enabled: true, currentEventIndex: 63, events: Array.from({ length: 64 }, (_, i) => ({
+      id: String(i), source: { type: 'chord' as const, chord: fixed }, duration: { unit: 'phrase' as const, value: 8 as const },
+    })),
+  } });
+  assert.equal(buildCoreProductSnapshotDiff(a, b).applied, false);
+  const scene = compileProductSceneProgram(a, b);
+  assert.deepEqual(scene.unsupportedKeys, []);
+  const upload = createCoreProductSceneProgramEvents(scene);
+  assert.equal(upload[0]?.paramId, 0x0201);
+  const endpoint = (id: number) => upload.filter(e => e.eventKind === events.SetSceneProgression && e.targetId === id);
+  const [header, first, auto] = endpoint(1);
+  assert.ok(header && first && auto);
+  assert.deepEqual([header.value2, header.value3], [2, 1]);
+  assert.deepEqual([first.paramId, first.flags, first.value, first.value2, first.value3, first.value4],
+    [0x2e220101, 2 << 16, -2, 2, -1, 0.75]);
+  assert.equal(auto.paramId! & 255, 0);
+  const full = endpoint(2);
+  assert.equal(full.length, 1 + 64 * 9);
+  assert.deepEqual([full[0]?.value2, full[0]?.value3, full[full.length - 9]?.flags], [64, 63, 0x0108083f]);
+  assert.deepEqual(full[full.length - 1], { eventKind: events.SetSceneProgression, targetId: 2, index: 2,
+    flags: 511, paramId: 7, value: 67.5, value2: 0.75, value3: 1.5, value4: 0.125 });
+  const finalNote = b.harmony.canonicalProgressionNotes?.[511];
+  assert.ok(finalNote);
+  finalNote.midi = 68;
+  assert.notEqual(compileProductSceneProgram(a, b).revision, scene.revision);
+  finalNote.velocity = NaN;
+  assert.ok(compileProductSceneProgram(a, b).unsupportedKeys.includes('invalid-harmony-progression'));
 });

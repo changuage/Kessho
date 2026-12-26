@@ -64,10 +64,16 @@ type ProductArpEngineLane = {
   midiPattern: number[];
 };
 
+function selectedSequencerLanes(laneIndices?: readonly number[]): number[] | undefined {
+  return laneIndices === undefined ? undefined : [...new Set(laneIndices.filter(lane => Number.isInteger(lane) && lane >= 0 && lane < 16))];
+}
+
 export function createCoreProductSynthSequencerStepOverrideEvents(
   overrides: unknown,
   subLaneStates?: readonly (SequencerSubLaneConfigState | null | undefined)[],
+  laneIndices?: readonly number[],
 ): CoreProductEvent[] {
+  const selected = selectedSequencerLanes(laneIndices);
   const hasStepOverrides = hasSynthSequencerStepOverridePayload(overrides, subLaneStates);
   const stepEvents = hasStepOverrides
     ? createCoreProductSequencerStepOverrideEvents(
@@ -75,11 +81,12 @@ export function createCoreProductSynthSequencerStepOverrideEvents(
         normalizeSequencerStepToggleOverrides(overrides, emptyLaneState()),
         normalizeSequencerStepValueOverrides(overrides, emptyLaneState(), true),
         normalizeSequencerStepValueConfigs(overrides, emptyLaneState(), true, subLaneStates),
+        0, false, selected,
       )
     : [];
   return [
     ...stepEvents,
-    ...createCoreProductSynthArpEvents(overrides),
+    ...(selected === undefined ? createCoreProductSynthArpEvents(overrides) : selected.flatMap(lane => createCoreProductSynthArpEvents(overrides, lane))),
   ];
 }
 
@@ -89,21 +96,7 @@ export function createCoreProductSynthSequencerLaneStepOverrideEvents(
   subLaneStates?: readonly (SequencerSubLaneConfigState | null | undefined)[],
 ): CoreProductEvent[] {
   const safeLaneIndex = Math.max(0, Math.min(15, Math.round(laneIndex)));
-  const hasStepOverrides = hasSynthSequencerStepOverridePayload(overrides, subLaneStates);
-  let stepEvents: CoreProductEvent[] = [];
-  if (hasStepOverrides) {
-    const toggles = normalizeSequencerStepToggleOverrides(overrides, emptyLaneState());
-    const values = normalizeSequencerStepValueOverrides(overrides, emptyLaneState(), true);
-    const configs = normalizeSequencerStepValueConfigs(overrides, emptyLaneState(), true, subLaneStates);
-    stepEvents = createCoreProductSequencerLaneStepOverrideEvents(
-      'synth',
-      safeLaneIndex,
-      toggles[safeLaneIndex] ?? [],
-      values[safeLaneIndex] ?? [],
-      configs[safeLaneIndex] ?? [],
-    );
-  }
-  return stepEvents.concat(createCoreProductSynthArpEvents(overrides, safeLaneIndex));
+  return createCoreProductSynthSequencerStepOverrideEvents(overrides, subLaneStates, [safeLaneIndex]);
 }
 
 function hasSynthSequencerStepOverridePayload(
@@ -119,7 +112,9 @@ function hasSynthSequencerStepOverridePayload(
 export function createCoreProductDrumSequencerStepOverrideEvents(
   overrides: unknown,
   subLaneStates?: readonly (SequencerSubLaneConfigState | null | undefined)[],
+  laneIndices?: readonly number[],
 ): CoreProductEvent[] {
+  const selected = selectedSequencerLanes(laneIndices);
   const toggles = normalizeSequencerStepToggleOverrides(overrides, emptyLaneState());
   const values = normalizeDrumSequencerStepOffsetOverrides(overrides, emptyLaneState());
   const configs = normalizeSequencerStepValueConfigs(overrides, emptyLaneState(), true, subLaneStates);
@@ -130,6 +125,7 @@ export function createCoreProductDrumSequencerStepOverrideEvents(
     configs,
     CORE_PRODUCT_STEP_TOGGLE_FLAGS.stepOverrideState,
     true,
+    selected,
   );
 }
 
@@ -140,14 +136,15 @@ function createCoreProductSequencerStepOverrideEvents(
   configs: SequencerStepValueConfig[][],
   stateFlags = 0,
   commitBatch = false,
+  laneIndices?: readonly number[],
 ): CoreProductEvent[] {
   const laneCount = Math.max(toggles.length, values.length, configs.length);
   const events: CoreProductEvent[] = [];
 
-  for (let laneIndex = 0; laneIndex < laneCount; laneIndex += 1) {
+  for (const laneIndex of laneIndices ?? Array.from({ length: laneCount }, (_, index) => index)) {
     events.push(withExtraFlags(createCoreProductSequencerClearStepsEvent(sequencer, laneIndex), stateFlags));
     for (const config of configs[laneIndex] ?? []) {
-      events.push(createCoreProductSequencerSubLaneConfigEvent(sequencer, laneIndex, config.field, config.steps, config.direction, true, stateFlags));
+      events.push(createCoreProductSequencerSubLaneConfigEvent(sequencer, laneIndex, config.field, config.steps, config.direction, config.followTriggerHits, true, stateFlags));
     }
     for (const toggle of toggles[laneIndex] ?? []) {
       events.push(withExtraFlags(createCoreProductSequencerStepEvent(sequencer, laneIndex, toggle.step, toggle.value), stateFlags));
@@ -157,31 +154,13 @@ function createCoreProductSequencerStepOverrideEvents(
     }
   }
 
-  if (commitBatch) {
-    events.push(createCoreProductSequencerStepOverrideCommitEvent(sequencer, 0, stateFlags));
+  if (commitBatch && events.length > 0) {
+    const commit = createCoreProductSequencerStepOverrideCommitEvent(sequencer, 0, stateFlags);
+    // Host-only commit marker: zero/absent means the existing full-bank path.
+    if (laneIndices) commit.paramId = laneIndices.reduce((mask, lane) => mask | (1 << lane), 0);
+    events.push(commit);
   }
 
-  return events;
-}
-
-function createCoreProductSequencerLaneStepOverrideEvents(
-  sequencer: SequencerKind,
-  laneIndex: number,
-  toggles: readonly SequencerStepToggleOverride[],
-  values: readonly SequencerStepValueOverride[],
-  configs: readonly SequencerStepValueConfig[],
-  stateFlags = 0,
-): CoreProductEvent[] {
-  const events: CoreProductEvent[] = [withExtraFlags(createCoreProductSequencerClearStepsEvent(sequencer, laneIndex), stateFlags)];
-  for (const config of configs) {
-    events.push(createCoreProductSequencerSubLaneConfigEvent(sequencer, laneIndex, config.field, config.steps, config.direction, true, stateFlags));
-  }
-  for (const toggle of toggles) {
-    events.push(withExtraFlags(createCoreProductSequencerStepEvent(sequencer, laneIndex, toggle.step, toggle.value), stateFlags));
-  }
-  for (const value of values) {
-    events.push(createStepValueEvent(sequencer, laneIndex, value, stateFlags));
-  }
   return events;
 }
 

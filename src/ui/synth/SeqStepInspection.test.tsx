@@ -11,7 +11,7 @@ test('every trigger step has a numbered inspection button that never toggles not
       return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : nextLoad(url, context);
     },
   });
-  const { default: SeqLane } = await import('../drums/SeqLane');
+  const { default: SeqLane } = await import('../sequencer/lanes/SeqLane');
   hooks.deregister();
   const sequencer = createSequencer(0);
   const inspected: number[] = [];
@@ -46,7 +46,7 @@ test('the trigger lane labels the Notes cell each hit plays and selects it', asy
       return url.endsWith('.css') ? { format: 'module', source: '', shortCircuit: true } : nextLoad(url, context);
     },
   });
-  const { default: SeqLane } = await import('../drums/SeqLane');
+  const { default: SeqLane } = await import('../sequencer/lanes/SeqLane');
   hooks.deregister();
   const sequencer = createSequencer(0);
   const selected: number[] = [];
@@ -78,7 +78,7 @@ test('the trigger lane labels the Notes cell each hit plays and selects it', asy
 });
 
 test('printed nudge follows its own step or sounded-hit phase and hides inactive variation cursors', async () => {
-  const { default: SeqLane } = await import('../drums/SeqLane');
+  const { default: SeqLane } = await import('../sequencer/lanes/SeqLane');
   const sequencer = createSequencer(0);
   for (const [playheadMode, playhead, expected] of [
     ['step', 23, 10], ['hit', 23, 6], ['hit', -1, null],
@@ -107,7 +107,7 @@ test('printed nudge follows its own step or sounded-hit phase and hides inactive
 });
 
 test('a 24-step sparkline shows the runtime cursor at step 24 without wrapping at 16', async () => {
-  const { default: SeqSparkline } = await import('../drums/SeqSparkline');
+  const { default: SeqSparkline } = await import('../sequencer/lanes/SeqSparkline');
   const html = renderToStaticMarkup(<SeqSparkline label="Nudge" color="#fff" steps={24}
     values={Array(24).fill(0.5)} playhead={23} playheadMode="step" />);
   assert.match(html, /class="spark-playhead" x="192"/);

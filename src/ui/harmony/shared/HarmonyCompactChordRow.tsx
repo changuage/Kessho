@@ -54,10 +54,21 @@ export const HarmonyCompactChordRow: React.FC<HarmonyCompactChordRowProps> = ({
   onFocus,
   tabIndex = selected ? 0 : -1,
 }) => {
-  const releasePreview = (element: HTMLButtonElement, pointerId: number) => {
-    if (element.hasPointerCapture?.(pointerId)) element.releasePointerCapture(pointerId);
+  const holding = React.useRef<number | 'keyboard' | null>(null);
+  const startPreview = (owner: number | 'keyboard') => {
+    if (holding.current !== null) return;
+    holding.current = owner;
+    onSelect?.();
+    onPlayStart?.();
+  };
+  const releasePreview = (owner = holding.current) => {
+    if (owner === null || holding.current !== owner) return;
+    holding.current = null;
     onPlayEnd?.();
   };
+  const releaseRef = React.useRef(releasePreview);
+  releaseRef.current = releasePreview;
+  React.useEffect(() => () => releaseRef.current(), []);
   if (sourceOptions.length === 0 || sourceValue == null || durationUnit == null || durationValue == null) {
     return (
       <div className={`harmony-compact-chord-row harmony-compact-chord-row--legacy${selected ? ' selected' : ''}${playing ? ' playing' : ''} ${className}`.trim()} style={style}>
@@ -131,14 +142,23 @@ export const HarmonyCompactChordRow: React.FC<HarmonyCompactChordRowProps> = ({
         disabled={disabled || notes.length === 0}
         aria-label={`Hold to preview ${indexLabel} ${title}`}
         onPointerDown={(event) => {
-          if (event.button !== 0) return;
+          if (!event.isPrimary || event.button !== 0) return;
           event.currentTarget.setPointerCapture?.(event.pointerId);
-          onSelect?.();
-          onPlayStart?.();
+          startPreview(event.pointerId);
         }}
-        onPointerUp={(event) => releasePreview(event.currentTarget, event.pointerId)}
-        onPointerCancel={(event) => releasePreview(event.currentTarget, event.pointerId)}
-        onBlur={onPlayEnd}
+        onPointerUp={event => releasePreview(event.pointerId)}
+        onPointerCancel={event => releasePreview(event.pointerId)}
+        onLostPointerCapture={event => releasePreview(event.pointerId)}
+        onKeyDown={event => {
+          if (event.key !== ' ' && event.key !== 'Enter') return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) startPreview('keyboard');
+        }}
+        onKeyUp={event => {
+          if (event.key === ' ' || event.key === 'Enter') releasePreview('keyboard');
+        }}
+        onBlur={() => releasePreview()}
       >
         {playing ? '■' : '▶'}
       </button>

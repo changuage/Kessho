@@ -21,6 +21,77 @@ constexpr uint32_t kOutputBusCount = 10;
 constexpr double kMaxExactSample = 9007199254740992.0;
 constexpr float kSourceLevel = kessho::product::generated::KESSHO_PRODUCT_DEFAULT_SOURCE_LEVEL;
 
+// Factory sampler programs use the same 64 regular Piano roots in-memory
+// for Sample 1 and Sample 2. This bounded native starting program leaves the
+// existing Product asset capacity and all preset ABI/version hashes unchanged.
+constexpr uint32_t kFactoryPianoFirstAsset = 7200;
+constexpr uint32_t kFactoryPianoRoots = 64;
+constexpr uint32_t kFactoryEarthAsset = 7101;
+constexpr uint64_t kFactoryDecodedLimitBytes = 72ull * 1024ull * 1024ull;
+
+NSArray<AVAudioPCMBuffer*>* factoryStemAssets(NSError** outError) {
+  static NSArray<AVAudioPCMBuffer*>* cached = nil;
+  static NSError* error = nil;
+  static dispatch_once_t prepared;
+  dispatch_once(&prepared, ^{
+    NSBundle* bundle = [NSBundle bundleForClass:KesshoAudioUnit.class];
+    NSMutableArray<AVAudioPCMBuffer*>* loaded = [NSMutableArray arrayWithCapacity:kFactoryPianoRoots + 1u];
+    uint64_t decodedBytes = 0u;
+    for (uint32_t n = 0; n <= kFactoryPianoRoots; ++n) {
+      NSString* name = n < kFactoryPianoRoots
+          ? [NSString stringWithFormat:@"piano_%02u", n + 1u]
+          : @"Ghetary-Waves-Rocks_120s_m_441_cl-normalized";
+      NSURL* url = [bundle URLForResource:name withExtension:@"mp3" subdirectory:@"StemAssets"];
+      NSError* cause = nil;
+      AVAudioFile* file = url == nil ? nil
+          : [[AVAudioFile alloc] initForReading:url commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:&cause];
+      const uint64_t expectedFrames = file == nil || file.length <= 0 ? 0u : static_cast<uint64_t>(file.length);
+      const uint64_t expectedBytes = expectedFrames <= UINT32_MAX ? expectedFrames * sizeof(float) : UINT64_MAX;
+      if (expectedFrames == 0u || expectedBytes > kFactoryDecodedLimitBytes - decodedBytes ||
+          file.processingFormat.channelCount != 1 || file.processingFormat.sampleRate != 44100.0) {
+        error = [NSError errorWithDomain:@"app.kessho.audio-unit" code:3 userInfo:@{
+            NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Could not prepare factory stem asset %@.", name],
+            NSUnderlyingErrorKey: cause ?: [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileReadCorruptFileError userInfo:nil]}];
+        return;
+      }
+      AVAudioPCMBuffer* buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:file.processingFormat
+          frameCapacity:static_cast<AVAudioFrameCount>(expectedFrames)];
+      if (buffer == nil || ![file readIntoBuffer:buffer error:&cause] || buffer.frameLength == 0u ||
+          buffer.floatChannelData == nullptr) {
+        error = cause ?: [NSError errorWithDomain:@"app.kessho.audio-unit" code:4 userInfo:@{
+            NSLocalizedDescriptionKey: [NSString stringWithFormat:@"Could not decode factory stem asset %@.", name]}];
+        return;
+      }
+      // The buffer retains its allocation, including any decoder padding.
+      decodedBytes += expectedBytes;
+      [loaded addObject:buffer];
+    }
+    cached = [loaded copy];
+  });
+  if (cached == nil && outError != nullptr) *outError = error;
+  return cached;
+}
+
+bool registerFactoryStemAssets(KesshoProductEngine* engine, NSArray<AVAudioPCMBuffer*>* assets) noexcept {
+  if (assets.count != kFactoryPianoRoots + 1u) return false;
+  for (uint32_t n = 0; n < assets.count; ++n) {
+    const bool isEarth = n == kFactoryPianoRoots;
+    const uint32_t id = isEarth ? kFactoryEarthAsset : kFactoryPianoFirstAsset + n;
+    const uint32_t flags = isEarth ? KESSHO_PRODUCT_ASSET_SOUNDSCAPE | KESSHO_PRODUCT_ASSET_LOOP
+                                 : KESSHO_PRODUCT_ASSET_PIANO | KESSHO_PRODUCT_ASSET_SAMPLE;
+    AVAudioPCMBuffer* asset = assets[n];
+    const float* buffer[] = {asset.floatChannelData[0]};
+    if (kessho_product_register_asset_buffer(engine, id, buffer, 1u, asset.frameLength,
+        asset.format.sampleRate, flags) != KESSHO_PRODUCT_OK) return false;
+  }
+  return kessho_product_prepare_earth_asset(engine, kFactoryEarthAsset) == KESSHO_PRODUCT_OK;
+}
+
+constexpr std::array<uint32_t,7> kMidiTargetSources = {
+    KESSHO_PRODUCT_SOURCE_PAD1, KESSHO_PRODUCT_SOURCE_PAD2, KESSHO_PRODUCT_SOURCE_LEAD1,
+    KESSHO_PRODUCT_SOURCE_LEAD2, KESSHO_PRODUCT_SOURCE_DRUM, KESSHO_PRODUCT_SOURCE_SAMPLE1,
+    KESSHO_PRODUCT_SOURCE_SAMPLE2};
+
 struct ParameterSpec {
   NSString* identifier;
   NSString* name;
@@ -37,7 +108,7 @@ struct ParameterSpec {
 const std::array<ParameterSpec, KesshoParameterCount> kParameters = {{
     {@"masterGain", @"Master Gain", kAudioUnitParameterUnit_LinearGain, 0.0f, 1.25f, 0.8f,
         KESSHO_PRODUCT_PARAM_MASTER_GAIN_ID, 0, 20},
-    {@"midiTarget", @"MIDI Target", kAudioUnitParameterUnit_Indexed, 1.0f, 5.0f, 1.0f},
+    {@"midiTarget", @"MIDI Target", kAudioUnitParameterUnit_Indexed, 1.0f, static_cast<AUValue>(kMidiTargetSources.size()), 1.0f},
     {@"hostSync", @"Host Sync", kAudioUnitParameterUnit_Boolean, 0.0f, 1.0f, 1.0f},
     {@"pad1Level", @"Pad 1 Level", kAudioUnitParameterUnit_LinearGain, 0.0f, 1.5f, kSourceLevel,
         KESSHO_PRODUCT_PARAM_SOURCE_LEVEL_ID, KESSHO_PRODUCT_SOURCE_PAD1, 21},
@@ -55,6 +126,13 @@ const std::array<ParameterSpec, KesshoParameterCount> kParameters = {{
         KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_ENABLED_ID, KESSHO_PRODUCT_SEQUENCER_SYNTH},
     {@"drumPattern", @"Drum Pattern", kAudioUnitParameterUnit_Boolean, 0.0f, 1.0f, 1.0f,
         KESSHO_PRODUCT_PARAM_SEQUENCER_LANE_ENABLED_ID, KESSHO_PRODUCT_SEQUENCER_DRUM},
+    {@"earthScene", @"Earth Scene", kAudioUnitParameterUnit_Boolean, 0.0f, 1.0f, 0.0f},
+    {@"pianoLevel", @"Piano Level", kAudioUnitParameterUnit_LinearGain, 0.0f, 1.5f, kSourceLevel,
+        KESSHO_PRODUCT_PARAM_SOURCE_LEVEL_ID, KESSHO_PRODUCT_SOURCE_SAMPLE1},
+    {@"earthLevel", @"Earth Level", kAudioUnitParameterUnit_LinearGain, 0.0f, 1.5f, kSourceLevel,
+        KESSHO_PRODUCT_PARAM_SOURCE_LEVEL_ID, KESSHO_PRODUCT_SOURCE_SOUNDSCAPE},
+    {@"sample2Level", @"Sample 2 Level", kAudioUnitParameterUnit_LinearGain, 0.0f, 1.5f, kSourceLevel,
+        KESSHO_PRODUCT_PARAM_SOURCE_LEVEL_ID, KESSHO_PRODUCT_SOURCE_SAMPLE2},
 }};
 
 static_assert(std::atomic<AUValue>::is_always_lock_free);
@@ -156,7 +234,7 @@ bool supportsRenderFormat(AVAudioFormat* format) noexcept {
     NSArray<NSString*>* values = nil;
     AudioUnitParameterOptions flags = kAudioUnitParameterFlag_IsReadable | kAudioUnitParameterFlag_IsWritable;
     if (address == KesshoParameterMidiTarget) {
-      values = @[@"Pad 1", @"Pad 2", @"Lead 1", @"Lead 2", @"Drums"];
+      values = @[@"Pad 1", @"Pad 2", @"Lead 1", @"Lead 2", @"Drums", @"Piano", @"Sample 2"];
     } else if (spec.unit == kAudioUnitParameterUnit_Boolean) {
       values = @[@"Off", @"On"];
     } else {
@@ -206,7 +284,7 @@ bool supportsRenderFormat(AVAudioFormat* format) noexcept {
 
 - (NSDictionary<NSString*, id>*)fullState {
   NSMutableDictionary<NSString*, id>* state = [[super fullState] mutableCopy] ?: [NSMutableDictionary dictionary];
-  state[@"KesshoStateVersion"] = @2;
+  state[@"KesshoStateVersion"] = @3;
   for (AUParameterAddress address = 0; address < kParameters.size(); ++address) {
     state[stateKey(address)] = @(_parameterValues[address].load(std::memory_order_relaxed));
   }
@@ -216,7 +294,8 @@ bool supportsRenderFormat(AVAudioFormat* format) noexcept {
 - (void)setFullState:(NSDictionary<NSString*, id>*)fullState {
   [super setFullState:fullState];
   id version = fullState[@"KesshoStateVersion"];
-  const bool legacy = [version isKindOfClass:NSNumber.class] && [version integerValue] == 1;
+  const NSInteger savedVersion = [version isKindOfClass:NSNumber.class] ? [version integerValue] : 0;
+  const bool legacy = savedVersion == 1;
   for (AUParameter* parameter in _parameterTree.allParameters) {
     const AUParameterAddress address = parameter.address;
     const ParameterSpec& spec = kParameters[address];
@@ -224,7 +303,8 @@ bool supportsRenderFormat(AVAudioFormat* format) noexcept {
     AUValue restored;
     if ([value isKindOfClass:NSNumber.class] && std::isfinite([value floatValue])) {
       restored = normalizedParameter(spec, [value floatValue]);
-    } else if (legacy && address >= KesshoParameterPad1Level) {
+    } else if ((legacy && address >= KesshoParameterPad1Level) ||
+               (savedVersion < 3 && address >= KesshoParameterEarthScene)) {
       restored = spec.initial;
     } else {
       continue;
@@ -268,6 +348,17 @@ bool supportsRenderFormat(AVAudioFormat* format) noexcept {
     return NO;
   }
 
+  NSError* assetError = nil;
+  if (!registerFactoryStemAssets(_engine, factoryStemAssets(&assetError))) {
+    if (outError != nullptr) {
+      *outError = assetError ?: [NSError errorWithDomain:@"app.kessho.audio-unit" code:5 userInfo:@{
+          NSLocalizedDescriptionKey: @"Could not bind the factory Sample and Earth assets."}];
+    }
+    kessho_product_destroy(_engine);
+    _engine = nullptr;
+    [super deallocateRenderResources];
+    return NO;
+  }
   for (auto& channel : _renderCache) channel.assign(kMaximumFrames, 0.0f);
   _cachedMusicalContextBlock = [self.musicalContextBlock copy];
   _cachedTransportStateBlock = [self.transportStateBlock copy];
@@ -279,12 +370,20 @@ bool supportsRenderFormat(AVAudioFormat* format) noexcept {
   if (_engine == nullptr) return;
   kessho_product_reset(_engine);
   (void)kessho_product_set_stems_enabled(_engine, 1);
-  for (uint32_t source = KESSHO_PRODUCT_SOURCE_PAD1; source <= KESSHO_PRODUCT_SOURCE_DRUM; ++source) {
+  for (uint32_t source = KESSHO_PRODUCT_SOURCE_PAD1; source <= KESSHO_PRODUCT_SOURCE_SAMPLE2; ++source) {
     KesshoProductEvent event{};
     event.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_SOURCE_ENABLED;
     event.target_id = source;
-    event.value = 1.0f;
+    event.value = source == KESSHO_PRODUCT_SOURCE_SOUNDSCAPE ? 0.0f : 1.0f;
     event.flags = KESSHO_PRODUCT_SOURCE_ENABLE_IMMEDIATE;
+    (void)kessho_product_enqueue_event(_engine, &event);
+  }
+  for (uint32_t source : {KESSHO_PRODUCT_SOURCE_SAMPLE1, KESSHO_PRODUCT_SOURCE_SAMPLE2}) {
+    KesshoProductEvent event{};
+    event.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_PARAM;
+    event.param_id = KESSHO_PRODUCT_PARAM_SOURCE_SAMPLE_DYNAMIC_MODE_ID;
+    event.target_id = source;
+    event.value = KESSHO_PRODUCT_SAMPLE_DYNAMIC_FIXED;
     (void)kessho_product_enqueue_event(_engine, &event);
   }
   _appliedParameters.fill(std::numeric_limits<AUValue>::quiet_NaN());
@@ -374,13 +473,14 @@ bool supportsRenderFormat(AVAudioFormat* format) noexcept {
 
 - (BOOL)enqueueParameter:(AUParameterAddress)address value:(AUValue)value offset:(uint32_t)offset {
   const ParameterSpec& spec = kParameters[address];
-  if (spec.productParameter == 0u || _appliedParameters[address] == value) return YES;
+  const bool earthEnable = address == KesshoParameterEarthScene;
+  if ((!earthEnable && spec.productParameter == 0u) || _appliedParameters[address] == value) return YES;
 
   KesshoProductEvent event{};
   event.sample_offset = offset;
-  event.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_PARAM;
+  event.event_kind = earthEnable ? KESSHO_PRODUCT_EVENT_KIND_SET_SOURCE_ENABLED : KESSHO_PRODUCT_EVENT_KIND_SET_PARAM;
   event.param_id = spec.productParameter;
-  event.target_id = spec.target;
+  event.target_id = earthEnable ? static_cast<uint32_t>(KESSHO_PRODUCT_SOURCE_SOUNDSCAPE) : spec.target;
   event.value = value;
   if (kessho_product_enqueue_event(_engine, &event) != KESSHO_PRODUCT_OK) return NO;
   _appliedParameters[address] = value;
@@ -392,7 +492,7 @@ bool supportsRenderFormat(AVAudioFormat* format) noexcept {
                    frameCount:(AUAudioFrameCount)frameCount
                       hostSync:(BOOL)hostSync {
   const auto targetBit = [](uint32_t target) noexcept -> uint8_t {
-    return target >= KESSHO_PRODUCT_SOURCE_PAD1 && target <= KESSHO_PRODUCT_SOURCE_DRUM
+    return target >= KESSHO_PRODUCT_SOURCE_PAD1 && target <= KESSHO_PRODUCT_SOURCE_SAMPLE2
         ? static_cast<uint8_t>(1u << (target - KESSHO_PRODUCT_SOURCE_PAD1))
         : 0u;
   };
@@ -411,7 +511,7 @@ bool supportsRenderFormat(AVAudioFormat* format) noexcept {
   const auto enqueueForMask = [&](uint8_t mask, uint32_t offset, uint8_t status,
                                   uint8_t data1, uint8_t data2) noexcept {
     for (uint32_t target = KESSHO_PRODUCT_SOURCE_PAD1;
-         target <= KESSHO_PRODUCT_SOURCE_DRUM; ++target) {
+         target <= KESSHO_PRODUCT_SOURCE_SAMPLE2; ++target) {
       if ((mask & targetBit(target)) != 0u) enqueueMidi(offset, target, status, data1, data2);
     }
   };
@@ -456,8 +556,9 @@ bool supportsRenderFormat(AVAudioFormat* format) noexcept {
       }
       continue;
     }
-    const uint32_t currentTarget = static_cast<uint32_t>(
-        _parameterValues[KesshoParameterMidiTarget].load(std::memory_order_relaxed));
+    const size_t targetIndex = static_cast<size_t>(
+        _parameterValues[KesshoParameterMidiTarget].load(std::memory_order_relaxed) - 1.0f);
+    const uint32_t currentTarget = kMidiTargetSources[targetIndex];
 
     if (command == 0x90u && data2 != 0u) {
       const uint32_t previousTarget = _midiNoteTargets[channel][data1];
@@ -529,17 +630,19 @@ bool supportsRenderFormat(AVAudioFormat* format) noexcept {
     const AudioBuffer& buffer = outputData->mBuffers[channel];
     if (buffer.mData != nullptr && buffer.mDataByteSize < bytes) return kAudio_ParamError;
   }
-  // shortcut: bus pulls are serialized, concurrent pulls need a shared render cache protocol.
+  // The host must identify a shared integral render quantum for all stereo
+  // outputs. Guessing the next time on each bus advances the engine twice.
+  if (timestamp == nullptr || (timestamp->mFlags & kAudioTimeStampSampleTimeValid) == 0 ||
+      !std::isfinite(timestamp->mSampleTime) || std::fabs(timestamp->mSampleTime) > kMaxExactSample ||
+      std::trunc(timestamp->mSampleTime) != timestamp->mSampleTime) return kAudio_ParamError;
+  // Supported hosts serialize bus pulls. Fail concurrent access without
+  // waiting or mutating the shared render/stem cache on the audio thread.
   if (_renderLock.test_and_set(std::memory_order_acquire)) return kAudioUnitErr_CannotDoInCurrentContext;
 
-  const AUEventSampleTime sampleTime = (timestamp != nullptr &&
-      (timestamp->mFlags & kAudioTimeStampSampleTimeValid) != 0 &&
-      std::fabs(timestamp->mSampleTime) <= kMaxExactSample)
-      ? static_cast<AUEventSampleTime>(timestamp->mSampleTime)
-      : _cachedSampleTime + static_cast<AUEventSampleTime>(_cachedFrameCount);
+  const AUEventSampleTime sampleTime = static_cast<AUEventSampleTime>(timestamp->mSampleTime);
   if (sampleTime != _cachedSampleTime || frameCount != _cachedFrameCount) {
     for (AUParameterAddress address = 0; address < kParameters.size(); ++address) {
-      if (kParameters[address].productParameter == 0u) continue;
+      if (kParameters[address].productParameter == 0u && address != KesshoParameterEarthScene) continue;
       const AUValue value = _parameterValues[address].load(std::memory_order_relaxed);
       if (value != _appliedParameters[address]) [self enqueueParameter:address value:value offset:0u];
     }
