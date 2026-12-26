@@ -84,7 +84,7 @@ function readJson(path) {
 }
 
 function readGitCommit(cwd) {
-  return execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+  return execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd,
     encoding: 'utf8',
   }).trim();
