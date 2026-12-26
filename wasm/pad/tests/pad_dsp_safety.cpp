@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <limits>
 #include <string_view>
 #include <vector>
@@ -604,13 +605,22 @@ void benchmark(float sampleRate, int voices, const char* name) {
   for (int i = 0; i < 32; ++i) pad_instance_process_block(pad, frames);
   std::vector<double> elapsed;
   elapsed.reserve(blocks);
+  std::vector<double> cpu_elapsed;
+  cpu_elapsed.reserve(blocks);
   for (int i = 0; i < blocks; ++i) {
+    const std::clock_t cpu_start = std::clock();
     const auto start = std::chrono::steady_clock::now();
     pad_instance_process_block(pad, frames);
-    elapsed.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    const auto end = std::chrono::steady_clock::now();
+    const std::clock_t cpu_end = std::clock();
+    elapsed.push_back(std::chrono::duration<double, std::milli>(end - start).count());
+    cpu_elapsed.push_back(1000.0 * static_cast<double>(cpu_end - cpu_start) / CLOCKS_PER_SEC);
     assertFiniteBlock(pad, frames);
   }
+  const size_t max_wall_block = static_cast<size_t>(std::max_element(elapsed.begin(), elapsed.end()) - elapsed.begin());
+  const double cpu_at_max_wall = cpu_elapsed[max_wall_block];
   std::sort(elapsed.begin(), elapsed.end());
+  std::sort(cpu_elapsed.begin(), cpu_elapsed.end());
   const auto percentile = [&](double fraction) { return elapsed[static_cast<size_t>(fraction * (elapsed.size() - 1))]; };
   const double deadline = static_cast<double>(frames) / sampleRate * 1000.0;
   int underruns = 0;
@@ -619,6 +629,10 @@ void benchmark(float sampleRate, int voices, const char* name) {
   for (double value : elapsed) mean += value;
   mean /= static_cast<double>(elapsed.size());
   const double p99Ratio = percentile(0.99) / deadline;
+  std::printf("pad_cpu_diagnostic case=%s voices=%d wall_p99_ms=%.5f cpu_p99_ms=%.5f max_wall_ms=%.5f cpu_at_max_wall_ms=%.5f max_wall_block=%zu underruns=%d\n",
+      name, voices, percentile(0.99), cpu_elapsed[static_cast<size_t>(0.99 * (cpu_elapsed.size() - 1))],
+      elapsed.back(), cpu_at_max_wall, max_wall_block, underruns);
+  std::fflush(stdout);
   // Hosted runners can preempt a handful of blocks; the larger p99 window
   // still rejects sustained CPU load while reducing sensitivity to scheduler spikes.
   requireCpuBudget(p99Ratio < 1.0, name, voices, p99Ratio, 1.0);

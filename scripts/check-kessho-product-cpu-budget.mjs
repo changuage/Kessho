@@ -341,6 +341,8 @@ async function main() {
     || Object.values(firstCpuScenarios).some((scenario) => scenario.status === 'fail');
   if (firstRunFailed) {
     console.warn('Product CPU budget failed once; retrying the same measurement for runner jitter.');
+    // Retain the first failed measurement's evidence without duplicating compiler output.
+    console.warn(firstOutput.split('\n').filter((line) => /^(Kessho Product CPU measured:|Kessho Product CPU diagnostic:|Kessho Product CPU test failed:)/.test(line)).join('\n'));
     result = runCpuBudgetTest();
   }
 

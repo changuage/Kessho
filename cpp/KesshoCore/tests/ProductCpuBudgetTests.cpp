@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <iostream>
 #include <vector>
@@ -19,12 +20,19 @@ void require(bool condition, const char* message) {
   }
 }
 
+struct RenderCpuMiss {
+  uint32_t block = 0;
+  double cpu_ms = 0.0;
+  double wall_ms = 0.0;
+};
+
 struct RenderCpuStats {
   double average_percent = 0.0;
   double peak_percent = 0.0;
   double p95_ms = 0.0;
   double p99_ms = 0.0;
   uint32_t missed_quantum_count = 0;
+  std::vector<RenderCpuMiss> miss_details;
 };
 
 KesshoProductSnapshotV2 makeSnapshot() {
@@ -325,18 +333,23 @@ RenderCpuStats renderCpuStats(
 
   std::vector<double> block_ms;
   block_ms.reserve(blocks);
+  std::vector<double> wall_ms;
+  wall_ms.reserve(blocks);
   double elapsed_ms = 0.0;
   for (uint32_t block = 0; block < blocks; ++block) {
     // Scenario ticks drive state transitions but run outside the Product Core
     // render callback; keep them out of the render CPU/deadline measurement.
     if (tick != nullptr) tick(engine, warmup_blocks + block);
+    const auto wall_start = std::chrono::steady_clock::now();
     const std::clock_t block_start_clock = std::clock();
     kessho_product_render(engine, left.data(), right.data(), frames);
     const std::clock_t block_end_clock = std::clock();
+    const auto wall_end = std::chrono::steady_clock::now();
     const double block_elapsed_ms =
         1000.0 * static_cast<double>(block_end_clock - block_start_clock) /
         static_cast<double>(CLOCKS_PER_SEC);
     block_ms.push_back(block_elapsed_ms);
+    wall_ms.push_back(std::chrono::duration<double, std::milli>(wall_end - wall_start).count());
     elapsed_ms += block_elapsed_ms;
   }
   const double rendered_ms = static_cast<double>(blocks * frames) * 1000.0 / 48000.0;
@@ -345,10 +358,14 @@ RenderCpuStats renderCpuStats(
   stats.average_percent = (elapsed_ms / rendered_ms) * 100.0;
   stats.p95_ms = percentile(block_ms, 0.95);
   stats.p99_ms = percentile(block_ms, 0.99);
-  for (double block_elapsed_ms : block_ms) {
+  for (uint32_t block = 0; block < blocks; ++block) {
+    const double block_elapsed_ms = block_ms[block];
     stats.peak_percent = std::max(stats.peak_percent, (block_elapsed_ms / quantum_ms) * 100.0);
     if (block_elapsed_ms > quantum_ms) {
       ++stats.missed_quantum_count;
+      if (stats.miss_details.size() < 8u) {
+        stats.miss_details.push_back({warmup_blocks + block, block_elapsed_ms, wall_ms[block]});
+      }
     }
   }
   KesshoProductTelemetry telemetry = kessho_product_get_telemetry(engine);
@@ -404,6 +421,10 @@ void printCpuStats(const char* label, const RenderCpuStats& stats) {
             << stats.peak_percent << "% peak, p95 " << stats.p95_ms
             << " ms, p99 " << stats.p99_ms << " ms, missed "
             << stats.missed_quantum_count << "\n";
+  for (const auto& miss : stats.miss_details) {
+    std::cout << "Kessho Product CPU diagnostic: " << label << " block=" << miss.block
+              << " cpu_ms=" << miss.cpu_ms << " wall_ms=" << miss.wall_ms << "\n";
+  }
 }
 
 } // namespace
