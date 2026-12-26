@@ -1688,11 +1688,6 @@ globalThis.__generatedProductParams = KESSHO_PRODUCT_PARAMS;`, generatedParamsCo
       soundscape: 7,
       sample2: 8,
     },
-    randomSlotDefaults: () => ({
-      mode: 0, partId: 0, voiceCount: 6, waveSpread: 0.125, octave: 0, voiceMask: 63, pad2VoiceAssign: 0,
-      padSplit: false, fitEnvelopeToChord: true, phraseSeconds: 16, density: 0.5, notesOctave: 1,
-      octaveRange: 2, holdSeconds: 0.5, velocityMin: 0.5, velocityMax: 0.9, chordBias: 0.78, initialDelaySeconds: 0,
-    }),
 	    KESSHO_PRODUCT_DRUM_PARAM_COUNT: 126,
 	    KESSHO_PRODUCT_DRUM_VOICE_COUNT: 7,
     KESSHO_PRODUCT_DRUM_VOICES: [
@@ -1771,6 +1766,10 @@ globalThis.__generatedProductParams = KESSHO_PRODUCT_PARAMS;`, generatedParamsCo
   const sourcePresetSource = stripImportsAndExports(readProjectFile(sourcePresetPath));
   const sourcePresetJs = transpileForVm(sourcePresetSource, resolve(root, sourcePresetPath));
   vm.runInNewContext(sourcePresetJs, context, { filename: sourcePresetPath });
+
+  const defaultsPath = 'src/audio/coreProductSequencerFaceDefaults.ts';
+  const defaultsJs = transpileForVm(stripImportsAndExports(readProjectFile(defaultsPath)), resolve(root, defaultsPath));
+  vm.runInNewContext(defaultsJs, context, { filename: defaultsPath });
 
   const modePath = 'src/audio/coreProductSequencerFaceSnapshot.ts';
   const modeJs = transpileForVm(stripImportsAndExports(readProjectFile(modePath)), resolve(root, modePath));
