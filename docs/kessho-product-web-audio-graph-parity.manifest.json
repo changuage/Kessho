@@ -80,13 +80,34 @@
           "tokens": [
             "renderGranular",
             "graph_granular_input_l",
-            "graph_granular_output_l",
+            "float* output_lpf_l = module_tap_l[0]",
+            "float* reverb_branch_l = module_tap_l[1]",
+            "routing.fxEdgeEnabled(kFxNodeGranular, kFxNodeReverb)",
+            "reverb_branch_l[i] = filtered_l * granular_reverb_comp_gain",
+            "fx_node_output_l[kFxNodeGranular][frame] = output_lpf_l[i] * granular_mix_gain"
+          ]
+        },
+        {
+          "file": "cpp/KesshoCore/src/product/fx/ProductFxGraphRouting.cpp",
+          "tokens": [
+            "if (from == kFxNodeGranular)",
+            "const uint32_t tap = to == kFxNodeReverb ? 1u : 0u",
             "graph_granular_reverb_send_l",
             "graph_granular_to_delay_a_send_l",
             "graph_granular_to_delay_b_send_l",
-            "routing.granular_to_reverb",
-            "routing.granular_to_delay_a",
-            "routing.granular_to_delay_b"
+            "engine.routing.fx_edge_mask[node]",
+            "engine.resolveFxRouteAmount(node, to)",
+            "destination.left[frame] += routed_l",
+            "graph_tap.left[frame] = routed_l"
+          ]
+        },
+        {
+          "file": "cpp/KesshoCore/src/product/fx/ProductFxGraph.cpp",
+          "tokens": [
+            "case kFxNodeGranular: return {engine.graph_granular_output_l, engine.graph_granular_output_r}",
+            "if (fx.granular_enabled) renderGranular(start, frames)",
+            "routeFxGraphNode(*this, node, start, frames)",
+            "graph_output.left[frame] = left"
           ]
         },
         {
@@ -169,7 +190,8 @@
           "file": "cpp/KesshoCore/src/product/fx/ProductFxGraph.cpp",
           "tokens": [
             "case kFxNodeFreeze:",
-            "renderSpectralFreeze(out_l, out_r, start, frames, false)"
+            "renderSpectralFreeze(start, frames)",
+            "routeFxGraphNode(*this, node, start, frames)"
           ]
         },
         {
@@ -181,7 +203,8 @@
         {
           "file": "cpp/KesshoCore/src/product/fx/ProductSpectralFreeze.cpp",
           "tokens": [
-            "fx_graph_rendering",
+            "spectral_freeze_module->processPlanarStereo",
+            "fx_node_output_l[kFxNodeFreeze][frame] = spectral_freeze_output_l[frame] * mute_gain",
             "graph_spectral_freeze_input_l"
           ]
         },
@@ -201,8 +224,10 @@
         {
           "file": "cpp/KesshoCore/src/product/sources/SourceMix.cpp",
           "tokens": [
-            "const float graph_dry_gain = source.level * source.dry_gain;",
-            "const float dry_left = graph_dry_left;",
+            "const float dry_gain = source.level * source.dry_gain * trim;",
+            "const float dry_l = dry_in_l[i] * dry_gain * gate;",
+            "routeTerminalSample(terminal, out_l, out_r, frame, dry_l, dry_r)",
+            "source.spectral_freeze_send",
             "source.reverb_send"
           ]
         },
@@ -306,11 +331,18 @@
           ]
         },
         {
+          "file": "cpp/KesshoCore/src/product/sources/SourceMix.cpp",
+          "tokens": [
+            "diffuse_bus_l[frame] += diffuse_l",
+            "graph_diffuse_input_l[frame] += diffuse_l",
+            "mixSourceDiffuseSend(frame, dry_l, dry_r, source.diffuse_send)"
+          ]
+        },
+        {
           "file": "cpp/KesshoCore/src/product/sources/SourceGraphTaps.cpp",
           "tokens": [
             "source.diffuse_send",
-            "graph_diffuse_input_l",
-            "diffuse_bus_l"
+            "taps.diffuse_l[frame] += dry_left * source.diffuse_send"
           ]
         },
         {
@@ -573,9 +605,11 @@
             "soundscapeLayerRouteSend",
             "soundscapeLayerIndexForAsset",
             "soundscapeAssetRefLevel",
-            "soundscape_earth_level",
-            "processSoundscapeTextureSpatial",
-            "stem_l[voice.source_id][frame] += left"
+            "const float dry_l = left * soundscape_cache.earth_level",
+            "stem_l[KESSHO_PRODUCT_STEM_SOUNDSCAPE][frame] += dry_l",
+            "mixSourceFxSends(frame, left, right, sends[kSoundscapeLayerRouteReverb]",
+            "processSoundscapeTextureSpatialForSlot(slot, texture_l[slot], texture_r[slot])",
+            "mixSoundscape(frame, layer, texture_l[slot] * gain, texture_r[slot] * gain)"
           ]
         },
         {
@@ -736,14 +770,24 @@
             "renderDelayModule",
             "graph_delay_a_input_l",
             "graph_delay_b_input_l",
-            "graph_delay_a_output_l",
-            "graph_delay_a_reverb_send_l",
+            "module->processPlanarStereoTaps",
+            "fx_node_output_l[node][frame] = tap_l[KESSHO_MODULE_DELAY_A_TAP_MAIN][i]",
+            "delay_a_cross_carry_l[i] = feedback_l",
             "graph_delay_a_to_delay_b_send_l",
-            "graph_delay_b_output_l",
-            "delay_a_cross_carry_l[i] = cross_l_sample",
+            "KESSHO_MODULE_DELAY_A_TAP_DELAY_B_SEND"
+          ]
+        },
+        {
+          "file": "cpp/KesshoCore/src/product/fx/ProductFxGraphRouting.cpp",
+          "tokens": [
             "KESSHO_MODULE_DELAY_A_TAP_REVERB_SEND",
-            "KESSHO_MODULE_DELAY_A_TAP_DELAY_B_SEND",
-            "KESSHO_MODULE_DELAY_A_TAP_GRANULAR_SEND"
+            "KESSHO_MODULE_DELAY_A_TAP_GRANULAR_SEND",
+            "graph_delay_a_reverb_send_l",
+            "graph_delay_b_reverb_send_l",
+            "graph_delay_a_to_delay_b_send_l",
+            "graph_delay_b_to_delay_a_send_l",
+            "destination.left[frame] += routed_l",
+            "graph_tap.left[frame] = routed_l"
           ]
         },
         {
@@ -763,7 +807,11 @@
             "case kFxNodeDelayA:",
             "case kFxNodeDelayB:",
             "renderDelayModule(delay_a_module.get()",
-            "routing.fx_render_order"
+            "routing.fx_render_order",
+            "graph_delay_a_output_l",
+            "graph_delay_b_output_l",
+            "graph_output.left[frame] = left",
+            "routeFxGraphNode(*this, node, start, frames)"
           ]
         },
         {
@@ -869,6 +917,14 @@
           ]
         },
         {
+          "file": "cpp/KesshoCore/src/product/fx/ProductFxGraph.cpp",
+          "tokens": [
+            "case kFxNodeReverb: return {engine.graph_reverb_output_l, engine.graph_reverb_output_r}",
+            "case kFxNodeReverb: return std::max(0.0f, engine.fx.reverb_mix)",
+            "graph_output.left[frame] = left"
+          ]
+        },
+        {
           "file": "src/audio/coreProductSnapshot.ts",
           "tokens": [
             "resolveReverbSnapshotParams(sliderState, tension)",
@@ -892,7 +948,7 @@
             "processReverbPreconditioner",
             "renderReverb",
             "graph_reverb_preconditioner_output_l",
-            "graph_reverb_output_l",
+            "fx_node_output_l[kFxNodeReverb][frame] = module_l[i] * trim * mute_gain",
             "KESSHO_PRODUCT_GENERATED_REVERB_OUTPUT_TRIM"
           ]
         },
