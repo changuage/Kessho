@@ -41,8 +41,9 @@ jobs:
           source ./emsdk/emsdk_env.sh
           echo "EMSDK=$EMSDK" >> "$GITHUB_ENV"
           echo "EM_CONFIG=$EM_CONFIG" >> "$GITHUB_ENV"
+          # Expose emcc/em++ only. Their activated config selects SDK LLVM;
+          # native DSP tests must resolve the runner host clang++ instead.
           echo "$EMSDK/upstream/emscripten" >> "$GITHUB_PATH"
-          echo "$EMSDK/upstream/bin" >> "$GITHUB_PATH"
           # Keep the application build on actions/setup-node's Node 24.
           emcc --version
       - run: npm run core:product:ci:prereqs
