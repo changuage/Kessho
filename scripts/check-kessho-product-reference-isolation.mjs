@@ -150,6 +150,7 @@ const classifiedRuntimeAllowlist = new Map([
   ['./product/host/CoreProductSnapshotAckMetadata', 'product snapshot acknowledgement metadata factory'],
   ['./product/host/CoreProductTelemetryAdapter', 'product host telemetry enrichment and perf snapshot adapter'],
   ['./product/host/CoreProductSequencerCacheBridge', 'product host sequencer cache bridge'],
+  ['./CoreProductSequencerCacheBridge', 'same-directory product host sequencer cache bridge'],
   ['./product/host/CoreProductSequencerControlEventBridge', 'product host sequencer control event bridge'],
   ['./product/host/CoreProductManualSynthDiceBridge', 'product host manual synth dice bridge'],
   ['./product/host/CoreProductSequencerEvolveBridge', 'product host sequencer evolve bridge'],

@@ -38,7 +38,6 @@ const drumPatch = read(drumPatchPath);
 const snapshotAuthoritySurface = `${snapshot}\n${soundscapesSnapshot}\n${snapshotEncoder}\n${snapshotSequencerFaceEncoder}\n${snapshotDefaults}\n${snapshotSequencerFace}\n${snapshotReverb}\n${presetIds}\n${leadPatch}\n${padPatch}\n${drumPatch}`;
 
 const allowedImports = new Set([
-  './generated/kesshoProductSchema',
   '../ui/state',
   './CoreProductModeIds',
   './fxRoutingGraph',
@@ -531,14 +530,17 @@ assert(
     snapshot.includes('source.presetId = sourcePresetId') &&
     snapshot.includes('sourcePresetAId') &&
     snapshot.includes('sourcePresetBId') &&
-    snapshot.includes('leadEnvelopeOverrideEnabled') &&
-    snapshot.includes('leadAlgorithmPresetAEnabled') &&
+    snapshot.includes('assignLeadEnvelopeOverrideFields(source,') &&
+    leadPatch.includes('source.leadEnvelopeOverrideEnabled = override.enabled') &&
+    snapshot.includes('assignLeadAlgorithmOverrideFields(source,') &&
+    leadPatch.includes('source.leadAlgorithmPresetAEnabled = presetAEnabled') &&
     snapshot.includes('drumVoicePresetAIds') &&
     snapshot.includes('drumVoicePresetBIds') &&
     snapshot.includes('drumVoiceMorphs') &&
-    snapshot.includes('drumOverrideCount') &&
-    snapshot.includes('drumOverrideIndices') &&
-    snapshot.includes('drumOverrideValues'),
+    snapshot.includes('Object.assign(source, exactDrumPatchFromState(state))') &&
+    drumPatch.includes('drumOverrideCount: sparseOverrides.overrideCount') &&
+    drumPatch.includes('drumOverrideIndices: sparseOverrides.overrideIndices') &&
+    drumPatch.includes('drumOverrideValues: sparseOverrides.overrideValues'),
   `${snapshotPath} must preserve canonical Product Core preset endpoint, source preset ID, and Drum voice bridge fields`,
 );
 

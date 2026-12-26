@@ -950,10 +950,18 @@ for (const token of [
 ]) {
   assert(sourcePresetBridge.includes(token), `Drum sparse override compilation missing token: ${token}`);
 }
+const snapshotPrepare = productSnapshot.indexOf('prepareStructuredSourcePatch(next_source, next_source.morph, next_source.distance,');
+const snapshotCompile = productSnapshot.indexOf('compileSourcePresetRuntime(next_source)');
+const snapshotCommit = productSnapshot.indexOf('commitStructuredSourcePatch(sources[i], snapshot_source_patch_scratch[i])');
 assert(
-  productSnapshot.includes('compileSourcePresetRuntime(sources[i])') &&
-    productSnapshot.includes('applyStructuredSourceOverridesToModule(source.source_id)'),
-  'Drum snapshot loader must compile structured source patches and apply sparse overrides to modules',
+  productSnapshot.includes('SourceState& next_source = snapshot_source_scratch[i]') &&
+    snapshotCompile >= 0 && snapshotPrepare > snapshotCompile && snapshotCommit > snapshotPrepare &&
+    productSnapshot.includes('snapshot_source_patch_scratch[i]))') &&
+    productSnapshot.includes('sources[i] = snapshot_source_scratch[i]') &&
+    productSources.includes('patch = source.source_preset_patch') &&
+    productSources.includes('applyDrumSourceMixFieldsToPatch(patch, source.level, source.reverb_send)') &&
+    productSources.includes('drum_module->setSourcePresetPatch(0, patch)'),
+  'Drum snapshot loader must compile and validate structured sparse patches in scratch before committing them to modules',
 );
 assert(
   sourceVoiceAllocator.includes('applyDrumSourceMixFieldsToPatch'),
