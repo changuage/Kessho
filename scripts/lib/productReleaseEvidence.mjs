@@ -44,8 +44,19 @@ export function productReleaseIdentity(root) {
     const paths = [...runtimePaths.map((p) => 'public/' + p),
       'src/audio/generated/coreProductRuntimeAssetVersion.ts',
       'point-clouds/shared/embedded/kessho-product-core-assets.js'];
-    if (git('status', '--porcelain', '--', ...paths)) {
-      throw new Error('Regenerated Product artifacts differ from committed release artifacts');
+    for (const path of paths) {
+      const committed = execFileSync('git', ['cat-file', 'blob', `HEAD:${path}`], {
+        cwd: root, maxBuffer: 16 * 1024 * 1024,
+      });
+      const generated = readFileSync(resolve(root, path));
+      if (!committed.equals(generated)) {
+        throw new Error(`Regenerated Product artifact differs from HEAD: ${path} (committed ${sha256(committed)}, generated ${sha256(generated)})`);
+      }
+    }
+    const worktreeStatus = git('status', '--porcelain', '--', ...paths);
+    if (worktreeStatus) {
+      console.log(`Regenerated Product bytes match HEAD despite worktree status: ${worktreeStatus}
+${git('diff', '--summary', 'HEAD', '--', ...paths)}`);
     }
   }
   const assets = ['index.html', ...readdirSync(resolve(root, 'dist/assets'))
