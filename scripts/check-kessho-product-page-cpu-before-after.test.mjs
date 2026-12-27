@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { EventEmitter } from 'node:events';
 import {
   PAGE_CPU_MAX_REGRESSION_PERCENT,
   PAGE_CPU_RUN_COUNT,
@@ -16,6 +17,10 @@ import {
 } from './lib/kesshoProductPageCpuBeforeAfter.mjs';
 import {
   PAGE_CPU_MAX_TRANSIENT_RETRIES,
+  PAGE_CPU_HARNESS_READY_TIMEOUT_MS,
+  PAGE_CPU_HARNESS_READY_POLL_MS,
+  createPageCpuStartupDiagnostics,
+  waitForPageCpuHarnessReady,
   PAGE_CPU_BROWSER_PROFILES,
   PAGE_CPU_DEFAULT_BROWSER_PROFILE,
   PAGE_CPU_LEGACY_VITE_DISABLE_HMR_ENV,
@@ -315,6 +320,102 @@ test('page CPU retry policy only accepts the explicitly transient failures', () 
     reason: 'silent-capture',
     error: 'capture RMS stayed silent (0)',
   });
+});
+
+test('only a clean named pre-capture readiness timeout gets the existing bounded retry', async () => {
+  const page = new EventEmitter();
+  const diagnostics = createPageCpuStartupDiagnostics(page, 'http://127.0.0.1:4197/?parity=1');
+  const timeout = Object.assign(new Error('page.waitForFunction: Timeout 30000ms exceeded.'), { name: 'TimeoutError' });
+  page.waitForFunction = async (_predicate, _arg, options) => {
+    assert.deepEqual(options, { timeout: PAGE_CPU_HARNESS_READY_TIMEOUT_MS, polling: PAGE_CPU_HARNESS_READY_POLL_MS });
+    throw timeout;
+  };
+  let failure;
+  await assert.rejects(() => waitForPageCpuHarnessReady(page, diagnostics), (error) => { failure = error; return true; });
+  assert.equal(classifyPageCpuTransientError(failure), 'parity-harness-readiness-timeout');
+  assert.equal(shouldRetryPageCpuAttempt({ attempt: 1, reason: classifyPageCpuTransientError(failure) }), true);
+  assert.equal(shouldRetryPageCpuAttempt({ attempt: 2, reason: classifyPageCpuTransientError(failure) }), false);
+  assert.deepEqual(createPageCpuRetryEntry({ attempt: 1, status: 'fail', error: failure, reason: classifyPageCpuTransientError(failure) }).startupFailures, []);
+  assert.equal(classifyPageCpuTransientError(timeout), null);
+  assert.equal(classifyPageCpuTransientError(new Error('page.waitForFunction: Timeout 15000ms exceeded.')), null);
+  diagnostics.dispose();
+  assert.equal(page.eventNames().length, 0);
+});
+
+test('readiness failure with app exceptions or required module errors is not transient', async () => {
+  for (const kind of ['pageerror', 'console', 'requestfailed', 'response', 'crash']) {
+    const page = new EventEmitter();
+    const diagnostics = createPageCpuStartupDiagnostics(page, 'http://127.0.0.1:4197/');
+    const request = {
+      resourceType: () => 'script', url: () => 'http://127.0.0.1:4197/src/main.tsx?ignored=private',
+      failure: () => ({ errorText: 'net::ERR_CONNECTION_RESET' }),
+    };
+    const cases = {
+      pageerror: [new Error('actual application failure')],
+      console: [{ type: () => 'error', text: () => 'Failed to install sonic parity harness: actual import failure' }],
+      requestfailed: [request],
+      response: [{ request: () => request, status: () => 500 }],
+      crash: [],
+    };
+    // Unrelated external responses and non-script requests are not app startup evidence.
+    page.emit('response', { request: () => ({ resourceType: () => 'image', url: request.url }), status: () => 404 });
+    page.emit('response', { request: () => ({ resourceType: () => 'script', url: () => 'https://example.test/x.js' }), status: () => 500 });
+    page.emit(kind, ...cases[kind]);
+    page.waitForFunction = async () => { throw Object.assign(new Error('wait timed out'), { name: 'TimeoutError' }); };
+    await assert.rejects(() => waitForPageCpuHarnessReady(page, diagnostics), (error) => {
+      assert.equal(classifyPageCpuTransientError(error), null);
+      assert.equal(error.startupFailures.length, 1);
+      assert.equal(JSON.stringify(error.startupFailures).includes('ignored=private'), false);
+      return true;
+    });
+    diagnostics.dispose();
+    assert.equal(page.eventNames().length, 0);
+  }
+});
+
+test('successful readiness and non-timeout errors retain their existing semantics', async () => {
+  const page = new EventEmitter();
+  const diagnostics = createPageCpuStartupDiagnostics(page, 'http://127.0.0.1:4197/');
+  page.waitForFunction = async () => undefined;
+  await waitForPageCpuHarnessReady(page, diagnostics);
+  const other = new Error('specific application failure during evaluation');
+  page.waitForFunction = async () => { throw other; };
+  await assert.rejects(() => waitForPageCpuHarnessReady(page, diagnostics), (error) => error === other);
+  diagnostics.dispose();
+});
+
+test('real startup errors are hard even if the hook appears or an otherwise transient context error follows', async () => {
+  for (const stage of ['ready', 'context-error', 'navigation-error']) {
+    const page = new EventEmitter();
+    const diagnostics = createPageCpuStartupDiagnostics(page, 'http://127.0.0.1:4197/');
+    page.goto = async () => {
+      if (stage === 'navigation-error') {
+        page.emit('pageerror', new Error('actual application startup error'));
+        throw new Error('Execution context was destroyed');
+      }
+    };
+    page.waitForFunction = async () => {
+      page.emit('pageerror', new Error('actual application startup error'));
+      if (stage === 'context-error') throw new Error('Execution context was destroyed');
+    };
+    await assert.rejects(() => waitForPageCpuHarnessReady(page, diagnostics, 'http://127.0.0.1:4197/'), (error) => {
+      assert.equal(classifyPageCpuTransientError(error), null);
+      assert.equal(error.startupFailures.length, 1);
+      return true;
+    });
+    diagnostics.dispose();
+  }
+});
+
+test('a navigation timeout is not misclassified as a parity harness readiness timeout', async () => {
+  const page = new EventEmitter();
+  const diagnostics = createPageCpuStartupDiagnostics(page, 'http://127.0.0.1:4197/');
+  const error = Object.assign(new Error('page.goto: Timeout 30000ms exceeded.'), { name: 'TimeoutError' });
+  page.goto = async () => { throw error; };
+  page.waitForFunction = async () => assert.fail('must not evaluate the hook before navigation');
+  await assert.rejects(() => waitForPageCpuHarnessReady(page, diagnostics, 'http://127.0.0.1:4197/'), (actual) => actual === error);
+  assert.equal(classifyPageCpuTransientError(error), null);
+  diagnostics.dispose();
 });
 
 test('Vite phase env construction is isolated and browser-proof', () => {

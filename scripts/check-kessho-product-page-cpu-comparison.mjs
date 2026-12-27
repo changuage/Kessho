@@ -12,6 +12,8 @@ import {
   classifyPageCpuTransientError,
   createPageCpuViteEnv,
   createPageCpuRetryEntry,
+  createPageCpuStartupDiagnostics,
+  waitForPageCpuHarnessReady,
   parsePageCpuBrowserProfile,
   shouldRetryPageCpuAttempt,
 } from './lib/kesshoProductPageCpuComparison.mjs';
@@ -1045,8 +1047,12 @@ async function measureEngineScenarioAttempt({ browser, baseUrl, mode, args, scen
     if (args.steady) await context.addInitScript(setBenchmarkEpoch, benchmarkEpoch);
     cdp = await browser.newBrowserCDPSession();
     page = await context.newPage();
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => Boolean(window.__kesshoSonicParity?.capture), null, { timeout: 15000 });
+    const startupDiagnostics = createPageCpuStartupDiagnostics(page, url);
+    try {
+      await waitForPageCpuHarnessReady(page, startupDiagnostics, url);
+    } finally {
+      startupDiagnostics.dispose();
+    }
     await openScenarioTab(page, scenario);
     if (args.warmupMs > 0) {
       await captureScenario(page, scenario, args.warmupMs, Math.min(args.settleMs, 600));
