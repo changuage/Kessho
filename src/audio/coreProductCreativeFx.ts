@@ -152,7 +152,7 @@ export function resolvedFormEcho(s:FormState):{timeMs:number; amount:number; fee
   if(!validForm(s))throw new Error('Invalid Form state');const r=s.repeats,sp=s.space;
   return {timeMs:s.echoOverrideMask&1?s.echoTimeMs:Math.min(683,Math.floor(2*s.timeMs)),
     amount:s.echoOverrideMask&2?s.echoAmount:.7*Math.max(0,Math.min(1,(s.activity-.4)/.6)),
-    feedback:s.echoOverrideMask&4?s.echoFeedback:r<.4?0:r<.7?.45*(r-.4)/.3*(1-sp):.45*(1-Math.min(1,2*sp))};
+    feedback:s.echoOverrideMask&4?s.echoFeedback:.45*Math.max(0,Math.min(1,(r-.4)/.3))*(1-sp)};
 }
 export function morphForm(a:FormState,b:FormState,t:number):FormState {
   if(!validForm(a)||!validForm(b)||!Number.isFinite(t)||t<0||t>1)throw new Error('Invalid Form morph');

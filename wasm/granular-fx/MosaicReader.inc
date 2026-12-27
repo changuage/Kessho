@@ -31,10 +31,24 @@ static inline void mosaicRenderFragment(GranularState* s,MosaicFragment& f,float
     bool spliceOk=retained;
     if(retained){
         const int spliceLength=mosaicMin(f.spliceSamples?f.spliceSamples:m.spliceLength,f.length/2);
-        const float spliceStart=float(f.length-spliceLength);
-        if(f.position>=spliceStart){
-            float a,b;const float relative=f.position-float(f.length)+(f.safeSplice?float(spliceLength):0.f);
-            spliceOk=mosaicInterpolate(s,f,relative,f.safeSplice,a,b);
+        const float end=float(f.length);
+        const float spliceStart=end-float(spliceLength);
+        if(f.safeSplice){
+            // A complete capture may have no pre-roll (cold or frozen). Bridge
+            // the seam with a continuous read through the middle of this same
+            // capture. Both heads run at the authored rate. The primary head
+            // still wraps at the full period, including fractional overshoot.
+            if(f.position>=spliceStart||(f.wrapped&&f.position<spliceLength)){
+                const float offset=f.position>=spliceStart?f.position-end:f.position;
+                const float t=1.f-std::abs(offset)/float(spliceLength);
+                const float blend=t*t*(3.f-2.f*t);
+                float a,b;
+                spliceOk=mosaicInterpolate(s,f,.5f*end+offset,true,a,b);
+                if(spliceOk){x+=blend*(a-x);y+=blend*(b-y);}
+            }
+        }else if(f.position>=spliceStart){
+            float a,b;
+            spliceOk=mosaicInterpolate(s,f,f.position-end,false,a,b);
             if(spliceOk){const int at=int(f.position-spliceStart);
                 const float rise=mosaicWindow(m.splice,400,at,spliceLength),fall=mosaicWindow(m.splice,400,spliceLength-1-at,spliceLength);
                 x=x*fall+a*rise;y=y*fall+b*rise;}
@@ -65,7 +79,8 @@ static inline void mosaicRenderFragment(GranularState* s,MosaicFragment& f,float
     }
     if(f.fadeLeft)gain*=float(f.fadeLeft)/float(f.fadeTotal);
     f.lastL=x*gain*f.panL;f.lastR=y*gain*f.panR;l+=f.lastL;r+=f.lastR;
-    f.position+=f.rate;while(f.position>=float(f.length))f.position-=float(f.length);
+    f.position+=f.rate;
+    while(f.position>=float(f.length)){f.position-=float(f.length);f.wrapped=true;}
     if(f.fadeLeft&&--f.fadeLeft==0){mosaicRetire(m,f);return;}
     if(f.kind==2){if(f.elapsed<f.attackFrames)++f.elapsed;}
     else if(++f.elapsed>=f.length)mosaicRetire(m,f);
@@ -221,7 +236,8 @@ static void formSchedule(GranularState* s,float cloudWeight,float forestWeight,c
         else for(int n=0;n<4;++n){const int layer=(m.layerCursor+n)%4;const auto& vp=s->voice[layer];if(!vp.enabled||vp.euclid_muted)continue;
             const float size=mosaicClamp(vp.grain_size*(.6f+m.timeMs/250.f),20.f,400.f);
             const int length=formLength(s,layer,mosaicMax(2*m.spliceLength,int(size*s->sample_rate*.001f)));
-            if(formStartReader(s,1,layer,length,rates[layer],cloudWeight,false))m.layerCursor=(layer+1)%4;break;}
+            if(formStartReader(s,1,layer,length,rates[layer],cloudWeight,false)){m.layerCursor=(layer+1)%4;break;}
+        }
     }
     for(int layer=0;layer<4;++layer){
         const auto& vp=s->voice[layer];const int slot=m.forestSlot[layer]-1;

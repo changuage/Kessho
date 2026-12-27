@@ -12,7 +12,7 @@ export function reverbTargetTrace(v: TraceTargets,compact=false,focus='character
  const taps=[0,1,2,3].map(i=>size*curve([8,13,22,31][i]!,[9,29,53,79][i]!,[28,32,35,40][i]!));
  const tank=Array.from({length:8},(_,i)=>size*curve([19,29,43,59,71,89,101,127][i]!,[38,51,67,86,109,137,161,199][i]!,[28.1042,31.8958,34.7708,39.7292,111.9687,197.2188,263.8437,353.7813][i]!));
  const forward=Math.max(0,v.bloom/100),orbit=Math.max(0,(c-50)/50),forwardShape=(forward-curve(.30,.18,.86))*Math.min(1,forward/.10)*(1-orbit);
- const distanceTime=size*(18+75*dist),distanceBlend=dist*dist*curve(.95,.8,.2),earlyGain=curve(.25,.21,.035)*(1-.75*dist)*(.35+.65*den)*(1+.60*forwardShape),diffusion=cl(curve(.53,.55,.08)*(.5+.5*den)*(1-.28*forwardShape),0,.85);
+ const distanceTime=size*(18+75*dist),distanceBlend=dist*dist*curve(.95,.8,.2),earlyGain=curve(.18,.21,.035)*(1-.75*dist)*(.35+.65*den)*(1+.60*forwardShape),diffusion=cl(curve(.53,.55,.72)*(.5+.5*den)*(1-.28*forwardShape),0,.85);
  const inverse=cl(.5-v.bloom/20,0,1);
  const arrival=inverseArrival(v.bloom,v.size,v.trail,v.pre);
  const front=curve(0,0,.396)*(1-.85*dist)*(.4+.7*forward)+curve(.06,.018,0)*(1-.85*dist)*Math.max(0,(forward-.55)/.45);
@@ -53,7 +53,7 @@ export function reverbTargetTrace(v: TraceTargets,compact=false,focus='character
  // This is a topology parameter map, not a series of audible reflections.
  const o=Math.max(0,(c-50)/50),pickupL=[1,1,1,1,-1,-1,-1,-1],pickupR=[1,-1,-1,1,1,-1,-1,1],common=[1,-1,1,-1];
  const vector=tank.map((ms,i)=>{
-   const l=lerp(pickupL[i]!,i<4?1.4*common[i]!:1.28*pickupL[i]!,o),r=lerp(pickupR[i]!,i<4?1.4*common[i]!:1.28*pickupR[i]!,o);
+   const l=lerp(pickupL[i]!,i<4?1.1*common[i]!:1.7*pickupL[i]!,o),r=lerp(pickupR[i]!,i<4?1.1*common[i]!:1.7*pickupR[i]!,o);
    const side=.5*(l-r)*v.width/100,mid=.5*(l+r);
    return {ms,side,mid,amp:Math.sqrt(mid*mid+side*side)};
  });
@@ -64,12 +64,12 @@ export function reverbTargetTrace(v: TraceTargets,compact=false,focus='character
  // The main stem and fork angles have a directly readable meaning just like
  // the sequencer branches. No repeated marks beyond the eight actual endpoints.
  for(let line of vector.slice().sort((a,b)=>a.ms-b.ms)){
-   const xx=ex(line.ms),yy=tankY-line.side/1.28*36,col=Math.abs(line.side)>.025?blue:violet;
-   const alpha=cl(.14+.70*line.amp/1.4,.15,.86),thickness=.8+1.6*line.amp/1.4;
+   const xx=ex(line.ms),yy=tankY-line.side/1.7*36,col=Math.abs(line.side)>.025?blue:violet;
+   const alpha=cl(.14+.70*line.amp/1.7,.15,.86),thickness=.8+1.6*line.amp/1.7;
    if(Math.abs(line.side)<.025)s+=ln(L,tankY,xx,yy,col,alpha,thickness);
    else s+=path(`M${f(L)} ${tankY} Q${f(L+(xx-L)*.48)} ${tankY} ${f(xx)} ${f(yy)}`,col,alpha,thickness);
    // One small cut-paper endpoint per real line, its strength is pickup gain.
-   s+=rect(xx-1.6,yy-3,3.2,6,col,cl(.25+.55*line.amp/1.4,.18,.82));
+   s+=rect(xx-1.6,yy-3,3.2,6,col,cl(.25+.55*line.amp/1.7,.18,.82));
    if(depth>0)s+=ln(ex(line.ms-depth),yy-5,ex(line.ms+depth),yy-5,blue,.8,focus==='motion'?3:1.4);
  }
  const tankAxis=tankY+43;

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { calibratedCharacter,createForm,createCharacter,creativeFlags,decodeCreativeFx,encodeCreativeFx,resolveCharacter,holdCharacter,morphCharacter,followAllCharacter,CREATIVE_FORM_FLAG,CREATIVE_CHARACTER_FLAG } from './coreProductCreativeFx';
 const hex=(b:ArrayBuffer)=>Buffer.from(b).toString('hex');
-const file=process.env.KESSHO_CREATIVE_FIXTURE_PATH;
+const fixture=(name:string)=>new URL('../../cpp/KesshoCore/tests/fixtures/creative-fx/'+name+'.hex',import.meta.url);
+const file=process.env.KESSHO_CREATIVE_FIXTURE_PATH??fixture('standard');
 test('three native C++ envelope fixtures round-trip exact bytes and legacy absence is byte-free',()=>{
  assert.equal(encodeCreativeFx({}).byteLength,0);assert.deepEqual(decodeCreativeFx(new ArrayBuffer(0)),{});assert.ok(file,'native fixture path required');
  for(const row of readFileSync(file,'utf8').trim().split('\n')){const b=Buffer.from(row,'hex'),s=decodeCreativeFx(b);assert.equal(hex(encodeCreativeFx(s)),row);assert.ok([CREATIVE_FORM_FLAG,CREATIVE_CHARACTER_FLAG,CREATIVE_FORM_FLAG|CREATIVE_CHARACTER_FLAG].includes(creativeFlags(s)))}
@@ -23,7 +24,7 @@ test('thirteen measured-target candidate curves and continuous pin ownership',()
 
 test('actual KGF2 C++ fixtures round-trip and optional edits preserve independent layer scopes',async()=>{
  const {holdFormLayer,morphForm,emptyFormLayer}=await import('./coreProductCreativeFx');
- const path=process.env.KESSHO_CREATIVE_LAYER_FIXTURE_PATH;assert.ok(path);
+ const path=process.env.KESSHO_CREATIVE_LAYER_FIXTURE_PATH??fixture('layers');assert.ok(path);
  for(const row of readFileSync(path,'utf8').trim().split('\n')){
   const raw=Buffer.from(row,'hex'),state=decodeCreativeFx(raw);assert.equal(hex(encodeCreativeFx(state)),row);
   assert.equal(state.granular!.layers![0]!.direction,3);assert.equal(state.granular!.layers![2]!.direction,2);
@@ -40,7 +41,7 @@ test('actual KGF2 C++ fixtures round-trip and optional edits preserve independen
 
 test('actual KRC2 C++ fixtures round-trip and capabilities cannot silently ignore Freeze',async()=>{
  const {compatibleCreativeFxWidth}=await import('./coreProductCreativeFx');
- const path=process.env.KESSHO_CREATIVE_FROZEN_FIXTURE_PATH;assert.ok(path);
+ const path=process.env.KESSHO_CREATIVE_FROZEN_FIXTURE_PATH??fixture('frozen');assert.ok(path);
  for(const row of readFileSync(path,'utf8').trim().split('\n')){
   const raw=Buffer.from(row,'hex'),s=decodeCreativeFx(raw),flags=creativeFlags(s);assert.equal(s.reverb!.freeze,true);assert.equal(hex(encodeCreativeFx(s)),row);
   assert.equal(compatibleCreativeFxWidth(flags,1,raw.length),false);assert.equal(compatibleCreativeFxWidth(flags,2,raw.length),false);assert.equal(compatibleCreativeFxWidth(flags,3,raw.length),true);

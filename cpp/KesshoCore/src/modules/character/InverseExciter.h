@@ -69,10 +69,10 @@ public:
   for(size_t k=0;k<2;++k)for(size_t i=0;i<N;++i)phase[k][i]=i*2.399963+(k&&!monoReference?.73:0.);
   return true;
  }
- bool set(float bloom,float size,float trail){
+ bool set(float bloom,float size,float trail,bool snap=false){
   if(!fs||!in(bloom,{-100,0})||!in(size,{0,100})||!in(trail,{0,60}))return false;
   const auto q=inverseMap(bloom,size,trail);
-  if(!initialized){gain.init(q.g);feedback.init(q.feedback);trim.init(q.trim);fromScale=toScale=wantedScale=q.scale;initialized=true;}
+  if(snap||!initialized){moving=basesReady=false;moveAge=0;gain.init(q.g);feedback.init(q.feedback);trim.init(q.trim);fromScale=toScale=wantedScale=q.scale;initialized=true;}
   else{gain.set(q.g);feedback.set(q.feedback);trim.set(q.trim);wantedScale=q.scale;}
   return true;
  }

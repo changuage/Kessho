@@ -6,6 +6,9 @@
 .creative-fx-head button, .creative-fx-rule button, .creative-fx-landmarks button, .creative-fx-voice button, .creative-fx-pin { color:inherit; font:inherit; background:none; border:0; min-height:36px; cursor:pointer; padding: 3px 6px; }
 .creative-fx-head button[aria-pressed=true], .creative-fx-rule button[aria-pressed=true], .creative-fx-voice button[aria-pressed=true] { text-decoration:underline; text-underline-offset:5px; }
 .creative-fx-page .creative-fx-grid { display:grid;grid-template-columns: repeat(3,minmax(0,1fr)); gap:.45rem 1.15rem; align-items:center; }
+.creative-fx-page .creative-fx-pair { grid-template-columns: repeat(2,minmax(0,1fr)); margin-top:.45rem; }
+.creative-fx-speed { display:flex; align-items:center; flex-wrap:wrap; gap:.3rem; }
+.creative-fx-speed button { text-decoration:underline; text-underline-offset:3px; }
 .creative-fx-landmarks { justify-content:space-between; margin-block:.3rem; }
 .creative-fx-shape { position:relative; margin:.6rem 0; }
 .creative-fx-shape svg { width:100%;height:auto;max-height:300px;color:var(--text-secondary,currentColor); }

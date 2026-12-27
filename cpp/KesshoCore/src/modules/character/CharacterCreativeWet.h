@@ -1,12 +1,15 @@
 #pragma once
 #include "CharacterTank.h"
+#include <memory>
 
 namespace kessho::reverb_character {
 // One bounded wet history and overlapping causal heads. Only completed
 // samples are read; this is a literal backwards accent, not inverse Bloom.
 class ReverseAccent {
  struct Head {size_t read=0;uint32_t age=0,length=0;bool active=false;};
- std::vector<float> stereo;
+ // A head starts only after its whole window has been written. Logical
+ // resets invalidate all heads so we never clear 32 seconds of unused audio.
+ std::unique_ptr<float[]> stereo;
  std::array<Head,4> heads{};
  size_t cap=0,writer=0,valid=0;
  uint32_t length=0,next=0;
@@ -21,7 +24,11 @@ class ReverseAccent {
   return u*u*(3.f-2.f*u);
  }
 public:
- bool prepare(float sr){fs=sr;cap=size_t(std::ceil(sr*32.f))+8;stereo.assign(cap*2,0.f);smooth=1-std::exp(-1.f/(sr*.025f));mix.init(0);length=uint32_t(sr*2);resetLogical();return true;}
+ bool prepare(float sr){
+  fs=sr;
+  const auto capacity=size_t(std::ceil(sr*32.f))+8;
+  if(cap!=capacity){stereo.reset(new float[capacity*2]);cap=capacity;}
+  smooth=1-std::exp(-1.f/(sr*.025f));mix.init(0);length=uint32_t(sr*2);resetLogical();return true;}
  void set(float amount,float seconds){
   bool active=false;for(const auto& h:heads)active|=h.active;
   if(amount==0&&!active){mix.init(0);resetLogical();}else mix.set(amount);
@@ -54,7 +61,7 @@ public:
   for(const auto& h:heads)if(h.active)return true;
   return mix.target>0&&seen&&clock-lastSignal<length;
  }
- size_t bytes()const{return stereo.size()*sizeof(float);}
+ size_t bytes()const{return 2*cap*sizeof(float);}
 };
 
 // Two complementary grains in a short stereo wet-history reader. Its
@@ -74,7 +81,11 @@ class ShimmerAccent {
   if(d<1.f)return 0.f;
   const auto i=size_t(d);const float f=d-float(i);
   if(i>valid)return 0.f;
-  const float a=history[2*((writer+cap-i)%cap)+k],b=i+1<=valid?history[2*((writer+cap-i-1)%cap)+k]:0.f;
+  // All alignment candidates are within one turn of the write cursor.
+  const size_t index=writer>=i?writer-i:writer+cap-i;
+  const float a=history[2*index+k];
+  if(f==0.f)return a;
+  const float b=i<valid?history[2*(index?index-1:cap-1)+k]:0.f;
   return a+(b-a)*f;
  }
  float weight(float p)const{const float i=p*1024.f;const int a=std::min(1023,int(i));return hann[a]+(hann[a+1]-hann[a])*(i-a);}

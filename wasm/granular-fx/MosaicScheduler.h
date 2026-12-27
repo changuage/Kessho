@@ -14,6 +14,7 @@ struct MosaicFragment {
     uint32_t layerRevision,sourceRevision,directionMode;
     float position, rate, panL, panR, gain, gainBase, age, ageLimit;
     int fadeLeft;
+    bool wrapped;
     float lastL, lastR;
 };
 struct MosaicEcho {
@@ -109,9 +110,8 @@ static void mosaicEchoControls(MosaicEcho& e, float sr, float timeMs, float acti
     e.requested[0]=mosaicDelayTarget(delayMs,sr,e.capacity);
     e.requested[1]=mosaicDelayTarget(delayMs+14.f,sr,e.capacity);
     e.mixTarget=.7f*mosaicClamp((activity-.4f)/.6f,0.f,1.f);
-    e.feedbackTarget=repeats<.4f ? 0.f : repeats<.7f ? .45f*(repeats-.4f)/.3f*(1.f-space)
-                                             : 0.f;
-    if(repeats>=.7f) e.feedbackTarget=.45f*(1.f-mosaicClamp(2.f*space,0.f,1.f));
+    // Repeats above 70% continues extending capture age without dropping echo.
+    e.feedbackTarget=.45f*mosaicClamp((repeats-.4f)/.3f,0.f,1.f)*(1.f-space);
     if(e.overrideMask&2)e.mixTarget=e.overrideMix;
     if(e.overrideMask&4)e.feedbackTarget=e.overrideFeedback;
 }
