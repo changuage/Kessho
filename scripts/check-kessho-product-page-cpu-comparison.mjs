@@ -9,6 +9,9 @@ import {
   PAGE_CPU_MAX_TRANSIENT_RETRIES,
   PAGE_CPU_BROWSER_PROFILES,
   PAGE_CPU_DEFAULT_BROWSER_PROFILE,
+  PAGE_CPU_DEFAULT_SCENARIO_IDS,
+  PAGE_CPU_BENCHMARK_EPOCH,
+  selectPageCpuScenarioIds,
   classifyPageCpuTransientError,
   createPageCpuViteEnv,
   createPageCpuRetryEntry,
@@ -30,7 +33,7 @@ const RENDER_BLOCK_FRAMES = 128;
 const CPU_SUMMARY_STORAGE_KEY = 'kessho:audio-engine-cpu-summary:v1';
 const ENGINE_STATE_STORAGE_PREFIX = 'kessho:audio-engine-switch-state:v1:';
 // Pin the hourly harmony seed without replacing the scheduler, timers or audio clock.
-const benchmarkEpoch = Date.UTC(2026, 11, 18, 12, 0, 0);
+const benchmarkEpoch = PAGE_CPU_BENCHMARK_EPOCH;
 function setBenchmarkEpoch(epoch) {
   const RealDate = Date;
   const offset = epoch - RealDate.now();
@@ -198,7 +201,20 @@ function processCpuDelta(beforeInfo, afterInfo) {
     totalCpuSeconds += delta;
     byType[after.type] = (byType[after.type] ?? 0) + delta;
   }
-  return { totalCpuSeconds, byType };
+  // Diagnostic only: a renderer/utility process that exits during the
+  // measurement cannot be recovered from the two CDP snapshots. Keep the
+  // existing measured delta, but record its roster so A/A variance is traceable.
+  const after = processSnapshotById(afterInfo);
+  const startedByType = {}, exitedByType = {};
+  for (const [id, info] of after) if (!before.has(id)) {
+    startedByType[info.type] = (startedByType[info.type] ?? 0) + 1;
+  }
+  for (const [id, info] of before) if (!after.has(id)) {
+    exitedByType[info.type] = (exitedByType[info.type] ?? 0) + 1;
+  }
+  return { totalCpuSeconds, byType, processRoster: {
+    beforeCount: before.size, afterCount: after.size, startedByType, exitedByType,
+  } };
 }
 
 function parseOverlaySummary(raw, mode) {
@@ -932,8 +948,10 @@ const SCENARIOS = [
 ];
 
 function selectScenarios(args) {
-  if (args.scenarios.length === 0) return SCENARIOS;
-  const requested = new Set(args.scenarios);
+  // Keep the collector's scenario manifest tied to this actual fixture.
+  assert(SCENARIOS.map(scenario => scenario.id).join(',') === PAGE_CPU_DEFAULT_SCENARIO_IDS.join(','),
+    'Default Page CPU scenario manifest drift');
+  const requested = selectPageCpuScenarioIds(args.scenarios);
   const synth = SCENARIOS.find(scenario => scenario.id === 'synth');
   const available = [...SCENARIOS, {
     ...synth,
@@ -943,13 +961,11 @@ function selectScenarios(args) {
     state: { ...synth.state, randomWalkMode: 'globalWalk', randomWalkSpeed: 4.5 },
     runtimeWalkRanges: { lead1Level: { min: 0.18, max: 0.54 } },
   }];
-  const selected = available.filter((scenario) => requested.has(scenario.id));
-  const known = new Set(available.map((scenario) => scenario.id));
-  const unknown = [...requested].filter((id) => !known.has(id));
-  if (unknown.length > 0) {
-    throw new Error(`Unknown scenario(s): ${unknown.join(', ')}. Known: ${[...known].join(', ')}`);
-  }
-  return selected;
+  return requested.map(id => {
+    const scenario = available.find(item => item.id === id);
+    assert(scenario, `Missing Page CPU scenario fixture: ${id}`);
+    return scenario;
+  });
 }
 
 async function captureScenario(page, scenario, durationMs, settleMs) {
@@ -1044,7 +1060,9 @@ async function measureEngineScenarioAttempt({ browser, baseUrl, mode, args, scen
       },
       { storageKey, cpuSummaryKey: CPU_SUMMARY_STORAGE_KEY, scenarioState: scenario.state },
     );
-    if (args.steady) await context.addInitScript(setBenchmarkEpoch, benchmarkEpoch);
+    // The normal before/after gate must compare identical hourly harmony
+    // seeds too. Only the test Date offset changes, not timers/audio windows.
+    if (args.steady || args.pairedRun) await context.addInitScript(setBenchmarkEpoch, benchmarkEpoch);
     cdp = await browser.newBrowserCDPSession();
     page = await context.newPage();
     const startupDiagnostics = createPageCpuStartupDiagnostics(page, url);
@@ -1099,10 +1117,12 @@ async function measureEngineScenarioAttempt({ browser, baseUrl, mode, args, scen
       mode,
       url,
       wallSeconds,
-      ...(args.steady ? { audioMs, benchmarkEpoch } : {}),
+      ...(args.steady ? { audioMs } : {}),
+      ...(args.steady || args.pairedRun ? { benchmarkEpoch } : {}),
       processCpuSeconds: cpuDelta.totalCpuSeconds,
       browserProcessCpuPercent: (cpuDelta.totalCpuSeconds / wallSeconds) * 100,
       browserProcessCpuSecondsByType: cpuDelta.byType,
+      processRoster: cpuDelta.processRoster,
       internalOverlayCpu: parseOverlaySummary(overlayRaw, mode),
       capture: summarizeCapture(capture),
     };
@@ -1267,6 +1287,7 @@ function writeReport(report) {
     '## Notes',
     '',
     ...(args.steady ? ['- Steady playback only. The UTC seed clock starts at ' + new Date(benchmarkEpoch).toISOString() + '. Setup and capture flushing are excluded.'] : []),
+    ...(args.pairedRun && !args.steady ? ['- Paired captures use the same fixed UTC harmony seed clock: ' + new Date(benchmarkEpoch).toISOString() + '. Original setup, capture and flush boundaries are unchanged.'] : []),
     '- Browser-process CPU uses Chrome process CPU deltas around each page scenario. This includes renderer/audio-thread/browser process work while the matching app tab is visible.',
     '- Each scenario preloads the page state through the app engine-state loader, then the sonic parity harness captures the same state for Product Core and Web TS.',
     '- The pageCpu query keeps runtime selection available while parking the development runtime-comparison panel and perf monitor so the measurement does not benchmark its own debug instrumentation.',
@@ -1321,6 +1342,7 @@ try {
       settleMs: args.settleMs,
       warmupMs: args.warmupMs,
       profile: browserProfile.id,
+      ...((args.steady || args.pairedRun) ? { benchmarkEpoch } : {}),
       serverMode: args.url ? 'external' : 'vite-dev-reference',
     },
     scenarios: [],

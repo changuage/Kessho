@@ -7,6 +7,88 @@ export const PAGE_CPU_HARNESS_READY_POLL_MS = 100;
 const HARNESS_READY_TIMEOUT = 'KESSHO_PAGE_CPU_HARNESS_READY_TIMEOUT';
 const HARNESS_STARTUP_FAILURE = 'KESSHO_PAGE_CPU_HARNESS_STARTUP_FAILURE';
 export const PAGE_CPU_DEFAULT_BROWSER_PROFILE = 'desktop';
+export const PAGE_CPU_COLLECTION_METHOD = 'scenario-local-pairs-fixed-epoch-v1';
+export const PAGE_CPU_BENCHMARK_EPOCH = Date.UTC(2026, 11, 18, 12, 0, 0);
+export const PAGE_CPU_DEFAULT_SCENARIO_IDS = Object.freeze([
+  'global', 'synth', 'drums', 'earth', 'granular', 'delay', 'reverb', 'texture', 'routing',
+]);
+const PAGE_CPU_AUXILIARY_SCENARIO_IDS = Object.freeze(['synth-walk']);
+
+export function selectPageCpuScenarioIds(requested = []) {
+  if (!Array.isArray(requested)) throw new Error('Page CPU scenarios must be an array');
+  if (requested.length === 0) return [...PAGE_CPU_DEFAULT_SCENARIO_IDS];
+  const known = [...PAGE_CPU_DEFAULT_SCENARIO_IDS, ...PAGE_CPU_AUXILIARY_SCENARIO_IDS];
+  const unknown = [...new Set(requested)].filter(id => !known.includes(id));
+  if (unknown.length > 0) {
+    throw new Error(`Unknown scenario(s): ${unknown.join(', ')}. Known: ${known.join(', ')}`);
+  }
+  const selected = new Set(requested);
+  return known.filter(id => selected.has(id));
+}
+
+/** Each corresponding baseline/current scenario is measured consecutively,
+ * not after an entire nine-page suite. Both phases use fresh browser captures
+ * and the same fixed scenario order; phase order alternates by pair. */
+export function planScenarioLocalPageCpuRuns({ basePort, runCount, scenarioIds }) {
+  if (!Number.isInteger(basePort) || basePort <= 0 ||
+      !Number.isInteger(runCount) || runCount <= 0 ||
+      !Array.isArray(scenarioIds) || scenarioIds.length === 0 ||
+      new Set(scenarioIds).size !== scenarioIds.length ||
+      scenarioIds.some(id => ![...PAGE_CPU_DEFAULT_SCENARIO_IDS, ...PAGE_CPU_AUXILIARY_SCENARIO_IDS].includes(id)) ||
+      basePort + runCount * scenarioIds.length * 2 - 1 > 65535) {
+    throw new Error('Invalid scenario-local Page CPU collection plan');
+  }
+  const plan = [];
+  for (let pairIndex = 0; pairIndex < runCount; pairIndex += 1) {
+    const phases = pairIndex % 2 === 0 ? ['baseline', 'current'] : ['current', 'baseline'];
+    for (const scenarioId of scenarioIds) {
+      for (const phase of phases) {
+        plan.push({ phase, runIndex: pairIndex + 1, scenarioId, port: basePort + plan.length });
+      }
+    }
+  }
+  return plan;
+}
+
+/** Assemble exactly the same runCount complete phase samples required by the
+ * existing gate, from bounded adjacent one-scenario captures. Never retain a
+ * partial, duplicate, or wrong-scenario capture as an accepted run. */
+export function collectScenarioLocalPageCpuRuns(options, measure) {
+  const { runCount, scenarioIds } = options;
+  const runs = { baseline: Array(runCount).fill(null), current: Array(runCount).fill(null) };
+  for (const planned of planScenarioLocalPageCpuRuns(options)) {
+    const sample = measure(planned);
+    if (!sample || !Array.isArray(sample.scenarios) || sample.scenarios.length !== 1 ||
+        sample.scenarios[0]?.id !== planned.scenarioId) {
+      throw new Error(`${planned.phase} pair ${planned.runIndex}: wrong scenario capture (${planned.scenarioId})`);
+    }
+    const scenario = sample.scenarios[0];
+    if (sample.defaults?.benchmarkEpoch !== PAGE_CPU_BENCHMARK_EPOCH ||
+        scenario.productDiagnostics?.benchmarkEpoch !== PAGE_CPU_BENCHMARK_EPOCH ||
+        scenario.webDiagnostics?.benchmarkEpoch !== PAGE_CPU_BENCHMARK_EPOCH) {
+      throw new Error(`${planned.phase} pair ${planned.runIndex}: missing or mismatched benchmark epoch (${planned.scenarioId})`);
+    }
+    const index = planned.runIndex - 1;
+    const run = runs[planned.phase][index] ?? {
+      generatedAt: sample.generatedAt, metadata: sample.metadata, defaults: sample.defaults,
+      scenarios: [], scenarioRuns: [],
+    };
+    run.scenarios.push(sample.scenarios[0]);
+    run.scenarioRuns.push({
+      scenarioId: planned.scenarioId, port: planned.port, generatedAt: sample.generatedAt,
+      metadata: sample.metadata, defaults: sample.defaults,
+    });
+    runs[planned.phase][index] = run;
+  }
+  for (const phase of ['baseline', 'current']) {
+    if (runs[phase].length !== runCount || runs[phase].some(run =>
+      !run || run.scenarios.length !== scenarioIds.length ||
+      run.scenarios.some((scenario, i) => scenario.id !== scenarioIds[i]))) {
+      throw new Error(`${phase}: incomplete scenario-local Page CPU collection`);
+    }
+  }
+  return runs;
+}
 export const PAGE_CPU_BROWSER_PROFILES = Object.freeze({
   // An omitted Playwright context uses the same desktop defaults as before.
   desktop: Object.freeze({ id: 'desktop', label: 'Desktop', context: undefined }),

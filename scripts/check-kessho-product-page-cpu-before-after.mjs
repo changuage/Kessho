@@ -29,9 +29,13 @@ import {
   pairedNormalizedPageCpuRegressionPercent,
   pageCpuGateExitCode,
   planPairedPageCpuRetry,
-  planInterleavedPageCpuRuns,
   resolvePageCpuBaselineRef,
 } from './lib/kesshoProductPageCpuBeforeAfter.mjs';
+import {
+  PAGE_CPU_COLLECTION_METHOD,
+  collectScenarioLocalPageCpuRuns,
+  selectPageCpuScenarioIds,
+} from './lib/kesshoProductPageCpuComparison.mjs';
 
 const root = process.cwd();
 const pageCpuComparisonScriptPath = resolve(root, 'scripts/check-kessho-product-page-cpu-comparison.mjs');
@@ -161,6 +165,18 @@ function summarizeRun(report) {
         ...(product.capture.walk ? { productWalk: product.capture.walk, webWalk: web.capture.walk } : {}),
         productInternalOverlayCpu: product.internalOverlayCpu?.avgPercent ?? null,
         webInternalOverlayCpu: web.internalOverlayCpu?.avgPercent ?? null,
+        // Preserve the actual workload and CPU roster for every accepted pair.
+        // These diagnostics never replace or alter a gate metric.
+        productDiagnostics: {
+          benchmarkEpoch: product.benchmarkEpoch, wallSeconds: product.wallSeconds,
+          cpuSecondsByType: product.browserProcessCpuSecondsByType, processRoster: product.processRoster,
+          capture: product.capture,
+        },
+        webDiagnostics: {
+          benchmarkEpoch: web.benchmarkEpoch, wallSeconds: web.wallSeconds,
+          cpuSecondsByType: web.browserProcessCpuSecondsByType, processRoster: web.processRoster,
+          capture: web.capture,
+        },
       };
     }),
   };
@@ -171,14 +187,14 @@ function removeReportIfPresent(cwd) {
   if (existsSync(path)) unlinkSync(path);
 }
 
-function runPageCpuComparison(cwd, phase, runIndex, args, port) {
+function runPageCpuComparison(cwd, phase, runIndex, args, port, scenarioId) {
   removeReportIfPresent(cwd);
-  console.log(`\n[${phase} ${runIndex}/${RUN_COUNT}] page CPU comparison on ${readGitCommit(cwd)} (port ${port})`);
+  console.log(`\n[${phase} ${runIndex}/${RUN_COUNT} · ${scenarioId}] page CPU comparison on ${readGitCommit(cwd)} (port ${port})`);
   const result = spawnSync(process.execPath, [
     pageCpuComparisonScriptPath,
     '--paired-run',
     ...(args.steady ? ['--steady'] : []),
-    ...args.scenarios.map(id => '--scenario=' + id),
+    '--scenario=' + scenarioId,
     `--duration-ms=${args.durationMs}`,
     `--settle-ms=${args.settleMs}`,
     `--warmup-ms=${args.warmupMs}`,
@@ -195,13 +211,14 @@ function runPageCpuComparison(cwd, phase, runIndex, args, port) {
 }
 
 function collectPairedPageCpuRuns({ baselineCwd, currentCwd, args, basePort, label = '' }) {
-  const runs = { baseline: [], current: [] };
-  for (const planned of planInterleavedPageCpuRuns({ basePort, runCount: RUN_COUNT })) {
+  const scenarioIds = selectPageCpuScenarioIds(args.scenarios);
+  return collectScenarioLocalPageCpuRuns({ basePort, runCount: RUN_COUNT, scenarioIds }, planned => {
     const cwd = planned.phase === 'baseline' ? baselineCwd : currentCwd;
     const phaseLabel = label ? `${planned.phase} ${label}` : planned.phase;
-    runs[planned.phase].push(runPageCpuComparison(cwd, phaseLabel, planned.runIndex, args, planned.port));
-  }
-  return runs;
+    // The comparator remains the same absolute current harness path for both
+    // phases; only its product checkout (cwd) and fresh port differ.
+    return runPageCpuComparison(cwd, phaseLabel, planned.runIndex, args, planned.port, planned.scenarioId);
+  });
 }
 
 // Earlier revisions have the same capture loop but no timing callbacks.
@@ -368,8 +385,9 @@ function writeReport(report) {
     '## Method',
     '',
     '- Both revisions run the selected scenarios three times with matching duration, warmup, settle and browser settings.',
-    '- Baseline and current runs are paired and interleaved, with the order alternating per pair to reduce drift from host load and thermal state.',
-    '- A process-info outlier causes one paired retry of both phases; rejected runs are discarded and the report retains exactly three accepted runs per phase rather than allowing a dropped Chrome process to distort the median.',
+    '- Baseline and current are paired consecutively for each scenario, with the phase order alternating per pair. They use the identical current harness, with the same fixed UTC harmony seed clock and unchanged capture windows.',
+    '- Every accepted capture retains workload, browser CPU by process type, and browser process-roster diagnostics. These are descriptive evidence only; gate metrics and limits are unchanged.',
+    '- A process-info outlier causes one paired retry of both phases; rejected runs are never used as accepted samples. Their separate diagnostics are retained for diagnosis, while the gate still aggregates exactly three valid complete runs per phase.',
     '- Browser-process CPU percent is measured around the same Product/Web TS page capture used by the focused comparison.',
     '- The baseline is a detached worktree at the explicit `--baseline-ref` (or `KESSHO_PRODUCT_PAGE_CPU_BASELINE_REF`); otherwise it uses `HEAD` for tracked-dirty local changes and `HEAD^` for a clean commit.',
     '- Acceptance uses paired Product/Web difference-in-differences: a scenario is a regression only when both raw Product and normalized Product/Web deltas exceed 3%; any raw Product increase above the 20% catastrophic guard fails independently. Raw and normalized medians remain in the report for diagnosis.',
@@ -390,6 +408,7 @@ const pageCpuReportPath = 'build/page-cpu-paired-run.json';
 const generatedAt = new Date().toISOString();
 const report = {
   schemaVersion: 1,
+  collectionMethod: PAGE_CPU_COLLECTION_METHOD,
   generatedAt,
   status: 'running',
   metadata: collectReportMetadata({
@@ -430,6 +449,7 @@ let baselineCheckout = null;
 try {
   if (args.reuseReport) {
     const savedReport = readJson(reportJsonPath);
+    assert(savedReport.collectionMethod === PAGE_CPU_COLLECTION_METHOD, 'saved report uses a different collection method');
     assert(Boolean(savedReport.args?.steady) === args.steady, 'saved report uses a different measurement window');
     assert(savedReport.baseline?.runs?.length === RUN_COUNT, `saved baseline report must contain ${RUN_COUNT} runs`);
     assert(savedReport.current?.runs?.length === RUN_COUNT, `saved current report must contain ${RUN_COUNT} runs`);
@@ -462,16 +482,17 @@ try {
     report.baseline.runs = initialRuns.baseline;
     report.current.runs = initialRuns.current;
 
+    const retryBasePort = args.port + RUN_COUNT * 2 * selectPageCpuScenarioIds(args.scenarios).length;
     const retryPlan = planPairedPageCpuRetry({
       baselineRuns: report.baseline.runs,
       currentRuns: report.current.runs,
-      basePort: args.port + (RUN_COUNT * 2),
+      basePort: retryBasePort,
       runCount: RUN_COUNT,
       outlierRatio: MAX_MEASUREMENT_OUTLIER_RATIO,
     });
     const initialQuality = retryPlan.quality;
     if (retryPlan.retry) {
-      const retryPort = retryPlan.plan[0]?.port ?? (args.port + (RUN_COUNT * 2));
+      const retryPort = retryPlan.plan[0]?.port ?? retryBasePort;
       console.warn(`Retrying both page CPU phases because of outlier scenario(s): ${describePairedPageCpuQuality(initialQuality)}`);
       const retryRecord = {
         type: 'paired',
@@ -484,8 +505,13 @@ try {
         replacementBasePort: retryPort,
         replacementRunCount: RUN_COUNT,
       };
-      // The original set is rejected as a whole. Keep no rejected runs in the
-      // report while the paired replacement is being collected or validated.
+      // Keep rejected samples strictly outside the accepted-phase arrays.
+      // Their original evidence is retained only for causal diagnosis.
+      retryRecord.rejectedDiagnostics = {
+        baseline: report.baseline.runs,
+        current: report.current.runs,
+      };
+      report.measurementQuality.retries.push(retryRecord);
       report.baseline.runs = [];
       report.current.runs = [];
       const replacementRuns = collectPairedPageCpuRuns({
@@ -505,8 +531,8 @@ try {
         baseline: retryQuality.baseline,
         current: retryQuality.current,
       };
-      report.measurementQuality.retries.push(retryRecord);
       if (!retryQuality.valid) {
+        retryRecord.replacementDiagnostics = replacementRuns;
         report.measurementQuality.status = 'inconclusive';
         throw new PageCpuInconclusiveError(
           `Paired page CPU phases remained statistically invalid after retry: ${describePairedPageCpuQuality(retryQuality)}`,

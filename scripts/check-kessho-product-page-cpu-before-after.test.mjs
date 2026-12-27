@@ -16,6 +16,12 @@ import {
   resolvePageCpuBaselineRef,
 } from './lib/kesshoProductPageCpuBeforeAfter.mjs';
 import {
+  PAGE_CPU_COLLECTION_METHOD,
+  PAGE_CPU_BENCHMARK_EPOCH,
+  PAGE_CPU_DEFAULT_SCENARIO_IDS,
+  selectPageCpuScenarioIds,
+  planScenarioLocalPageCpuRuns,
+  collectScenarioLocalPageCpuRuns,
   PAGE_CPU_MAX_TRANSIENT_RETRIES,
   PAGE_CPU_HARNESS_READY_TIMEOUT_MS,
   PAGE_CPU_HARNESS_READY_POLL_MS,
@@ -429,4 +435,60 @@ test('Vite phase env construction is isolated and browser-proof', () => {
     KESSHO_VITE_CACHE_DIR: '/tmp/page-cpu-cache',
   });
   assert.equal(PAGE_CPU_LEGACY_VITE_DISABLE_HMR_ENV, 'KESSHO_SEQUENCER_UI_PROOF_DISABLE_HMR');
+});
+
+
+test('scenario-local page pairs retain all nine cases, exactly three runs per phase and non-overlapping ports', () => {
+  const ids = selectPageCpuScenarioIds();
+  assert.deepEqual(ids, [...PAGE_CPU_DEFAULT_SCENARIO_IDS]);
+  assert.equal(ids.length, 9);
+  assert.deepEqual(selectPageCpuScenarioIds(['synth-walk', 'texture', 'synth', 'synth']), ['synth', 'texture', 'synth-walk']);
+  assert.throws(() => selectPageCpuScenarioIds(['imaginary']), /Unknown scenario/);
+  const options = { basePort: 4300, runCount: PAGE_CPU_RUN_COUNT, scenarioIds: ids };
+  const plan = planScenarioLocalPageCpuRuns(options);
+  assert.equal(plan.length, 54);
+  assert.deepEqual(plan.map(row => row.port), Array.from({ length: 54 }, (_, i) => 4300 + i));
+  for (let i = 0; i < plan.length; i += 2) {
+    const [a, b] = [plan[i], plan[i + 1]];
+    assert.equal(a.scenarioId, b.scenarioId);
+    assert.equal(a.runIndex, b.runIndex);
+    assert.deepEqual([a.phase, b.phase], a.runIndex % 2 === 1 ? ['baseline','current'] : ['current','baseline']);
+  }
+  assert.equal(planScenarioLocalPageCpuRuns({ ...options, basePort: 4354 })[0].port, 4354);
+  assert.throws(() => planScenarioLocalPageCpuRuns({ ...options, basePort: 65500 }), /Invalid scenario-local/);
+  assert.throws(() => planScenarioLocalPageCpuRuns({ ...options, scenarioIds: ['synth','synth'] }), /Invalid scenario-local/);
+  assert.equal(PAGE_CPU_COLLECTION_METHOD, 'scenario-local-pairs-fixed-epoch-v1');
+});
+
+test('scenario-local aggregation accepts only complete exact captures and preserves evidence', () => {
+  const options = { basePort: 4300, runCount: 3, scenarioIds: ['synth','texture'] };
+  const calls = [];
+  const measured = collectScenarioLocalPageCpuRuns(options, planned => {
+    calls.push(planned);
+    return {
+      generatedAt: 'test', metadata: { phase: planned.phase, port: planned.port },
+      defaults: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH },
+      scenarios: [{ id: planned.scenarioId, productBrowserProcessCpuPercent: planned.port,
+        productDiagnostics: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH, processRoster: { beforeCount: 4, afterCount: 5 }, capture: { frames: 12345 } },
+        webDiagnostics: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH } }],
+    };
+  });
+  assert.equal(calls.length, 12);
+  for (const phase of ['baseline','current']) {
+    assert.equal(measured[phase].length, 3);
+    for (const run of measured[phase]) {
+      assert.deepEqual(run.scenarios.map(s => s.id), ['synth','texture']);
+      assert.deepEqual(run.scenarioRuns.map(s => s.scenarioId), ['synth','texture']);
+      assert.equal(run.scenarios[1].productDiagnostics.capture.frames, 12345);
+      assert.equal(run.scenarioRuns[1].defaults.benchmarkEpoch, PAGE_CPU_BENCHMARK_EPOCH);
+    }
+  }
+  assert.throws(() => collectScenarioLocalPageCpuRuns(options, () => ({ scenarios: [] })), /wrong scenario capture/);
+  assert.throws(() => collectScenarioLocalPageCpuRuns(options, () => ({ scenarios: [{ id: 'wrong' }] })), /wrong scenario capture/);
+  assert.throws(() => collectScenarioLocalPageCpuRuns(options, p => ({ scenarios: [{ id: p.scenarioId },{ id: p.scenarioId }] })), /wrong scenario capture/);
+  assert.throws(() => collectScenarioLocalPageCpuRuns(options, p => ({ scenarios: [{ id: p.scenarioId }] })), /missing or mismatched benchmark epoch/);
+  assert.throws(() => collectScenarioLocalPageCpuRuns(options, p => ({
+    defaults: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH },
+    scenarios: [{ id: p.scenarioId, productDiagnostics: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH }, webDiagnostics: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH + 1 } }],
+  })), /missing or mismatched benchmark epoch/);
 });
