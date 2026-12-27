@@ -262,21 +262,64 @@ struct SmoothDelay {
     }
 };
 
+// The FDN fixes delay targets for one block. Cache the original two-sample
+// blend only while both the subtraction and the wrap keep constant float
+// spacing. A plain fractional part of the target would round differently.
+struct BlockTap {
+    const float* base;
+    const float* other;
+    float weight;
+    float delay;
+
+    static bool sameRange(float x, float y) {
+        uint32_t a, b;
+        memcpy(&a, &x, sizeof a);
+        memcpy(&b, &y, sizeof b);
+        return ((a ^ b) & 0xff800000u) == 0; // sign and exponent
+    }
+
+    void prepare(const SmoothDelay& line, float target, int frames) {
+        base = nullptr;
+        delay = target;
+        if (!(target >= 1.0f && target < float(line.size - 1)) ||
+            line.writeIdx + frames > line.size) return;
+        float start = float(line.writeIdx) - target;
+        float end = float(line.writeIdx + frames - 1) - target;
+        if (!sameRange(start, end)) return;
+        if (start < 0.0f) {
+            start += float(line.size);
+            end += float(line.size);
+            if (!sameRange(start, end)) return;
+        }
+        const int first = int(start);
+        if (first + frames >= line.size) return; // second sample wraps
+        const float frac = start - float(first);
+        const bool linear = frac < 0.01f || frac > 0.99f;
+        base  = line.buffer + first + (linear ? 0 : 1);
+        other = line.buffer + first + (linear ? 1 : 0);
+        weight = linear ? frac : (1.0f - frac) / (1.0f + frac);
+    }
+
+    inline float read(const SmoothDelay& line, int frame) const {
+        if (!base) return line.readInterpolated(delay);
+        return base[frame] + (other[frame] - base[frame]) * weight;
+    }
+};
+
 static constexpr int MAX_DIFFUSER_STAGES = 6;
 
 struct DiffuserChain {
     SmoothDelay delays[MAX_DIFFUSER_STAGES];
     float       feedbacks[MAX_DIFFUSER_STAGES];
-    int         delaySamples[MAX_DIFFUSER_STAGES];
     int         stageCount = 0;
 
     void init(const int* times, int count, float scale, float feedback) {
         stageCount = count;
         for (int i = 0; i < count; i++) {
-            int sz = (int)(times[i] * scale) + 100;
-            delays[i].init(sz);
+            // The read precedes the write, so the oldest slot is the fixed tap.
+            const int length = static_cast<int>(times[i] * scale);
+            delays[i].init(length > 0 ? length : 1);
             feedbacks[i] = feedback;
-            delaySamples[i] = (int)(times[i] * scale);
         }
     }
     void destroy() {
@@ -285,7 +328,7 @@ struct DiffuserChain {
     inline float process(float input) {
         float x = input;
         for (int i = 0; i < stageCount; i++) {
-            float delayed = delays[i].read(delaySamples[i]);
+            const float delayed = delays[i].buffer[delays[i].writeIdx];
             float fb = feedbacks[i];
             float v = x - delayed * fb;
             delays[i].write(v);
@@ -333,15 +376,14 @@ inline float softClip(float x, int mode = 0) {
 // In-loop allpass filter (lightweight, per FDN channel)
 struct InLoopAllpass {
     SmoothDelay delays[INLOOP_AP_STAGES];
-    int delaySamples[INLOOP_AP_STAGES];
     float fb;
 
     void init(float scale) {
         fb = INLOOP_AP_FB;
         for (int i = 0; i < INLOOP_AP_STAGES; i++) {
-            int sz = (int)(INLOOP_AP_TIMES[i] * scale) + 10;
-            delays[i].init(sz);
-            delaySamples[i] = (int)(INLOOP_AP_TIMES[i] * scale);
+            // The read precedes the write, so the oldest slot is the fixed tap.
+            const int length = static_cast<int>(INLOOP_AP_TIMES[i] * scale);
+            delays[i].init(length > 0 ? length : 1);
         }
     }
     void destroy() {
@@ -350,7 +392,7 @@ struct InLoopAllpass {
     inline float process(float input) {
         float x = input;
         for (int i = 0; i < INLOOP_AP_STAGES; i++) {
-            float delayed = delays[i].read(delaySamples[i]);
+            const float delayed = delays[i].buffer[delays[i].writeIdx];
             float v = x - delayed * fb;
             delays[i].write(v);
             x = delayed + v * fb;
@@ -2052,16 +2094,16 @@ void reverb_process_block(int block_size) {
         }
     }
 
-    float fdnMainDelayTimes[FDN_MAX_CHANNELS]{};
-    float fdnSecondaryDelayTimesA[FDN_MAX_CHANNELS]{};
-    float fdnSecondaryDelayTimesB[FDN_MAX_CHANNELS]{};
+    BlockTap mainTaps[FDN_MAX_CHANNELS];
+    BlockTap secondaryA[FDN_MAX_CHANNELS];
+    BlockTap secondaryB[FDN_MAX_CHANNELS];
     for (int j = 0; j < fdnCount; j++) {
         float delayTime = g_reverb.fdnDelayTimes[j] + lineModOffsets[j];
         if (delayTime < 1.0f) delayTime = 1.0f;
-        fdnMainDelayTimes[j] = delayTime;
+        mainTaps[j].prepare(g_reverb.fdnDelays[j], delayTime, block_size);
         if (!isLite) {
-            fdnSecondaryDelayTimesA[j] = fmaxf(1.0f, delayTime * 0.618f);
-            fdnSecondaryDelayTimesB[j] = fmaxf(1.0f, delayTime * 0.382f);
+            secondaryA[j].prepare(g_reverb.fdnDelays[j], fmaxf(1.0f, delayTime * 0.618f), block_size);
+            secondaryB[j].prepare(g_reverb.fdnDelays[j], fmaxf(1.0f, delayTime * 0.382f), block_size);
         }
     }
 
@@ -2128,14 +2170,14 @@ void reverb_process_block(int block_size) {
         for (int j = 0; j < fdnCount; j++) {
             // Multi-tap read: main tap + 2 golden-ratio positions for density
             if (!isLite) {
-                float tap0 = g_reverb.fdnDelays[j].readInterpolated(fdnMainDelayTimes[j]);
-                float tap1 = g_reverb.fdnDelays[j].readInterpolated(fdnSecondaryDelayTimesA[j]);
-                float tap2 = g_reverb.fdnDelays[j].readInterpolated(fdnSecondaryDelayTimesB[j]);
+                float tap0 = mainTaps[j].read(g_reverb.fdnDelays[j], i);
+                float tap1 = secondaryA[j].read(g_reverb.fdnDelays[j], i);
+                float tap2 = secondaryB[j].read(g_reverb.fdnDelays[j], i);
                 g_reverb.fdnReads[j] = tap0 * MULTITAP_GAINS[0]
                                       + tap1 * MULTITAP_GAINS[1]
                                       + tap2 * MULTITAP_GAINS[2];
             } else {
-                g_reverb.fdnReads[j] = g_reverb.fdnDelays[j].readInterpolated(fdnMainDelayTimes[j]);
+                g_reverb.fdnReads[j] = mainTaps[j].read(g_reverb.fdnDelays[j], i);
             }
         }
 

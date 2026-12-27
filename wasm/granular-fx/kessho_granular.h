@@ -75,7 +75,37 @@ typedef struct KesshoGranularVisualEvent {
  * @param buffer_seconds Circular buffer length in seconds (e.g. 16)
  * @return 0 on success, non-zero on failure
  */
+enum KesshoGranularHistoryModel {
+    KESSHO_GRANULAR_HISTORY_LEGACY = 0,
+    KESSHO_GRANULAR_HISTORY_FIXED = 1
+};
 int granular_init(float sample_rate, float buffer_seconds);
+/* New reader scheduler foundation: physical history is fixed at preparation. */
+int granular_init_with_history(float sample_rate, float buffer_seconds, int history_model);
+/* Private opt-in prepared scheduled-slice endpoint; requires fixed empty history on first entry. */
+int granular_set_mosaic_controls(float time_ms, float activity, float repeats, float shape, float space, int variant);
+int granular_set_mosaic_layer_rate(int layer, float rate);
+/* Optional Form layer values. Each authored mask bit has one meaning. Zero
+ * mask uses the exact original path; absent values are canonical zero. */
+enum KesshoFormLayerMask {
+ KESSHO_FORM_DIRECTION=1,KESSHO_FORM_POSITION=2,KESSHO_FORM_LENGTH=4,
+ KESSHO_FORM_RENEWAL=8,KESSHO_FORM_MOTION=16,KESSHO_FORM_SCATTER=32,KESSHO_FORM_OFFSET=64
+};
+typedef struct KesshoFormLayerSettings {
+ uint32_t mask,direction; /* 1 forward, 2 reverse, 3 alternate; zero follows old voice */
+ float position,length_ms,renewal_ms,motion,scatter,offset;
+} KesshoFormLayerSettings;
+int granular_set_form_layers(const KesshoFormLayerSettings settings[4]);
+
+/* Continuous private Form path. Initial prepared reference state remains available. */
+int granular_set_form(float form);
+int granular_set_form_filter(float tone);
+int granular_set_form_seed(uint32_t seed);
+int granular_get_form_pre_echo(float* left,float* right,int frames);
+int granular_has_form_activity(void);
+/* Mask: time=1, amount=2, recirculation=4. Unset values follow macro links. */
+int granular_set_mosaic_echo_overrides(int mask,float delay_ms,float amount,float feedback);
+
 
 /**
  * Destroy the granular engine and free all memory.
@@ -338,10 +368,13 @@ float* granular_get_buffer_ptr_l(void);
  * Get current circular buffer size in samples.
  */
 int granular_get_buffer_size(void);
+/* Logical window in samples; physical buffer size remains the existing getter. */
+int granular_get_history_window(void);
 
 // ═══════════════ Instance-owned API for shared KesshoCore wrappers ═══════════════
 
 KesshoGranularInstance* granular_instance_create(float sample_rate, float buffer_seconds);
+KesshoGranularInstance* granular_instance_create_with_history(float sample_rate, float buffer_seconds, int history_model);
 void granular_instance_destroy(KesshoGranularInstance* instance);
 int granular_instance_reset(KesshoGranularInstance* instance, float sample_rate, float buffer_seconds);
 
@@ -355,6 +388,15 @@ void granular_instance_process_planar(KesshoGranularInstance* instance,
                                       float* out_l,
                                       float* out_r,
                                       int block_size);
+int granular_instance_set_mosaic_controls(KesshoGranularInstance* instance, float time_ms, float activity, float repeats, float shape, float space, int variant);
+int granular_instance_set_mosaic_layer_rate(KesshoGranularInstance* instance, int layer, float rate);
+int granular_instance_set_form_layers(KesshoGranularInstance* instance,const KesshoFormLayerSettings settings[4]);
+int granular_instance_set_form(KesshoGranularInstance* instance,float form);
+int granular_instance_set_form_filter(KesshoGranularInstance* instance,float tone);
+int granular_instance_set_form_seed(KesshoGranularInstance* instance,uint32_t seed);
+int granular_instance_get_form_pre_echo(KesshoGranularInstance* instance,float* left,float* right,int frames);
+int granular_instance_has_form_activity(KesshoGranularInstance* instance);
+int granular_instance_set_mosaic_echo_overrides(KesshoGranularInstance* instance,int mask,float delay_ms,float amount,float feedback);
 void granular_instance_set_enabled(KesshoGranularInstance* instance, int enabled);
 void granular_instance_set_freeze(KesshoGranularInstance* instance, int frozen, int with_feedback);
 void granular_instance_set_dry_wet(KesshoGranularInstance* instance, float level);
@@ -398,6 +440,7 @@ int granular_instance_get_visual_events(
     int max_events);
 float* granular_instance_get_buffer_ptr_l(KesshoGranularInstance* instance);
 int granular_instance_get_buffer_size(KesshoGranularInstance* instance);
+int granular_instance_get_history_window(KesshoGranularInstance* instance);
 
 #ifdef __cplusplus
 }

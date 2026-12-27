@@ -1,3 +1,6 @@
+import { creativeRangeSpec,setAuthoredCreativeRangeValue } from './audio/creativeFxRangeTargets';
+import { productEngine } from './audio/product/ProductEngineProxy';
+import { createForm, calibratedCharacter, creativeFlags, creativeFxFromSliderState, type FormState, type CharacterState } from './audio/coreProductCreativeFx';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { appStyles as styles } from './app/appStyles';
 import {
@@ -1345,13 +1348,17 @@ const App: React.FC = () => {
   );
 
   const handleMidiParameter = useCallback((key: MidiParameterKey, value: number) => {
+    if(creativeRangeSpec(String(key))){
+      hasUserInteractedRef.current=true;stopJourneyForEdit();
+      setState(previous=>{const next=setAuthoredCreativeRangeValue(previous as unknown as Record<string,unknown>,String(key),value) as unknown as SliderState;if(previous!==next)applyMorphEndpointStatePatch(previous,next);return next;});return;
+    }
     if (!isGrooveAxis(key)) return handleRoutingParamChange(key, value);
     hasUserInteractedRef.current = true;
     setState(previous => {
       const drumKits = applyGrooveAxis(previous.drumKits, key, value);
       return drumKits === previous.drumKits ? previous : { ...previous, drumKits };
     });
-  }, [handleRoutingParamChange, setState]);
+  }, [handleRoutingParamChange, setState,stopJourneyForEdit,applyMorphEndpointStatePatch]);
 
   const handleRoutingBooleanParamChange = useCallback(
     (key: keyof SliderState, value: boolean) => {
@@ -1638,6 +1645,35 @@ const App: React.FC = () => {
     },
     [applyMorphEndpointStatePatch, dispatchDrumMorphProductControlAction, getCurrentDrumMorphOverrideState],
   );
+  const [creativeRendererBusy,setCreativeRendererBusy]=useState(false);
+  const [creativeRendererError,setCreativeRendererError]=useState<string>();
+  const creativeRendererBusyRef=useRef(false);
+  const creativeDraft=useRef<{granular?:FormState;reverb?:CharacterState}>({});
+  const creativeFxPreview=import.meta.env.VITE_KESSHO_CREATIVE_FX_PREVIEW==='true';
+  const changeCreativeRenderer=useCallback(async(kind:'granular'|'reverb'|'both',enabled:boolean)=>{
+    if(!productRuntimeCore||playbackIsRunning||creativeRendererBusyRef.current||!productEngine.prepareCreativeRenderer)return;
+    const before=stateRef.current,draft=creativeDraft.current;
+    const changeGranular=kind!=='reverb', changeReverb=kind!=='granular';
+    const granularChanged=changeGranular&&Boolean(before.granularFormV1)!==enabled;
+    const reverbChanged=changeReverb&&Boolean(before.reverbCharacterV1)!==enabled;
+    if(!granularChanged&&!reverbChanged)return;
+    // An explicit renderer selection is a user edit, so the first Play must not auto-load an older default preset over it.
+    hasUserInteractedRef.current=true;
+    if(granularChanged&&before.granularFormV1)draft.granular=before.granularFormV1;
+    if(reverbChanged&&before.reverbCharacterV1)draft.reverb=before.reverbCharacterV1;
+    const candidate={...before,...(granularChanged?{granularFormV1:enabled?(draft.granular??createForm()):undefined}:{}),...(reverbChanged?{reverbCharacterV1:enabled?(draft.reverb??calibratedCharacter(4)):undefined}:{})};
+    creativeRendererBusyRef.current=true;setCreativeRendererBusy(true);setCreativeRendererError(undefined);
+    try{
+      await productEngine.prepareCreativeRenderer(creativeFlags(creativeFxFromSliderState(candidate as unknown as Record<string,unknown>)));
+      const latest=stateRef.current;
+      if(latest.granularFormV1!==before.granularFormV1||latest.reverbCharacterV1!==before.reverbCharacterV1){
+        await productEngine.prepareCreativeRenderer(creativeFlags(creativeFxFromSliderState(latest as unknown as Record<string,unknown>)));
+        throw new Error('Renderer selection changed; please retry');
+      }
+      handleStateChange(s=>({...s,...(granularChanged?{granularFormV1:candidate.granularFormV1}:{}),...(reverbChanged?{reverbCharacterV1:candidate.reverbCharacterV1}:{})}));
+    }catch(error){setCreativeRendererError(error instanceof Error?error.message:'Cannot prepare renderer');}
+    finally{creativeRendererBusyRef.current=false;setCreativeRendererBusy(false);}
+  },[handleStateChange,productRuntimeCore,playbackIsRunning]);
   const harmonyWorkspaceController = useHarmonyWorkspaceController(state, handleStateChange);
 
   useEffect(() => {
@@ -2494,6 +2530,11 @@ const App: React.FC = () => {
         }}
       >
         {journeyStatusPill}
+        {creativeFxPreview&&productRuntimeCore&&<div className="creative-fx-preview-notice" role="region" aria-label="Listening preview">
+          <small>FX listening preview · this site stores presets locally only</small>
+          {state.granularFormV1&&state.reverbCharacterV1?<small>Form + Character active</small>:<button type="button" className="fx-alt-variant-bar" disabled={playbackIsRunning||creativeRendererBusy} onClick={()=>{void changeCreativeRenderer('both',true)}}>{creativeRendererBusy?'Preparing…':playbackIsRunning?'Stop to enable Form + Character':'Enable Form + Character'}</button>}
+          {creativeRendererError&&<small role="status">{creativeRendererError}</small>}
+        </div>}
         {DevCpuOverlay && (
           <React.Suspense fallback={null}>
             <DevCpuOverlay setPerfMonitorEnabled={setProductPerfMonitorEnabled} setPerfUpdateCallback={setProductPerfUpdateCallback} />
@@ -2519,6 +2560,7 @@ const App: React.FC = () => {
               onClick={() => {
                 advancedTransportButton.onStart();
               }}
+              disabled={creativeRendererBusy}
               title="Start"
             >
               {TEXT_SYMBOLS.play}
@@ -2781,6 +2823,8 @@ const App: React.FC = () => {
             {/* === REVERB TAB === */}
             {activeTab === 'reverb' && (
               <ReverbPage
+                creativePresetBehavior={{sliderModes,dualSliderRanges:dualSliderRanges as Record<string,{min:number;max:number}>,dualSliderConfigs:dualConfigs,onDualStateChange:applyScopedDualRangesFromPreset}}
+                creativeRendererSwitch={productRuntimeCore?{busy:creativeRendererBusy,disabled:playbackIsRunning,error:creativeRendererError,onChange:enabled=>{void changeCreativeRenderer('reverb',enabled)}}:undefined}
                 state={state}
                 isMobile={isMobile}
                 onParamChange={handleFxParameterChange}
@@ -2847,6 +2891,8 @@ const App: React.FC = () => {
             {/* === GRANULAR TAB (was Looper tab) === */}
             {activeTab === 'granular' && (
               <GranularPage
+                creativePresetBehavior={{sliderModes,dualSliderRanges:dualSliderRanges as Record<string,{min:number;max:number}>,dualSliderConfigs:dualConfigs,onDualStateChange:applyScopedDualRangesFromPreset}}
+                creativeRendererSwitch={productRuntimeCore?{busy:creativeRendererBusy,disabled:playbackIsRunning,error:creativeRendererError,onChange:enabled=>{void changeCreativeRenderer('granular',enabled)}}:undefined}
                 state={state}
                 isMobile={isMobile}
                 isRunning={playbackIsRunning}

@@ -1,3 +1,5 @@
+import { creativeRangeSpecs,authoredCreativeRangeValue } from '../../audio/creativeFxRangeTargets';
+import { calibratedCharacter,createForm } from '../../audio/coreProductCreativeFx';
 import { DEFAULT_GROOVE, ROLE_NAMES } from '../../audio/groove';
 import { DRUM_EUCLIDEAN_LANE_COUNT } from '../../audio/sequencerLaneCounts';
 import {
@@ -167,6 +169,12 @@ export function getMidiMappableParams(): MidiMappableParam[] {
         isStructural: false,
       }];
     });
+  const creativeDefaults={reverbCharacterV1:calibratedCharacter(4),granularFormV1:createForm()};
+  for(const spec of creativeRangeSpecs){
+    const key=spec.key as keyof SliderState;
+    const label=spec.index===0?'Reverb Character':spec.index===16?'Granular Form':labelFromKey(spec.key);
+    params.push({key,label,group:spec.owner==='reverbEngine'?'reverb':'granular',kind:spec.step>=1&&spec.max-spec.min<=128?'stepped':'continuous',min:spec.min,max:spec.max,step:spec.step,defaultValue:authoredCreativeRangeValue(creativeDefaults,spec.key)!,defaultCurve:(spec.index===2||spec.index===17)?'logarithmic':'linear',isBipolar:spec.min<0&&spec.max>0,isPerformanceSafe:true,isStructural:false});
+  }
   for (let kit = 0; kit < DRUM_EUCLIDEAN_LANE_COUNT; kit++) {
     ROLE_NAMES.forEach((name, role) => {
       for (const axis of ['x', 'y'] as const) {

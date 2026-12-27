@@ -1,3 +1,4 @@
+import { creativeRangeSpec,authoredCreativeRangeValue } from '../audio/creativeFxRangeTargets';
 import {
   useCallback,
   useEffect,
@@ -270,7 +271,7 @@ export function useDualSliderRuntimeState<TPreset extends MorphPresetDualState>(
         const range = currentConfig
           ? { min: currentConfig.range[0], max: currentConfig.range[1] }
           : undefined;
-        if (range) {
+        if (range && !creativeRangeSpec(keyStr)) {
           const currentValue = getSliderNumericValue(key, state[key]);
           const fallbackValue = range.min + 0.5 * (range.max - range.min);
           const authoredValue = currentValue ?? fallbackValue;
@@ -353,7 +354,7 @@ export function useDualSliderRuntimeState<TPreset extends MorphPresetDualState>(
         if (current === 'single') {
           const info = getParamInfo(key);
           if (info) {
-            const currentVal = getSliderNumericValue(key, state[key]) ?? info.min;
+            const currentVal = authoredCreativeRangeValue(state as unknown as Record<string,unknown>,keyStr) ?? getSliderNumericValue(key, state[key]) ?? info.min;
             const rangeSize = (info.max - info.min) * 0.2;
             const min = Math.max(info.min, currentVal - rangeSize / 2);
             const max = Math.min(info.max, currentVal + rangeSize / 2);

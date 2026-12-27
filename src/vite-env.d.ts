@@ -5,6 +5,7 @@ interface ImportMetaEnv {
   readonly DEV: boolean;
   readonly PROD: boolean;
   readonly MODE: string;
+  readonly VITE_KESSHO_CREATIVE_FX_PREVIEW?: string;
   readonly VITE_SUPABASE_URL?: string;
   readonly VITE_SUPABASE_ANON_KEY?: string;
   readonly NEXT_PUBLIC_SUPABASE_URL?: string;

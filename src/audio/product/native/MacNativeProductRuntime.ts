@@ -1,3 +1,5 @@
+import { CREATIVE_RANGE_TARGET,creativeRangeSpecs } from '../../creativeFxRangeTargets';
+import { compatibleCreativeFxWidth } from '../../coreProductCreativeFx';
 import { grooveCapturePending } from '../../grooveCapture';
 import type { GeneratedSequencerCaptureEvent } from '../../coreProductGeneratedSequencerCaptureTypes';
 import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../../sequencerLaneCounts';
@@ -357,9 +359,28 @@ export class MacNativeProductRuntime {
     return next;
   }
 
-  async prepare(): Promise<void> {
-    if (this.prepared) return;
-    await this.enqueue(() => this.plugin.prepareNativeProductRuntime());
+  private creativeFxFlags = 0;
+  private creativeFxCapability = 0;
+
+  async replaceStoppedCreativeRenderer(flags: number): Promise<void> {
+    if(this.running)throw new Error('Stop native audio before changing Creative FX renderer');
+    if(this.prepared&&flags===this.creativeFxFlags)return;
+    const result=await this.enqueue(()=>this.plugin.prepareNativeProductRuntime({creativeFxFlags:flags,replaceStoppedCreativeRenderer:true}));
+    if(result.creativeFxFlags!==flags||(flags!==0&&![1,2,3,4].includes(result.creativeFxVersion??0)))throw new Error('Native renderer replacement not acknowledged');
+    this.creativeFxFlags=flags;this.creativeFxCapability=result.creativeFxVersion??0;this.prepared=true;
+    this.stagedEvents.length=0;this.stagedEventCount=0;this.snapshotExpected=true;
+  }
+  async prepare(flags = this.creativeFxFlags): Promise<void> {
+    if (this.prepared) {
+      if (flags !== this.creativeFxFlags) throw new Error('Native renderer already prepared for different Creative FX state');
+      return;
+    }
+    const result = await this.enqueue(() => this.plugin.prepareNativeProductRuntime(flags === 0 ? undefined : { creativeFxFlags: flags }));
+    if (flags !== 0 && (![1, 2, 3, 4].includes(result.creativeFxVersion ?? 0) || result.creativeFxFlags !== flags)) {
+      throw new Error('Native renderer does not support requested Creative FX preparation');
+    }
+    this.creativeFxFlags = flags;
+    this.creativeFxCapability = result.creativeFxVersion ?? 0;
     this.prepared = true;
   }
 
@@ -393,11 +414,14 @@ export class MacNativeProductRuntime {
   loadSnapshot(
     snapshot: ArrayBuffer,
     metadata?: ProductRuntimeSnapshotMetadata,
+    creativeFx?: ArrayBuffer,
   ): Promise<ProductSnapshotAppliedReceipt> {
+    if (!compatibleCreativeFxWidth(this.creativeFxFlags,this.creativeFxCapability,creativeFx?.byteLength??0)) throw new Error('Native renderer cannot load this Creative FX width');
     const snapshotBase64 = bytesToBase64(new Uint8Array(snapshot));
     return this.enqueue(async () => {
       await this.plugin.loadNativeProductSnapshot({
         snapshotBase64,
+        ...(creativeFx?.byteLength ? { creativeFxBase64: bytesToBase64(new Uint8Array(creativeFx)) } : {}),
       });
       this.snapshotExpected = false;
       const staged = this.stagedEvents.splice(0);
@@ -417,6 +441,16 @@ export class MacNativeProductRuntime {
 
   postEvents(events: readonly CoreProductEvent[]): void {
     if (events.length === 0) return;
+    events=events.filter(e=>{
+      if(e.targetId!==CREATIVE_RANGE_TARGET)return true;
+      const spec=creativeRangeSpecs.find(s=>s.paramId===e.paramId);
+      if(!spec)throw new Error('Invalid structured FX range target');
+      const owner=spec.owner==='reverbEngine'?0x20000:0x10000;
+      if(this.creativeFxCapability>=4&&(this.creativeFxFlags&owner))return true;
+      if(e.value3===0&&!((e.flags??0)&1))return false;
+      throw new Error('Prepared renderer cannot modulate structured FX');
+    });
+    if(!events.length)return;
     if (events.length > 4096) throw new RangeError('Native Product event group exceeds control queue capacity');
     if (this.snapshotExpected) {
       if (this.stagedEventCount + events.length > 4096) throw new RangeError('Native Product staged control event capacity is full');

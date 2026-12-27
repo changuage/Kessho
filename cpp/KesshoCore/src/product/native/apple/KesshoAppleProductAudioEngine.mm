@@ -16,13 +16,17 @@
 }
 
 - (instancetype)initWithSampleRate:(double)sampleRate maxBlockSize:(uint32_t)maxBlockSize {
+  return [self initWithSampleRate:sampleRate maxBlockSize:maxBlockSize flags:0];
+}
+
+- (instancetype)initWithSampleRate:(double)sampleRate maxBlockSize:(uint32_t)maxBlockSize flags:(uint32_t)flags {
   self = [super init];
   if (self == nil) {
     return nil;
   }
   _sampleRate = sampleRate;
   _maxBlockSize = maxBlockSize;
-  _renderer = [[KesshoAppleProductAudioRenderer alloc] initWithSampleRate:sampleRate maxBlockSize:maxBlockSize];
+  _renderer = [[KesshoAppleProductAudioRenderer alloc] initWithSampleRate:sampleRate maxBlockSize:maxBlockSize flags:flags];
   _engine = [[AVAudioEngine alloc] init];
   _wasRunningBeforeInterruption = NO;
   _interactionEventOverflowCount = 0u;
@@ -86,6 +90,13 @@
     return NO;
   }
   return [_renderer loadSnapshot:static_cast<const KesshoProductSnapshotV2*>(data.bytes)];
+}
+
+- (BOOL)loadSnapshotData:(NSData*)data creativeFxData:(NSData*)creativeFxData {
+  // The host's existing snapshot transaction owns render quiescence. Never
+  // introduce a second direct state mutation while AVAudioEngine is running.
+  if (_engine.isRunning || data.length != sizeof(KesshoProductSnapshotV2)) return NO;
+  return [_renderer loadSnapshot:static_cast<const KesshoProductSnapshotV2*>(data.bytes) creativeFxData:creativeFxData];
 }
 
 - (BOOL)enqueueEventsData:(NSData*)data {

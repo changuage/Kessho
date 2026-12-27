@@ -40,6 +40,8 @@ enum FxConfigurationGroup : uint32_t {
 constexpr uint32_t kFxConfigurationGroupCount = 7u;
 #endif
 
+namespace kessho::product::internal { struct CreativeFxDecoded; }
+
 struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, ProductInteractionRuntimeState {
   explicit KesshoProductEngine(double in_sample_rate, uint32_t in_max_block_size, uint32_t in_flags);
   double sample_rate = 48000.0;
@@ -175,6 +177,7 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   float granular_reverb_comp_release_coeff = 0.0f;
   double granular_reverb_comp_coeff_sample_rate = 0.0;
   float granular_mix_gain = 0.0f;
+  float granular_creative_send_gain = 0.f, granular_creative_pre_echo = 0.f;
   float granular_control_smooth_coeff = 0.999f;
   double granular_control_smooth_coeff_sample_rate = 0.0;
   ProductBiquadFilterState diffuse_highpass{};
@@ -271,7 +274,7 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
       double measure_downbeat, float bpm, bool running);
   void resetSonicParityFxRuntime();
   void resetDiffuseRuntime();
-  int32_t loadSnapshot(const KesshoProductSnapshotV2& snapshot);
+  int32_t loadSnapshot(const KesshoProductSnapshotV2& snapshot,const kessho::product::internal::CreativeFxDecoded* creative=nullptr);
   void loadLaneSnapshots(const KesshoProductSequencerSnapshot& snapshot, LaneState* lanes,
                          uint32_t fallback_source, bool preserve_running_runtime = false);
   int32_t enqueueEvent(const KesshoProductEvent& event);

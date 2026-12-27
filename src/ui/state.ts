@@ -1,3 +1,4 @@
+import { creativeRangeSpec } from '../audio/creativeFxRangeTargets';
 import { normalizeDrumKits, type DrumKits } from './drums/drumKits';
 ﻿/**
  * UI State Management
@@ -367,6 +368,10 @@ export interface SavedPreset {
 }
 
 export interface SliderState extends NatureSlotState, SynthRandomSlotState, SequencerPartTimingState {
+  /** Optional authored versioned creative instruments. Missing/null = legacy. */
+  granularFormV1: import('../audio/coreProductCreativeFx').FormState | null | undefined;
+  reverbCharacterV1: import('../audio/coreProductCreativeFx').CharacterState | null | undefined;
+
   fxRoutingGraph: FxRoutingGraphState;
   // Master Mixer
   masterVolume: number;       // 0..1 step 0.01
@@ -3027,6 +3032,8 @@ const HARMONY_JSON_STATE_KEYS = new Set<keyof SliderState>([
  * Default slider state with conservative values for performance
  */
 export const DEFAULT_STATE: SliderState = {
+  granularFormV1: undefined,
+  reverbCharacterV1: undefined,
   fxRoutingGraph: structuredClone(DEFAULT_FX_ROUTING_GRAPH_STATE),
   // Master Mixer
   masterVolume: 0.85,
@@ -5606,7 +5613,7 @@ function sanitizeGranularStateCompatibility(state: Record<string, unknown>): voi
  * Quantize a value to its step
  */
 export function quantize(key: keyof SliderState, value: number): number {
-  const def = QUANTIZATION[key];
+  const def = QUANTIZATION[key]??creativeRangeSpec(String(key));
   if (!def) return value;
 
   const clamped = Math.max(def.min, Math.min(def.max, value));
@@ -6418,7 +6425,7 @@ export async function copyToClipboard(text: string): Promise<boolean> {
  * Get parameter info for UI
  */
 export function getParamInfo(key: keyof SliderState): QuantizationDef | null {
-  return QUANTIZATION[key] || null;
+  return QUANTIZATION[key] || creativeRangeSpec(String(key)) || null;
 }
 
 /**

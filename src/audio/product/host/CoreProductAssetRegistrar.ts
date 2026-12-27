@@ -74,6 +74,18 @@ export class CoreProductAssetRegistrar {
     this.runtime.setAssetReleaseFailureCallback((assetId) => this.handleAssetReleaseFailure(assetId));
   }
 
+  get readyForRendererReplacement(): boolean {
+    return this.pendingRegistrationAssetIds.size===0&&this.pendingRegistrationPromises.size===0&&
+      this.pendingReleaseAssetIds.size===0&&this.decodeService.inFlightBytes()===0;
+  }
+  clearForRendererReplacement(): void {
+    if(!this.readyForRendererReplacement)throw new Error('Wait for the current asset transfer before changing renderer');
+    for(const id of this.registeredAssetIds)this.workingSet.recordRelease(id);
+    this.clear();
+    this.requiredRevision++;
+    this.ensureResult={status:'ready'};
+  }
+
   clear(): void {
     this.registeredAssetIds.clear(); this.pendingReleaseAssetIds.clear(); this.pendingRegistrationAssetIds.clear(); this.requiredAssetIds.clear();
     this.sampleAssetCache.clear(); this.requirements.clear(); this.decodeService.clear();

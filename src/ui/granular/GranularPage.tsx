@@ -32,6 +32,7 @@ import type { PresetEntry } from '../../presets/types';
 import type { UsePresetsOptions } from '../../presets/usePresets';
 
 import './granular.css';
+import { CreativeGranularPanel,type CreativePresetBehavior } from '../creativeFx/CreativeFxPanels';
 
 // ═══════════════ Types ═══════════════
 
@@ -157,6 +158,8 @@ const VOICE_KEYS: VoicePrefix[] = [1, 2, 3, 4].map(n => ({
 // ═══════════════ Props ═══════════════
 
 export interface GranularPageProps {
+  creativeRendererSwitch?: {busy:boolean;disabled:boolean;error?:string;onChange:(enabled:boolean)=>void};
+  creativePresetBehavior?:CreativePresetBehavior;
   state: SliderState;
   isMobile: boolean;
   isRunning: boolean;
@@ -271,6 +274,7 @@ const GranularPage: React.FC<GranularPageProps> = ({
   onSelectChange,
   onStateChange,
   sliderProps,
+  creativePresetBehavior,
   SliderComponent,
   getActiveGrainCount,
   getWriteHeadPosition,
@@ -697,6 +701,10 @@ const GranularPage: React.FC<GranularPageProps> = ({
     voicePositions,
     writeHeadPosition,
   ]);
+
+  if (state.granularFormV1) return <CreativeGranularPanel presetBehavior={creativePresetBehavior} state={state} isMobile={isMobile} onParamChange={onParamChange} onStateChange={onStateChange} sliderProps={sliderProps} SliderComponent={SliderComponent} liveCount={activeGrainCount} bufferView={liveBufferTelemetryAvailable && visualizerEnabled ? (
+    <GranularBufferCanvas height={128} isRunning={isRunning} voices={bufferVoiceVisuals as CanvasVoiceVisual[]} writeHeadPosition={writeHeadPosition} activeGrainCount={activeGrainCount} grainEvents={grainEvents} bufferWaveform={bufferWaveform} bufferSeconds={(state.granularBufferSeconds as number)||16} isFrozen={Boolean(state.granularFreeze)} activeSlices={activeSlices} numSlices={NUM_SLICES} visualDetail={state.granularVisualDetail??'basic'}/>
+  ) : liveBufferTelemetryAvailable ? <button type="button" onClick={liveBufferVisualizerToggle.show}>Enable live buffer visualizer</button> : <small>Live buffer telemetry unavailable</small>}/>;
 
   return (
     <div className="granular-root">

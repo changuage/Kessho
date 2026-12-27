@@ -11,9 +11,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface KesshoAppleProductAudioRenderer : NSObject
 - (instancetype)initWithSampleRate:(double)sampleRate maxBlockSize:(uint32_t)maxBlockSize;
+- (instancetype)initWithSampleRate:(double)sampleRate maxBlockSize:(uint32_t)maxBlockSize flags:(uint32_t)flags;
 - (BOOL)isValid;
 - (BOOL)reset;
 - (BOOL)loadSnapshot:(const KesshoProductSnapshotV2*)snapshot;
+- (BOOL)loadSnapshot:(const KesshoProductSnapshotV2*)snapshot creativeFxData:(NSData*)creativeFxData;
 - (BOOL)enqueueEvent:(const KesshoProductEvent*)event;
 - (BOOL)enqueueEvents:(const KesshoProductEvent*)events count:(uint32_t)count;
 - (BOOL)copyCaptureClock:(KesshoProductCaptureClock*)clock;

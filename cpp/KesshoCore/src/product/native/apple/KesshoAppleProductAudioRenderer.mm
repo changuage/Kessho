@@ -261,6 +261,10 @@ OSStatus renderProductCoreToAudioBufferList(
 }
 
 - (instancetype)initWithSampleRate:(double)sampleRate maxBlockSize:(uint32_t)maxBlockSize {
+  return [self initWithSampleRate:sampleRate maxBlockSize:maxBlockSize flags:0];
+}
+
+- (instancetype)initWithSampleRate:(double)sampleRate maxBlockSize:(uint32_t)maxBlockSize flags:(uint32_t)flags {
   self = [super init];
   if (self == nil) {
     return nil;
@@ -268,6 +272,7 @@ OSStatus renderProductCoreToAudioBufferList(
   kessho::product::native::NativeProductRuntimeConfig config{};
   config.sample_rate = sampleRate;
   config.max_block_size = maxBlockSize;
+  config.flags = flags;
   _runtime = std::make_unique<kessho::product::native::NativeProductRuntime>(config);
   _sampleRate = sampleRate;
   _interrupted.store(0, std::memory_order_release);
@@ -294,6 +299,11 @@ OSStatus renderProductCoreToAudioBufferList(
     return NO;
   }
   return _runtime->loadSnapshot(*snapshot) == KESSHO_PRODUCT_OK;
+}
+
+- (BOOL)loadSnapshot:(const KesshoProductSnapshotV2*)snapshot creativeFxData:(NSData*)creativeFxData {
+  if (_runtime == nullptr || snapshot == nullptr || creativeFxData.length > KESSHO_PRODUCT_CREATIVE_FX_MAX_BYTES) return NO;
+  return _runtime->loadCreativeSnapshot(*snapshot, creativeFxData.bytes, static_cast<uint32_t>(creativeFxData.length)) == KESSHO_PRODUCT_OK;
 }
 
 - (BOOL)enqueueEvent:(const KesshoProductEvent*)event {

@@ -192,7 +192,7 @@ final class KesshoMacRuntime: ObservableObject {
         case "probeNativeRendererForDiagnostics":
             return try audioSessionHost.probeNativeProductRendererForDiagnostics()
         case "prepareNativeProductRuntime":
-            return audioSessionHost.prepareNativeProductRuntime()
+            return try audioSessionHost.prepareNativeProductRuntime(options)
         case "loadNativeProductSnapshot":
             try audioSessionHost.loadNativeProductSnapshot(options)
             return audioSessionHost.statusPayload()
@@ -674,7 +674,7 @@ struct KesshoWebView: NSViewRepresentable {
         startNativeRendererForDiagnostics: () => call('KesshoAudioSession', 'startNativeRendererForDiagnostics'),
         stopNativeRendererForDiagnostics: () => call('KesshoAudioSession', 'stopNativeRendererForDiagnostics'),
         probeNativeRendererForDiagnostics: () => call('KesshoAudioSession', 'probeNativeRendererForDiagnostics'),
-        prepareNativeProductRuntime: () => call('KesshoAudioSession', 'prepareNativeProductRuntime'),
+        prepareNativeProductRuntime: (options) => call('KesshoAudioSession', 'prepareNativeProductRuntime', options || {}),
         loadNativeProductSnapshot: (options) => call('KesshoAudioSession', 'loadNativeProductSnapshot', options),
         enqueueNativeProductEvents: (options) => call('KesshoAudioSession', 'enqueueNativeProductEvents', options),
         registerNativeProductFileAsset: (options) => call('KesshoAudioSession', 'registerNativeProductFileAsset', options),
@@ -898,6 +898,7 @@ final class KesshoMacAudioSessionHost {
     }
 
     private var nativeProductEngine: KesshoAppleProductAudioEngine?
+    private var nativeCreativeFxFlags: UInt32 = 0
     private var notificationObservers: [NSObjectProtocol] = []
     private var nativeCaptureSession: CaptureSession?
     private var nativeCaptureTimer: Timer?
@@ -946,8 +947,32 @@ final class KesshoMacAudioSessionHost {
         _ = stopNativeProductRendererForDiagnostics()
     }
 
-    func prepareNativeProductRuntime() -> [String: Any] {
-        prepareNativeProductRenderer()
+    func prepareNativeProductRuntime(_ options: [String: Any]) throws -> [String: Any] {
+        let flags = options["creativeFxFlags"] == nil ? 0 : Self.uint32(options["creativeFxFlags"])
+        guard let flags, [UInt32(0), 0x10000, 0x20000, 0x30000].contains(flags) else {
+            throw BridgeError.runtime("invalid prepared Creative FX renderer flags")
+        }
+        if nativeProductEngine == nil {
+            nativeCreativeFxFlags = flags
+            nativeProductEngine = KesshoAppleProductAudioEngine(sampleRate: 48_000, maxBlockSize: 1024, flags: flags)
+            nativeProductRendererPrepared = nativeProductEngine != nil
+        } else if flags != nativeCreativeFxFlags {
+            guard options["replaceStoppedCreativeRenderer"] as? Bool == true,
+                  let previous = nativeProductEngine, !previous.isRunning(),
+                  !nativeProductRendererRunning, nativeCaptureSession == nil else {
+                throw BridgeError.runtime("Creative FX renderer changes require explicit stopped replacement")
+            }
+            // Prepare the replacement before changing the owning reference.
+            // No old routes/assets are replayed until the complete new snapshot.
+            guard let replacement = KesshoAppleProductAudioEngine(sampleRate: 48_000, maxBlockSize: 1024, flags: flags) else {
+                throw BridgeError.runtime("Cannot prepare the requested Creative FX renderer")
+            }
+            nativeProductEngine = replacement
+            nativeCreativeFxFlags = flags
+            nativeProductRendererPrepared = true
+            pendingGrooveEvents.removeAll()
+            stopNativeCaptureTimer()
+        }
         return statusPayload()
     }
 
@@ -958,8 +983,14 @@ final class KesshoMacAudioSessionHost {
               let engine = nativeProductEngine else {
             throw BridgeError.runtime("invalid native Product Core snapshot")
         }
-        try mutateNativeProductEngine(engine) {
-            engine.loadSnapshotData(data)
+        if let encodedFX = options["creativeFxBase64"] as? String {
+            guard nativeCreativeFxFlags != 0, let creativeData = Data(base64Encoded: encodedFX), !creativeData.isEmpty else {
+                throw BridgeError.runtime("invalid or unprepared Creative FX extension")
+            }
+            try mutateNativeProductEngine(engine) { engine.loadSnapshotData(data, creativeFxData: creativeData) }
+        } else {
+            guard nativeCreativeFxFlags == 0 else { throw BridgeError.runtime("missing prepared Creative FX extension") }
+            try mutateNativeProductEngine(engine) { engine.loadSnapshotData(data) }
         }
     }
 
@@ -1533,6 +1564,8 @@ final class KesshoMacAudioSessionHost {
             "isPlaying": isPlaying,
             "supportsBackgroundAudio": true,
             "nativeProductRendererPrepared": nativeProductRendererPrepared,
+            "creativeFxVersion": 4,
+            "creativeFxFlags": Int(nativeCreativeFxFlags),
             "nativeProductRendererRunning": nativeProductRendererRunning,
             "nativeProductRendererStartCount": nativeProductRendererStartCount,
             "nativeProductRendererStopCount": nativeProductRendererStopCount,

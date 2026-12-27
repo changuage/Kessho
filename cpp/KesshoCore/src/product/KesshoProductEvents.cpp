@@ -1,4 +1,5 @@
 #include "KesshoProductEngineInternal.h"
+#include "fx/ProductCreativeRange.h"
 
 #include <initializer_list>
 #include <limits>
@@ -717,6 +718,7 @@ void retimeSequencerLanePreservingPhase(
     case KESSHO_PRODUCT_EVENT_HARMONY_SEQUENCE_SET_ACTIVE_STEP_ID:
       return event.index < 8u ? KESSHO_PRODUCT_OK : KESSHO_PRODUCT_ERROR_INVALID_EVENT;
     case KESSHO_PRODUCT_EVENT_KIND_SET_MODULATION_RANGE:
+      if(event.target_id==creativeRangeTarget)return validCreativeRangeEvent(flags,event)?KESSHO_PRODUCT_OK:KESSHO_PRODUCT_ERROR_INVALID_PARAM;
       if (event.param_id == 0u || event.index == 0u) {
         return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
       }

@@ -1,3 +1,4 @@
+import { creativeFlags, creativeFxFromSliderState } from '../../coreProductCreativeFx';
 import { runtimeWalkConfigChanged, runtimeWalkConfigFromState } from '../../CoreProductHostRuntimeGuards';
 import { coreProductSequencerClockRejoinMask, type CoreProductSequencerClockRejoinMask } from '../../CoreProductHostSequencerClock';
 import type { CoreProductHostSequencerChain } from '../../CoreProductHostSequencerChain';
@@ -26,6 +27,7 @@ type HostStateApplyContext = {
   setLatestProductSnapshot: (snapshot: CoreProductSnapshot) => void;
   runtimeReady: () => boolean;
   running: () => boolean;
+  replaceStoppedCreativeRenderer?: (flags:number)=>Promise<void>;
   start: (state: Record<string, unknown>) => Promise<void>;
   applyLatestSnapshotUpdate: (reason: SnapshotReloadReason, mask: CoreProductSequencerClockRejoinMask, options?: CoreProductStateApplyOptions) => Promise<CoreProductPatchApplyReceipt>;
   createLatestSnapshot: () => CoreProductSnapshot;
@@ -80,6 +82,8 @@ export class CoreProductHostStateApplyCoordinator {
     return this.variations.sync(this.variationRuntime);
   }
 
+  resetAppliedForRendererReplacement(): Promise<void> {return this.variations.resetAppliedForRendererReplacement();}
+
   replayVariations(): Promise<void> {
     return this.variations.replay(this.variationRuntime);
   }
@@ -97,13 +101,25 @@ export class CoreProductHostStateApplyCoordinator {
     };
     assertCurrent();
     const previousSliderState = host.latestSliderState();
+    // Validate before publishing state, registering assets or moving sequencer
+    // parts. New mode selection is only permitted before renderer preparation.
+    const nextCreativeFlags=creativeFlags(creativeFxFromSliderState(sliderState));
+    const creativeRendererChanged=nextCreativeFlags!==creativeFlags(creativeFxFromSliderState(previousSliderState));
+    if (nextCreativeFlags !== 0 || creativeFlags(creativeFxFromSliderState(previousSliderState)) !== 0) {
+      // The mixed Journey renderer guard remains upstream. An intentional
+      // stopped preset selection may replace the whole renderer; never hot-swap.
+      if(nextCreativeFlags!==host.runtime.preparedCreativeFlags&&host.replaceStoppedCreativeRenderer){
+        if(host.running())throw new Error('Stop audio before changing Creative FX renderer');
+        await host.replaceStoppedCreativeRenderer(nextCreativeFlags);assertCurrent();
+      }else host.runtime.configureCreativeFx(nextCreativeFlags);
+    }
     const previousWalkConfig = runtimeWalkConfigFromState(previousSliderState);
     host.setLatestSliderState(sliderState);
     this.setVariationTargetsFromState(sliderState);
     const nextWalkConfig = runtimeWalkConfigFromState(host.latestSliderState());
     const sequencerClockRejoinMask = coreProductSequencerClockRejoinMask(previousSliderState, sliderState);
     host.setAdapterState(host.leadPresetDataLoader.syncPresetData(sliderState, host.adapterState()));
-    if (!host.running() && !this.sequencerTransportStartInFlight &&
+    if (!host.running() && !creativeRendererChanged && !this.sequencerTransportStartInFlight &&
         (sliderState.drumEuclidMasterEnabled === true || sliderState.synthEuclideanMasterEnabled === true)) {
       this.sequencerTransportStartInFlight = true;
       void host.start(sliderState)

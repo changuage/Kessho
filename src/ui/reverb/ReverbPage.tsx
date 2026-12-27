@@ -20,6 +20,7 @@ import ReverbEnvelopeCanvas from './ReverbEnvelopeCanvas';
 import SpectralFreezeCard from './SpectralFreezeCard';
 import { nextSpectralFreezeCaptureSerial } from '../spectralFreezeGesture';
 import './reverb.css';
+import { CreativeReverbPanel,type CreativePresetBehavior } from '../creativeFx/CreativeFxPanels';
 
 // ═══ Reverb Character Presets ═══
 
@@ -465,6 +466,8 @@ export const REVERB_CHARACTER_PRESETS: Record<string, {
 // ═══ Props ═══
 
 export interface ReverbPageProps {
+  creativeRendererSwitch?: {busy:boolean;disabled:boolean;error?:string;onChange:(enabled:boolean)=>void};
+  creativePresetBehavior?:CreativePresetBehavior;
   state: SliderState;
   isMobile: boolean;
   onParamChange: (key: keyof SliderState, value: number) => void;
@@ -484,6 +487,7 @@ export default function ReverbPage({
   onSelectChange,
   onStateChange,
   sliderProps,
+  creativePresetBehavior,
   SliderComponent,
   SelectComponent,
 }: ReverbPageProps) {
@@ -512,6 +516,8 @@ export default function ReverbPage({
   function sp(key: keyof SliderState) {
     return sliderProps(key);
   }
+
+  if (state.reverbCharacterV1) return <CreativeReverbPanel spectralActive={!!(state.spectralFreezeEnabled&&state.spectralFreezeActive)} onSpectralToggle={()=>{if(state.spectralFreezeEnabled&&state.spectralFreezeActive){onSelectChange('spectralFreezeActive',false);return;}onSelectChange('spectralFreezeEnabled',true);onParamChange('spectralFreezeCaptureSerial',nextSpectralFreezeCaptureSerial(state.spectralFreezeCaptureSerial));onSelectChange('spectralFreezeActive',true)}} spectralDetails={<SpectralFreezeCard state={state} onParamChange={onParamChange} onSelectChange={onSelectChange} sliderProps={sliderProps} SliderComponent={SliderComponent} SelectComponent={SelectComponent}/>} presetBehavior={creativePresetBehavior} state={state} isMobile={isMobile} onParamChange={onParamChange} onStateChange={onStateChange} sliderProps={sliderProps} SliderComponent={SliderComponent}/>;
 
   return (
     <div className="reverb-root">

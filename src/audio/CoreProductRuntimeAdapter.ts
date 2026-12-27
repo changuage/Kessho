@@ -1,3 +1,4 @@
+import { creativeFxEqual } from './coreProductCreativeFx';
 import type { CoreProductEvent } from './coreProductEvents';
 import { KESSHO_PRODUCT_EVENT_IDS } from './generated/kesshoProductEvents';
 import { SYNTH_EUCLIDEAN_LANE_COUNT } from './sequencerLaneCounts';
@@ -68,6 +69,7 @@ export function shouldForwardCoreProductRngDiffs(latestSliderState: Record<strin
 
 class CoreProductRuntimeAdapter {
   buildSnapshotDiff(previous: CoreProductSnapshot, next: CoreProductSnapshot, options: CoreProductSnapshotDiffOptions = {}, sceneBoundary = false): CoreProductSnapshotDiffResult {
+    if (!creativeFxEqual(previous.creativeFx, next.creativeFx)) return { applied: false, reason: 'product-patch' };
     const move = synthPartMove(previous.synthLanes, next.synthLanes);
     if (move) previous = { ...previous, synthLanes: move.lanes };
     if (!this.canApplySnapshotDiff(previous, next, sceneBoundary)) {

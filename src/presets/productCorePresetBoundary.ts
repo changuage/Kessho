@@ -1,5 +1,6 @@
 import { DEFAULT_STATE, type SliderState } from '../ui/state';
 import { PARAM_REGISTRY } from './ParamRegistry';
+import { validCharacter, validForm } from '../audio/coreProductCreativeFx';
 
 export interface ProductCorePresetBoundaryIssue {
   key: keyof SliderState;
@@ -26,6 +27,12 @@ export function validateProductCorePresetBoundaryState(state: SliderState): Prod
     if (!(key in DEFAULT_STATE)) continue;
     const expected = DEFAULT_STATE[key];
     const value = record[String(key)];
+    if (key === 'granularFormV1' || key === 'reverbCharacterV1') {
+      if (value !== undefined && value !== null && !(key === 'granularFormV1' ? validForm(value) : validCharacter(value))) {
+        issues.push({ key, expected: 'object', actual: 'invalid versioned creative state' });
+      }
+      continue;
+    }
 
     if (typeof expected === 'number') {
       if (typeof value !== 'number' || !Number.isFinite(value)) {

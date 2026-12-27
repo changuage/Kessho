@@ -9,6 +9,7 @@
 #include "KesshoCore/KesshoProductSnapshot.h"
 #include "KesshoCore/KesshoProductTelemetry.h"
 #include "KesshoCore/KesshoProductTypes.h"
+#include "KesshoCore/KesshoProductCreativeFx.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -42,6 +43,17 @@ int32_t kessho_product_load_snapshot_v2(
     KesshoProductEngine* engine,
     const void* snapshot_bytes,
     uint32_t snapshot_byte_count);
+
+/* Additive opt-in extension, on the render-owning thread between renders.
+ * The old V2 load retains exact byte count/hash for legacy engines. */
+uint32_t kessho_product_get_creative_fx_version(void);
+int32_t kessho_product_load_snapshot_with_creative_fx_v1(
+    KesshoProductEngine*,const void* snapshot_bytes,uint32_t snapshot_byte_count,
+    const void* creative_bytes,uint32_t creative_byte_count);
+int32_t kessho_product_set_creative_fx_v1(
+    KesshoProductEngine*,const void* creative_bytes,uint32_t creative_byte_count);
+int32_t kessho_product_copy_creative_fx_v1(
+    KesshoProductEngine*,void* out_bytes,uint32_t capacity,uint32_t* written);
 
 int32_t kessho_product_enqueue_event(
     KesshoProductEngine* engine,

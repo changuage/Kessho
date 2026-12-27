@@ -1,4 +1,5 @@
 #include "../KesshoProductEngineInternal.h"
+#include "../fx/ProductCreativeRange.h"
 
 namespace {
 
@@ -225,7 +226,7 @@ void KesshoProductEngine::triggerSoundscapeTextureSampleHoldRanges(
 
   for (ModulationRange& range : modulation_ranges) {
     if (!range.active ||
-        range.target_id != 0u ||
+        (range.target_id != 0u && range.target_id != creativeRangeTarget) ||
         range.mode != KESSHO_PRODUCT_MODULATION_RANGE_SAMPLE_HOLD ||
         range.sample_hold_trigger_bus == kProductSampleHoldTriggerTimed ||
         range.sample_hold_trigger_bus > kProductSampleHoldTriggerReverb ||

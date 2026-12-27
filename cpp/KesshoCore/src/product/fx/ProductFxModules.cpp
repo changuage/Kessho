@@ -1,4 +1,5 @@
 #include "../KesshoProductEngineInternal.h"
+#include "ProductCreativeRange.h"
 
 void KesshoProductEngine::configureSpectralFreezeModule() {
   if (fx_configuration_batch_depth > 0u) {
@@ -194,6 +195,7 @@ void KesshoProductEngine::configureFxModules(uint32_t group_mask) {
         params[ext + 13] = clampFloat(voice.loop_crossfade_ms, 4.0f, 80.0f);
       }
       granular_module->prepareRandomSeed(rng_state);
+      if(granular_module->usesGranularFormModel())granular_module->setGranularFormControls(effectiveCreativeForm(*this).controls);
       granular_module->commitParams();
 #if defined(KESSHO_PRODUCT_ENABLE_DEBUG_API)
       ++fx_configuration_debug_counts[3];

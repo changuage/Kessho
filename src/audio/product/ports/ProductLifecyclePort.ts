@@ -9,6 +9,7 @@ export type ProductEngineLifecyclePort = {
   readonly mode: ProductEngineRuntimeMode;
 
   preload(): Promise<void>;
+  prepareCreativeRenderer?(flags:number):Promise<void>;
   primeAudioContext(): void;
   start(options?: ProductEngineStartOptions): Promise<void>;
   stop(): Promise<void>;

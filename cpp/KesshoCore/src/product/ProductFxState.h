@@ -3,13 +3,23 @@
 #include "ProductConstants.h"
 #include "ProductGranularState.h"
 #include "ProductRoutingState.h"
+#include "../modules/KesshoModule.h"
+#include "../modules/character/CharacterResolver.h"
 
 #include <array>
 #include <cstdint>
 
 namespace kessho::product::internal {
 
+struct GranularFormSettings {
+  kessho::core::KesshoGranularFormControls controls{};
+  float reverb_pre_echo=0.f;
+  float follow=0.f;
+};
 struct FxState {
+  // Separate authored local instrument state; never owns global reverb.
+  GranularFormSettings granular_form{};
+  kessho::reverb_character::State reverb_character{};
   float granular_mix = 0.0f;
   bool granular_enabled = false;
   bool granular_freeze = false;

@@ -143,6 +143,7 @@ class NativeProductRuntime {
 
   int32_t reset();
   int32_t loadSnapshot(const KesshoProductSnapshotV2& snapshot);
+  int32_t loadCreativeSnapshot(const KesshoProductSnapshotV2& snapshot, const void* creative_fx, uint32_t creative_bytes);
   int32_t enqueueEvent(const KesshoProductEvent& event);
   int32_t enqueueEvents(const KesshoProductEvent* events, uint32_t event_count);
   int32_t copyCaptureClock(KesshoProductCaptureClock& clock) const;

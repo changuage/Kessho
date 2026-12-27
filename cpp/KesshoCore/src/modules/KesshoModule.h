@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdint.h>
 
@@ -70,6 +71,31 @@ struct KesshoGranularVisualEventSnapshot {
   int32_t flags = 0;
   int32_t cloud_style = 0;
 };
+
+struct KesshoGranularLayerControls {
+  uint32_t mask=0,direction=0;
+  float position=0,length_ms=0,renewal_ms=0,motion=0,scatter=0,offset=0;
+};
+struct KesshoGranularFormControls {
+  float form=0.f,time_ms=125.f,activity=.5f,repeats=.5f,shape=.5f,space=.25f,filter=0.f;
+  int variant=0,echo_override_mask=0;
+  float echo_time_ms=250.f,echo_amount=.3f,echo_feedback=.1f;
+  std::array<float,4> rates{};
+  std::array<KesshoGranularLayerControls,4> layers{};
+};
+
+inline bool validGranularFormControls(const KesshoGranularFormControls& v) {
+  auto in=[](float x,float lo,float hi){return std::isfinite(x)&&x>=lo&&x<=hi;};
+  if(!in(v.form,0,1)||!in(v.time_ms,20,4000)||!in(v.activity,0,1)||!in(v.repeats,0,1)||!in(v.shape,0,1)||!in(v.space,0,1)||!in(v.filter,-1,1)||
+     v.variant<0||v.variant>5||v.echo_override_mask<0||v.echo_override_mask>7||!in(v.echo_time_ms,1,683)||!in(v.echo_amount,0,1)||!in(v.echo_feedback,0,.45f))return false;
+  for(float r:v.rates)if(r!=0.f&&!in(r,.5f,4.f))return false;
+  for(const auto& z:v.layers){const auto field=[&](uint32_t bit,float x,float lo,float hi){return (z.mask&bit)?in(x,lo,hi):x==0.f;};
+    if(z.mask&~127u||((z.mask&1u)?(z.direction<1||z.direction>3):z.direction!=0)||
+       !field(2,z.position,0,1)||!field(4,z.length_ms,20,4000)||!field(8,z.renewal_ms,20,8000)||
+       !field(16,z.motion,0,1)||!field(32,z.scatter,0,1)||!field(64,z.offset,-1,1))return false;
+  }
+  return true;
+}
 
 class IKesshoModule {
 public:
@@ -248,12 +274,22 @@ public:
       std::fill(output_r[bus], output_r[bus] + frames, 0.0f);
     }
   }
+  // Optional exact-tail contract. Legacy modules keep the existing
+  // Product silence-grace behavior.
+  virtual bool usesExplicitTailState() const { return false; }
+  virtual bool hasPendingTail() const { return false; }
+  virtual bool usesGranularFormModel() const { return false; }
+  virtual bool setGranularFormControls(const KesshoGranularFormControls&) { return false; }
+  virtual bool granularHasPendingActivity() { return activeGrainCount()>0; }
+  virtual bool processGranularPlanarTaps(const float*,const float*,float*,float*,float*,float*,int) { return false; }
 };
 
 std::unique_ptr<IKesshoModule> createDynamicsDriftModule(bool master_only = false);
 std::unique_ptr<IKesshoModule> createDynamicsErosionModule();
 std::unique_ptr<IKesshoModule> createReverbModule();
+std::unique_ptr<IKesshoModule> createCharacterReverbModule();
 std::unique_ptr<IKesshoModule> createGranularModule();
+std::unique_ptr<IKesshoModule> createGranularFormModule();
 std::unique_ptr<IKesshoModule> createSpectralFreezeModule();
 std::unique_ptr<IKesshoModule> createLeadFmModule();
 std::unique_ptr<IKesshoModule> createPadModule();

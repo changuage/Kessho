@@ -1,3 +1,4 @@
+import { creativeFlags, creativeFxFromSliderState } from './coreProductCreativeFx';
 import type { DynamicsVisualTelemetrySnapshot, ManualSynthNoteOptions } from './engineSharedTypes';
 import type { LaneDirection } from './sequencerLaneDirection';
 import type { TransportDebugSnapshot } from './transport';
@@ -159,6 +160,7 @@ class CoreProductEngineHost {
     setLatestProductSnapshot: (snapshot) => { this.latestProductSnapshot = snapshot; },
     runtimeReady: () => this.runtimeReady,
     running: () => this.running,
+    replaceStoppedCreativeRenderer: (flags) => this.replaceCreativeRendererWhileStopped(flags,false),
     start: (state) => this.start(state),
     applyLatestSnapshotUpdate: (reason, mask, options) => this.applyLatestSnapshotUpdate(reason, mask, options),
     createLatestSnapshot: () => this.createLatestSnapshot(),
@@ -423,7 +425,31 @@ class CoreProductEngineHost {
     this.sequencerEvolveBridge.reset();
   }
 
+  private creativeReplacementInFlight=false;
+  async prepareCreativeRenderer(flags:number):Promise<void>{return this.replaceCreativeRendererWhileStopped(flags,true);}
+  private async replaceCreativeRendererWhileStopped(flags:number,invalidate:boolean):Promise<void>{
+    if(flags===this.runtime.preparedCreativeFlags)return;
+    if(this.running||this.creativeReplacementInFlight)throw new Error('Stop audio before changing Creative FX renderer');
+    if(!this.assetRegistrar.readyForRendererReplacement)throw new Error('Wait for the current asset transfer before changing renderer');
+    this.creativeReplacementInFlight=true;
+    try{
+      if(invalidate)this.statePatchQueue.invalidate();
+      if(this.runtime.renderRunning)await this.runtime.suspend();
+      if(this.running||!this.assetRegistrar.readyForRendererReplacement)throw new Error('Renderer replacement interrupted');
+      const changed=await this.runtime.replaceStoppedCreativeFx(flags);
+      if(changed){
+        this.productEventBatcher.dispose();this.postSnapshotEvents.clear();
+        this.assetRegistrar.clearForRendererReplacement();
+        this.runtimeReady=false;this.latestProductSnapshot=null;
+        this.realtimeTimestampMapper.reset();
+        await this.stateApplyCoordinator.resetAppliedForRendererReplacement();
+      }
+    }finally{this.creativeReplacementInFlight=false;}
+  }
+
   async start(sliderState?: Record<string, unknown>): Promise<void> {
+    if(this.creativeReplacementInFlight)throw new Error('Wait for the renderer change before starting playback');
+    this.runtime.configureCreativeFx(creativeFlags(creativeFxFromSliderState(sliderState ?? this.latestSliderState)));
     if (sliderState) {
       this.stateApplyCoordinator.setVariationTargetsFromState(sliderState);
     }
@@ -432,9 +458,11 @@ class CoreProductEngineHost {
     this.latestProductSnapshot = this.createLatestSnapshot();
   }
 
-  async preload(): Promise<void> { await this.runtime.ensureStarted(); this.runtimeReady = true; await this.loadLatestSnapshot('runtime-bootstrap', false, false); await this.stateApplyCoordinator.syncVariations(); this.latestProductSnapshot = this.createLatestSnapshot(); }
+  async preload(): Promise<void> { if(this.creativeReplacementInFlight)throw new Error('Renderer replacement in progress');this.runtime.configureCreativeFx(creativeFlags(creativeFxFromSliderState(this.latestSliderState))); await this.runtime.ensureStarted(); this.runtimeReady = true; await this.loadLatestSnapshot('runtime-bootstrap', false, false); await this.stateApplyCoordinator.syncVariations(); this.latestProductSnapshot = this.createLatestSnapshot(); }
 
   primeAudioContext(): void {
+    if(this.creativeReplacementInFlight)return;
+    this.runtime.configureCreativeFx(creativeFlags(creativeFxFromSliderState(this.latestSliderState)));
     if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('parity') === '1') {
       document.documentElement.dataset.coreProductAudioPrime = 'requested';
       document.documentElement.dataset.coreProductUserActivation = navigator.userActivation?.isActive ? 'active' : 'inactive';

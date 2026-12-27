@@ -1,3 +1,4 @@
+import { creativeRangeSpec,authoredCreativeRangeValue } from '../audio/creativeFxRangeTargets';
 import { NATURE_SLOT_KEYS } from '../audio/natureSlots';
 import { PAD_PRESET_PARAM_KEYS } from '../audio/padPresets';
 import {
@@ -93,6 +94,7 @@ export function isRuntimeModulationKeyEligible(
   key: string,
   state: RuntimeModulationState,
 ): boolean {
+  if(creativeRangeSpec(key)&&authoredCreativeRangeValue(state,key)===undefined)return false;
   const owners = new Set<RoutingRowId>(routingKeyOwners.get(key) ?? []);
 
   // Explicit source namespaces cover source-local controls (not just matrix

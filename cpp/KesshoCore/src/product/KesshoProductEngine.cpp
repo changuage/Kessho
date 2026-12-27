@@ -1,4 +1,6 @@
 #include "KesshoProductEngineInternal.h"
+#include "KesshoCore/KesshoProductCreativeFx.h"
+#include "../modules/character/CalibratedBank.h"
 
 #include <new>
 
@@ -25,8 +27,8 @@
   drum_module = kessho::core::createDrumModule();
   delay_a_module = kessho::core::createDelayAModule();
   delay_b_module = kessho::core::createDelayBModule();
-  reverb_module = kessho::core::createReverbModule();
-  granular_module = kessho::core::createGranularModule();
+  reverb_module = (flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG)?kessho::core::createCharacterReverbModule():kessho::core::createReverbModule();
+  granular_module = (flags&KESSHO_PRODUCT_FX_FORM_FLAG)?kessho::core::createGranularFormModule():kessho::core::createGranularModule();
   spectral_freeze_module = kessho::core::createSpectralFreezeModule();
   dynamics_drift_module = kessho::core::createDynamicsDriftModule(true);
   dynamics_degrade_send_module = kessho::core::createDynamicsDriftModule();
@@ -64,6 +66,7 @@
   master_gain = kessho::product::generated::KESSHO_PRODUCT_DEFAULT_MASTER_GAIN;
   setMasterLimiterCeilingDb(kessho::product::generated::KESSHO_PRODUCT_DEFAULT_MASTER_LIMITER_CEILING_DB);
   fx = {};
+  if(flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG)kessho::reverb_character::calibratedVariation(4,fx.reverb_character);
   for (uint32_t i = 0; i < kGranularVoiceCount; ++i) {
     fx.granular_voices[i] = {};
     fx.granular_voices[i].enabled = i == 0u;
@@ -190,6 +193,7 @@
   granular_output_lpf = {};
   granular_reverb_lpf = {};
   granular_reverb_comp_gain = 1.0f;
+  granular_creative_send_gain=granular_creative_pre_echo=0.f;
   std::fill(delay_a_cross_carry_l, delay_a_cross_carry_l + kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES, 0.0f);
   std::fill(delay_a_cross_carry_r, delay_a_cross_carry_r + kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES, 0.0f);
   resetDiffuseRuntime();
@@ -258,6 +262,7 @@
   granular_output_lpf = {};
   granular_reverb_lpf = {};
   granular_reverb_comp_gain = 1.0f;
+  granular_creative_send_gain=granular_creative_pre_echo=0.f;
   std::fill(delay_a_cross_carry_l, delay_a_cross_carry_l + kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES, 0.0f);
   std::fill(delay_a_cross_carry_r, delay_a_cross_carry_r + kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES, 0.0f);
   resetDiffuseRuntime();

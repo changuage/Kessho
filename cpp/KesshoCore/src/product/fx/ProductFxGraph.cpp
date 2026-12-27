@@ -92,17 +92,28 @@ void KesshoProductEngine::renderFxGraph(
     // Reverb. A real send-only route or explicit monitor still is.
     const bool reverb_demand = node != kFxNodeReverb || fx.reverb_mix > 0.0f ||
         routing.fx_edge_mask[node] != 0u || graph_taps_enabled;
+    // The opt-in Character module has exact pending delayed history.
+    // Legacy reverb and every other node retain the original grace policy.
+    const bool exact_reverb_tail = node == kFxNodeReverb && reverb_module &&
+        reverb_module->usesExplicitTailState();
+    const bool pending_reverb = exact_reverb_tail && reverb_module->hasPendingTail();
+    // Form owns captured readers and local echo debt. A quiet enabled Form
+    // can sleep on its proven activity predicate instead of a fixed grace.
+    const bool explicit_granular_tail = node == kFxNodeGranular && fx.granular_enabled &&
+        granular_module && granular_module->usesGranularFormModel();
+    const bool explicit_tail = exact_reverb_tail || explicit_granular_tail;
+    if (explicit_tail) fx_node_tail_frames[node] = 0u;
     if (!reverb_demand) {
-      if (fx_node_tail_frames[node] == 0u) continue;
+      if (fx_node_tail_frames[node] == 0u && !pending_reverb) continue;
       std::fill(input.left + start, input.left + start + frames, 0.0f);
       std::fill(input.right + start, input.right + start + frames, 0.0f);
       input_peak = 0.0f;
     }
     const bool input_active = input_peak > 1.0e-8f;
-    if (input_active) fx_node_tail_frames[node] = tailFramesFor(*this, node);
-    const bool held = (node == kFxNodeFreeze && fx.spectral_freeze_enabled && fx.spectral_freeze_active) ||
+    if (input_active && !explicit_tail) fx_node_tail_frames[node] = tailFramesFor(*this, node);
+    const bool held = pending_reverb || (node == kFxNodeFreeze && fx.spectral_freeze_enabled && fx.spectral_freeze_active) ||
         (node == kFxNodeGranular && fx.granular_enabled &&
-         (fx.granular_freeze || (granular_module && granular_module->activeGrainCount() > 0)));
+         (fx.granular_freeze || (granular_module && granular_module->granularHasPendingActivity())));
     if (!input_active && fx_node_tail_frames[node] == 0u && !held) continue;
 
     switch (node) {
@@ -149,7 +160,7 @@ void KesshoProductEngine::renderFxGraph(
     }
     // Inactivity is a silence grace period, not an absolute tail cutoff.
     // A held buffer or a real continuing tail always stays alive.
-    if (!held) {
+    if (!held && !explicit_tail) {
       if (reverb_demand && busPeak({fx_node_output_l[node], fx_node_output_r[node]}, start, frames) > 1.0e-6f) {
         fx_node_tail_frames[node] = tailFramesFor(*this, node);
       } else if (fx_node_tail_frames[node] > frames) fx_node_tail_frames[node] -= frames;

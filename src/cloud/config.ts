@@ -41,6 +41,8 @@ function readPublicSupabaseEnvValue(
 }
 
 export function getPublicSupabaseConfig(): { url: string | null; anonKey: string | null } {
+  // This separately hosted listening preview uses only its own browser storage.
+  if (import.meta.env?.VITE_KESSHO_CREATIVE_FX_PREVIEW === 'true') return { url: null, anonKey: null };
   return {
     url: readPublicSupabaseEnvValue(SUPABASE_URL_ENV_NAMES),
     anonKey: readPublicSupabaseEnvValue(SUPABASE_ANON_KEY_ENV_NAMES),

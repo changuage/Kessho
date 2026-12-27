@@ -1,4 +1,5 @@
 #include "../KesshoProductEngineInternal.h"
+#include "../fx/ProductCreativeRange.h"
 
 namespace {
 
@@ -56,6 +57,8 @@ uint32_t modulationSyncDivisionFromFlags(uint32_t flags) {
   const bool active = (event.flags & KESSHO_PRODUCT_MODULATION_RANGE_ACTIVE) != 0u &&
       mode != KESSHO_PRODUCT_MODULATION_RANGE_OFF;
   const bool control_only = target_id == kProductControlOnlyModulationTarget;
+  const bool creative=target_id==creativeRangeTarget;
+  if(creative&&!validCreativeRangeEvent(flags,event)){telemetry.last_error_code=KESSHO_PRODUCT_ERROR_INVALID_PARAM;return;}
   const bool random_slot = isRandomSlotRangeTarget(target_id) && isRandomSlotRangeParam(param_id);
   const bool soundscape_asset_level_target = isSoundscapeAssetLevelRangeTarget(target_id);
   const bool soundscape_texture_level_target = isSoundscapeTextureLevelRangeTarget(target_id);
@@ -63,7 +66,7 @@ uint32_t modulationSyncDivisionFromFlags(uint32_t flags) {
   const bool soundscape_module_param_target = isSoundscapeModuleParamTarget(target_id);
   if (param_id == 0u ||
       (!isSourceTarget(target_id) && !isDrumRangeTarget(target_id) && target_id != 0u &&
-       !control_only && !random_slot && !soundscape_asset_level_target && !soundscape_texture_level_target &&
+       !control_only && !creative && !random_slot && !soundscape_asset_level_target && !soundscape_texture_level_target &&
        !soundscape_texture_param_target && !soundscape_module_param_target)) {
     telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_PARAM;
     return;
@@ -88,6 +91,7 @@ uint32_t modulationSyncDivisionFromFlags(uint32_t flags) {
   if (!active) {
     *range = {};
     rebuildModulationRouteCache();
+    if(creative)configureFxModules(characterRange(param_id)?kFxConfigurationReverb:kFxConfigurationGranular);
     telemetry.last_error_code = KESSHO_PRODUCT_OK;
     return;
   }
@@ -195,7 +199,7 @@ uint32_t modulationSyncDivisionFromFlags(uint32_t flags) {
     applyParam(param_event);
     return;
   }
-  if (soundscape_asset_level_target || soundscape_texture_level_target || soundscape_texture_param_target ||
+  if (creative || soundscape_asset_level_target || soundscape_texture_level_target || soundscape_texture_param_target ||
       soundscape_module_param_target) {
     applyModulationRangeValue(*range);
     range->last_applied_value = range->current_value;
@@ -225,6 +229,7 @@ float KesshoProductEngine::modulationRangeSample(const ModulationRange& range, f
   }
   // Generators sample the live range at their musical boundary. Keep the
   // saved knob value intact so removing the range restores it immediately.
+  if(range.target_id==creativeRangeTarget){configureFxModules(characterRange(range.param_id)?kFxConfigurationReverb:kFxConfigurationGranular);return;}
   if (range.target_id == kProductControlOnlyModulationTarget || isRandomSlotRangeTarget(range.target_id)) {
     return;
   }

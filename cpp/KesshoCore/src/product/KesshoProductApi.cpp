@@ -1,4 +1,5 @@
 #include "KesshoProductEngineInternal.h"
+#include "fx/ProductCreativeFxWire.h"
 
 extern "C" {
 
@@ -94,6 +95,43 @@ int32_t kessho_product_load_snapshot_v2(
   }
   const KesshoProductSnapshotV2* snapshot = static_cast<const KesshoProductSnapshotV2*>(snapshot_bytes);
   return engine->loadSnapshot(*snapshot);
+}
+
+uint32_t kessho_product_get_creative_fx_version(void){return KESSHO_PRODUCT_CREATIVE_FX_CAPABILITY;}
+int32_t kessho_product_load_snapshot_with_creative_fx_v1(
+    KesshoProductEngine* engine,const void* bytes,uint32_t n,const void* fx_bytes,uint32_t fx_n){
+  if(!engine)return KESSHO_PRODUCT_ERROR_INVALID_ENGINE;
+  kessho::product::internal::CreativeFxDecoded ext;
+  if(!bytes||n!=sizeof(KesshoProductSnapshotV2)||
+     !kessho::product::internal::decodeCreativeFx(static_cast<const uint8_t*>(fx_bytes),fx_n,ext)){
+    engine->telemetry.last_error_code=KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;return KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
+  }
+  return engine->loadSnapshot(*static_cast<const KesshoProductSnapshotV2*>(bytes),&ext);
+}
+int32_t kessho_product_set_creative_fx_v1(KesshoProductEngine* engine,const void* bytes,uint32_t n){
+  if(!engine)return KESSHO_PRODUCT_ERROR_INVALID_ENGINE;
+  kessho::product::internal::CreativeFxDecoded ext;
+  if(!kessho::product::internal::decodeCreativeFx(static_cast<const uint8_t*>(bytes),n,ext)||
+     ext.flags!=(engine->flags&KESSHO_PRODUCT_FX_CREATIVE_MASK)){
+    engine->telemetry.last_error_code=KESSHO_PRODUCT_ERROR_INVALID_PARAM;return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
+  }
+  if(ext.flags&KESSHO_PRODUCT_FX_FORM_FLAG)engine->fx.granular_form=ext.granular;
+  if(ext.flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG)engine->fx.reverb_character=ext.reverb;
+  uint32_t groups=0;
+  if(ext.flags&KESSHO_PRODUCT_FX_FORM_FLAG)groups|=kFxConfigurationGranular;
+  if(ext.flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG)groups|=kFxConfigurationReverb;
+  if(groups)engine->configureFxModules(groups);
+  return KESSHO_PRODUCT_OK;
+}
+int32_t kessho_product_copy_creative_fx_v1(KesshoProductEngine* engine,void* out,uint32_t cap,uint32_t* written){
+  if(!engine)return KESSHO_PRODUCT_ERROR_INVALID_ENGINE;
+  if(!written)return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
+  kessho::product::internal::CreativeFxDecoded ext;ext.flags=engine->flags&KESSHO_PRODUCT_FX_CREATIVE_MASK;
+  ext.granular=engine->fx.granular_form;ext.reverb=engine->fx.reverb_character;
+  kessho::product::internal::CreativeWire b{};uint32_t n=0;
+  if(!kessho::product::internal::encodeCreativeFx(ext,b,n)||cap<n||(n&&!out))return KESSHO_PRODUCT_ERROR_INVALID_PARAM;
+  if(n)std::memcpy(out,b.data(),n);
+  *written=n;return KESSHO_PRODUCT_OK;
 }
 
 int32_t kessho_product_enqueue_event(KesshoProductEngine* engine, const KesshoProductEvent* event) {

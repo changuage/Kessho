@@ -1,3 +1,4 @@
+import type { DualSliderConfigMap,DualSliderConfig } from '../ui/sliderSystem/dualConfigReducer';
 // src/presets/PresetDropdown.tsx
 // Phase 3 + 8 + 9 — Reusable preset dropdown with save/export/import/versioning/dirty flag.
 // Matches existing app styling (native <select>, dark theme, CSS custom properties).
@@ -68,11 +69,15 @@ export interface PresetDropdownProps {
   sliderModes?: Record<string, SliderMode>;
   /** Current dual slider ranges for this page, used when saving/restoring dual sliders */
   dualSliderRanges?: Record<string, { min: number; max: number }>;
+  /** Metadata-only structured slider keys and exact shared A/B config. */
+  behaviorKeys?: readonly string[];
+  dualSliderConfigs?: DualSliderConfigMap<string>;
   /** Apply loaded dual slider metadata back into page state */
   onDualStateChange?: (
     relevantKeys: string[],
     dualRanges?: Record<string, { min: number; max: number }>,
     sliderModes?: Record<string, SliderMode>,
+    dualSliderConfigs?: DualSliderConfigMap<string>,
   ) => void;
 }
 
@@ -203,6 +208,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   compact = false,
   sliderModes,
   dualSliderRanges,
+  behaviorKeys,dualSliderConfigs,
   onDualStateChange,
 }) => {
   const { presets, save, load, loadById, remove, rename, refresh, extract, apply, updateMetadata } = usePresets(level, scope, presetOptions);
@@ -310,7 +316,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   ), []);
 
   const extractCurrentDualMetadata = useCallback((data: Record<string, unknown>) => {
-    const relevantKeys = new Set(Object.keys(data));
+    const relevantKeys = new Set([...Object.keys(data),...(behaviorKeys??[])]);
     const nextDualRanges: Record<string, { min: number; max: number }> = {};
     const nextSliderModes: Record<string, SliderMode> = {};
 
@@ -330,11 +336,14 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
       }
     }
 
+    const configs: Record<string,DualSliderConfig>={};
+    for(const [key,config] of Object.entries(dualSliderConfigs??{}))if(relevantKeys.has(key)&&config)configs[key]=config;
     return {
+      dualSliderConfigs:Object.keys(configs).length?configs:undefined,
       dualRanges: Object.keys(nextDualRanges).length > 0 ? nextDualRanges : undefined,
       sliderModes: Object.keys(nextSliderModes).length > 0 ? nextSliderModes : undefined,
     };
-  }, [dualSliderRanges, sliderModes]);
+  }, [dualSliderRanges, sliderModes,behaviorKeys,dualSliderConfigs]);
 
   const applyPresetEntry = useCallback(async (
     entry: PresetEntry,
@@ -362,12 +371,13 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     }
     applyLoadedData(versionData);
     onDualStateChange?.(
-      Object.keys(versionData),
+      [...Object.keys(versionData),...(behaviorKeys??[])],
       version.dualRanges,
       version.sliderModes as Record<string, SliderMode> | undefined,
+      behaviorKeys?version.dualSliderConfigs:undefined,
     );
     return true;
-  }, [applyLoadedData, canonicalizeLoadedData, currentName, getSelectedVersion, onDualStateChange, onLoad]);
+  }, [applyLoadedData, canonicalizeLoadedData, currentName, getSelectedVersion, onDualStateChange, onLoad,behaviorKeys]);
 
   const resolvePresetCandidateEntry = useCallback(async (candidate: PresetPoolCandidate): Promise<PresetEntry | null> => {
     const byId = await loadById(candidate.id);
@@ -477,9 +487,11 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
         ...(preservedMetadata || {}),
         ...(currentDualMetadata.dualRanges ? { dualRanges: currentDualMetadata.dualRanges } : {}),
         ...(currentDualMetadata.sliderModes ? { sliderModes: currentDualMetadata.sliderModes } : {}),
+        ...(currentDualMetadata.dualSliderConfigs?{dualSliderConfigs:currentDualMetadata.dualSliderConfigs}:{}),
       };
       if (!currentDualMetadata.dualRanges) delete mergedMetadata.dualRanges;
       if (!currentDualMetadata.sliderModes) delete mergedMetadata.sliderModes;
+      if(dualSliderConfigs&&!currentDualMetadata.dualSliderConfigs)delete mergedMetadata.dualSliderConfigs;
       const visibility = shareEnabled && (sharedCloudOnly || savePublic) ? 'public' : 'private';
       const savedEntry = await save(
         trimmedName,
@@ -503,7 +515,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     } finally {
       setSaveBusy(false);
     }
-  }, [saveName, saveNote, saveTags, savePublic, shareEnabled, sharedCloudOnly, state, save, loadedEntry, getSelectedVersion, extractCurrentDualMetadata, extract, canonicalizeLoadedData]);
+  }, [saveName, saveNote, saveTags, savePublic, shareEnabled, sharedCloudOnly, state, save, loadedEntry, getSelectedVersion, extractCurrentDualMetadata, extract, canonicalizeLoadedData,dualSliderConfigs]);
 
   const handleRenameConfirm = useCallback(async () => {
     if (!canRenameSelectedPreset || !selectedName) return;
@@ -596,9 +608,10 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
       setLoadedData(canonicalizeLoadedData(versionData));
       applyLoadedData(versionData);
       onDualStateChange?.(
-        Object.keys(versionData),
+        [...Object.keys(versionData),...(behaviorKeys??[])],
         selectedVersion.dualRanges,
         selectedVersion.sliderModes as Record<string, SliderMode> | undefined,
+        behaviorKeys?selectedVersion.dualSliderConfigs:undefined,
       );
     } catch (error) {
       const message = getPresetCommandErrorMessage(error);
@@ -608,7 +621,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     } finally {
       setSaveBusy(false);
     }
-  }, [saveBusy, refresh, getSelectedVersion, onLoad, onDualStateChange, canonicalizeLoadedData, applyLoadedData, currentName]);
+  }, [saveBusy, refresh, getSelectedVersion, onLoad, onDualStateChange, canonicalizeLoadedData, applyLoadedData, currentName,behaviorKeys]);
 
   // Delete selected preset
   const handleDelete = useCallback(async () => {

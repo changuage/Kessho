@@ -187,6 +187,8 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     this.sequencerVariationRuntimePtr = 0;
     this.lastSynthVariationIndices = null;
     this.snapshotPtr = 0;
+    this.creativeFxPtr = 0;
+    this.creativeFxFlags = options.processorOptions?.creativeFxFlags ?? 0;
     this.telemetryPtr = 0;
     this.interactionSignalsPtr = 0;
     this.interactionEventsPtr = 0;
@@ -381,6 +383,9 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         copyInteractionSignals: this.resolveOptional('kessho_product_copy_interaction_signals'),
         drainInteractionEvents: this.resolveOptional('kessho_product_drain_interaction_events'),
         loadSnapshot: this.resolve('kessho_product_load_snapshot_v2'),
+        creativeVersion: this.resolveOptional('kessho_product_get_creative_fx_version'),
+        loadCreativeSnapshot: this.resolveOptional('kessho_product_load_snapshot_with_creative_fx_v1'),
+        setCreativeFx: this.resolveOptional('kessho_product_set_creative_fx_v1'),
         enqueueEvent: this.resolve('kessho_product_enqueue_event'),
         enqueueEvents: this.resolve('kessho_product_enqueue_events'),
         copyTelemetry: this.resolve('kessho_product_copy_telemetry'),
@@ -403,11 +408,19 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
           `Kessho Product Core WASM ABI version mismatch: expected ${EXPECTED_PRODUCT_ABI_VERSION}, got ${abiVersion}`,
         );
       }
+      if (![0, 0x10000, 0x20000, 0x30000].includes(this.creativeFxFlags)) {
+        throw new Error('Invalid prepared Creative FX renderer flags');
+      }
+      if (this.creativeFxFlags !== 0 && (![1, 2, 3, 4].includes(this.api.creativeVersion?.()) ||
+          !this.api.loadCreativeSnapshot || !this.api.setCreativeFx)) {
+        throw new Error('Prepared Creative FX requires compatible version-one WASM exports');
+      }
       const bytesPerFrame = this.frames * Float32Array.BYTES_PER_ELEMENT;
       this.leftPtr = this.api.malloc(bytesPerFrame);
       this.rightPtr = this.api.malloc(bytesPerFrame);
       this.eventPtr = this.api.malloc(EVENT_BYTES * MAX_CONTROL_EVENTS);
       this.snapshotPtr = this.api.malloc(SNAPSHOT_BYTES);
+      if (this.creativeFxFlags !== 0) { this.creativeFxCapability = this.api.creativeVersion(); this.creativeFxPtr = this.api.malloc(this.creativeFxCapability >= 3 ? 464 : this.creativeFxCapability >= 2 ? 460 : 332); }
       this.captureClockPtr = this.api.malloc(CAPTURE_CLOCK_BYTES);
       this.sequencerVariationBankPtr = this.api.malloc(SEQUENCER_VARIATION_BANK_BYTES);
       this.sequencerVariationRuntimePtr = this.api.malloc(SEQUENCER_VARIATION_RUNTIME_BYTES);
@@ -419,7 +432,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       this.generatedCaptureOverflowPtr = this.api.malloc(4);
       this.granularWaveformPtr = this.api.malloc(GRANULAR_WAVEFORM_BYTES);
       this.sequencerUiStatePtr = this.api.malloc(SEQUENCER_UI_STATE_BYTES);
-      this.engine = this.api.create(sampleRate, this.frames, 0);
+      this.engine = this.api.create(sampleRate, this.frames, this.creativeFxFlags);
       this.refreshViews();
       if (
         !this.engine ||
@@ -427,6 +440,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         !this.rightPtr ||
         !this.eventPtr ||
         !this.snapshotPtr ||
+        (this.creativeFxFlags !== 0 && !this.creativeFxPtr) ||
         !this.captureClockPtr ||
         !this.sequencerVariationBankPtr ||
         !this.sequencerVariationRuntimePtr ||
@@ -1754,7 +1768,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         normalized.paramId = this.requireUint(event, 'paramId', 1, 0xffffffff);
         normalized.value = this.requireFloat(event, 'value');
         normalized.value2 = this.requireFloat(event, 'value2');
-        normalized.value3 = this.requireFloat(event, 'value3', 0, 2);
+        normalized.value3 = this.requireFloat(event, 'value3', 0, 3);
         normalized.value4 = this.requireFloat(event, 'value4');
         normalized.flags = this.requireUint(event, 'flags', 0, 0xffffffff);
         return normalized;
@@ -1862,7 +1876,20 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     this.view.setUint32(ptr + 36, normalized.flags, true);
   }
 
+  admitCreativeRangeEvent(event) {
+    if(event?.targetId!==0x7ffffff1)return true;
+    const index=event.paramId-0x4b520000;
+    const owner=index>=0&&index<14?0x20000:index>=16&&index<25?0x10000:0;
+    if(!owner)throw new Error('Invalid structured FX range target');
+    if((this.creativeFxCapability??0)>=4&&(this.creativeFxFlags&owner))return true;
+    // A renderer replaced while stopped cannot retain a range from the old instance.
+    // Removal is a genuine no-op; active writes never silently succeed.
+    if(event.value3===0&&!(event.flags&1))return false;
+    throw new Error('Prepared renderer cannot modulate structured FX');
+  }
+
   enqueueEvent(event) {
+    if(!this.admitCreativeRangeEvent(event))return;
     this.writeEvent(event);
     const result = this.api.enqueueEvent(this.engine, this.eventPtr);
     if (result !== 1) {
@@ -1885,6 +1912,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     if (!Array.isArray(events) || events.length > MAX_CONTROL_EVENTS) {
       throw new Error('Invalid Product Core control event batch');
     }
+    events=events.filter(e=>this.admitCreativeRangeEvent(e));
     if (events.length === 0) return;
     for (let i = 0; i < events.length; ++i) {
       this.writeEvent(events[i], this.eventPtr + i * EVENT_BYTES);
@@ -1893,7 +1921,40 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     if (result !== 1) throw new Error(`Kessho Product Core event batch rejected: ${result}`);
   }
 
-  loadSnapshot(snapshot) {
+  creativeFxBytes(value) {
+    const bytes = value instanceof ArrayBuffer ? new Uint8Array(value)
+      : ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : null;
+    if (this.creativeFxFlags === 0) {
+      if (value !== undefined && (!bytes || bytes.byteLength !== 0)) throw new Error('Creative FX renderer not prepared');
+      return null;
+    }
+    const width = this.creativeFxFlags === 0x10000 ? 100 : this.creativeFxFlags === 0x20000 ? 248 : 332;
+    const extra = (bytes?.byteLength ?? 0) - width;
+    const layers = !!(this.creativeFxFlags & 0x10000) && this.creativeFxCapability >= 2 && extra >= 128;
+    const frozen = !!(this.creativeFxFlags & 0x20000) && this.creativeFxCapability >= 3 && (extra === 4 || extra === 132);
+    if (!bytes || this.creativeFxCapability < 1 || extra !== (layers ? 128 : 0) + (frozen ? 4 : 0)) {
+      throw new Error('Missing or incompatible Creative FX state');
+    }
+    const d = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (d.getUint32(0, true) !== 0x3158464b || d.getUint32(4, true) !== 1 ||
+        d.getUint32(8, true) !== bytes.byteLength || d.getUint32(12, true) !== this.creativeFxFlags) {
+      throw new Error('Creative FX header differs from prepared renderer');
+    }
+    if (this.heapU8.buffer !== this.exports.memory.buffer) this.refreshViews();
+    this.heapU8.set(bytes, this.creativeFxPtr);
+    return bytes;
+  }
+
+  // A local edit is applied at exactly the same ordered audio boundary as a
+  // snapshot. It does not reload transport, routes, assets or legacy state.
+  applyCreativeFx(creativeFx) {
+    const bytes = this.creativeFxBytes(creativeFx);
+    if (!bytes) throw new Error('Creative FX renderer not prepared');
+    const result = this.api.setCreativeFx(this.engine, this.creativeFxPtr, bytes.byteLength);
+    if (result !== 1) throw new Error(`Creative FX live state rejected: ${result}`);
+  }
+
+  loadSnapshot(snapshot, creativeFx) {
     const bytes = snapshot instanceof ArrayBuffer
       ? new Uint8Array(snapshot)
       : ArrayBuffer.isView(snapshot)
@@ -1905,7 +1966,10 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     this.validateSnapshotBytes(bytes);
     if (this.heapU8.buffer !== this.exports.memory.buffer) this.refreshViews();
     this.heapU8.set(bytes, this.snapshotPtr);
-    const result = this.api.loadSnapshot(this.engine, this.snapshotPtr, bytes.byteLength);
+    const creative = this.creativeFxBytes(creativeFx);
+    const result = creative === null
+      ? this.api.loadSnapshot(this.engine, this.snapshotPtr, bytes.byteLength)
+      : this.api.loadCreativeSnapshot(this.engine, this.snapshotPtr, bytes.byteLength, this.creativeFxPtr, creative.byteLength);
     if (result !== 1) {
       throw new Error(`Kessho Product Core snapshot load failed: ${result}`);
     }
@@ -1936,7 +2000,8 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       this.pendingRenderMessages.shift();
       this.pendingRenderBoundaryCount -= 1;
       try {
-        this.loadSnapshot(first.snapshot);
+        if (first.creativeOnly === true) this.applyCreativeFx(first.creativeFx);
+        else this.loadSnapshot(first.snapshot, first.creativeFx);
         if (first.metadata || Number.isInteger(first.snapshotRequestId)) {
           this.pendingSnapshotAck = {
             type: 'snapshot-applied',

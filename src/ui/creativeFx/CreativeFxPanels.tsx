@@ -1,0 +1,125 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { SliderPrimitive, type SliderRendererProps, type SliderRuntimeRendererProps } from '../sliderSystem';
+import type { SliderState } from '../state';
+import { characterRangeSpecs,formRangeSpecs,type CreativeRangeSpec } from '../../audio/creativeFxRangeTargets';
+import { useMidiLearn } from '../midiLearn/useMidiLearn';
+import { getRuntimeSliderPosition,subscribeRuntimeSliderKeys } from '../runtimeSliderState';
+import { PresetDropdown,type PresetDropdownProps } from '../../presets/PresetDropdown';
+import {
+  advancedBounds, advancedNames, calibratedCharacter, followAllCharacter, holdCharacter, macroBounds, macroNames,
+  resolveCharacter, resolvedFormEcho, validCharacter, validForm, holdFormLayer, emptyFormLayer, formLayerKeys, formLayerBounds,
+  type CharacterState, type CharacterAdvanced, type FormState, type FormLayerKey,
+} from '../../audio/coreProductCreativeFx';
+import { reverbTargetTrace } from './characterTrace';
+import './creativeFxLayout.css';
+
+export type CreativePresetBehavior=Pick<PresetDropdownProps,'sliderModes'|'dualSliderRanges'|'dualSliderConfigs'|'onDualStateChange'>;
+const reverbBehaviorKeys=characterRangeSpecs.map(s=>s.key),formBehaviorKeys=formRangeSpecs.map(s=>s.key);
+type CommonProps = {
+  presetBehavior?:CreativePresetBehavior;
+  state: SliderState; isMobile: boolean;
+  onStateChange?: React.Dispatch<React.SetStateAction<SliderState>>;
+  onParamChange: (key: keyof SliderState,value:number)=>void;
+  sliderProps: (key:keyof SliderState)=>SliderRuntimeRendererProps<keyof SliderState>;
+  SliderComponent: React.ComponentType<SliderRendererProps<keyof SliderState>>;
+};
+const clamp=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,v));
+const variants=['Linen Plate','Air Plate','Halo Plate','Quiet Hall','Glass Hall','Horizon Hall','Deep Orbit','Soft Rise','Slow Bloom','Inverse','Tight Crest','Short Reverse','Lingering Reverse'];
+const macroLabels=['Size','Decay','Distance','Bloom','Tone','Motion','Pre-delay'];
+const macroUnits=['%','s','%','','','%','ms'];
+const advancedLabels=['Density','Bass time','Width','Drift rate','Trail','Treble time'];
+const advancedUnits=['%','×','%','Hz','','×'];
+function Pin({held,label,onToggle}:{held:boolean;label:string;onToggle:()=>void}){return <button className="creative-fx-pin" type="button" title={held?'Release to authored curve':'Hold independently of the curve'} aria-label={`${held?'Release':'Hold'} ${label}`} aria-pressed={held} onClick={onToggle}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3.5h8l-1.6 5 2.4 3H5.2l2.4-3L6 3.5ZM10 11.5v5" fill={held?'currentColor':'none'} stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg></button>}
+/** Use the application's one shared slider primitive. Only physical value
+ * mapping and typed pin ownership are new; no renderer-specific track skin.
+ * Structured controls use the exact common DualSlider when A/B is active.
+ * The scalar value pin owns only the authored curve, never the temporary range. */
+function PhysicalSlider({label,value,min,max,step=1,unit='',log=false,onChange,held,onHold,mobile=false,hero,onInspect,sharedRange}:{label:string;value:number;min:number;max:number;step?:number;unit?:string;log?:boolean;onChange:(v:number)=>void;held?:boolean;onHold?:()=>void;mobile?:boolean;hero?:string;onInspect?:()=>void;sharedRange?:{key:keyof SliderState;runtime:SliderRuntimeRendererProps<keyof SliderState>;Component:CommonProps['SliderComponent']}}){
+ const midiLearn=useMidiLearn();
+ const digits=step<.1?2:step<1?1:0,fmt=(v:number)=>v.toFixed(digits),[text,setText]=useState(()=>fmt(value));
+ const editing=useRef(false);useEffect(()=>{if(!editing.current)setText(fmt(value))},[value,digits]);
+ const normal=(v:number)=>100*(log?Math.log(v/min)/Math.log(max/min):(v-min)/(max-min));
+ const physical=(v:number)=>log?min*(max/min)**(v/100):min+(max-min)*v/100;
+ const commit=(v:number)=>{if(Number.isFinite(v))onChange(clamp(Math.round(v/step)*step,min,max))};
+ const end=()=>{editing.current=false;const v=Number(text);if(text.trim()&&Number.isFinite(v))commit(v);setText(fmt(clamp(Number.isFinite(v)&&text.trim()?v:value,min,max)))};
+ const Common=sharedRange?.Component,rangeRuntime=sharedRange?.runtime;
+ if(Common&&sharedRange&&rangeRuntime&&rangeRuntime.mode!=='single'){
+   return <div onFocusCapture={onInspect} onPointerDownCapture={onInspect} className="creative-fx-dual"><Common label={label} value={value} paramKey={sharedRange.key} min={min} max={max} step={step} unit={unit} logarithmic={log} onChange={(_,v)=>commit(v)} {...rangeRuntime}/>{onHold&&<Pin held={held??false} label={label} onToggle={onHold}/>}</div>;
+ }
+ const element=<SliderPrimitive label={label} mode="single" onValueGestureStart={sharedRange?()=>midiLearn.notifySliderDrag(sharedRange.key,label):undefined} onModeCycle={rangeRuntime?.onCycleMode&&sharedRange?()=>rangeRuntime.onCycleMode?.(sharedRange.key):undefined} value={normal(value)} variant="full" density={mobile?'comfortable':'compact'} hero={hero} displayValue="" formatValue={v=>`${fmt(physical(v))}${unit}`} keyboardStep={log?.5:100*step/(max-min)} onValueChange={v=>commit(physical(v))} headAdornment={<span className="creative-fx-value"><input type="number" aria-label={`${label} value`} min={min} max={max} step={step} value={text} onFocus={()=>{editing.current=true}} onChange={e=>setText(e.target.value)} onBlur={end} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/><span>{unit}</span>{onHold&&<Pin held={held??false} label={label} onToggle={onHold}/>}</span>}/>;
+ return onInspect?<div onFocusCapture={onInspect} onPointerDownCapture={onInspect}>{element}</div>:element;
+}
+function CharacterShape({state,compact,focus,returnLevel,modulated=false}:{state:CharacterState;compact:boolean;focus:string;returnLevel:number;modulated?:boolean}){
+ const {macro:m,advanced:a}=resolveCharacter(state);
+ const graphic=useMemo(()=>reverbTargetTrace({character:state.character,size:m[0]!,decay:m[1]!,distance:m[2]!,bloom:m[3]!,tone:m[4]!,motion:m[5]!,pre:m[6]!,density:a[0]!,bass:a[1]!,width:a[2]!,rate:a[3]!,trail:a[4]!,treble:a[5]!,ret:returnLevel*100},compact,focus),[state,compact,focus,returnLevel]);
+ return <div className="creative-fx-shape"><div className="creative-fx-paper-trace" role="img" aria-label={modulated?"Runtime-modulated reverb timing targets, not a measured response":"Authored reverb timing and decay targets, not a measured response"} dangerouslySetInnerHTML={{__html:graphic.svg}}/><small className="creative-fx-target-detail">{modulated?"Live A/B target · ":""}{graphic.detail}</small></div>;
+}
+export function CreativeReverbPanel({presetBehavior,state,isMobile,onStateChange,onParamChange,sliderProps,SliderComponent:Slider,spectralActive,onSpectralToggle,spectralDetails}:CommonProps&{spectralActive?:boolean;onSpectralToggle?:()=>void;spectralDetails?:React.ReactNode}){
+ const c=state.reverbCharacterV1!;const [traceFocus,setTraceFocus]=useState('character');const [choice,setChoice]=useState(4),[advanced,setAdvanced]=useState<'closed'|'reflection'|'tone'|'motion'|'creative'|'spectral'>('closed'),[slot,setSlot]=useState<0|1>(0),[notice,setNotice]=useState(''),[name,setName]=useState<string>();
+ const slots=useRef<[CharacterState,CharacterState]>([c,calibratedCharacter(6)]);
+ // Use actual product-published positions, never an illustrative timer.
+ const observe=React.useCallback((fn:()=>void)=>subscribeRuntimeSliderKeys(reverbBehaviorKeys,fn),[]);
+ const rangeSnapshot=React.useSyncExternalStore(observe,()=>JSON.stringify(characterRangeSpecs.map(k=>{const p=sliderProps(k.key as keyof SliderState),v=getRuntimeSliderPosition(k.key,p.mode);return p.mode!=='single'&&p.dualRange&&v!==undefined?p.dualRange.min+(p.dualRange.max-p.dualRange.min)*v:null})),()=>JSON.stringify(characterRangeSpecs.map(()=>null)));
+ const liveValues=JSON.parse(rangeSnapshot) as (number|null)[];
+ let effective=c;
+ for(let i=0;i<liveValues.length;i++){const v=liveValues[i],spec=characterRangeSpecs[i]!;if(v===null||v===undefined)continue;const bounded=clamp(v,spec.min,spec.max);if(i===0)effective={...effective,character:bounded};else if(i<=7)effective=holdCharacter(effective,macroNames[i-1]!,bounded);else effective=holdCharacter(effective,advancedNames[i-8]!,bounded)}
+ const shared=(spec:CreativeRangeSpec)=>{const key=spec.key as keyof SliderState;return {key,runtime:sliderProps(key),Component:Slider}};
+
+ const replace=(next:CharacterState)=>{if(validCharacter(next))onStateChange?.(s=>({...s,reverbCharacterV1:next}))};
+ const edit=(f:(s:CharacterState)=>CharacterState)=>onStateChange?.(s=>s.reverbCharacterV1?({...s,reverbCharacterV1:f(s.reverbCharacterV1)}):s);
+ const toggleSlot=(next:0|1)=>{if(slot===next)return;slots.current[slot]=c;replace(slots.current[next]);setSlot(next)};
+ const t=resolveCharacter(c);
+ const macro=(j:number)=>{const key=macroNames[j]!,[min,max]=macroBounds[j]!;return <PhysicalSlider sharedRange={shared(characterRangeSpecs[j+1]!)} key={key} label={macroLabels[j]!} value={t.macro[j]!} min={min} max={max} unit={macroUnits[j]!} step={j===1?.01:j===6?.1:1} log={j===1} onInspect={()=>setTraceFocus(key)} onChange={v=>edit(s=>holdCharacter(s,key,v))} held={!!(c.macroPins&(1<<j))} onHold={()=>edit(s=>holdCharacter(s,key,s.macroPins&(1<<j)?null:resolveCharacter(s).macro[j]!))} mobile={isMobile}/>};
+ const adv=(j:number)=>{const key:CharacterAdvanced=advancedNames[j]!,[min,max]=advancedBounds[j]!;return <PhysicalSlider sharedRange={shared(characterRangeSpecs[j+8]!)} key={key} label={advancedLabels[j]!} value={t.advanced[j]!} min={min} max={max} step={j===1||j===3||j===5?.01:1} unit={advancedUnits[j]!} onInspect={()=>setTraceFocus(key==='driftRate'?'rate':key)} onChange={v=>edit(s=>holdCharacter(s,key,v))} held={!!(c.advPins&(1<<j))} onHold={()=>edit(s=>holdCharacter(s,key,s.advPins&(1<<j)?null:resolveCharacter(s).advanced[j]!))} mobile={isMobile}/>};
+ const bits=(m:number)=>Array.from({length:8},(_,j)=>m&(1<<j)?1:0).reduce<number>((a,b)=>a+b,0);
+ return <section className="creative-fx-page" aria-label="Character reverb"><div className="creative-fx-header"><div className="fx-page-header"><h2 className="fx-page-title">⊞ Reverb FX</h2><div className="fx-page-actions"><button type="button" aria-pressed={state.reverbEnabled} onClick={()=>onStateChange?.(s=>({...s,reverbEnabled:!s.reverbEnabled}))}>{state.reverbEnabled?'On':'Off'}</button><button type="button" aria-label="Hold reverb tail and block new input" aria-pressed={!!c.freeze} onClick={()=>edit(s=>{const next={...s};if(next.freeze)delete next.freeze;else next.freeze=true;return next})}>Hold tail</button>{onSpectralToggle&&<button type="button" aria-pressed={!!spectralActive} onClick={onSpectralToggle}>Spectral Freeze</button>}</div></div><div className="creative-fx-preset-row"><select aria-label="Character voice" value={choice} onChange={e=>{const i=Number(e.target.value);setChoice(i);replace(calibratedCharacter(i))}}>{variants.map((v,i)=><option value={i} key={v}>{v}</option>)}</select><div className="creative-fx-inline"><button type="button" aria-pressed={slot===0} onClick={()=>toggleSlot(0)}>A</button><button type="button" aria-pressed={slot===1} onClick={()=>toggleSlot(1)}>B</button><button type="button" onClick={()=>{slots.current[1-slot as 0|1]=c}}>Copy {slot?'B to A':'A to B'}</button></div><PresetDropdown {...presetBehavior} behaviorKeys={reverbBehaviorKeys} level="source" scope="reverb" state={state} currentName={name} onLoad={(entry,data)=>{if(!validCharacter(data.reverbCharacterV1)){setNotice('This setup uses Legacy. Select it in a fresh stopped Legacy session.');return false}setNotice('');setName(entry.name);return true}} onStateChange={onStateChange} compact/></div></div>
+ <CharacterShape state={effective} modulated={liveValues.some(v=>v!==null)} compact={isMobile} focus={traceFocus} returnLevel={state.reverbLevel}/><div className="creative-fx-landmarks">{(['Plate','Hall','Orbit'] as const).map((label,i)=><button type="button" onClick={()=>edit(s=>({...s,character:50*i}))} key={label}>{label}</button>)}</div><PhysicalSlider sharedRange={shared(characterRangeSpecs[0]!)} label="Character" onInspect={()=>setTraceFocus('character')} value={c.character} min={0} max={100} unit="%" mobile={isMobile} onChange={v=>edit(s=>({...s,character:v}))}/><div className="creative-fx-grid">{[0,1,2,3,4,5,6].map(macro)}<div onFocusCapture={()=>setTraceFocus('ret')} onPointerDownCapture={()=>setTraceFocus('ret')}><Slider label="Return" value={state.reverbLevel} paramKey="reverbLevel" onChange={onParamChange} {...sliderProps('reverbLevel')}/></div></div>
+ <div className="creative-fx-rule"><div className="creative-fx-inline">{(['closed','reflection','tone','motion','creative',...(spectralDetails?['spectral' as const]:[])] as const).map((k,i)=><button key={k} type="button" aria-pressed={advanced===k} onClick={()=>setAdvanced(k)}>{['Performance','Reflections','Decay & Tone','Motion & Stereo','Creative','Spectral'][i]}</button>)}</div><button type="button" onClick={()=>edit(followAllCharacter)}>{bits(c.macroPins)+bits(c.advPins)} held · Follow all</button></div><div className="creative-fx-grid">{(advanced==='reflection'?[0]:advanced==='tone'?[1,5,4]:advanced==='motion'?[2,3]:[]).map(adv)}</div>{advanced==='creative'&&<><div className="creative-fx-grid">{([['reverbShimmer','Shimmer'],['reverbShimmerPitch','Pitch'],['reverbShimmerFeedback','Shimmer feedback'],['reverbReverse','Reverse accent'],['reverbReverseLength','Reverse window']] as const).map(([k,label])=><Slider key={k} label={label} value={Number(state[k])} paramKey={k} onChange={onParamChange} {...sliderProps(k)}/>)}</div><small>Shimmer uses a bounded stereo wet-history reader; Reverse plays completed wet history backwards. Bloom independently shapes the arrival of new input.</small></>}{advanced==='spectral'&&spectralDetails}{notice&&<p role="status">{notice}</p>}<small>Character parameters hold their authored values; Return stays on the shared reverb bus. Global A/B temporarily modulates the same Character targets; leaving the range restores their authored curves and pins.</small></section>;
+}
+const formControls=[['timeMs','Time',20,4000,1,'ms'],['activity','Activity',0,1,.01,'%'],['repeats','Repeats',0,1,.01,'%'],['shape','Shape',0,1,.01,'%'],['filter','Filter',-1,1,.01,''],['space','Space',0,1,.01,'%']] as const;
+const familyRates=[[1,2,1,2],[1,.5,1,.5],[2,2,2,2],[1,2,.5,4],[1,1.49830708,.74915354,2],[1,1,1,1]];
+const voicingNames=['Up','Down','Shimmer','Wide','Fifths','Custom'];
+export function CreativeGranularPanel({presetBehavior,state,isMobile,onParamChange,onStateChange,sliderProps,SliderComponent:Slider,bufferView,liveCount}:CommonProps&{bufferView:React.ReactNode;liveCount:number}){
+ const shared=(spec:CreativeRangeSpec)=>{const key=spec.key as keyof SliderState;return {key,runtime:sliderProps(key),Component:Slider}};
+ const c=state.granularFormV1!,[section,setSection]=useState<'voices'|'echo'|'room'>('voices'),[layer,setLayer]=useState<number| 'all'>(0),[notice,setNotice]=useState(''),[name,setName]=useState<string>();
+ const edit=(f:(s:FormState)=>FormState)=>onStateChange?.(s=>{if(!s.granularFormV1)return s;const next=f(s.granularFormV1);return validForm(next)?{...s,granularFormV1:next}:s});
+ const set=(k:keyof FormState,v:number)=>edit(s=>({...s,[k]:v}));
+ const key=(i:number,suffix:string)=>`granularV${i+1}${suffix}` as keyof SliderState;
+ const autoRate=(i:number)=>clamp((familyRates[c.variant]?.[i]??1)*Number(state[key(i,'ScanRate')])*2**(Number(state[key(i,'Pitch')])/12),.5,4);
+ const echo=resolvedFormEcho(c);
+ const echoField=(i:number,k:'echoTimeMs'|'echoAmount'|'echoFeedback',label:string,value:number,min:number,max:number,step:number,unit:string)=>{const mask=1<<i;return <PhysicalSlider key={k} label={label} value={value} min={min} max={max} step={step} unit={unit} held={!!(c.echoOverrideMask&mask)} onHold={()=>edit(s=>({...s,echoOverrideMask:s.echoOverrideMask^mask,[k]:s.echoOverrideMask&mask?s[k]:k==='echoTimeMs'?echo.timeMs:k==='echoAmount'?echo.amount:echo.feedback}))} onChange={v=>edit(s=>({...s,echoOverrideMask:s.echoOverrideMask|mask,[k]:v}))} mobile={isMobile}/>};
+ const target=(layer==='all'?[0,1,2,3]:[layer]);
+ const activeLayer=(i:number)=>c.layers?.[i]??emptyFormLayer();
+ const autoDirection=(i:number)=>Boolean(state[key(i,'Reverse')])?2:1;
+ const direction=(i:number)=>activeLayer(i).mask&1?activeLayer(i).direction:0;
+ const defaultLayer=(i:number,k:FormLayerKey):number=>{
+  const g=activeLayer(i),local=clamp(c.form+(g.mask&64?g.offset:0),0,1);
+  switch(k){
+   case 'direction':return autoDirection(i);
+   case 'position':return clamp(1-Number(state[key(i,'Slice')])/15,0,1);
+   case 'lengthMs':return local<.25?Math.max(20,c.timeMs):local<.75?clamp(Number(state[key(i,'GrainSize')])*(.6+c.timeMs/250),20,400):clamp(c.timeMs*4,120,4000);
+   case 'renewalMs':return clamp(c.timeMs*4/(.15+c.activity),250,8000);
+   default:return 0;
+  }
+ };
+ const physicalLayer=(i:number,k:FormLayerKey)=>activeLayer(i).mask&(1<<formLayerKeys.indexOf(k))?activeLayer(i)[k]:defaultLayer(i,k);
+ const mean=(fn:(i:number)=>number)=>target.reduce((s,i)=>s+fn(i),0)/target.length;
+ const layerField=(k:FormLayerKey,label:string,scale:number,step:number,unit:string)=>{
+  const idx=formLayerKeys.indexOf(k),[lo,hi]=formLayerBounds[idx]!,allHeld=target.every(i=>activeLayer(i).mask&(1<<idx)),value=mean(i=>physicalLayer(i,k))*scale;
+  const apply=(v:number)=>edit(s=>{
+   const live=(i:number)=>s.layers?.[i]&&(s.layers[i]!.mask&(1<<idx))?s.layers[i]![k]:defaultLayer(i,k);
+   const delta=v/scale-target.reduce((sum,i)=>sum+live(i),0)/target.length;
+   return target.reduce((next,i)=>holdFormLayer(next,i,k,clamp(live(i)+delta,lo,hi)),s);
+  });
+  const hold=()=>edit(s=>target.reduce((next,i)=>holdFormLayer(next,i,k,allHeld?null:physicalLayer(i,k)),s));
+  return <PhysicalSlider key={k} label={label+(allHeld?'':' · Auto')} value={value} min={lo*scale} max={hi*scale} step={step} unit={unit} held={allHeld} onHold={hold} onChange={apply} mobile={isMobile}/>;
+ };
+ const dirLabel=(i:number)=>['Auto · '+(autoDirection(i)===1?'→':'←'),'→','←','↔'][direction(i)]!;
+ const cycleDirection=(i:number)=>edit(s=>{const x=s.layers?.[i]?.direction??0,next=(x+1)%4;return holdFormLayer(s,i,'direction',next||null)});
+ return <section className="creative-fx-page" aria-label="Granular Form"><div className="creative-fx-header"><div className="fx-page-header"><h2 className="fx-page-title">⊞ Granular FX</h2><div className="fx-page-actions"><button type="button" aria-pressed={state.granularEnabled} onClick={()=>onStateChange?.(s=>({...s,granularEnabled:!s.granularEnabled}))}>{state.granularEnabled?'On':'Off'}</button><button type="button" aria-pressed={state.granularFreeze} onClick={()=>onStateChange?.(s=>({...s,granularFreeze:!s.granularFreeze}))}>Freeze</button></div></div><div className="creative-fx-preset-row"><select value={c.variant} aria-label="Voicing" onChange={e=>set('variant',Number(e.target.value))}>{voicingNames.map((x,i)=><option key={x} value={i}>{x}</option>)}</select>{c.rates.some(v=>v>0)&&<small>Custom speeds · {voicingNames[c.variant]}</small>}<PresetDropdown {...presetBehavior} behaviorKeys={formBehaviorKeys} level="source" scope="granular" state={state} currentName={name} onLoad={(entry,data)=>{if(!validForm(data.granularFormV1)){setNotice('This setup uses Legacy. Select it in a fresh stopped Legacy session.');return false}setNotice('');setName(entry.name);return true}} onStateChange={onStateChange} compact/></div></div>
+ <div className="creative-fx-buffer">{bufferView}<small>{liveCount} active readers</small></div><div className="creative-fx-landmarks">{['Mosaic','Cloud','Forest'].map((x,i)=><button type="button" key={x} onClick={()=>set('form',i*.5)}>{x}</button>)}</div><PhysicalSlider sharedRange={shared(formRangeSpecs[0]!)} label="Form" value={100*c.form} min={0} max={100} unit="%" onChange={v=>set('form',v/100)} mobile={isMobile}/><div className="creative-fx-grid">{formControls.map(([k,label,min,max,step,unit])=>{const scale=k==='timeMs'?1:100;return <PhysicalSlider sharedRange={shared(formRangeSpecs.find(s=>s.key==='granularForm'+k[0]!.toUpperCase()+k.slice(1))!)} key={k} label={label} value={c[k]*scale} min={min*scale} max={max*scale} step={step*scale} unit={unit} log={k==='timeMs'} onChange={v=>set(k,v/scale)} mobile={isMobile}/>})}<Slider label="Mix" value={state.granularLevel} paramKey="granularLevel" onChange={onParamChange} {...sliderProps('granularLevel')}/></div>
+ <div className="creative-fx-rule"><div className="creative-fx-inline">{(['voices','echo','room'] as const).map((k,i)=><button type="button" key={k} aria-pressed={section===k} onClick={()=>setSection(k)}>{['Voices','Echo','Room send'][i]}</button>)}</div></div><div className="creative-fx-voices">{[0,1,2,3].map(i=><div key={i} className="creative-fx-voice"><div className="creative-fx-inline"><button type="button" aria-pressed={layer===i} onClick={()=>{setLayer(i);setSection('voices')}}>Voice {i+1}</button><button type="button" aria-pressed={Boolean(state[key(i,'Enabled')])} onClick={()=>onStateChange?.(s=>({...s,[key(i,'Enabled')]:!s[key(i,'Enabled')]}))}>{state[key(i,'Enabled')]?'On':'Off'}</button><button type="button" aria-label={`Voice ${i+1} direction: ${dirLabel(i)}`} title="Auto, Forward, Reverse, Alternate on each new reader" onClick={()=>cycleDirection(i)}>{dirLabel(i)}</button></div><PhysicalSlider label={c.rates[i]?"Speed":"Speed · Auto"} value={c.rates[i]||autoRate(i)} min={.5} max={4} step={.01} unit="×" held={!!c.rates[i]} onHold={()=>edit(s=>{const rates=[...s.rates];rates[i]=rates[i]?0:autoRate(i);return {...s,rates}})} onChange={v=>edit(s=>{const rates=[...s.rates];rates[i]=v;return {...s,rates}})} mobile={isMobile}/>{(['Gain','Pan'] as const).map(k=><Slider key={k} label={k==='Gain'?'Level':'Pan'} value={Number(state[key(i,k)])} paramKey={key(i,k)} onChange={onParamChange} {...sliderProps(key(i,k))}/>)}</div>)}</div>
+ {section==='voices'&&<><div className="creative-fx-rule"><div className="creative-fx-inline"><span>Voice details</span>{[0,1,2,3,'all' as const].map(i=><button type="button" key={i} aria-pressed={layer===i} onClick={()=>setLayer(i)}>{i==='all'?'All':i+1}</button>)}</div><small>{layer==='all'?'Relative edits':'Selected reader'}</small></div><div className="creative-fx-grid">{layerField('position','Position override',100,1,'%')}{layerField('lengthMs','Reader length',1,1,'ms')}{layerField('renewalMs','Forest renewal',1,1,'ms')}{layerField('motion','Window motion',100,1,'%')}{layerField('scatter','Window scatter',100,1,'%')}{layerField('offset','Form offset',100,1,'%')}</div></>}
+ {section==='echo'&&<div className="creative-fx-grid">{echoField(0,'echoTimeMs','Time · cap ≈682ms',echo.timeMs,1,683,1,'ms')}{echoField(1,'echoAmount','Amount',echo.amount,0,1,.01,'')}{echoField(2,'echoFeedback','Feedback',echo.feedback,0,.45,.01,'')}</div>}
+ {section==='room'&&<><div className="creative-fx-grid"><PhysicalSlider sharedRange={shared(formRangeSpecs[7]!)} label="Follow" value={c.follow*100} min={0} max={100} unit="%" onChange={v=>set('follow',v/100)} mobile={isMobile}/><PhysicalSlider sharedRange={shared(formRangeSpecs[8]!)} label="Pre-echo send" value={c.reverbPreEcho*100} min={0} max={100} unit="%" onChange={v=>set('reverbPreEcho',v/100)} mobile={isMobile}/><Slider label="Room send" value={state.granularReverbSend} paramKey="granularReverbSend" onChange={onParamChange} {...sliderProps('granularReverbSend')}/></div><small>Only the Granular → shared Reverb path is affected.</small></>}{notice&&<p role="status">{notice}</p>}</section>;
+}

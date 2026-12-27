@@ -652,14 +652,23 @@ const DynamicsHero: React.FC<DynamicsPageProps> = (props) => {
   );
 };
 
+const CreativeRendererBar:React.FC<{active:boolean;name:string;state:NonNullable<ReverbPageProps['creativeRendererSwitch']>}>=({active,name,state})=>(
+  <div className="fx-alt-variant-bar" aria-label="Reverb/Granular renderer">
+    <span className="fx-alt-variant-label">Engine</span>
+    <button type="button" className={!active?'active':''} aria-pressed={!active} disabled={state.disabled||state.busy||!active} onClick={()=>state.onChange(false)}>Legacy</button>
+    <button type="button" className={active?'active':''} aria-pressed={active} disabled={state.disabled||state.busy||active} onClick={()=>state.onChange(true)}>{name}</button>
+    {state.busy?<small>Preparing…</small>:state.error?<small role="status">{state.error}</small>:state.disabled?<small>Stop to change</small>:null}
+  </div>
+);
 export const GranularVariantPage: React.FC<GranularPageProps> = (props) => {
   const [variant, setVariant] = useVariant('granular');
   const rootRef = useRef<HTMLDivElement>(null);
   return (
     <div ref={rootRef} className={`fx-alt-page fx-alt-page--granular variant-${variant}`}>
-      <VariantBar page="granular" variant={variant} onChange={setVariant} />
+      {props.creativeRendererSwitch&&<CreativeRendererBar active={!!props.state.granularFormV1} name="Form" state={props.creativeRendererSwitch}/>}
+      {!props.state.granularFormV1&&<VariantBar page="granular" variant={variant} onChange={setVariant} />}
       <GranularPage {...props} />
-      {variant === 'alt' && (
+      {!props.state.granularFormV1 && variant === 'alt' && (
         <HeroPortal root={rootRef} targetSelector=".granular-voices-panel" hostClassName="fx-alt-hero-host--granular">
           <GranularHero {...props} />
         </HeroPortal>
@@ -689,9 +698,10 @@ export const ReverbVariantPage: React.FC<ReverbPageProps> = (props) => {
   const rootRef = useRef<HTMLDivElement>(null);
   return (
     <div ref={rootRef} className={`fx-alt-page fx-alt-page--reverb variant-${variant}`}>
-      <VariantBar page="reverb" variant={variant} onChange={setVariant} />
+      {props.creativeRendererSwitch&&<CreativeRendererBar active={!!props.state.reverbCharacterV1} name="Character" state={props.creativeRendererSwitch}/>}
+      {!props.state.reverbCharacterV1&&<VariantBar page="reverb" variant={variant} onChange={setVariant} />}
       <ReverbPage {...props} />
-      {variant === 'alt' && (
+      {!props.state.reverbCharacterV1 && variant === 'alt' && (
         <HeroPortal root={rootRef} targetSelector=".reverb-right-grid" hideSelector=".reverb-visualizer-card" hostClassName="fx-alt-hero-host--reverb">
           <ReverbHero {...props} />
         </HeroPortal>

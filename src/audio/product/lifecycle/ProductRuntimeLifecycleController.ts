@@ -54,6 +54,19 @@ export class ProductRuntimeLifecycleController {
     return this.runIntent('preload', 'preloading', 'ready', () => this.delegate.preloadRuntime());
   }
 
+  /** Serialize an explicit, stopped renderer preparation with mount preload / transport. */
+  prepareWhileStopped(operation: () => Promise<void>): Promise<void> {
+    const result = this.serial.then(async () => {
+      if (this.status === 'failed' && this.lastError instanceof Error) throw this.lastError;
+      if (!['cold', 'ready', 'stopped', 'suspended'].includes(this.status)) {
+        throw new Error('Stop playback before changing Creative FX renderer');
+      }
+      await operation();
+    });
+    this.serial = result.catch(() => undefined);
+    return result;
+  }
+
   start(): Promise<void> {
     return this.runIntent('start', 'starting', 'running', () => this.delegate.startRuntime());
   }

@@ -1,3 +1,5 @@
+import { authoredCreativeRangeValue,creativeRangeSpec } from '../audio/creativeFxRangeTargets';
+import { creativeFlags, creativeFxFromSliderState, morphCharacter, morphForm } from '../audio/coreProductCreativeFx';
 import { canEnableFxRoute, type FxRoutingConnection, type FxRoutingGraphState } from '../audio/fxRoutingGraph';
 import { calculateDriftedRoot } from '../audio/harmony';
 import { clampMorphPosition, isAtEndpoint0, isAtEndpoint1, selectDiscreteMorphEndpoint } from '../audio/morphUtils';
@@ -86,6 +88,12 @@ export function prepareMorphPair(
     state: { ...DEFAULT_STATE, ...normalizePresetForWeb(presetB.state) },
   });
   const stateB = alignedB.state;
+  const creativeA=creativeFxFromSliderState(stateA as unknown as Record<string,unknown>);
+  const creativeB=creativeFxFromSliderState(stateB as unknown as Record<string,unknown>);
+  if (creativeFlags(creativeA)!==creativeFlags(creativeB)) {
+    throw new Error('Legacy and creative FX renderer changes require a stopped handoff, not a Journey midpoint switch');
+  }
+  if(creativeA.reverb?.freeze!==creativeB.reverb?.freeze)throw new Error('Release Freeze before Journey between unlike Freeze states');
 
   const routerZeroSide = new Map<keyof SliderState, 'A' | 'B'>();
   for (const entry of ROUTER_MATRIX_BY_ENGINE) {
@@ -122,14 +130,15 @@ export function prepareMorphPair(
   const dualMetadata = new Map<string, PreparedDualMorphMetadata>();
   for (const keyStr of allDualKeys) {
     const key = keyStr as keyof SliderState;
+    if(creativeRangeSpec(keyStr)&&authoredCreativeRangeValue(stateA as unknown as Record<string,unknown>,keyStr)===undefined)continue;
     const configA = rawConfigsA[keyStr];
     const configB = rawConfigsB[keyStr];
     let rangeA = configA ? { min: configA.range[0], max: configA.range[1] } : dualRangesA[keyStr];
     let rangeB = configB ? { min: configB.range[0], max: configB.range[1] } : dualRangesB[keyStr];
     const info = getParamInfo(key);
     const fallbackValue = info ? (info.min + info.max) * 0.5 : 0;
-    let valueA = getSliderNumericValue(key, stateA[key]) ?? fallbackValue;
-    let valueB = getSliderNumericValue(key, stateB[key]) ?? fallbackValue;
+    let valueA = authoredCreativeRangeValue(stateA as unknown as Record<string,unknown>,keyStr) ?? getSliderNumericValue(key, stateA[key]) ?? fallbackValue;
+    let valueB = authoredCreativeRangeValue(stateB as unknown as Record<string,unknown>,keyStr) ?? getSliderNumericValue(key, stateB[key]) ?? fallbackValue;
 
     const offSide = routerZeroSide.get(key) ?? dynamicsZeroSide.get(key);
     if (offSide === 'A') {
@@ -307,6 +316,8 @@ export function evaluatePreparedMorphPair(
   const morphPosition = clampMorphPosition(t, true);
   const tNorm = morphPosition / 100;
   const mix = easeMorphEdgeMix(tNorm);
+  if (stateA.granularFormV1 && stateB.granularFormV1) result.granularFormV1=morphForm(stateA.granularFormV1,stateB.granularFormV1,mix);
+  if (stateA.reverbCharacterV1 && stateB.reverbCharacterV1) result.reverbCharacterV1=morphCharacter(stateA.reverbCharacterV1,stateB.reverbCharacterV1,mix);
 
   let fromRoot: number;
   let toRoot: number;
@@ -385,7 +396,7 @@ export function evaluatePreparedMorphPair(
         resultDualModes[keyStr] = 'single';
         continue;
       }
-      const selectedConfig = tNorm < 0.5 ? configA : configB;
+      const selectedConfig = creativeRangeSpec(keyStr)?(tNorm < 0.5 ? configA??configB : configB??configA):(tNorm < 0.5 ? configA : configB);
       resultDualModes[key as string] = selectedMode;
       resultDualRanges[key] = { min: morphedMin, max: morphedMax };
       resultDualConfigs[keyStr] = normalizeDualSliderConfig({

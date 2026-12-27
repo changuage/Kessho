@@ -81,6 +81,10 @@ export class WebProductEngine implements ProductEnginePort {
   });
   private readonly diagnosticsPublisher = new ProductDiagnosticsPublisher(() => this.getDiagnostics(), this.runtimeScheduler);
 
+  async prepareCreativeRenderer(flags:number):Promise<void> {
+    await this.lifecycleController.prepareWhileStopped(()=>coreProductRuntimeHostPort.prepareCreativeRenderer(flags));
+  }
+
   preload(): Promise<void> {
     return this.lifecycleController.preload();
   }

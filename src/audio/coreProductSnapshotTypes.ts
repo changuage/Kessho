@@ -365,6 +365,8 @@ export type ProductSoundscapeSnapshot = {
 };
 
 export type CoreProductSnapshot = {
+  /** Separate additive record; intentionally not encoded in SnapshotV2. */
+  creativeFx?: import('./coreProductCreativeFx').CreativeFxState;
   transport: {
     running: boolean;
     bpm: number;

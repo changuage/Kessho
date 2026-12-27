@@ -9,6 +9,9 @@ import { presetValuesEqual } from './contentCanonicalization';
 import { normalizeDynamicsErosionAliases, normalizeDynamicsQualityFields } from '../audio/dynamicsModel';
 import { canonicalizePresetScope } from './presetScopeAliases';
 
+// These additive fields intentionally do not appear in old preset hashes.
+const OPTIONAL_CREATIVE_KEYS = new Set(['granularFormV1', 'reverbCharacterV1']);
+
 const LEAD_PRESET_RUNTIME_DATA_KEYS = [
   'lead1PresetAData', 'lead1PresetBData', 'lead2PresetCData', 'lead2PresetDData',
 ] as const;
@@ -89,7 +92,10 @@ export function extractParams(
   const result: Record<string, unknown> = {};
   for (const [key, info] of Object.entries(PARAM_REGISTRY)) {
     if (info.level === level && (!normalizedScope || info.scope === normalizedScope)) {
-      if (key in state) result[key] = (state as unknown as Record<string, unknown>)[key];
+      if (key in state) {
+        const value=(state as unknown as Record<string, unknown>)[key];
+        if (!(OPTIONAL_CREATIVE_KEYS.has(key) && value === undefined)) result[key]=value;
+      }
     }
   }
   return result;
@@ -110,6 +116,7 @@ export function applyParams(
   for (const [key, info] of Object.entries(PARAM_REGISTRY)) {
     if (info.level === level && (!normalizedScope || info.scope === normalizedScope)) {
       if (key in normalizedData) merged[key] = normalizedData[key];
+      else if (OPTIONAL_CREATIVE_KEYS.has(key)) delete merged[key];
     }
   }
   applyRuntimePresetData(merged, normalizedData);
@@ -320,7 +327,7 @@ export function applyCascade(
   for (const key of getCascadeKeys(level, scope)) {
     if (key in normalizedData) {
       merged[key] = normalizedData[key];
-    }
+    } else if (OPTIONAL_CREATIVE_KEYS.has(key)) delete merged[key];
   }
   applyRuntimePresetData(merged, normalizedData);
   return merged as unknown as SliderState;
@@ -341,6 +348,11 @@ function computeDelta(base: Record<string, unknown>, full: Record<string, unknow
     if (!(key in base) || !presetValuesEqual(base[key], value)) {
       delta[key] = value;
     }
+  }
+  // An authored feature can be removed in a later version. Omission alone
+  // would resurrect the base version's opt-in engine.
+  for (const key of OPTIONAL_CREATIVE_KEYS) {
+    if (base[key] != null && full[key] === undefined) delta[key]=null;
   }
   return delta;
 }

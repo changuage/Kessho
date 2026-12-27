@@ -1,4 +1,7 @@
 #include "../KesshoProductEngineInternal.h"
+#include "ProductCreativeRange.h"
+#include "KesshoCore/KesshoProductCreativeFx.h"
+#include "../../modules/KesshoCharacterReverbModule.h"
 
 void KesshoProductEngine::configureReverbModule() {
   if (fx_configuration_batch_depth > 0u) {
@@ -6,6 +9,36 @@ void KesshoProductEngine::configureReverbModule() {
     return;
   }
   if (!reverb_module) {
+    return;
+  }
+  if(flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG){
+    // Authored state is canonical. A temporary resolution-Bloom offset
+    // may change effective values without writing either pin or curve.
+    auto effective=effectiveCreativeCharacter(*this);
+    if(fx.reverb_resolution_bloom&&reverb_bloom_boost>0){
+      kessho::reverb_character::Targets target;
+      if(kessho::reverb_character::resolve(effective,target)){
+        const float amount=clampFloat(reverb_bloom_boost,0.f,1.f);
+        kessho::reverb_character::holdMacro(effective,kessho::reverb_character::Bloom,
+            clampFloat(target.macro[kessho::reverb_character::Bloom]+18.f*amount,-100.f,100.f));
+        kessho::reverb_character::holdMacro(effective,kessho::reverb_character::Decay,
+            clampFloat(target.macro[kessho::reverb_character::Decay]*(1.f+.12f*amount),.4f,18.f));
+      }
+    }
+    // Existing authored shared Creative fields retain their original
+    // controls/automation; the one-tank renderer gives them causal wet accents.
+    float* params=reverb_module->params();
+    params[9]=clampFloat(fx.reverb_shimmer_amount+clampFloat(reverb_wash_boost,0.f,1.f)*.15f+
+      clampFloat(reverb_bloom_boost,0.f,1.f)*.1f,0.f,1.f);
+    params[10]=clampFloat(fx.reverb_shimmer_pitch,-24.f,24.f);
+    params[13]=clampFloat(fx.reverb_reverse_amount,0.f,1.f);
+    params[14]=clampFloat(fx.reverb_reverse_length_sec,.5f,16.f);
+    params[22]=clampFloat(fx.reverb_shimmer_feedback,0.f,1.f);
+    kessho::core::configureCharacterReverbModule(*reverb_module,effective);
+#if defined(KESSHO_PRODUCT_ENABLE_DEBUG_API)
+    ++debug_reverb_configuration_count;
+    ++fx_configuration_debug_counts[2];
+#endif
     return;
   }
   float* params = reverb_module->params();

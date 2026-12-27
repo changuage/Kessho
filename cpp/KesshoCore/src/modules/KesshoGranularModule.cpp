@@ -177,6 +177,7 @@ float nextMulberry32(uint32_t& seed) {
 
 class GranularModule final : public IKesshoModule {
 public:
+  explicit GranularModule(bool form_model=false) : form_model_(form_model) {}
   ~GranularModule() override {
     granular_instance_destroy(instance_);
   }
@@ -185,10 +186,12 @@ public:
     sample_rate_ = sample_rate > 1000.0 ? static_cast<float>(sample_rate) : 48000.0f;
     max_block_size_ = std::max(1, std::min(max_block_size, kGranularBlockSize));
     granular_instance_destroy(instance_);
-    instance_ = granular_instance_create(sample_rate_, params_[kParamBufferSeconds]);
+    instance_ = form_model_ ? granular_instance_create_with_history(sample_rate_, params_[kParamBufferSeconds], KESSHO_GRANULAR_HISTORY_FIXED)
+                            : granular_instance_create(sample_rate_, params_[kParamBufferSeconds]);
     if (instance_ == nullptr) {
       return false;
     }
+    if (form_model_ && !applyFormControls()) { granular_instance_destroy(instance_); instance_=nullptr; return false; }
     params_cache_valid_ = false;
     applied_random_seed_ = 0u;
     prepared_random_seed_ = 0u;
@@ -200,6 +203,7 @@ public:
     if (instance_ != nullptr &&
         granular_instance_reset(instance_, sample_rate_, params_[kParamBufferSeconds]) == 1) {
       params_cache_valid_ = false;
+      if (form_model_) applyFormControls();
       commitParams();
       applied_random_seed_ = 0u;
       prepared_random_seed_ = 0u;
@@ -470,6 +474,29 @@ public:
     commitPreparedRandomSequence();
   }
 
+  bool usesGranularFormModel() const override { return form_model_; }
+
+  bool setGranularFormControls(const KesshoGranularFormControls& values) override {
+    if(!form_model_||!validGranularFormControls(values))return false;
+    form_controls_=values;
+    return instance_==nullptr||applyFormControls();
+  }
+
+  bool granularHasPendingActivity() override {
+    return form_model_ ? (instance_ && granular_instance_has_form_activity(instance_)!=0) : activeGrainCount()>0;
+  }
+
+  bool processGranularPlanarTaps(const float* in_l,const float* in_r,float* out_l,float* out_r,float* pre_l,float* pre_r,int frames) override {
+    if (!form_model_||!instance_||!in_l||!in_r||!out_l||!out_r||!pre_l||!pre_r||frames<=0) return false;
+    for (int rendered=0;rendered<frames;) {
+      const int block=std::min(kGranularBlockSize,std::min(max_block_size_,frames-rendered));
+      granular_instance_process_planar(instance_,in_l+rendered,in_r+rendered,out_l+rendered,out_r+rendered,block);
+      if (!granular_instance_get_form_pre_echo(instance_,pre_l+rendered,pre_r+rendered,block)) return false;
+      rendered+=block;
+    }
+    return true;
+  }
+
   int setRandomSeed(uint32_t seed) override {
     pending_random_seed_ = seed == 0u ? 1u : seed;
     return 1;
@@ -573,7 +600,18 @@ public:
   }
 
 private:
+  bool applyFormControls() {
+    const auto& c=form_controls_;
+    if (!granular_instance_set_mosaic_controls(instance_,c.time_ms,c.activity,c.repeats,c.shape,c.space,c.variant)) return false;
+    if (!granular_instance_set_form(instance_,c.form)||!granular_instance_set_form_filter(instance_,c.filter)||
+        !granular_instance_set_mosaic_echo_overrides(instance_,c.echo_override_mask,c.echo_time_ms,c.echo_amount,c.echo_feedback)) return false;
+    for (int layer=0;layer<4;++layer) if (!granular_instance_set_mosaic_layer_rate(instance_,layer,c.rates[layer])) return false;
+    KesshoFormLayerSettings layerValues[4]{};
+    for(int j=0;j<4;++j){const auto& z=c.layers[j];layerValues[j]={z.mask,z.direction,z.position,z.length_ms,z.renewal_ms,z.motion,z.scatter,z.offset};}
+    return granular_instance_set_form_layers(instance_,layerValues)!=0;
+  }
   void preparePendingRandomSequence() {
+    if(form_model_) return;
     if (pending_random_seed_ == 0u || applied_random_seed_ == pending_random_seed_) {
       return;
     }
@@ -581,6 +619,7 @@ private:
   }
 
   void prepareRandomSequence(uint32_t seed) {
+    if(form_model_) return;
     if (
         seed == 0u ||
         applied_random_seed_ == seed ||
@@ -599,6 +638,13 @@ private:
     if (instance_ == nullptr || pending_random_seed_ == 0u || applied_random_seed_ == pending_random_seed_) {
       return;
     }
+    if (form_model_) {
+      // A prepared seed starts a new recording. A routine live Product RNG change
+      // must not reset the running reader stream; the latest seed applies on reset.
+      granular_instance_set_form_seed(instance_,pending_random_seed_);
+      applied_random_seed_=pending_random_seed_;
+      return;
+    }
     if (!pending_random_sequence_ready_ || prepared_random_seed_ != pending_random_seed_) {
       return;
     }
@@ -610,6 +656,8 @@ private:
     pending_random_sequence_ready_ = false;
   }
 
+  const bool form_model_;
+  KesshoGranularFormControls form_controls_{};
   KesshoGranularInstance* instance_ = nullptr;
   float sample_rate_ = 48000.0f;
   int max_block_size_ = kGranularBlockSize;
@@ -627,6 +675,9 @@ private:
 
 std::unique_ptr<IKesshoModule> createGranularModule() {
   return std::make_unique<GranularModule>();
+}
+std::unique_ptr<IKesshoModule> createGranularFormModule() {
+  return std::make_unique<GranularModule>(true);
 }
 
 } // namespace kessho::core

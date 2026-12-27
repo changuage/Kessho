@@ -1,3 +1,4 @@
+import { creativeRangeSpec,creativeRangeSpecs } from '../audio/creativeFxRangeTargets';
 // src/presets/ParamRegistry.ts
 // Phase 0 — Canonical mapping of live preset-owned keys to their preset level + scope.
 // Intentional exclusions: `granularPreset` (UI shortcut) and `leadTimbre` (legacy/ignored).
@@ -329,6 +330,7 @@ export const PARAM_REGISTRY: Record<string, { level: ParamLevel; scope: string }
   reverbTensionMode:     { level: 1, scope: 'reverbEngine' },
   reverbTensionValue:    { level: 1, scope: 'reverbEngine' },
   reverbEngine:          { level: 1, scope: 'reverbEngine' },
+  reverbCharacterV1:     { level: 1, scope: 'reverbEngine' },
   reverbType:            { level: 1, scope: 'reverbEngine' },
   reverbQuality:         { level: 1, scope: 'reverbEngine' },
   reverbDecay:           { level: 1, scope: 'reverbEngine' },
@@ -400,6 +402,7 @@ export const PARAM_REGISTRY: Record<string, { level: ParamLevel; scope: string }
   granularFeedbackLPF:     { level: 3, scope: 'granular' },
   granularBufferSeconds:   { level: 3, scope: 'granular' },
   granularQuality:         { level: 3, scope: 'granular' },
+  granularFormV1:          { level: 3, scope: 'granular' },
   granularMaxGrains:       { level: 3, scope: 'granular' },
   granularSprayMacro:      { level: 3, scope: 'granular' },
   granularCloudMacro:      { level: 3, scope: 'granular' },
@@ -1743,6 +1746,7 @@ export const DUAL_SLIDER_PARAM_KEYS = [
 ] as const;
 
 export const PARAM_MODULATION_CAPABILITIES: Readonly<Record<string, ParamModulationCapability>> = Object.freeze({
+  ...Object.fromEntries(creativeRangeSpecs.map(s=>[s.key,'dual'])),
   ...Object.fromEntries(EARTH_RANGE_PARAM_KEYS.map((key) => [key, 'dual'])),
   ...Object.fromEntries(DUAL_SLIDER_PARAM_KEYS.map((key) => [key, 'dual'])),
   ...Object.fromEntries(WALK_ONLY_PARAM_KEYS.map((key) => [key, 'walk-only'])),
@@ -1752,7 +1756,10 @@ export const PARAM_MODULATION_CAPABILITIES: Readonly<Record<string, ParamModulat
 // Runtime assertion — catches accidental registry drift.
 if (typeof globalThis !== 'undefined') {
   const count = Object.keys(PARAM_REGISTRY).length;
-  if (count !== 1469) {
-    console.error(`PARAM_REGISTRY has ${count} entries, expected 1469`);
+  if (count !== 1471) {
+    console.error(`PARAM_REGISTRY has ${count} entries, expected 1471`);
   }
 }
+
+/** Structured FX range metadata has an owner but no duplicate SliderState scalar. */
+export const parameterBehaviorScope=(key:string)=>creativeRangeSpec(key)?.owner??PARAM_REGISTRY[key]?.scope??'global';

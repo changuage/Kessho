@@ -47,6 +47,7 @@ function setCoreProductRuntimeCallback(name: CoreProductRuntimeCallbackName, cal
 }
 
 export const coreProductRuntimeHostPort = {
+  prepareCreativeRenderer(flags:number):Promise<void>{return callCoreProductHost<Promise<void>>('prepareCreativeRenderer',flags);},
   preload(): Promise<void> {
     return callCoreProductHost<Promise<void>>('preload');
   },

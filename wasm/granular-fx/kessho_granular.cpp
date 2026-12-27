@@ -14,6 +14,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <new>
+#include "MosaicScheduler.h"
 
 #ifdef __wasm_simd128__
 #include <wasm_simd128.h>
@@ -155,11 +156,25 @@ struct VoiceParams {
     int   euclid_muted;  // silenced by Euclid mute/solo (still counted for gain comp)
 };
 
+// Only the new prepared history model uses absolute capture chronology. The
+// existing stereo ring is the sole sample owner, not a second recording buffer.
+struct RecordingHistory {
+    uint64_t frames_written;
+    uint64_t markers[32];
+    int window_samples;
+    unsigned marker_next;
+    unsigned marker_count;
+};
+static constexpr float kFixedHistorySeconds = 32.768f;
+
 struct GranularState {
     // Audio buffer
     float* buffer_l;
     float* buffer_r;
-    int    buffer_size;  // samples
+    int    buffer_size;  // physical samples
+    int    history_model;
+    RecordingHistory history;
+    MosaicScheduler mosaic;
     int    write_pos;
     int    freeze;
     int    freeze_with_feedback;
@@ -334,6 +349,41 @@ private:
 struct KesshoGranularInstance {
     GranularState* state;
 };
+
+// New history reader admission: only new launches are constrained by the
+// logical window. Active readers may finish while their physical frames persist.
+static inline uint64_t history_available(const GranularState* s) {
+    const uint64_t written = s->history.frames_written;
+    const uint64_t window = static_cast<uint64_t>(s->history.window_samples);
+    return written < window ? written : window;
+}
+static inline bool history_physically_retained(const GranularState* s, uint64_t frame) {
+    return frame < s->history.frames_written &&
+        s->history.frames_written - frame <= static_cast<uint64_t>(s->buffer_size);
+}
+static inline bool history_read(const GranularState* s, uint64_t frame, float& left, float& right) {
+    if (!history_physically_retained(s, frame)) return false;
+    const int i = static_cast<int>(frame % static_cast<uint64_t>(s->buffer_size));
+    left = s->buffer_l[i]; right = s->buffer_r[i];
+    return true;
+}
+static inline bool history_mark_latest(GranularState* s) {
+    if (s->history_model != KESSHO_GRANULAR_HISTORY_FIXED || s->history.frames_written == 0) return false;
+    auto& h = s->history;
+    const uint64_t frame = h.frames_written - 1;
+    if (h.marker_count && h.markers[(h.marker_next + 31u) & 31u] == frame) return false;
+    h.markers[h.marker_next] = frame;
+    h.marker_next = (h.marker_next + 1u) & 31u;
+    if (h.marker_count < 32u) ++h.marker_count;
+    return true;
+}
+static inline bool history_recent_marker(const GranularState* s, unsigned index, uint64_t& frame) {
+    const auto& h = s->history;
+    if (index >= h.marker_count) return false;
+    const uint64_t candidate = h.markers[(h.marker_next + 31u - index) & 31u];
+    if (!history_physically_retained(s, candidate) || h.frames_written - candidate > history_available(s)) return false;
+    frame = candidate; return true;
+}
 
 // ═══════════════ Allpass Delay Sizes ═══════════════
 
@@ -1632,6 +1682,8 @@ static void process_granular_voice(GranularState* s, int v, float* out_l, float*
 
 // ═══════════════ Main Process Block ═══════════════
 
+#include "MosaicReader.inc"
+
 template <bool kPlanarIo>
 static void process_block_internal(
     GranularState* s,
@@ -1645,6 +1697,7 @@ static void process_block_internal(
     float* out_buf = s->output_buf;
 
     if (!s->enabled) {
+        s->mosaic.lastBlockSize=0;
         if constexpr (kPlanarIo) {
             if (planar_out_l != planar_in_l) {
                 memcpy(planar_out_l, planar_in_l, block_size * sizeof(float));
@@ -1659,6 +1712,8 @@ static void process_block_internal(
         return;
     }
 
+    if(s->mosaic.enabled){mosaicProcess<kPlanarIo>(s,block_size,planar_in_l,planar_in_r,planar_out_l,planar_out_r);return;}
+    const bool fixedHistory = s->history_model == KESSHO_GRANULAR_HISTORY_FIXED;
     // ── Step 1: Write input to buffer ──
     for (int i = 0; i < block_size; i++) {
         float in_l;
@@ -1706,6 +1761,7 @@ static void process_block_internal(
             }
             s->write_pos++;
             if (s->write_pos >= s->buffer_size) s->write_pos = 0;
+            if (fixedHistory) ++s->history.frames_written;
         }
     }
 
@@ -1901,6 +1957,14 @@ static void process_block_internal(
 // ═══════════════ Public C API Implementation ═══════════════
 
 int granular_init(float sample_rate, float buffer_seconds) {
+    return granular_init_with_history(sample_rate, buffer_seconds, KESSHO_GRANULAR_HISTORY_LEGACY);
+}
+
+int granular_init_with_history(float sample_rate, float buffer_seconds, int history_model) {
+    if (history_model != KESSHO_GRANULAR_HISTORY_LEGACY && history_model != KESSHO_GRANULAR_HISTORY_FIXED) return -1;
+    if (history_model == KESSHO_GRANULAR_HISTORY_FIXED &&
+        (!std::isfinite(sample_rate) || sample_rate < 8000.0f || sample_rate > 192000.0f ||
+         !std::isfinite(buffer_seconds) || buffer_seconds < 1.0f || buffer_seconds > kFixedHistorySeconds)) return -1;
     if (g_state) granular_destroy();
 
     g_state = (GranularState*)calloc(1, sizeof(GranularState));
@@ -1908,10 +1972,17 @@ int granular_init(float sample_rate, float buffer_seconds) {
 
     GranularState* s = g_state;
     s->sample_rate = sample_rate;
-    s->buffer_size = (int)(buffer_seconds * sample_rate);
+    s->history_model = history_model;
+    if (history_model == KESSHO_GRANULAR_HISTORY_FIXED) {
+        s->buffer_size = static_cast<int>(lroundf(kFixedHistorySeconds * sample_rate));
+        s->history.window_samples = static_cast<int>(lroundf(buffer_seconds * sample_rate));
+    } else {
+        s->buffer_size = (int)(buffer_seconds * sample_rate);
+    }
     s->buffer_l = (float*)calloc(s->buffer_size, sizeof(float));
     s->buffer_r = (float*)calloc(s->buffer_size, sizeof(float));
     if (!s->buffer_l || !s->buffer_r) { granular_destroy(); return -1; }
+    if (history_model == KESSHO_GRANULAR_HISTORY_FIXED && !mosaicPrepare(s->mosaic,sample_rate,s->buffer_size)) { granular_destroy(); return -1; }
 
     s->write_pos = 0;
     s->freeze = 0;
@@ -2156,6 +2227,8 @@ void granular_destroy(void) {
     free(s->buffer_l);
     free(s->buffer_r);
     free(s->random_seq);
+    for(auto* b:s->mosaic.echo.buffer)free(b);
+    free(s->mosaic.historyPeak);
 
     for (int v = 0; v < KESSHO_NUM_VOICES; v++) {
         diffuser_destroy(&s->diffuser[v]);
@@ -2188,6 +2261,87 @@ void granular_process_planar(const float* in_l, const float* in_r,
     process_block_internal<true>(g_state, block_size, in_l, in_r, out_l, out_r);
 }
 
+// New prepared scheduler entry only. Legacy/nonempty Cloud state is not silently discarded.
+int granular_set_mosaic_controls(float timeMs,float activity,float repeats,float shape,float space,int variant) {
+    if(!g_state||g_state->history_model!=KESSHO_GRANULAR_HISTORY_FIXED||
+       (!g_state->mosaic.enabled&&g_state->history.frames_written!=0)||
+       !std::isfinite(timeMs)||timeMs<20.f||timeMs>4000.f||
+       !std::isfinite(activity)||activity<0.f||activity>1.f||!std::isfinite(repeats)||repeats<0.f||repeats>1.f||
+       !std::isfinite(shape)||shape<0.f||shape>1.f||!std::isfinite(space)||space<0.f||space>1.f||variant<0||variant>5)return 0;
+    auto& m=g_state->mosaic;
+    m.period=int(std::lround(timeMs*g_state->sample_rate*.001f));m.timeMs=timeMs;m.activity=activity;m.repeats=repeats;m.space=space;
+    m.ageSamples=g_state->sample_rate*(repeats<.5f?.55f+8.9f*repeats:5.f+40.f*(repeats-.5f));
+    m.shape=mosaicShape(m.shape,shape);m.shapeValue=shape;m.variant=variant;
+    mosaicEchoControls(m.echo,g_state->sample_rate,timeMs,activity,repeats,space);
+    if(!m.enabled){for(int ch=0;ch<2;++ch)m.echo.previous[ch]=m.echo.target[ch]=m.echo.requested[ch];m.echo.mix=m.echo.mixTarget;m.echo.feedback=m.echo.feedbackTarget;}
+    m.enabled=1;return 1;
+}
+int granular_get_form_pre_echo(float* outL,float* outR,int n) {
+    if(!g_state||!g_state->mosaic.enabled||!outL||!outR||n<1||n!=g_state->mosaic.lastBlockSize)return 0;
+    memcpy(outL,g_state->mosaic.preEchoL,size_t(n)*sizeof(float));memcpy(outR,g_state->mosaic.preEchoR,size_t(n)*sizeof(float));return 1;
+}
+int granular_has_form_activity(void) {
+    if(!g_state||!g_state->mosaic.enabled)return 0;
+    const auto& m=g_state->mosaic;const auto& e=m.echo;
+    return m.activeCount>0||((m.captured||m.renewalCaptures)&&(g_state->freeze||m.time-m.lastMarkerTime<uint64_t(m.ageSamples)))||
+        (e.wroteSignal&&e.time-e.lastNonzeroWrite<uint64_t(e.capacity));
+}
+int granular_set_form_filter(float tone) {
+    if(!g_state||!g_state->mosaic.enabled||!std::isfinite(tone)||tone< -1.f||tone>1.f)return 0;
+    auto& m=g_state->mosaic;m.filterTone=tone;
+    const float hz=tone<0.f?1000.f*std::exp2(2.f*(1.f+tone)):1000.f*std::exp2(-2.f*(1.f-tone));
+    m.filterCoeffTarget=1.f-std::exp(-2.f*float(M_PI)*hz/g_state->sample_rate);
+    if(g_state->history.frames_written==0){m.filterToneCurrent=tone;m.filterCoeff=m.filterCoeffTarget;}
+    return 1;
+}
+int granular_set_form_seed(uint32_t seed) {
+    if(!g_state||!g_state->mosaic.enabled||g_state->history.frames_written!=0)return 0;
+    auto& m=g_state->mosaic;m.randomState=seed;m.randomDraws=0;mosaicSeed(m);return 1;
+}
+int granular_set_form(float form) {
+    if(!g_state||!g_state->mosaic.enabled||!std::isfinite(form)||form<0.f||form>1.f)return 0;
+    auto& m=g_state->mosaic;m.formEnabled=1;m.formTarget=form;if(g_state->history.frames_written==0)m.form=form;return 1;
+}
+int granular_set_mosaic_echo_overrides(int mask,float delayMs,float amount,float feedback) {
+    if(!g_state||g_state->history_model!=KESSHO_GRANULAR_HISTORY_FIXED||mask<0||mask>7||
+       !std::isfinite(delayMs)||delayMs<1.f||delayMs>683.f||!std::isfinite(amount)||amount<0.f||amount>1.f||
+       !std::isfinite(feedback)||feedback<0.f||feedback>.45f)return 0;
+    auto& m=g_state->mosaic;auto& e=m.echo;e.overrideMask=mask;e.overrideTime=delayMs;e.overrideMix=amount;e.overrideFeedback=feedback;
+    mosaicEchoControls(e,g_state->sample_rate,m.timeMs,m.activity,m.repeats,m.space);
+    return 1;
+}
+// Atomic, bounded settings: no allocation, source read or cursor movement.
+int granular_set_form_layers(const KesshoFormLayerSettings x[4]) {
+    if(!g_state||g_state->history_model!=KESSHO_GRANULAR_HISTORY_FIXED||!x)return 0;
+    const auto in=[](float v,float lo,float hi){return std::isfinite(v)&&v>=lo&&v<=hi;};
+    for(int i=0;i<4;++i){const auto& z=x[i];const auto field=[&](uint32_t bit,float v,float lo,float hi){return (z.mask&bit)?in(v,lo,hi):v==0.f;};
+        if(z.mask&~127u||((z.mask&KESSHO_FORM_DIRECTION)?(z.direction<1||z.direction>3):z.direction!=0)||
+           !field(KESSHO_FORM_POSITION,z.position,0,1)||!field(KESSHO_FORM_LENGTH,z.length_ms,20,4000)||
+           !field(KESSHO_FORM_RENEWAL,z.renewal_ms,20,8000)||!field(KESSHO_FORM_MOTION,z.motion,0,1)||
+           !field(KESSHO_FORM_SCATTER,z.scatter,0,1)||!field(KESSHO_FORM_OFFSET,z.offset,-1,1))return 0;
+    }
+    auto& m=g_state->mosaic;
+    bool advanced=false,offsets=false;
+    for(int i=0;i<4;++i){
+        const auto old=m.layers[i],z=x[i];
+        const bool sourceChanged=(old.mask&50u)!=(z.mask&50u)||old.position!=z.position||old.motion!=z.motion||old.scatter!=z.scatter;
+        if(sourceChanged)++m.sourceRevision[i];
+        if(sourceChanged||(old.mask&5u)!=(z.mask&5u)||old.direction!=z.direction||old.length_ms!=z.length_ms)++m.layerRevision[i];
+        if(old.direction!=z.direction){m.nextAlternate[i]=false;}
+        if((old.mask&8u)!=(z.mask&8u)||old.renewal_ms!=z.renewal_ms)m.forestNext[i]=m.time;
+        m.layers[i]=z;advanced|=z.mask!=0;offsets|=(z.mask&64u)!=0;
+        if(!g_state->history.frames_written)m.offsetSmooth[i]=z.offset;
+    }
+    m.advancedLayers=advanced;
+    // Once enabled, keep the local path long enough for an offset to smoothly
+    // return to zero. This does not modify any original no-offset session.
+    m.localOffsets=offsets||m.localOffsets;
+    return 1;
+}
+int granular_set_mosaic_layer_rate(int layer,float rate) {
+    if(!g_state||g_state->history_model!=KESSHO_GRANULAR_HISTORY_FIXED||layer<0||layer>=4||!std::isfinite(rate)||(rate!=0.f&&(rate<.5f||rate>4.f)))return 0;
+    g_state->mosaic.layerRate[layer]=rate;return 1;
+}
 void granular_set_enabled(int enabled) {
     if (g_state) g_state->enabled = enabled;
 }
@@ -2254,6 +2408,11 @@ void granular_set_chord_bias(const int* pitches, int count, float bias) {
 void granular_set_buffer_size(float buffer_seconds) {
     if (!g_state) return;
     GranularState* s = g_state;
+    if (s->history_model == KESSHO_GRANULAR_HISTORY_FIXED) {
+        if (!std::isfinite(buffer_seconds) || buffer_seconds < 1.0f || buffer_seconds > kFixedHistorySeconds) return;
+        s->history.window_samples = static_cast<int>(lroundf(buffer_seconds * s->sample_rate));
+        return; // physical ring, cursor, capture slots and pending readers remain untouched
+    }
     int new_size = (int)(buffer_seconds * s->sample_rate);
     if (new_size == s->buffer_size) return;
 
@@ -2523,7 +2682,7 @@ void granular_get_voice_positions(float* out) {
 }
 
 int granular_get_active_grain_count(void) {
-    return g_state ? g_state->total_active_grains : 0;
+    return g_state ? (g_state->mosaic.enabled?g_state->mosaic.activeCount:g_state->total_active_grains) : 0;
 }
 
 int granular_get_visual_events(KesshoGranularVisualEvent* out_events, int max_events) {
@@ -2552,14 +2711,23 @@ int granular_get_buffer_size(void) {
     return g_state ? g_state->buffer_size : 0;
 }
 
+int granular_get_history_window(void) {
+    if (!g_state) return 0;
+    return g_state->history_model == KESSHO_GRANULAR_HISTORY_FIXED ? g_state->history.window_samples : g_state->buffer_size;
+}
+
 KesshoGranularInstance* granular_instance_create(float sample_rate, float buffer_seconds) {
+    return granular_instance_create_with_history(sample_rate, buffer_seconds, KESSHO_GRANULAR_HISTORY_LEGACY);
+}
+
+KesshoGranularInstance* granular_instance_create_with_history(float sample_rate, float buffer_seconds, int history_model) {
     KesshoGranularInstance* instance = new (std::nothrow) KesshoGranularInstance{};
     if (!instance) return nullptr;
 
     int init_result = 0;
     {
         ScopedGranularState scoped(instance->state);
-        init_result = granular_init(sample_rate, buffer_seconds);
+        init_result = granular_init_with_history(sample_rate, buffer_seconds, history_model);
     }
 
     if (init_result != 0) {
@@ -2582,7 +2750,8 @@ void granular_instance_destroy(KesshoGranularInstance* instance) {
 int granular_instance_reset(KesshoGranularInstance* instance, float sample_rate, float buffer_seconds) {
     if (!instance) return 0;
     ScopedGranularState scoped(instance->state);
-    return granular_init(sample_rate, buffer_seconds) == 0 ? 1 : 0;
+    const int model = instance->state ? instance->state->history_model : KESSHO_GRANULAR_HISTORY_LEGACY;
+    return granular_init_with_history(sample_rate, buffer_seconds, model) == 0 ? 1 : 0;
 }
 
 float* granular_instance_get_input_ptr(KesshoGranularInstance* instance) {
@@ -2614,6 +2783,33 @@ void granular_instance_process_planar(KesshoGranularInstance* instance,
     granular_process_planar(in_l, in_r, out_l, out_r, block_size);
 }
 
+int granular_instance_set_mosaic_controls(KesshoGranularInstance* instance,float timeMs,float activity,float repeats,float shape,float space,int variant){
+    if(!instance)return 0;ScopedGranularState scoped(instance->state);return granular_set_mosaic_controls(timeMs,activity,repeats,shape,space,variant);
+}
+int granular_instance_get_form_pre_echo(KesshoGranularInstance* instance,float* l,float* r,int n){
+    if(!instance)return 0;ScopedGranularState scoped(instance->state);return granular_get_form_pre_echo(l,r,n);
+}
+int granular_instance_has_form_activity(KesshoGranularInstance* instance){
+    if(!instance)return 0;ScopedGranularState scoped(instance->state);return granular_has_form_activity();
+}
+int granular_instance_set_form_filter(KesshoGranularInstance* instance,float tone){
+    if(!instance)return 0;ScopedGranularState scoped(instance->state);return granular_set_form_filter(tone);
+}
+int granular_instance_set_form_seed(KesshoGranularInstance* instance,uint32_t seed){
+    if(!instance)return 0;ScopedGranularState scoped(instance->state);return granular_set_form_seed(seed);
+}
+int granular_instance_set_form(KesshoGranularInstance* instance,float form){
+    if(!instance)return 0;ScopedGranularState scoped(instance->state);return granular_set_form(form);
+}
+int granular_instance_set_mosaic_echo_overrides(KesshoGranularInstance* instance,int mask,float delayMs,float amount,float feedback){
+    if(!instance)return 0;ScopedGranularState scoped(instance->state);return granular_set_mosaic_echo_overrides(mask,delayMs,amount,feedback);
+}
+int granular_instance_set_form_layers(KesshoGranularInstance* instance,const KesshoFormLayerSettings x[4]){
+    if(!instance)return 0;ScopedGranularState scoped(instance->state);return granular_set_form_layers(x);
+}
+int granular_instance_set_mosaic_layer_rate(KesshoGranularInstance* instance,int layer,float rate){
+    if(!instance)return 0;ScopedGranularState scoped(instance->state);return granular_set_mosaic_layer_rate(layer,rate);
+}
 void granular_instance_set_enabled(KesshoGranularInstance* instance, int enabled) {
     if (!instance) return;
     ScopedGranularState scoped(instance->state);
@@ -2798,4 +2994,10 @@ int granular_instance_get_buffer_size(KesshoGranularInstance* instance) {
     if (!instance) return 0;
     ScopedGranularState scoped(instance->state);
     return granular_get_buffer_size();
+}
+
+int granular_instance_get_history_window(KesshoGranularInstance* instance) {
+    if (!instance) return 0;
+    ScopedGranularState scoped(instance->state);
+    return granular_get_history_window();
 }

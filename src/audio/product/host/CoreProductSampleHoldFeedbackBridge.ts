@@ -1,3 +1,4 @@
+import { CREATIVE_RANGE_TARGET } from '../../creativeFxRangeTargets';
 import {
   CORE_PRODUCT_DRUM_RANGE_TARGET_BASE,
   CORE_PRODUCT_SOURCE_IDS,
@@ -140,6 +141,7 @@ function publishSampleHoldSourceFeedback(
     context.publish('sample2Distance', position);
     return { source: 1, drum: 0 };
   }
+  if(targetId===CREATIVE_RANGE_TARGET)return {source:0,drum:0}; // generic shared slider feedback only
   if (targetId >= CORE_PRODUCT_DRUM_RANGE_TARGET_BASE) {
     const voiceIndex = targetId - CORE_PRODUCT_DRUM_RANGE_TARGET_BASE;
     if (paramId === KESSHO_PRODUCT_PARAM_IDS.SourceMorph) context.publish('drumMorph', voiceIndex, position);

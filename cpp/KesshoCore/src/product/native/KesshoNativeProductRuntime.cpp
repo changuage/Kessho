@@ -133,6 +133,15 @@ int32_t NativeProductRuntime::loadSnapshot(const KesshoProductSnapshotV2& snapsh
   return result;
 }
 
+int32_t NativeProductRuntime::loadCreativeSnapshot(
+    const KesshoProductSnapshotV2& snapshot, const void* creative_fx, uint32_t creative_bytes) {
+  if (engine_ == nullptr) return KESSHO_PRODUCT_ERROR_INVALID_ENGINE;
+  const int32_t result = kessho_product_load_snapshot_with_creative_fx_v1(
+      engine_, &snapshot, sizeof(snapshot), creative_fx, creative_bytes);
+  if (result == KESSHO_PRODUCT_OK) publishCaptureClockOnRenderThread();
+  return result;
+}
+
 int32_t NativeProductRuntime::enqueueEvent(const KesshoProductEvent& event) {
   return enqueueEvents(&event, 1u);
 }

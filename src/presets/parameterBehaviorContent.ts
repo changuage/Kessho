@@ -1,4 +1,4 @@
-import { PARAM_REGISTRY } from './ParamRegistry';
+import { parameterBehaviorScope } from './ParamRegistry';
 import { normalizePresetParameterBehavior, type PresetContentCandidate } from './contentNodes';
 import type { PresetVersionContentRefV2Row } from './presetStorageV2';
 import type { PresetVersionMetadata } from './types';
@@ -28,7 +28,7 @@ export function buildParameterBehaviorInstances(
       range: { min: config.range[0], max: config.range[1] },
     } : undefined);
     if (behavior.mode === 'single') continue;
-    const scope = PARAM_REGISTRY[key]?.scope ?? 'global';
+    const scope = parameterBehaviorScope(key);
     const values = byScope.get(scope) ?? {};
     values[key] = behavior;
     byScope.set(scope, values);

@@ -1,3 +1,4 @@
+import { CREATIVE_RANGE_TARGET,creativeRangeSpec,creativeRangeSpecs } from './creativeFxRangeTargets';
 import { KESSHO_PRODUCT_EVENT_IDS } from './generated/kesshoProductEvents';
 import { KESSHO_PRODUCT_PARAM_IDS } from './generated/kesshoProductParams';
 import {
@@ -662,6 +663,7 @@ const CORE_PRODUCT_LEAD_RUNTIME_PARAM_IDS = Array.from(
   ),
 );
 const VALID_PARAM_IDS = new Set<number>([
+  ...creativeRangeSpecs.map(s=>s.paramId),
   ...Object.values(KESSHO_PRODUCT_PARAM_IDS),
   ...CORE_PRODUCT_PAD_RUNTIME_PARAM_IDS,
   ...CORE_PRODUCT_LEAD_RUNTIME_PARAM_IDS,
@@ -2206,6 +2208,7 @@ function resolveCoreProductDrumRuntimeRangeTargets(key: string): CoreProductRang
 }
 
 export function resolveCoreProductRangeTargets(key: string, mode?: CoreProductModulationRangeMode): CoreProductRangeTarget[] {
+  const creative=creativeRangeSpec(key);if(creative)return [{targetId:CREATIVE_RANGE_TARGET,paramId:creative.paramId,controlId:stableControlId(key),sampleHoldTrigger:creative.owner==='reverbEngine'?'reverb':'granular',mapValue:v=>Math.max(creative.min,Math.min(creative.max,v))/creative.factor}];
   if (mode === CORE_PRODUCT_MODULATION_RANGE_MODE.sampleHold) {
     const sampleHoldTargets = SAMPLE_HOLD_RANGE_KEY_TARGETS[key]?.(key);
     if (sampleHoldTargets) return sampleHoldTargets;

@@ -109,6 +109,10 @@ export class CoreProductSynthSequenceVariationSynchronizer {
     return this.enqueue(() => this.syncNow(runtime));
   }
 
+  resetAppliedForRendererReplacement(): Promise<void> {
+    return this.enqueue(async()=>{this.applied=Array.from({length:this.laneCount},()=>({signature:null}));});
+  }
+
   replay(runtime: () => CoreProductSynthSequenceVariationRuntimeBridge | null): Promise<void> {
     return this.enqueue(async () => {
       await this.syncNow(runtime, true);

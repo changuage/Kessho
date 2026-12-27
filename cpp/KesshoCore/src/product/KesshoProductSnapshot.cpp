@@ -1,4 +1,5 @@
 #include "KesshoProductEngineInternal.h"
+#include "fx/ProductCreativeFxWire.h"
 
 #include <array>
 #include <cmath>
@@ -309,7 +310,13 @@ void KesshoProductEngine::rebuildHarmonyAuthorityCache(bool load_morph) {
   harmony.refreshLiveVoicing();
 }
 
-int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incoming_snapshot) {
+int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incoming_snapshot,const kessho::product::internal::CreativeFxDecoded* creative) {
+  // A prepared creative renderer must receive its entire authored extension.
+  // Both base and extension are validated before the existing commit boundary.
+  const uint32_t prepared=flags&KESSHO_PRODUCT_FX_CREATIVE_MASK;
+  if((creative?creative->flags:0u)!=prepared||(creative&&!kessho::product::internal::validCreativeFx(*creative))){
+    telemetry.last_error_code=KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;return KESSHO_PRODUCT_ERROR_INVALID_SNAPSHOT;
+  }
   // Stored snapshots may carry the retired 52-value Pad exact block. Convert
   // it before the current-count and sparse-block validators run.
   snapshot_load_scratch = incoming_snapshot;
@@ -623,7 +630,11 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
       }
     }
   }
-  // Commit starts here: all graph and source patches are resolved and valid.
+  // Commit starts here: all graph, source and creative patches are valid.
+  if(creative){
+    if(prepared&KESSHO_PRODUCT_FX_FORM_FLAG)fx.granular_form=creative->granular;
+    if(prepared&KESSHO_PRODUCT_FX_CHARACTER_FLAG)fx.reverb_character=creative->reverb;
+  }
   pending_phrase_timing_event_count = 0u;
   pending_phrase_timing_apply_frame = 0u;
   const float next_harmony_interval = std::isfinite(snapshot.harmony.chord_interval_seconds)

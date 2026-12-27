@@ -337,3 +337,33 @@ function createDelegate(overrides: Partial<ProductLifecycleDelegate> = {}) {
 }
 
 console.log('Product runtime lifecycle controller regression passed');
+
+// Creative FX renderer preparation shares the existing serialized lifecycle.
+// A real mount-time preload is allowed to finish; live and failed runtime
+// contexts never receive a stopped-only replacement.
+{
+  const pending = createDeferred();
+  const { calls, delegate } = createDelegate({ preloadRuntime: async () => { calls.push('preload'); await pending.promise; } });
+  const controller = new ProductRuntimeLifecycleController(delegate);
+  const preload = controller.preload();
+  await Promise.resolve();
+  assert.equal(controller.currentStatus, 'preloading');
+  const prepared = controller.prepareWhileStopped(async () => { calls.push('creative-prepare'); });
+  await Promise.resolve();
+  assert.deepEqual(calls, ['preload']);
+  pending.resolve(); await preload; await prepared;
+  assert.equal(controller.currentStatus, 'ready');
+  assert.deepEqual(calls, ['preload', 'creative-prepare']);
+  await controller.start();
+  await assert.rejects(() => controller.prepareWhileStopped(async () => { calls.push('illegal'); }), /Stop playback/);
+  assert.equal(calls.includes('illegal'), false);
+}
+{
+  const failure = new Error('actual preload failure');
+  const { delegate } = createDelegate({ preloadRuntime: async () => { throw failure; } });
+  const controller = new ProductRuntimeLifecycleController(delegate);
+  const preload = controller.preload();
+  const prepare = controller.prepareWhileStopped(async () => assert.fail('failed preload must not replace renderer'));
+  await assert.rejects(() => preload, failure);
+  await assert.rejects(() => prepare, failure);
+}

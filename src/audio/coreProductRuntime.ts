@@ -1,4 +1,5 @@
 import { receiveGrooveCapture } from './grooveCapture';
+import { creativeFlags, decodeCreativeFx } from './coreProductCreativeFx';
 import { DRUM_EUCLIDEAN_LANE_COUNT, SYNTH_EUCLIDEAN_LANE_COUNT } from './sequencerLaneCounts';
 import type { CoreProductEvent } from './coreProductEvents';
 import { cloneDecodedCoreProductAssetForTransfer, type DecodedCoreProductAsset } from './coreProductAssets';
@@ -168,6 +169,44 @@ async function withRuntimeAssetRetries<T>(operation: (attempt: number) => Promis
 
 export class CoreProductRuntime {
   private readonly nativeRuntime = MacNativeProductRuntime.createIfAvailable();
+  private creativeFxFlags = 0;
+
+  /** Explicit setup only. A different renderer cannot be inserted into a
+   * prepared/live instance or silently discard its retained DSP history. */
+  configureCreativeFx(flags: number): void {
+    if (![0, 0x10000, 0x20000, 0x30000].includes(flags)) throw new Error('Invalid prepared Creative FX renderer flags');
+    if (flags === this.creativeFxFlags) return;
+    if (this.readyPromise || this.node || this.context || this.nativeRuntime?.renderRunning) {
+      throw new Error('Changing Creative FX renderer requires a fresh stopped engine');
+    }
+    this.creativeFxFlags = flags;
+  }
+  /** Explicit stopped renderer transition. The old audio context/history
+   * ends here; the next start loads the entire authored snapshot and assets. */
+  async replaceStoppedCreativeFx(flags: number): Promise<boolean> {
+    if (![0, 0x10000, 0x20000, 0x30000].includes(flags)) throw new Error('Invalid prepared Creative FX renderer flags');
+    if (flags === this.creativeFxFlags) return false;
+    if (this.renderRunning || this.playbackRequested) throw new Error('Stop audio before changing the Creative FX renderer');
+    const hadRenderer=!!(this.context||this.node||this.readyPromise);
+    const listeners=[...this.recordedCaptureListeners];
+    if(hadRenderer){
+      // Native replacement is authorized separately and serializes behind
+      // any outstanding suspend. Keep UI capture registrations, not events.
+      this.dispose();
+      listeners.forEach(listener=>this.recordedCaptureListeners.add(listener));
+      this.browserAudioSession=this.createBrowserAudioSession();
+    }
+    if(this.nativeRuntime) await this.nativeRuntime.replaceStoppedCreativeRenderer(flags);
+    this.creativeFxFlags=flags;
+    return hadRenderer||!!this.nativeRuntime;
+  }
+  get preparedCreativeFlags(): number { return this.creativeFxFlags; }
+  get supportsCreativeLiveUpdate(): boolean { return this.creativeFxFlags !== 0 && !this.nativeRuntime && this.renderRunning; }
+  private validateCreativeBuffer(bytes?: ArrayBuffer): void {
+    const flags=creativeFlags(bytes ? decodeCreativeFx(bytes) : {});
+    if(flags!==this.creativeFxFlags)throw new Error('Authored Creative FX state differs from prepared renderer');
+  }
+
   private context: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
   private outputGain: GainNode | null = null;
@@ -177,13 +216,14 @@ export class CoreProductRuntime {
   private rejectRuntimeInitialization: ((error: Error) => void) | null = null;
   private playbackRevision = 0;
   private playbackRequested = false;
-  private readonly browserAudioSession = new ProductBrowserAudioSession(() => {
+  private createBrowserAudioSession(): ProductBrowserAudioSession { return new ProductBrowserAudioSession(() => {
     if (this.playbackRequested) {
       void this.resumeAfterInterruption().catch((error: unknown) => {
         console.warn('Core Product interruption recovery failed:', error);
       });
     }
-  });
+  }); }
+  private browserAudioSession=this.createBrowserAudioSession();
   private lastError: string | null = null;
   private telemetryTimer: number | null = null;
   private visualTelemetryTimer: number | null = null;
@@ -298,7 +338,7 @@ export class CoreProductRuntime {
       // suspended; it remains available solely for decodeAudioData.
       if (context.state === 'running') await context.suspend();
       assertCurrentContext();
-      await this.nativeRuntime.prepare();
+      await this.nativeRuntime.prepare(this.creativeFxFlags);
       assertCurrentContext();
       this.bindVisibilityTelemetrySync();
       this.syncTelemetryLoop();
@@ -879,61 +919,57 @@ export class CoreProductRuntime {
   loadSnapshot(
     snapshot: ArrayBuffer,
     metadata?: ProductRuntimeSnapshotMetadata,
+    creativeFx?: ArrayBuffer,
   ): Promise<ProductSnapshotAppliedReceipt> {
+    this.validateCreativeBuffer(creativeFx);
     if (this.nativeRuntime) {
-      return this.nativeRuntime.loadSnapshot(snapshot, metadata).then(() => ({
+      return this.nativeRuntime.loadSnapshot(snapshot, metadata, creativeFx).then(() => ({
         revision: metadata?.revision ?? 0,
         applied: true,
         encodedSnapshotHash: metadata?.encodedSnapshotHash ?? '',
       }));
     }
     const node = this.requireNode('loadSnapshot');
+    const message = { type: 'snapshot', snapshot, ...(creativeFx?.byteLength ? { creativeFx } : {}) };
+    const transferables: Transferable[] = [snapshot];
+    if (creativeFx?.byteLength) transferables.push(creativeFx);
     if (!metadata) {
-      node.port.postMessage({ type: 'snapshot', snapshot }, [snapshot]);
-      return Promise.resolve({
-        revision: 0,
-        applied: true,
-        encodedSnapshotHash: '',
-      });
+      // Preserve the existing suspended preload behavior. Explicit creative
+      // edits and running full snapshots use the real audio-thread receipt.
+      node.port.postMessage(message, transferables);
+      return Promise.resolve({ revision: 0, applied: true, encodedSnapshotHash: '' });
     }
+    return this.postPreparedSnapshot(node, message, metadata, transferables);
+  }
 
+  applyCreativeFx(creativeFx: ArrayBuffer, metadata: ProductRuntimeSnapshotMetadata): Promise<ProductSnapshotAppliedReceipt> {
+    this.validateCreativeBuffer(creativeFx);
+    if (!this.supportsCreativeLiveUpdate) throw new Error('Creative live update requires a prepared running Web Audio renderer');
+    return this.postPreparedSnapshot(this.requireNode('applyCreativeFx'),
+      { type: 'snapshot', creativeOnly: true, creativeFx }, metadata, [creativeFx]);
+  }
+
+  private postPreparedSnapshot(node: AudioWorkletNode, message: Record<string, unknown>,
+    metadata: ProductRuntimeSnapshotMetadata, transferables: Transferable[]): Promise<ProductSnapshotAppliedReceipt> {
     const requestId = ++this.snapshotRequestId;
-    const receiptMetadata: ProductRuntimeSnapshotMetadata = metadata ?? {
-      revision: 0,
-      reason: 'runtime-snapshot',
-      triggerCritical: true,
-      encodedSnapshotHash: '',
-    };
     const pending = new Promise<ProductSnapshotAppliedReceipt>((resolve, reject) => {
       const timeout = window.setTimeout(() => {
         this.pendingSnapshotReceipts.delete(requestId);
         reject(new Error(
-          `Timed out waiting for Product snapshot revision ${receiptMetadata.revision} ` +
-          `(${receiptMetadata.encodedSnapshotHash}) to be applied by the audio thread`,
+          `Timed out waiting for Product snapshot revision ${metadata.revision} ` +
+          `(${metadata.encodedSnapshotHash}) to be applied by the audio thread`,
         ));
       }, SNAPSHOT_APPLIED_TIMEOUT_MS);
-      this.pendingSnapshotReceipts.set(requestId, {
-        requestId,
-        metadata: receiptMetadata,
-        resolve,
-        reject,
-        timeout,
-      });
+      this.pendingSnapshotReceipts.set(requestId, { requestId, metadata, resolve, reject, timeout });
     });
-    const transferables: Transferable[] = [snapshot];
     try {
-      node.port.postMessage({
-        type: 'snapshot',
-        snapshot,
-        metadata,
-        snapshotRequestId: requestId,
-      }, transferables);
+      node.port.postMessage({ ...message, metadata, snapshotRequestId: requestId }, transferables);
     } catch (error) {
-      const pendingReceipt = this.pendingSnapshotReceipts.get(requestId);
-      if (pendingReceipt) {
-        window.clearTimeout(pendingReceipt.timeout);
+      const receipt = this.pendingSnapshotReceipts.get(requestId);
+      if (receipt) {
+        window.clearTimeout(receipt.timeout);
         this.pendingSnapshotReceipts.delete(requestId);
-        pendingReceipt.reject(error instanceof Error ? error : new Error(String(error)));
+        receipt.reject(error instanceof Error ? error : new Error(String(error)));
       }
     }
     return pending;
@@ -1093,6 +1129,7 @@ export class CoreProductRuntime {
       wasmBinary,
       wasmUrl,
       graphCaptureAllowed: CORE_PRODUCT_GRAPH_CAPTURE_ALLOWED,
+      ...(this.creativeFxFlags ? { creativeFxFlags: this.creativeFxFlags } : {}),
     };
 
     if (isIOSLikeDevice() || !this.dawOutputRouting.enabled) {

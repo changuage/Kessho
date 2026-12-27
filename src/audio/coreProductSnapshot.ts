@@ -1,3 +1,4 @@
+import { creativeFxFromSliderState, creativeFlags } from './coreProductCreativeFx';
 import { encodeGroove, stepsInBar } from './groove';
 import { kitVoiceBytes } from '../ui/drums/drumKits';
 import { DEFAULT_REVERB_PRE_COMP, DEFAULT_STATE, type SliderState } from '../ui/state';
@@ -774,6 +775,7 @@ function granularVoiceFromState(state: Record<string, unknown> | undefined, voic
 
 // SNAPSHOT_AUTHORITY: SERIALIZE_PRODUCT_STATE - one-shot snapshot assembly from generated Product Core fields.
 export function createCoreProductSnapshot(sliderState?: Record<string, unknown>): CoreProductSnapshot {
+  const creativeFx = creativeFxFromSliderState(sliderState);
   const transport = transportFromState(sliderState);
   const tension = clamp(numberFromState(sliderState, 'tension', 0.35), 0, 1);
   const defaultEnabled = sliderState === undefined;
@@ -939,6 +941,7 @@ export function createCoreProductSnapshot(sliderState?: Record<string, unknown>)
   const endpointContextB = endpointContext(endpointB);
   const morphPlan = resolveCachedMorphHarmonyPlan(endpointA, endpointB, numberFromState(sliderState, 'harmonyMorphPercent', journey.morphPhase * 100) >= 50 ? 'B' : 'A');
   return {
+    ...(creativeFlags(creativeFx) ? { creativeFx } : {}),
     transport,
     harmony: {
       rootMidi,

@@ -44,6 +44,8 @@ type KesshoAudioSessionStatus = {
   isPlaying: boolean;
   supportsBackgroundAudio: boolean;
   nativeProductRendererPrepared?: boolean;
+  creativeFxVersion?: number;
+  creativeFxFlags?: number;
   nativeProductRendererRunning?: boolean;
   nativeProductRendererStartCount?: number;
   nativeProductRendererStopCount?: number;
@@ -117,9 +119,10 @@ type KesshoAudioSessionPlugin = {
   startNativeRendererForDiagnostics?: () => Promise<KesshoNativeProductRendererStartStatus>;
   stopNativeRendererForDiagnostics?: () => Promise<KesshoNativeProductRendererStopStatus>;
   probeNativeRendererForDiagnostics?: () => Promise<KesshoNativeProductRendererProbeStatus>;
-  prepareNativeProductRuntime?: () => Promise<KesshoAudioSessionStatus>;
+  prepareNativeProductRuntime?: (options?: { creativeFxFlags: number; replaceStoppedCreativeRenderer?: boolean }) => Promise<KesshoAudioSessionStatus>;
   loadNativeProductSnapshot?: (options: {
     snapshotBase64: string;
+    creativeFxBase64?: string;
   }) => Promise<KesshoAudioSessionStatus>;
   enqueueNativeProductEvents?: (options: { eventsBase64: string }) => Promise<KesshoAudioSessionStatus>;
   registerNativeProductFileAsset?: (options: { assetId: number; assetPath: string; flags: number }) => Promise<KesshoAudioSessionStatus>;
