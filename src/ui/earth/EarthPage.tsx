@@ -146,6 +146,20 @@ export default function EarthPage({
     updateMetadata: updateInsects2PresetMetadata,
   } = usePresets('engine', 'insects2');
 
+  const [paperEarthFocus,setPaperEarthFocus]=useState<EarthEngineCardId|'all'>(()=>state.waterEnabled?'water':state.nature1Enabled?'nature1':state.nature2Enabled?'nature2':state.nature3Enabled?'nature3':state.nature4Enabled?'nature4':state.insectsEnabled?'insects1':state.insects2Enabled?'insects2':'water');
+  const [paperWaterLayer,setPaperWaterLayer]=useState<string>('all');
+  const [paperWaterFocusToken,setPaperWaterFocusToken]=useState(0);
+  const focusMatrixSource = useCallback((rowId:string)=>{
+    const waterLayer=rowId.startsWith('child-water-')?rowId.slice('child-water-'.length):null;
+    const card:EarthEngineCardId = rowId.startsWith('child-nature-') ? `nature${rowId.slice(-1)}` as EarthEngineCardId
+      :rowId==='child-insects2'?'insects2':rowId==='child-insects1'?'insects1'
+      :rowId==='shared-nature' ? (state.nature1Enabled?'nature1':state.nature2Enabled?'nature2':state.nature3Enabled?'nature3':'nature4')
+      :rowId==='shared-insects' ? (state.insectsEnabled?'insects1':'insects2') : 'water';
+    if(!EARTH_ENGINE_CARD_IDS.includes(card)) return;
+    setPaperEarthFocus(card);
+    setManualExpandedCards(previous=>({...previous,[card]:true}));
+    if(card==='water'){setPaperWaterLayer(waterLayer??'all');setPaperWaterFocusToken(x=>x+1);}
+  },[state.nature1Enabled,state.nature2Enabled,state.nature3Enabled,state.insectsEnabled]);
   const defaultExpandedCards = useMemo<Record<EarthEngineCardId, boolean>>(() => ({
     water: Boolean(state.waterEnabled),
     nature1: Boolean(state.nature1Enabled),
@@ -185,17 +199,17 @@ export default function EarthPage({
     const engineCardId = cardId as EarthEngineCardId;
     setManualExpandedCards((prev) => ({
       ...prev,
-      [engineCardId]: !(prev[engineCardId] ?? defaultExpandedCards[engineCardId]),
+      [engineCardId]: paperEarthFocus===engineCardId ? prev[engineCardId]===false : !(prev[engineCardId] ?? defaultExpandedCards[engineCardId]),
     }));
-  }, [defaultExpandedCards]);
+  }, [defaultExpandedCards,paperEarthFocus]);
 
   const expandedCards = useMemo(() => {
     const next = new Set<string>();
     EARTH_ENGINE_CARD_IDS.forEach((cardId) => {
-      if (manualExpandedCards[cardId] ?? defaultExpandedCards[cardId]) next.add(cardId);
+      if (paperEarthFocus===cardId ? manualExpandedCards[cardId]!==false : (manualExpandedCards[cardId] ?? defaultExpandedCards[cardId])) next.add(cardId);
     });
     return next;
-  }, [defaultExpandedCards, manualExpandedCards]);
+  }, [defaultExpandedCards, manualExpandedCards,paperEarthFocus]);
 
   useEffect(() => {
     setSelectedWaterPreset(String(state.waterPreset));
@@ -739,11 +753,26 @@ export default function EarthPage({
             sliderProps={sliderProps}
             getEarthTextureDebugState={getEarthTextureDebugState}
             textureDebugAvailable={textureDebugAvailable}
+            onFocusSource={focusMatrixSource}
           />
         </div>
 
         <div className="sound-panel earth-engine-cards">
+          <label className="cp-sound-chooser">Edit sound
+            <select aria-label="Earth editor source" value={paperEarthFocus} onChange={(event)=>{
+              const next=event.target.value as EarthEngineCardId|'all';setPaperEarthFocus(next);
+              if(next!=='all')setManualExpandedCards(previous=>({...previous,[next]:true}));
+              if(next==='water')setPaperWaterLayer('all');
+            }}>
+              <option value="all">All engines</option>
+              {EARTH_ENGINE_CARD_IDS.map(id=><option key={id} value={id}>{id==='water'?'Water':id.startsWith('nature')?'Nature '+id.slice(-1):'Insects '+id.slice(-1)}</option>)}
+            </select>
+          </label>
+          <div data-cp-source="water" data-cp-focused={paperEarthFocus==='all'||paperEarthFocus==='water'}>
           <WaterCard
+            focusedLayer={paperWaterLayer}
+            focusToken={paperWaterFocusToken}
+            onFocusLayer={layer=>{setPaperWaterLayer(layer);setPaperWaterFocusToken(x=>x+1);}}
             state={state}
             ds={ds}
             waterPresetOptions={waterPresetOptions}
@@ -756,10 +785,10 @@ export default function EarthPage({
             onWaterPresetSave={() => { void handleWaterPresetSave(); }}
             onWaterPresetRate={(option, rating) => { void handleWaterPresetRate(option, rating); }}
             enabled={state.waterEnabled}
-          />
+          /></div>
           {([1, 2, 3, 4] as const).map((slot, index) => (
+            <div key={slot} data-cp-source={`nature${slot}`} data-cp-focused={paperEarthFocus==='all'||paperEarthFocus===`nature${slot}`}>
             <NatureCard
-              key={slot}
               slot={slot}
               accent={['#00d4ff', '#a5c4d4', '#8ec5d4', '#b4b450'][index] ?? '#a5c4d4'}
               state={state}
@@ -768,9 +797,9 @@ export default function EarthPage({
               onToggleCard={toggleCard}
               onSelectChange={onSelectChange}
               enabled={state[`nature${slot}Enabled`]}
-            />
+            /></div>
           ))}
-          <InsectsCard
+          <div data-cp-source="insects1" data-cp-focused={paperEarthFocus==='all'||paperEarthFocus==='insects1'}><InsectsCard
             scope="insects1"
             title={`${INSECT_ENGINES[state.insectsEngine] ?? 'Insects'} — Insect 1`}
             accent="#2ecc71"
@@ -787,8 +816,8 @@ export default function EarthPage({
               if (!state.insectsEnabled) onSelectChange('insectsMasterEnabled', true);
               onSelectChange('insectsEnabled', !state.insectsEnabled);
             }}
-          />
-          <InsectsCard
+          /></div>
+          <div data-cp-source="insects2" data-cp-focused={paperEarthFocus==='all'||paperEarthFocus==='insects2'}><InsectsCard
             scope="insects2"
             title={`${INSECT_ENGINES[state.insects2Engine] ?? 'Insects'} — Insect 2`}
             accent="#27ae60"
@@ -805,7 +834,7 @@ export default function EarthPage({
               if (!state.insects2Enabled) onSelectChange('insectsMasterEnabled', true);
               onSelectChange('insects2Enabled', !state.insects2Enabled);
             }}
-          />
+          /></div>
         </div>
 
       </div>

@@ -148,6 +148,7 @@ import { getRuntimeSliderPosition } from '../runtimeSliderState';
 import { blurSelectAfterChange } from '../shared/selectFocus';
 import '../sequencer/sequencer.css';
 import './synth.css';
+import PaperPhrase from '../cutPaper/PaperPhrase';
 import SynthPresetManager from './SynthPresetManager';
 import SynthKeyboardKeys, { type SynthKeyboardKeysHandle } from './SynthKeyboardKeys';
 import { ratePadPreset } from './padPresetRating';
@@ -503,6 +504,8 @@ const SYNTH_SOURCES = [
   { value: 'sample1', label: 'Sample 1', color: SOURCE_COLORS.sample1 },
   { value: 'sample2', label: 'Sample 2', color: SOURCE_COLORS.sample2 },
 ];
+
+function sequenceSourceForPaper(source: string): string { return SYNTH_SOURCES.some(item => item.value === source) ? source : 'pad1'; }
 
 const MANUAL_KEYBOARD_SOURCES: Array<{ value: ManualSynthSource; label: string; color: string }> = [
   { value: 'pad1', label: 'Pad 1', color: SOURCE_COLORS.pad1 },
@@ -1657,6 +1660,9 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   const [diceIntensity, setDiceIntensity] = useState(0.5);
   const pendingDiceExpectedSignatureRef = useRef<(string | null)[]>(Array.from({ length: LANE_CONFIGS.length }, () => null));
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [paperSoundFocus, setPaperSoundFocus] = useState<string>('follow');
+  const synthCursor = usePerformanceSession()?.synth;
+  const [paperSoundOpen, setPaperSoundOpen] = useState(false);
   const [linkedTriggerStampReady, setLinkedTriggerStampReady] = useState(false);
   const [linkedTriggerStampMode, setLinkedTriggerStampMode] = useState(false);
   const [linkedTriggerStampPickSource, setLinkedTriggerStampPickSource] = useState(false);
@@ -1671,8 +1677,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   } | null>(null);
   const [keyboardSource, setKeyboardSource] = useState<ManualSynthSource>(initialKeyboardUiState?.source ?? 'lead1');
   const [keyboardOctave, setKeyboardOctave] = useState(initialKeyboardUiState?.octave ?? 4);
-  const [padTier, setPadTier] = useState<0 | 1 | 2>(0); // 0=closed, 1=primary, 2=advanced
-  const [pad2Tier, setPad2Tier] = useState<0 | 1 | 2>(0); // Pad 2: 0=closed by default
+  const [padTier, setPadTier] = useState<0 | 1 | 2>(1); // 0=closed, 1=primary, 2=advanced
+  const [pad2Tier, setPad2Tier] = useState<0 | 1 | 2>(1); // Open primary sound controls in the studio
   const [lead4opPresets, setLead4opPresets] = useState<Array<{ id: string; name: string }>>(() => STOCK_LEAD4OP_PRESETS);
   const [leadPresetPreviewCache, setLeadPresetPreviewCache] = useState<Record<string, Lead4opFMPreset>>({});
   const [leadEditorSlot, setLeadEditorSlot] = useState<LeadEditorSession | null>(null);
@@ -1887,10 +1893,10 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     manualExpandedCards[cardId] ?? defaultExpandedCards[cardId]
   ), [defaultExpandedCards, manualExpandedCards]);
 
-  const toggleSynthSourceCard = useCallback((cardId: SynthSourceCardId) => {
+  const toggleSynthSourceCard = useCallback((cardId: SynthSourceCardId, focused = false) => {
     setManualExpandedCards((previous) => ({
       ...previous,
-      [cardId]: !(previous[cardId] ?? defaultExpandedCards[cardId]),
+      [cardId]: focused ? previous[cardId] === false : !(previous[cardId] ?? defaultExpandedCards[cardId]),
     }));
   }, [defaultExpandedCards]);
 
@@ -1900,9 +1906,10 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     if (target !== event.currentTarget && target.closest('button, select, input, textarea, a')) return;
 
     event.preventDefault();
-    toggleSynthSourceCard(cardId);
+    toggleSynthSourceCard(cardId, event.currentTarget.closest('[data-cp-source]')?.getAttribute('data-cp-focused') === 'true');
   }, [toggleSynthSourceCard]);
-  const livePadFilterVizMounted = isSynthSourceCardExpanded('pad1') || isSynthSourceCardExpanded('pad2');
+  const focusedTelemetrySource=paperSoundFocus==='follow' ? sequenceSourceForPaper(synthSourceSelectValue(normalizeSynthEuclidSource(state[SYNTH_LANE_SOURCE_KEYS[synthCursor?.index ?? 0] ?? SYNTH_LANE_SOURCE_KEYS[0]] ?? 'lead1'))) : paperSoundFocus;
+  const livePadFilterVizMounted = (!isMobile || paperSoundOpen) && ((focusedTelemetrySource==='pad1' && manualExpandedCards.pad1!==false) || (focusedTelemetrySource==='pad2' && manualExpandedCards.pad2!==false));
 
   const keyboardKeysRef = useRef<SynthKeyboardKeysHandle>(null);
   const leftShiftHeldRef = useRef(false);
@@ -3260,7 +3267,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   void handleLeadSlotSave;
 
   // ── Euclidean Sequencer Hook (reuses same hook as DrumPage) ──
-  const synthCursor = usePerformanceSession()?.synth;
   const liveChordName = useFrameChordName(props.harmonyProjection.activeFrame);
   const seq = useEuclideanSequencer({
     initialPartIndex: synthCursor?.index,
@@ -4403,6 +4409,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
 
   const activeLaneSource = normalizeSynthEuclidSource(state[getSourceKey(seq.activeTab)] ?? 'lead1');
   const activeLaneSourceDisplay = synthSourceSelectValue(activeLaneSource);
+  const focusedPaperSound = paperSoundFocus === 'follow' ? sequenceSourceForPaper(activeLaneSourceDisplay) : paperSoundFocus;
   const activeLaneVoiceMask = (Number(state[getVoiceMaskKey(seq.activeTab)] ?? PAD_VOICE_DEFAULT_MASK) || PAD_VOICE_DEFAULT_MASK) & PAD_VOICE_MASK_ALL;
   const activeLaneUsesPadVoiceMask = activeLaneSource === 'pad1' || activeLaneSource === 'pad2';
   const sequenceKeyboardSource = manualSynthSourceForLaneSource(activeLaneSource);
@@ -5352,7 +5359,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
 
   const renderSampleSlotCard = (slotId: SampleSlotId) => {
     const config = SAMPLE_SLOT_UI[slotId];
-    const expanded = isSynthSourceCardExpanded(slotId);
+    const expanded = focusedPaperSound === slotId ? manualExpandedCards[slotId] !== false : isSynthSourceCardExpanded(slotId);
     const slot = readSampleSlotState(state as unknown as Record<string, unknown>, slotId);
     const enabled = slot.enabled;
     const library = sampleLibraryByKey.get(slot.libraryKey as never) ?? sampleLibraryByKey.get('piano');
@@ -5394,13 +5401,13 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     const envelopeTimelineSeconds = padEnvelopeTimelineSeconds;
 
     return (
-      <div key={slotId} className={`synth-card${editingSection === slotId ? ' editing' : ''}${expanded ? '' : ' collapsed'}`} style={{ '--sc': config.color } as React.CSSProperties}>
+      <div key={slotId} data-cp-source={slotId} data-cp-focused={focusedPaperSound === slotId} className={`synth-card${editingSection === slotId ? ' editing' : ''}${expanded ? '' : ' collapsed'}`} style={{ '--sc': config.color } as React.CSSProperties}>
         <div
           className="synth-card-header clickable"
           role="button"
           tabIndex={0}
           aria-expanded={expanded}
-          onClick={() => toggleSynthSourceCard(slotId)}
+          onClick={() => toggleSynthSourceCard(slotId, focusedPaperSound === slotId)}
           onKeyDown={(event) => handleSynthSourceHeaderKeyDown(event, slotId)}
         >
           <span className="sc-name">{config.label}</span>
@@ -5545,28 +5552,38 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   };
 
   // ═══════════════ Render ═══════════════
-  const pad1CardExpanded = isSynthSourceCardExpanded('pad1');
-  const pad2CardExpanded = isSynthSourceCardExpanded('pad2');
-  const lead1CardExpanded = isSynthSourceCardExpanded('lead1');
-  const lead2CardExpanded = isSynthSourceCardExpanded('lead2');
+  const pad1CardExpanded = focusedPaperSound === 'pad1' ? manualExpandedCards.pad1 !== false : isSynthSourceCardExpanded('pad1');
+  const pad2CardExpanded = focusedPaperSound === 'pad2' ? manualExpandedCards.pad2 !== false : isSynthSourceCardExpanded('pad2');
+  const lead1CardExpanded = focusedPaperSound === 'lead1' ? manualExpandedCards.lead1 !== false : isSynthSourceCardExpanded('lead1');
+  const lead2CardExpanded = focusedPaperSound === 'lead2' ? manualExpandedCards.lead2 !== false : isSynthSourceCardExpanded('lead2');
   return (
     <div className="synth-root">
       <div className="container">
         {/* ════════ LEFT: Sound Panels ════════ */}
-        <div className="sound-panel">
+        <div className="sound-panel" data-cp-mobile-open={paperSoundOpen}>
           {/* ═══ Synth Source Identity ═══ */}
           <div className="synth-source-preset-bar fx-page-header fx-page-header--identity">
-            <span className="synth-source-preset-label fx-page-title">∿ Synth</span>
+            <span className="synth-source-preset-label fx-page-title">Sound</span><button type="button" className="cp-mobile-sound-close" onClick={()=>setPaperSoundOpen(false)}>Done</button>
           </div>
 
+          <label className="cp-sound-chooser">Edit sound
+            <select aria-label="Sound editor source" value={paperSoundFocus} onChange={(event) => {
+              const next=event.target.value; setPaperSoundFocus(next);
+              const source=next==='follow' ? sequenceSourceForPaper(activeLaneSourceDisplay) : next;
+              setManualExpandedCards(previous=>({...previous, [source]:true}));
+            }}>
+              <option value="follow">Follow selected part</option>
+              {SYNTH_SOURCES.map(source=><option key={source.value} value={source.value}>{source.label}</option>)}
+            </select>
+          </label>
           {/* ── Pad Synth Card ── */}
-          <div className={`synth-card${padTier > 0 ? ' editing' : ''}${pad1CardExpanded ? '' : ' collapsed'}`} style={{ '--sc': SOURCE_COLORS.pad1 } as React.CSSProperties}>
+          <div data-cp-source="pad1" data-cp-focused={focusedPaperSound === 'pad1'} className={`synth-card${padTier > 0 ? ' editing' : ''}${pad1CardExpanded ? '' : ' collapsed'}`} style={{ '--sc': SOURCE_COLORS.pad1 } as React.CSSProperties}>
             <div
               className="synth-card-header clickable"
               role="button"
               tabIndex={0}
               aria-expanded={pad1CardExpanded}
-              onClick={() => toggleSynthSourceCard('pad1')}
+              onClick={() => toggleSynthSourceCard('pad1', focusedPaperSound === 'pad1')}
               onKeyDown={(event) => handleSynthSourceHeaderKeyDown(event, 'pad1')}
             >
               <span className="sc-name">Pad Synth</span>
@@ -6221,13 +6238,13 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
           </div>
 
           {/* ── Pad 2 Card ── */}
-          <div className={`synth-card${pad2Tier > 0 ? ' editing' : ''}${pad2CardExpanded ? '' : ' collapsed'}`} style={{ '--sc': SOURCE_COLORS.pad2 } as React.CSSProperties}>
+          <div data-cp-source="pad2" data-cp-focused={focusedPaperSound === 'pad2'} className={`synth-card${pad2Tier > 0 ? ' editing' : ''}${pad2CardExpanded ? '' : ' collapsed'}`} style={{ '--sc': SOURCE_COLORS.pad2 } as React.CSSProperties}>
             <div
               className="synth-card-header clickable"
               role="button"
               tabIndex={0}
               aria-expanded={pad2CardExpanded}
-              onClick={() => toggleSynthSourceCard('pad2')}
+              onClick={() => toggleSynthSourceCard('pad2', focusedPaperSound === 'pad2')}
               onKeyDown={(event) => handleSynthSourceHeaderKeyDown(event, 'pad2')}
             >
               <span className="sc-name">Pad 2</span>
@@ -6901,13 +6918,13 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
           </div>
 
           {/* ── Lead 1 Card ── */}
-          <div className={`synth-card${editingSection === 'lead1' ? ' editing' : ''}${lead1CardExpanded ? '' : ' collapsed'}`} style={{ '--sc': SOURCE_COLORS.lead1 } as React.CSSProperties}>
+          <div data-cp-source="lead1" data-cp-focused={focusedPaperSound === 'lead1'} className={`synth-card${editingSection === 'lead1' ? ' editing' : ''}${lead1CardExpanded ? '' : ' collapsed'}`} style={{ '--sc': SOURCE_COLORS.lead1 } as React.CSSProperties}>
             <div
               className="synth-card-header clickable"
               role="button"
               tabIndex={0}
               aria-expanded={lead1CardExpanded}
-              onClick={() => toggleSynthSourceCard('lead1')}
+              onClick={() => toggleSynthSourceCard('lead1', focusedPaperSound === 'lead1')}
               onKeyDown={(event) => handleSynthSourceHeaderKeyDown(event, 'lead1')}
             >
               <span className="sc-name">Lead 1</span>
@@ -7065,13 +7082,13 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
           </div>
 
           {/* ── Lead 2 Card ── */}
-          <div className={`synth-card${editingSection === 'lead2' ? ' editing' : ''}${lead2CardExpanded ? '' : ' collapsed'}`} style={{ '--sc': SOURCE_COLORS.lead2 } as React.CSSProperties}>
+          <div data-cp-source="lead2" data-cp-focused={focusedPaperSound === 'lead2'} className={`synth-card${editingSection === 'lead2' ? ' editing' : ''}${lead2CardExpanded ? '' : ' collapsed'}`} style={{ '--sc': SOURCE_COLORS.lead2 } as React.CSSProperties}>
             <div
               className="synth-card-header clickable"
               role="button"
               tabIndex={0}
               aria-expanded={lead2CardExpanded}
-              onClick={() => toggleSynthSourceCard('lead2')}
+              onClick={() => toggleSynthSourceCard('lead2', focusedPaperSound === 'lead2')}
               onKeyDown={(event) => handleSynthSourceHeaderKeyDown(event, 'lead2')}
             >
               <span className="sc-name">Lead 2</span>
@@ -7230,6 +7247,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
 
         {/* ════════ RIGHT: Sequencer Panel ════════ */}
         <div className="sequencer-panel">
+          <div className="cp-sequencer-heading"><h2>Sequencer</h2><button className="cp-mobile-sound-open" type="button" aria-expanded={paperSoundOpen} onClick={()=>setPaperSoundOpen(open=>!open)}>Sound</button></div>
           <PerformanceSwitch page="synth" part={seq.activeTab} chord={liveChordName} />
           {/* ── Transport bar ── */}
           <div className="seq-transport">
@@ -7750,6 +7768,16 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   }}
                 >
                 {/* ── TRIGGER LANE ── */}
+                <PaperPhrase pattern={selectedVariation ? variationTriggerPattern(selectedVariation) : activeSeq.trigger.pattern.slice(0, activeSeq.trigger.steps)}
+                  labels={notesCellLabels} cells={shownNotesCells} selectedCells={notesSelection}
+                  playhead={isRunning ? selectedVariationPlayhead : -1} lastAttack={lastAttack} lastPlayedCell={lastPlayedCell} keyRoot={arpHarmonyContext.rootMidi}
+                  probability={selectedVariation?.lane.overrides.probability?.[0] ?? activeSeq.trigger.probability}
+                  ratchet={activeSeq.trigger.ratchet}
+                  legacyRatchetSteps={seq.subLaneStates[seq.activeTab]?.ratchet?.steps}
+                  legacyRatchetEnabled={seq.subLaneStates[seq.activeTab]?.ratchet?.enabled}
+                  legacyProbabilityEnabled={seq.subLaneStates[seq.activeTab]?.probability?.enabled}
+                  scaleId={arpHarmonyContext.scaleId} onSelectCell={index=>selectNotesCell(index,false)}
+                  disabled={variationCaptureLocked} printed={!!selectedVariation} variation={selectedVariation}/>
                 <div className="seq-trigger-always">
                   <div className="seq-lane-header">
                     <button

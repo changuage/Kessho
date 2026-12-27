@@ -127,12 +127,14 @@ const LeadAdsrViz: React.FC<LeadAdsrVizProps> = (props) => {
 
     ctx.clearRect(0, 0, w, h);
 
-    const { attack: a, decay: d, sustain: s, hold, release: r, accentColor, accentRgba, disabled } = props;
-    const accent = (alpha: number) => colorWithAlpha(accentRgba ?? accentColor, alpha);
+    const { attack: a, decay: d, sustain: s, hold, release: r, accentColor: sourceAccent, accentRgba, disabled } = props;
+    const paper=canvas.closest('.cp-surface')!==null;
+    const accentColor=paper?'#9b632d':sourceAccent;
+    const accent = (alpha: number) => colorWithAlpha(paper?accentColor:(accentRgba ?? accentColor), alpha);
     const geometry = getEnvelopeGeometry(w, h, props);
     const { envY, envH, topY, botY, ax, dx, hx, rx, sustainLineY, sustainMidX, xToTime } = geometry;
 
-    ctx.fillStyle = 'rgba(0,0,0,0.2)';
+    ctx.fillStyle = paper?'rgba(119,102,78,0.055)':'rgba(0,0,0,0.2)';
     ctx.beginPath();
     ctx.roundRect(0, envY, w, envH, 4);
     ctx.fill();
@@ -196,7 +198,7 @@ const LeadAdsrViz: React.FC<LeadAdsrVizProps> = (props) => {
         }
       }
       ctx.beginPath();
-      ctx.fillStyle = 'rgba(0,0,0,0.42)';
+      ctx.fillStyle = paper?'rgba(250,239,223,.98)':'rgba(0,0,0,0.42)';
       ctx.roundRect(clampedLeft, top, labelW, labelH, 3);
       ctx.fill();
       ctx.fillStyle = color;
@@ -205,11 +207,11 @@ const LeadAdsrViz: React.FC<LeadAdsrVizProps> = (props) => {
 
     const activeDragTarget = dragRef.current.target;
     if (activeDragTarget === 'decay') {
-      drawEnvelopeLabel(`D=${formatEnvelopeTimeLabel(a + d)}`, dx, sustainLineY - 4, 'rgba(255,255,255,0.62)');
+      drawEnvelopeLabel(`D=${formatEnvelopeTimeLabel(a + d)}`, dx, sustainLineY - 4, paper?'#59554d':'rgba(255,255,255,0.62)');
     } else if (activeDragTarget === 'hold') {
-      drawEnvelopeLabel(`H=${formatEnvelopeTimeLabel(a + d + hold)}`, hx, sustainLineY - 4, 'rgba(255,255,255,0.62)');
+      drawEnvelopeLabel(`H=${formatEnvelopeTimeLabel(a + d + hold)}`, hx, sustainLineY - 4, paper?'#59554d':'rgba(255,255,255,0.62)');
     } else if (activeDragTarget === 'release') {
-      drawEnvelopeLabel(`R=${formatEnvelopeTimeLabel(a + d + hold + r)}`, rx, botY - 4, 'rgba(255,255,255,0.62)');
+      drawEnvelopeLabel(`R=${formatEnvelopeTimeLabel(a + d + hold + r)}`, rx, botY - 4, paper?'#59554d':'rgba(255,255,255,0.62)');
     }
     drawEnvelopeLabel(`A ${formatEnvelopeTimeLabel(a)}`, ax * 0.5, envY + 12, accent(0.72));
     drawEnvelopeLabel(`D ${formatEnvelopeTimeLabel(d)}`, (ax + dx) * 0.5, envY + 12, accent(0.66));
@@ -219,10 +221,10 @@ const LeadAdsrViz: React.FC<LeadAdsrVizProps> = (props) => {
       `S ${formatEnvelopeSustainLabel(s)}`,
       sustainMidX,
       sustainLineY - 2,
-      'rgba(255,255,255,0.54)',
+      paper?'#59554d':'rgba(255,255,255,0.54)',
     );
 
-    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    ctx.fillStyle = paper?'rgba(44,41,35,.6)':'rgba(255,255,255,0.15)';
     ctx.font = '8px monospace';
     ctx.fillText('AMP ENV', 4, envY + envH - 3);
 
@@ -431,6 +433,7 @@ const LeadAdsrViz: React.FC<LeadAdsrVizProps> = (props) => {
 
   return (
     <canvas
+      className="cp-amplitude-envelope"
       ref={canvasRef}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}

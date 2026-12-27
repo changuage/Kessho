@@ -21,6 +21,7 @@ type SnowflakePresetLoaderProps = {
   onLoadPreset: (preset: SavedPreset) => boolean | void | Promise<boolean | void>;
   onLoadJourneyPreset?: (name: string) => void | Promise<void>;
   buttonStyle?: CSSProperties;
+  buttonLabel?: string;
   popupTop?: CSSProperties['top'];
   disableBlur?: boolean;
 };
@@ -104,6 +105,7 @@ export function SnowflakePresetLoader({
   onLoadPreset,
   onLoadJourneyPreset,
   buttonStyle,
+  buttonLabel,
   popupTop = 'calc(66px + env(safe-area-inset-top))',
   disableBlur = false,
 }: SnowflakePresetLoaderProps) {
@@ -158,7 +160,7 @@ export function SnowflakePresetLoader({
         aria-label="Presets"
         aria-expanded={open}
       >
-        {TEXT_SYMBOLS.hexagon}
+        {buttonLabel ? <span className="cp-snow-preset-name">{buttonLabel} <span aria-hidden="true">⌄</span></span> : TEXT_SYMBOLS.hexagon}
       </button>
 
       {open && (

@@ -295,11 +295,11 @@ function syncRuntimeToAuthoredNotes(
   }
 }
 
-function drawControlHandles(ctx: CanvasRenderingContext2D, spline: OrbitSplineConfig, radius: number, color: string) {
+function drawControlHandles(ctx: CanvasRenderingContext2D, spline: OrbitSplineConfig, radius: number, color: string, paper=false) {
   const handles = rotatedHandlePoints(spline);
   const points = [{ x: 0, y: 0 }, ...handles];
   ctx.save();
-  ctx.strokeStyle = 'rgba(232,220,196,0.18)';
+  ctx.strokeStyle = paper?'#77664e70':'rgba(232,220,196,0.18)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   points.forEach((point, index) => {
@@ -314,9 +314,9 @@ function drawControlHandles(ctx: CanvasRenderingContext2D, spline: OrbitSplineCo
     const x = point.x * radius;
     const y = point.y * radius;
     ctx.shadowColor = color;
-    ctx.shadowBlur = index === 2 ? 12 : 7;
+    ctx.shadowBlur = paper?0:(index === 2 ? 12 : 7);
     ctx.strokeStyle = color;
-    ctx.fillStyle = index === 2 ? 'rgba(232,220,196,0.92)' : 'rgba(16,15,14,0.92)';
+    ctx.fillStyle = paper?(index===2?'#416452':'#faefdf'):(index === 2 ? 'rgba(232,220,196,0.92)' : 'rgba(16,15,14,0.92)');
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.arc(x, y, index === 2 ? 6.5 : 5, 0, Math.PI * 2);
@@ -334,8 +334,10 @@ function drawOrbit(ctx: CanvasRenderingContext2D, args: {
   width: number;
   height: number;
   runtimeBaseAngle?: number;
+  paper?: boolean;
 }) {
-  const { config, color, selectedNoteId, runtimes, width, height, runtimeBaseAngle } = args;
+  const { config, color:sourceColor, selectedNoteId, runtimes, width, height, runtimeBaseAngle,paper=false } = args;
+  const color=paper?'#416452':sourceColor;
   const size = Math.min(width, height);
   const cx = width * 0.5;
   const cy = height * 0.5;
@@ -346,7 +348,7 @@ function drawOrbit(ctx: CanvasRenderingContext2D, args: {
   ctx.save();
   ctx.translate(cx, cy);
 
-  ctx.strokeStyle = 'rgba(232,220,196,0.08)';
+  ctx.strokeStyle = paper?'#77664e30':'rgba(232,220,196,0.08)';
   ctx.lineWidth = 1;
   for (const ring of [0.28, 0.46, 0.64, 0.82, 1]) {
     ctx.beginPath();
@@ -365,14 +367,14 @@ function drawOrbit(ctx: CanvasRenderingContext2D, args: {
       if (index === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
-    ctx.strokeStyle = line === 0 ? color : 'rgba(184,224,255,0.34)';
+    ctx.strokeStyle = line === 0 ? color : paper?'#38667e80':'rgba(184,224,255,0.34)';
     ctx.lineWidth = line === 0 ? 2 : 1;
     ctx.shadowColor = color;
-    ctx.shadowBlur = line === 0 ? 8 : 0;
+    ctx.shadowBlur = !paper&&line===0?8:0;
     ctx.stroke();
   }
   ctx.shadowBlur = 0;
-  drawControlHandles(ctx, spline, radius, color);
+  drawControlHandles(ctx, spline, radius, color,paper);
 
   for (let noteIndex = 0; noteIndex < config.notes.length; noteIndex += 1) {
     const note = config.notes[noteIndex];
@@ -386,23 +388,23 @@ function drawOrbit(ctx: CanvasRenderingContext2D, args: {
     const radial = radius * note.radiusNorm;
     const flash = runtime?.flash ?? 0;
 
-    ctx.strokeStyle = note.enabled ? 'rgba(232,220,196,0.16)' : 'rgba(232,220,196,0.06)';
+    ctx.strokeStyle = paper?(note.enabled?'#77664e70':'#77664e25'):(note.enabled ? 'rgba(232,220,196,0.16)' : 'rgba(232,220,196,0.06)');
     ctx.beginPath();
     ctx.arc(0, 0, radial, angle - 0.06, angle + 0.06);
     ctx.stroke();
 
-    ctx.fillStyle = note.id === selectedNoteId ? color : note.enabled ? 'rgba(232,220,196,0.86)' : 'rgba(232,220,196,0.32)';
-    ctx.strokeStyle = note.enabled ? color : 'rgba(232,220,196,0.16)';
+    ctx.fillStyle = paper?(note.id===selectedNoteId?'#a84b2a':note.enabled?'#8eac97':'#bfae9870'):(note.id === selectedNoteId ? color : note.enabled ? 'rgba(232,220,196,0.86)' : 'rgba(232,220,196,0.32)');
+    ctx.strokeStyle = note.enabled ? color : paper?'#77664e55':'rgba(232,220,196,0.16)';
     ctx.lineWidth = note.id === selectedNoteId ? 2 : 1;
     ctx.shadowColor = color;
-    ctx.shadowBlur = note.id === selectedNoteId || flash > 0.05 ? 12 + flash * 10 : 0;
+    ctx.shadowBlur = !paper&&(note.id===selectedNoteId||flash>.05)?12+flash*10:0;
     ctx.beginPath();
     ctx.arc(x, y, note.id === selectedNoteId ? 7 : 5.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    ctx.fillStyle = 'rgba(232,220,196,0.25)';
+    ctx.fillStyle = paper?'#77664e80':'rgba(232,220,196,0.25)';
     ctx.beginPath();
     ctx.arc(Math.cos(lineAngle) * radial, Math.sin(lineAngle) * radial, 1.8, 0, Math.PI * 2);
     ctx.fill();
@@ -578,7 +580,7 @@ export function OrbitSequencerCanvas({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawOrbit(ctx, {
       config: configNow,
-      color,
+      color,paper:canvas.closest('.cp-surface')!==null,
       selectedNoteId: selectedNoteIdRef.current,
       runtimes: runtimeRef.current,
       width,

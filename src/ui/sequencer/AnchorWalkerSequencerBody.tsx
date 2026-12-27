@@ -339,6 +339,7 @@ export function AnchorWalkerSequencerBody({
             direction={walker.runtime.direction}
             boundaryEvent={walker.runtime.boundaryEvent}
             color={color}
+            traceIdentity={laneIndex} traceMidi={runtimeState?.cursorMidi} traceActive={Boolean(runtimeState?.isWalking)}
             onAnchorSelect={(midi) => walker.setManualAnchor(midi)}
           />
         </div>

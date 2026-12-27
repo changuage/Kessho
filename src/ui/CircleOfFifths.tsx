@@ -104,6 +104,14 @@ export interface CircleOfFifthsProps {
   onSelectRoot?: (semitone: number) => void;  // Called when user taps a note to select as root
 }
 
+// Paper sectors are the actual selectable keys and drift/morph membership,
+// not decorative orbit graphics. Existing keyboard/pointer hit targets remain.
+const paperSector = (index: number) => {
+  const at=(radius:number, phase:number)=>`${100+radius*Math.sin(phase*Math.PI/180)},${100-radius*Math.cos(phase*Math.PI/180)}`;
+  const p=index*30;
+  return `M${at(90,p-13.4)} Q${at(96,p)} ${at(90,p+13.4)} L${at(54,p+13.4)} Q${at(49,p)} ${at(54,p-13.4)} Z`;
+};
+
 const keyPositions = COF_SEQUENCE.map((_, index) => {
   const angle = index * Math.PI / 6;
   return { left: (50 + 40 * Math.sin(angle)) + '%', top: (50 - 40 * Math.cos(angle)) + '%' };
@@ -122,6 +130,13 @@ export const CircleOfFifths: React.FC<CircleOfFifthsProps> = ({
     : COF_LABELS[current] + ' ' + (scaleName ?? '');
   return <div className="fifths-dial" role="group" aria-label="Circle of fifths" style={{ '--dial-size': size + 'px' } as React.CSSProperties}>
     <div className="fifths-track" aria-hidden="true" />
+    <svg className="cp-fifths-sectors" viewBox="0 0 200 200" aria-hidden="true">
+      {COF_SEQUENCE.map((root,index)=> {
+        const offset=(index-home+18)%12-6;
+        const inRange=enabled&&Math.abs(offset)<=driftRange&&(driftDirection==='random'||(driftDirection==='cw'?offset>=0:offset<=0));
+        return <path key={root} d={paperSector(index)} data-root={index===current?'current':index===home?'home':route?.includes(root)?'route':inRange?'range':'other'}/>;
+      })}
+    </svg>
     <div className="fifths-hub">
       <small>{label}</small>
       <strong>{chordLabel}</strong>

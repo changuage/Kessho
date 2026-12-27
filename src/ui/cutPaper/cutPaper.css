@@ -1,0 +1,303 @@
+/* Approved Kesshō Cut Paper grammar. Local to the five agreed pages.
+ * Existing slider gestures, saved state and engine ownership are untouched. */
+#root .cp-surface {
+  --cp-paper: #faefdf; --cp-ink: #2c2923; --cp-soft: #59554d; --cp-dim: #777063;
+  --cp-line: #77664e3a; --cp-rust: #a84b2a; --cp-sage: #416452; --cp-blue: #38667e;
+  --cp-cut: polygon(2% 2%,41% 0,98% 4%,100% 39%,98% 100%,62% 98%,1% 100%,0 42%);
+  --cp-stroke: polygon(0 10%,41% 0,100% 32%,98% 86%,37% 80%,0 100%);
+  --k-bg-deep: var(--cp-paper); --k-bg-top: var(--cp-paper); --k-bg-mid: #f3e7d4; --k-bg-low: #eee1cb;
+  --k-glass: transparent; --k-glass-strong: #f4e8d5; --k-control: #77664e0e; --k-control-hover: #77664e20;
+  --k-border: var(--cp-line); --k-border-strong: #77664e66; --k-text: var(--cp-ink); --k-text-soft: var(--cp-soft); --k-text-muted: var(--cp-dim);
+  --k-cream: var(--cp-ink); --k-cream-muted: var(--cp-soft); --k-icy: var(--cp-blue); --k-sage: var(--cp-sage); --k-clay: var(--cp-rust);
+  --k-bg-card: transparent; --k-bg-panel: transparent; --k-bg-tab: transparent; --k-bg-inset: #77664e0b;
+  --fx-card-bg: transparent; --fx-card-head-bg: transparent; --fx-card-head-hover-bg: #77664e12;
+  --k-shadow-glass: none; --k-shadow-glow: none; --k-ring-color: var(--cp-rust);
+  --k-fs-1: .72rem; --k-fs-2: .76rem; --k-fs-3: .83rem; --k-fs-4: .9rem; --k-fs-5: .96rem; --k-fs-6: 1.02rem; --k-fs-7: 1.18rem;
+  --page-accent: var(--cp-rust) !important;
+  --text-primary: var(--cp-ink); --text-secondary: var(--cp-soft); --text-muted: var(--cp-dim);
+  --border-subtle: var(--cp-line); --border-accent: var(--cp-line);
+  --radius-md: 2px; --radius-sm: 2px;
+  min-height: 100dvh;
+  color: var(--cp-ink); color-scheme: light;
+  font: 500 15px/1.3 "Avenir Next","Helvetica Neue",Arial,sans-serif;
+  font-variant-numeric: tabular-nums;
+  background: var(--cp-paper) !important;
+  isolation: isolate;
+}
+#root .cp-surface::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; background:url('./paper-texture.png') center/670px; opacity:.053; }
+#root .cp-surface :is(button,select,input) {color-scheme:light}
+#root .cp-surface select, #root .cp-surface select option {background:#f4e8d5;color:var(--cp-ink);border-color:var(--cp-line)}
+#root .cp-surface button {box-shadow:none;text-shadow:none}
+#root .cp-surface button:focus-visible, #root .cp-surface select:focus-visible {outline:2px solid var(--cp-rust);outline-offset:3px}
+#root .cp-surface .app-controls {width:min(1450px,93%);margin:0 auto;min-height:62px;position:relative;gap:8px !important; color:var(--cp-ink)}
+#root .cp-surface .app-controls>button {color:var(--cp-ink)!important;background:none!important;border:none!important;text-shadow:none!important}
+#root .cp-surface .app-controls>button[title="Stop"] {color:var(--cp-rust)!important}
+#root .cp-surface .cp-brand {position:absolute;left:2px;font-size:21px;font-weight:600;letter-spacing:-.4px;display:flex;align-items:center;gap:12px;max-width:31%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#root .cp-brand-mark {font-size:26px;font-weight:400;color:var(--cp-sage)}
+#root .cp-surface .app-tab-bar {width:min(1450px,93%);margin:0 auto 15px;display:flex;justify-content:space-between;gap:4px;padding:8px 0 16px!important;background:none!important;border:0!important;border-bottom:1px solid var(--cp-line)!important;box-shadow:none!important}
+#root .cp-surface .app-tab-bar button {position:relative;background:none!important;border:0!important;color:var(--cp-soft)!important;min-height:38px;font-size:15px!important;font-weight:500;box-shadow:none!important;padding:4px 8px!important;white-space:nowrap}
+#root .cp-surface .app-tab-bar button[aria-pressed=true], #root .cp-surface .app-tab-bar button[aria-current=page] {color:var(--cp-ink)!important;font-weight:650}
+#root .cp-surface .app-tab-bar button[aria-pressed=true]::after, #root .cp-surface .app-tab-bar button[aria-current=page]::after {content:"";position:absolute;bottom:1px;left:8px;right:8px;height:4px;background:var(--cp-rust);clip-path:var(--cp-stroke)}
+#root .cp-surface .app-grid {margin:auto;width:min(1450px,93%);background:transparent!important;max-width:none!important}
+#root .cp-surface :is(.global-container,.synth-root .container,.earth-root .container,.routing-container) {max-width:1450px!important;width:100%;margin:0 auto}
+#root .cp-surface :is(.harmony-card,.presets-card,.scene-card,.utility-card,.synth-card,.earth-card,.routing-card,.fx-kit-preset-card,.seq-body,.sequencer-panel,.sound-panel) {background:transparent!important;border-radius:0!important;box-shadow:none!important;border-color:var(--cp-line)!important}
+#root .cp-surface :is(.harmony-card,.presets-card,.scene-card,.utility-card,.synth-card,.earth-card,.routing-card,.fx-kit-preset-card) {border:0!important;border-bottom:1px solid var(--cp-line)!important;padding-bottom:12px}
+#root .cp-surface :is(.synth-card-header,.earth-card-header,.routing-card-header,.harmony-section-header,.harmony-workspace-toolbar,.fx-page-header,.harmony-section-body) {background:transparent!important;border-color:var(--cp-line)!important;box-shadow:none!important;color:var(--cp-ink)!important}
+#root .cp-surface :is(.harmony-card-title,.presets-card-title,.utility-card-title,.scene-card-title,.routing-card-title,.sc-name,.ec-name,.fx-page-title) {color:var(--cp-ink)!important;text-transform:none!important;font-weight:620;font-size:1.13rem;letter-spacing:-.03em}
+#root .cp-surface :is(.harmony-section-name,.harmony-section-chevron,.scene-card-note,.global-subtitle,.synth-keyboard-meta,.synth-keyboard-mode-label,.seq-lane-name,.seq-lane-header,.notes-lane-title,.earth-matrix-rowlabel,.earth-matrix-rowname) {color:var(--cp-soft)!important}
+#root .cp-surface :is(.sc-section-label,.utility-sub-label,.utility-hint,.seq-step-hint,.synth-keyboard-hint,.earth-matrix-rowdetail,.seq-rotation-val,.harmony-key-motion-title,.scene-signal-popover-kicker) {color:var(--cp-dim)!important}
+#root .cp-surface :is(.synth-card-simple,.sc-tier1,.sc-advanced-section,.earth-card-body,.routing-card-body,.harmony-workspace-body) {background:transparent!important;border-color:var(--cp-line)!important}
+#root .cp-surface :is(.seq-transport,.seq-slot-strip,.seq-tab,.seq-tab-bar,.seq-view-toggle,.seq-view-btn,.seq-mode-segmented,.seq-mode-segmented button,.seq-mode-toggle,.seq-control-block,.seq-lane,.notes-lane,.notes-lane-settings,.synth-keyboard-panel,.synth-keyboard-mode-row,.synth-keyboard-source-row,.harmony-section,.morph-slot) {background:transparent!important;border-color:var(--cp-line)!important;box-shadow:none!important;color:var(--cp-ink)}
+#root .cp-surface :is(.seq-tab.active,.seq-view-btn.active,.seq-mode-segmented button.active,.notes-lane-settings-btn[aria-pressed=true],.routing-view-tabs button.active) {background:#77664e12!important;color:var(--cp-ink)!important;border-bottom:2px solid var(--cp-rust)!important}
+#root .cp-surface :is(.sc-enable-btn.on,.ec-enable-btn.on,.synth-keyboard-mode-btn.active,.synth-keyboard-source-btn.active,.seq-play-btn.playing) {background:var(--cp-sage)!important;color:var(--cp-paper)!important;border-color:var(--cp-sage)!important}
+#root .cp-surface :is(.sc-enable-btn,.ec-enable-btn,.sc-tier-btn,.sc-edit-btn,.seq-view-btn,.seq-mode-btn,.seq-slot-select,.synth-keyboard-toggle,.synth-keyboard-mode-btn,.notes-lane-settings-btn,.routing-view-tabs button) {color:var(--cp-soft);border-radius:2px;min-height:30px}
+#root .cp-surface .sl-slider {--hero:var(--cp-ink)!important;--thb-track:#77664e55!important;--thb-band:#41645250!important;--thb-value:var(--cp-ink)!important;--thb-edge-sh:transparent!important;--thb-mode:var(--cp-dim)!important;--rail-h:18px;gap:3px}
+#root .cp-surface .sl-slider-head {color:var(--cp-soft)!important;font-size:.86rem}
+#root .cp-surface .sl-slider-value {color:var(--cp-ink)!important;font:500 .78rem/1.2 Menlo,monospace;letter-spacing:-.025em}
+#root .cp-surface .sl-slider-track {height:2px;background:#77664e55!important;border-radius:0}
+#root .cp-surface .sl-slider-fill {height:2px;background:var(--cp-ink)!important;border-radius:0;opacity:1!important}
+#root .cp-surface .sl-slider-band {height:5px;border-radius:0;box-shadow:none!important}
+#root .cp-surface .sl-slider-thumb {width:9px;height:14px;margin-left:-4.5px;border:0;border-radius:68% 32% 55% 40%;background:var(--cp-ink)!important;box-shadow:none!important;transform:translateY(-50%) rotate(19deg)}
+#root .cp-surface :is(.sl-slider--mode-walk,.sl-slider--mode-sampleHold,.sl-slider--mod-a,.sl-slider--mod-b) .sl-slider-thumb {background:var(--cp-blue)!important}
+#root .cp-surface .sl-slider-mode {color:var(--cp-dim)!important;box-shadow:none}
+#root .cp-surface .sl-slider-edge {opacity:.85!important;background:var(--cp-sage)!important;box-shadow:none!important}
+#root .cp-surface .sl-slider-edge:focus-visible {outline:2px solid var(--cp-rust)}
+#root .cp-surface .sl-slider--disabled {opacity:.6}
+#root .cp-surface .synth-root .container {display:grid;grid-template-columns:minmax(0,30%) minmax(0,1fr);gap:clamp(22px,2.4vw,47px);align-items:start}
+#root .cp-surface .synth-root .sound-panel {min-width:0;width:100%;border-right:1px solid var(--cp-line);padding-right:clamp(14px,2vw,34px);position:sticky;top:8px;max-height:calc(100dvh - 26px);overflow-y:auto;scrollbar-width:thin}
+#root .cp-surface .synth-root .sequencer-panel {min-width:0;width:100%;max-width:none}
+#root .cp-surface .cp-sound-chooser {display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0 15px;border-bottom:1px solid var(--cp-line);padding:4px 0 12px;color:var(--cp-soft)}
+#root .cp-surface .cp-sound-chooser select {min-width:0;max-width:70%;border:0;background:transparent;font:inherit;color:var(--cp-ink)}
+#root .cp-surface [data-cp-source][data-cp-focused="false"] {display:none!important}
+#root .cp-surface .seq-tab-bar {display:flex;flex-wrap:wrap;justify-content:space-between;gap:7px}
+#root .cp-surface .seq-tab {border:0;flex:0 0 auto;min-width:92px}
+#root .cp-surface .seq-slot-select {font-weight:550;min-height:36px}
+#root .cp-surface .notes-lane-cells {gap:4px}
+#root .cp-surface .notes-cell {border:0;background:#41645227;clip-path:var(--cp-cut);box-shadow:none;color:var(--cp-sage);min-height:38px}
+#root .cp-surface .notes-cell[aria-pressed=true] {background:var(--cp-sage);color:#fff8e9}
+#root .cp-surface .notes-cell[data-trigger-off=true] {background:#77664e15}
+#root .cp-surface .notes-cell[aria-current=step] {outline:2px solid var(--cp-rust);background:#8c9f83;color:var(--cp-ink)}
+#root .cp-surface .notes-cell-mark {color:inherit!important}
+#root .cp-surface .notes-cell small {color:inherit;opacity:.72}
+#root .cp-surface :is(.seq-step,.seq-step-cell,.seq-step-btn,.seq-trigger-cell) {border-radius:0!important;box-shadow:none!important}
+#root .cp-surface :is(.seq-lane,.notes-lane) {border-bottom:1px solid var(--cp-line)!important;padding:9px 0}
+#root .cp-surface .cp-phrase {margin:14px 0 8px;padding:10px 0;border-top:1px solid var(--cp-line);border-bottom:1px solid var(--cp-line)}
+#root .cp-surface .cp-phrase-caption {display:flex;align-items:baseline;gap:12px;justify-content:space-between;margin-bottom:8px}
+#root .cp-surface .cp-phrase-caption small {font-size:12px;color:var(--cp-dim);text-align:right}
+#root .cp-surface .cp-phrase-scroll {overflow-x:auto;scrollbar-width:thin}
+#root .cp-surface .cp-phrase-scroll svg {display:block;min-width:500px;max-height:174px}
+#root .cp-surface .cp-phrase-base {stroke:var(--cp-ink);stroke-width:1}
+#root .cp-surface .cp-phrase-tick {stroke:#77664e70;stroke-width:1}
+#root .cp-surface .cp-phrase-number {font:500 10px Menlo,monospace;fill:var(--cp-dim)}
+#root .cp-surface .cp-phrase-number.playing {fill:var(--cp-rust);font-weight:bold}
+#root .cp-surface .cp-phrase-hit {fill:#bf5d3d}
+#root .cp-surface .cp-phrase-empty {fill:#77664e20}
+#root .cp-surface .cp-phrase-stem {stroke:var(--cp-ink);stroke-width:1.4;stroke-linecap:round}
+#root .cp-surface .cp-phrase-contour {stroke:#b38b6c;fill:none;stroke-width:1;opacity:.8}
+#root .cp-surface .cp-phrase-leaf {fill:#8eac97}
+#root .cp-surface .cp-phrase-rest {stroke:var(--cp-dim);fill:none}
+#root .cp-surface .cp-phrase-name {fill:var(--cp-ink);font:600 10px "Avenir Next",Arial,sans-serif}
+#root .cp-surface .cp-phrase-bud[role=button] {cursor:pointer}
+#root .cp-surface .cp-phrase-bud.selected .cp-phrase-leaf {fill:var(--cp-sage)}
+#root .cp-surface .cp-phrase-bud.sounded .cp-phrase-leaf {fill:var(--cp-rust)}
+#root .cp-surface .cp-phrase-bud:focus-visible .cp-phrase-stem {stroke:var(--cp-rust);stroke-width:3}
+#root .cp-surface .global-root .global-container {gap:clamp(18px,2vw,36px)}
+#root .cp-surface .global-summary-panel {border-right:1px solid var(--cp-line);padding-right:clamp(10px,2vw,26px)}
+#root .cp-surface :is(.scene-signal-svg,.scene-signal-graph,.global-routing-architecture) {background:transparent!important;box-shadow:none!important;border-color:var(--cp-line)!important}
+#root .cp-surface :is(.scene-signal-popover,.fx-route-popup,.fx-node-rack) {background:#f7ecd9!important;color:var(--cp-ink)!important;border-color:var(--cp-line)!important;box-shadow:none!important;backdrop-filter:none!important}
+#root .cp-surface .routing-root .fx-node-surface, #root .cp-surface .global-root .fx-node-surface {background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important}
+#root .cp-surface :is(.fx-journey-frame,.fx-journey-halo,.fx-journey-node .glow,.fx-source-pill .halo,.fx-journey-master .outer) {display:none}
+#root .cp-surface :is(.fx-source-pill .shell,.fx-journey-node .body) {fill:color-mix(in srgb,var(--node-accent) 24%,#f7ecd9);stroke:var(--node-accent);filter:none!important;stroke-width:1}
+#root .cp-surface :is(.fx-source-pill .core,.fx-journey-node .inner,.fx-journey-master .inner) {fill:transparent;stroke:none}
+#root .cp-surface :is(.fx-source-pill .name,.fx-source-pill .value,.fx-journey-node .node-name,.fx-journey-node .node-value,.fx-journey-master text,.fx-master-chain text) {fill:var(--cp-ink)!important}
+#root .cp-surface .fx-journey-master .body {fill:#41645219;stroke:var(--cp-sage);filter:none}
+#root .cp-surface .fx-master-chain rect {fill:#77664e0b;stroke:var(--cp-line)}
+#root .cp-surface .fx-node-wire .visible {opacity:.65}
+#root .cp-surface .fx-node-master-wires path {stroke:#77664e70}
+#root .cp-surface .fx-node-rack button {border-radius:2px;color:var(--cp-ink)!important;background:#77664e10!important;border-color:var(--cp-line)!important}
+#root .cp-surface .fx-node-rack button.active {background:color-mix(in srgb,var(--node-accent) 30%,#f7ecd9)!important}
+#root .cp-surface :is(.fx-route-popup-meta,.fx-route-popup-section-label,.fx-node-popup-title,.fx-route-popup strong) {color:var(--cp-soft)!important}
+#root .cp-surface .earth-root .container {column-gap:clamp(18px,2vw,34px)}
+#root .cp-surface .earth-root .sound-panel {border-right:1px solid var(--cp-line);padding-right:20px;min-width:0}
+#root .cp-surface :is(.earth-matrix,.earth-matrix-cell,.earth-matrix-mobile-card,.earth-matrix-row,.earth-matrix-cell-slider,.routing-matrix,.rm-cell,.rm-row,.rm-header,.rm-slider) {background:transparent!important;color:var(--cp-ink);border-color:var(--cp-line)!important;box-shadow:none!important;border-radius:0!important}
+#root .cp-surface :is(.earth-matrix-cell-track,.rm-track) {background:#77664e55!important;height:2px}
+#root .cp-surface :is(.earth-matrix-cell-readout,.earth-matrix-cell-value,.earth-matrix-cell-range) {color:var(--cp-ink)!important;font-family:Menlo,monospace}
+#root .cp-surface :is(.earth-matrix-cell-indicator,.rm-thumb) {box-shadow:none!important}
+@media (max-width:900px) {
+  #root .cp-surface .synth-root .container {grid-template-columns:minmax(0,1fr);gap:20px}
+  #root .cp-surface .synth-root .sound-panel {position:static;max-height:none;overflow:visible;border-right:0;border-bottom:1px solid var(--cp-line);padding-right:0}
+  #root .cp-surface .synth-root .sound-panel[data-cp-mobile-open=false] {display:none!important}
+  #root .cp-surface .global-summary-panel,#root .cp-surface .earth-root .sound-panel {border-right:0;padding-right:0}
+  #root .cp-surface .app-tab-bar {justify-content:flex-start;overflow-x:auto;scrollbar-width:none;gap:10px}
+  #root .cp-surface .app-controls {justify-content:center;flex-wrap:wrap;padding-top:8px!important}
+  #root .cp-surface .cp-brand {position:static;max-width:100%;flex-basis:100%;justify-content:center;font-size:18px}
+  #root .cp-surface .app-grid {width:96%}
+}
+#root .cp-surface .cp-sequencer-heading {display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}
+#root .cp-surface .cp-sequencer-heading h2 {margin:0;font:600 23px/1.3 "Avenir Next",Arial,sans-serif;letter-spacing:-.6px}
+#root .cp-surface :is(.cp-mobile-sound-open,.cp-mobile-sound-close) {display:none}
+@media(max-width:900px){#root .cp-surface :is(.cp-mobile-sound-open,.cp-mobile-sound-close){display:inline-flex!important;background:transparent;border:0;color:var(--cp-sage);font:inherit;min-height:42px;align-items:center}}
+/* The home remains charcoal with restrained paper fibres and calm translucent branch geometry. */
+.snowflake-cut-paper {isolation:isolate;color:#e9dfcd}
+.snowflake-cut-paper::before {content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background:url('./paper-texture.png') center/670px;mix-blend-mode:screen;opacity:.035}
+.snowflake-cut-paper button {font-family:"Avenir Next","Helvetica Neue",Arial,sans-serif;text-shadow:none!important}
+.snowflake-cut-paper .cp-snow-preset-name {white-space:nowrap;max-width:min(55vw,300px);overflow:hidden;text-overflow:ellipsis}
+.snowflake-cut-paper .cp-snow-preset-name span {margin-left:7px;opacity:.7}
+#root .cp-surface .cp-patch-workspace {display:grid;grid-template-columns:minmax(186px,25%) minmax(0,1fr);gap:clamp(16px,2vw,34px);align-items:start}
+#root .cp-surface .cp-patch-workspace>.fx-node-surface {grid-column:2;grid-row:1;width:100%;margin-top:0}
+#root .cp-surface .cp-patch-inspector {grid-row:1;grid-column:1;border-right:1px solid var(--cp-line);min-height:500px;min-width:0;padding:12px 18px 12px 2px}
+#root .cp-surface .cp-patch-inspector h3 {font-size:21px;letter-spacing:-.4px;margin:0 0 15px}
+#root .cp-surface .cp-patch-inspector p {font-size:14px;line-height:1.55;color:var(--cp-dim)}
+#root .cp-surface .cp-patch-inspector .fx-route-popup {position:static!important;inset:auto!important;transform:none!important;width:100%;max-width:100%;max-height:none;overflow:visible;background:transparent!important;border:0!important;padding:0!important;border-radius:0;box-shadow:none}
+#root .cp-surface .cp-patch-inspector .fx-route-popup button {background:#77664e12;color:var(--cp-ink);border-color:var(--cp-line);min-height:30px}
+#root .cp-surface .cp-patch-inspector .fx-route-popup strong {font-size:17px}
+#root .cp-surface .cp-patch-inspector .fx-route-popup .fx-route-popup-meta {line-height:1.4;font-size:12px;letter-spacing:0;text-transform:none}
+#root .cp-surface .notes-lane-body, #root .cp-surface .notes-lane-header, #root .cp-surface .notes-editor {background:transparent!important;border-color:var(--cp-line)!important}
+#root .cp-surface .harmony-live-key.white {background:#d9cebb!important;color:var(--cp-ink)!important;border-color:transparent!important;clip-path:var(--cp-cut)}
+#root .cp-surface .harmony-live-key.black {background:#2c2923!important;color:#faefdf!important;border-color:transparent!important;clip-path:var(--cp-cut)}
+#root .cp-surface .harmony-live-key.retained.white {background:#8eac97!important;color:#274239!important}
+#root .cp-surface .harmony-live-key.retained.black {background:#416452!important;color:#faefdf!important}
+#root .cp-surface .harmony-live-key {box-shadow:none!important;border-radius:0}
+#root .cp-surface .harmony-live-key:focus-visible {outline:2px solid var(--cp-rust)}
+@media(max-width:900px){
+ #root .cp-surface .cp-patch-workspace {grid-template-columns:minmax(0,1fr);gap:12px}
+ #root .cp-surface .cp-patch-workspace>.fx-node-surface {grid-column:1;grid-row:2}
+ #root .cp-surface .cp-patch-inspector {grid-column:1;grid-row:1;min-height:0;border-right:0;border-bottom:1px solid var(--cp-line);padding:3px 4px 14px}
+}
+
+/* Whole page is one paper sheet, with the original application's controls and
+ * explicit state colours retained. Selects in the old renderer use inline dark
+ * backgrounds: override them only inside the agreed Cut Paper pages. */
+body:has(#root .cp-surface) {background:#faefdf!important}
+#root .cp-surface {max-width:none!important;width:100%;box-sizing:border-box;padding:8px clamp(8px,2.4vw,36px)!important}
+#root .cp-surface .app-controls {margin-bottom:6px!important;padding-top:4px!important;min-height:44px}
+#root .cp-surface .app-tab-bar {margin-bottom:14px!important;padding:3px 0 8px!important}
+#root .cp-surface .app-tab-bar button {min-height:32px}
+#root .cp-surface .app-grid {width:min(1450px,96%)}
+#root .cp-surface select {background:transparent!important;color:var(--cp-ink)!important;border-color:var(--cp-line)!important;border-radius:1px!important;color-scheme:light!important}
+#root .cp-surface select:not(.cp-sound-chooser select) {border-width:0 0 1px 0!important}
+#root .cp-surface select option {background:#faefdf!important;color:var(--cp-ink)!important}
+#root .cp-surface input:not([type=range]):not([type=checkbox]) {color:var(--cp-ink);background:#faefdf;border-color:var(--cp-line)}
+#root .cp-surface .global-root .harmony-workspace {--harmony-ice:var(--cp-blue);--harmony-sage:var(--cp-sage);--harmony-warm:var(--cp-rust);--tab-global:var(--cp-rust)}
+.cp-fifths-sectors {display:none}
+#root .cp-surface .cp-fifths-sectors {display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#root .cp-surface .cp-fifths-sectors path {fill:#77664e16;stroke:#77664e42;stroke-width:.7}
+#root .cp-surface .cp-fifths-sectors [data-root=range] {fill:#8eac9770;stroke:#41645266}
+#root .cp-surface .cp-fifths-sectors [data-root=route] {fill:#7c9bad9c;stroke:#38667e}
+#root .cp-surface .cp-fifths-sectors [data-root=home] {fill:#bda67890;stroke:#9a7544}
+#root .cp-surface .cp-fifths-sectors [data-root=current] {fill:#a84b2a;stroke:#a84b2a}
+#root .cp-surface .fifths-track {display:none}
+#root .cp-surface .fifths-hub {border:0;background:#faefdf;color:var(--cp-ink);inset:26%}
+#root .cp-surface .fifths-key span {background:transparent;color:var(--cp-ink);border:0;height:26px;font-size:13px}
+#root .cp-surface .fifths-key[aria-pressed=true] span {color:#faefdf;background:none!important}
+#root .cp-surface .fifths-key sup {background:none;color:var(--cp-blue)}
+#root .cp-surface .harmony-workspace :is(.harmony-pads,.harmony-strip) button {clip-path:var(--cp-cut);background:#d9c6a755;border:0;border-radius:1px;color:var(--cp-ink)}
+#root .cp-surface .harmony-workspace :is(.harmony-pads,.harmony-strip) button[aria-pressed=true] {background:var(--cp-sage);color:#faefdf}
+#root .cp-surface .harmony-workspace .harmony-strip small {color:inherit}
+#root .cp-surface .seq-step-cell {border:0!important;background:#77664e16!important;clip-path:var(--cp-cut);min-height:24px}
+#root .cp-surface .seq-step-cell.active {background:#a84b2a24!important}
+#root .cp-surface .seq-step-cell.active .prob-fill {background:var(--cp-rust)!important;opacity:.86}
+#root .cp-surface .seq-step-cell .prob-label {color:var(--cp-ink)!important}
+#root .cp-surface .seq-step-cell.playing {background:var(--cp-ink)!important;outline:2px solid var(--cp-ink);transform:none}
+#root .cp-surface .seq-step-cell.target {outline:1.5px solid var(--cp-ink);outline-offset:-3px}
+#root .cp-surface .seq-lane-body, #root .cp-surface .seq-spark-body {background:none!important}
+#root .cp-surface .seq-step-select-btn.active-step {color:var(--cp-rust)!important}
+#root .cp-surface .cp-phrase-ratchet {stroke:var(--cp-rust);stroke-width:1.5}
+#root .cp-surface .cp-chance-track {stroke:#77664e35;stroke-width:1}
+#root .cp-surface .cp-chance-arc {stroke:#687b52;stroke-width:1.9;stroke-linecap:round}
+#root .cp-surface .fx-node-rack-row button {background:#77664e16!important;border:0!important;clip-path:var(--cp-cut);color:var(--cp-ink)!important}
+#root .cp-surface .fx-node-rack-row button.active {background:color-mix(in srgb,var(--node-accent) 28%,#faefdf)!important}
+#root .cp-surface .fx-node-rack-row button span {color:var(--cp-ink)!important;background:none!important}
+#root .cp-surface .sc-morph-row, #root .cp-surface .sc-preset-row {background:none!important;border-color:var(--cp-line)!important}
+#root .cp-surface .earth-root .earth-card {padding-bottom:10px}
+@media(max-width:900px){#root .cp-surface{padding:4px 6px!important} #root .cp-surface .app-grid{width:98%}}
+
+#root .cp-surface .fx-node-surface [data-cp-dim=true] {opacity:.16}
+#root .cp-surface .cp-patch-title{display:flex;align-items:baseline;gap:12px;justify-content:space-between}
+#root .cp-surface .cp-route-focus{font:inherit;font-size:12px;border:0;border-bottom:1px solid var(--cp-line);background:none;color:var(--cp-soft);padding:4px 2px;white-space:nowrap;cursor:pointer}
+#root .cp-surface .cp-route-focus[aria-pressed=true]{color:var(--cp-sage);border-color:var(--cp-sage)}
+
+#root .cp-surface .cp-phrase-leaf{fill:var(--cp-bud-fill,#8eac97)}
+#root .cp-surface .cp-phrase-bud.selected .cp-phrase-leaf{stroke:var(--cp-ink);stroke-width:1;fill:var(--cp-bud-fill,var(--cp-sage))}
+
+#root .cp-surface .seq-step-cell:focus-visible,#root .cp-surface .notes-cell:focus-visible,#root .cp-surface .harmony-live-key:focus-visible{box-shadow:inset 0 0 0 2px var(--cp-ink)!important;outline:none!important}
+
+/* Remaining legacy controls use the same material, pigments and quiet
+ * readout treatment as the canonical studio, not dark UI islands. */
+#root .cp-surface .seq-variation-rail {background:none!important;border:0!important;border-radius:0;padding:5px 0}
+#root .cp-surface .seq-variation-heading,#root .cp-surface .seq-variation-tab-meta,#root .cp-surface .seq-variation-tab-phrase,#root .cp-surface .seq-printed-variation-heading {color:var(--cp-soft)!important}
+#root .cp-surface .seq-variation-tab{background:#77664e13!important;border:0!important;clip-path:var(--cp-cut);color:var(--cp-ink)!important}
+#root .cp-surface .seq-variation-tab.selected{background:#8eac975e!important;color:var(--cp-ink)!important}
+#root .cp-surface .seq-variation-tab.audible::after{color:var(--cp-sage)}
+#root .cp-surface .seq-variation-tab.queued{box-shadow:inset 0 0 0 1px var(--cp-rust)!important}
+#root .cp-surface .seq-variation-tab-progress{background:var(--cp-sage)}
+#root .cp-surface .seq-tab-ms button {background:#77664e11!important;color:var(--cp-dim)!important;border:0!important;border-radius:2px!important;clip-path:var(--cp-cut)}
+#root .cp-surface .seq-tab-ms .mute-btn.on{background:#a84b2a25!important;color:#934321!important}
+#root .cp-surface .seq-tab-ms .solo-btn.on{background:#41645235!important;color:var(--cp-sage)!important}
+#root .cp-surface .seq-transport{border:0!important;border-bottom:1px solid var(--cp-line)!important;border-radius:0}
+#root .cp-surface .synth-source-preset-bar,#root .cp-surface .earth-kit-preset-bar{border:0!important;border-radius:0!important;border-bottom:1px solid var(--cp-line)!important}
+#root .cp-surface .synth-root .synth-card-tier2 .sc-compact-grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+#root .cp-surface .cp-amplitude-envelope{background:transparent!important;border:0!important;border-radius:0!important}
+#root .cp-surface .fx-node-rack-row.fx-rack-processors button::before{background:#f4e8d5!important}
+#root .cp-surface .fx-node-rack-row.fx-rack-processors button.active::before{background:color-mix(in srgb,var(--node-accent) 28%,#faefdf)!important}
+#root .cp-surface .fx-node-rack-label,#root .cp-surface .earth-selector-group-label,#root .cp-surface .earth-matrix-section-meta,#root .cp-surface .earth-matrix-info-text,#root .cp-surface .earth-matrix-mobile-column-note{color:var(--cp-soft)!important}
+#root .cp-surface .earth-selector-chip{background:none!important;border:0!important;color:var(--cp-ink)!important;border-radius:0!important;clip-path:var(--cp-cut)}
+#root .cp-surface .earth-selector-chip.active{background:color-mix(in srgb,var(--row-accent) 28%,#faefdf)!important;color:var(--cp-ink)!important}
+#root .cp-surface .earth-active-matrix{background:none!important;border:0!important;border-radius:0}
+#root .cp-surface .earth-matrix-cell{border:0!important;border-bottom:1px solid var(--cp-line)!important}
+#root .cp-surface .earth-matrix-cell-track{border-radius:0}
+#root .cp-surface .app-debug-panel{background:transparent!important;border:0!important;border-top:1px solid var(--cp-line)!important;color:var(--cp-soft)!important;box-shadow:none!important;border-radius:0!important}
+#root .cp-surface .app-debug-panel h3{color:var(--cp-dim)!important}
+#root .cp-surface .app-debug-panel :is(span,label,small){color:var(--cp-soft)!important}
+#root .cp-surface::before{opacity:.036}
+
+#root .cp-surface .cp-earth-hierarchy .earth-matrix-section-title{font-size:1.04rem}
+#root .cp-surface .cp-earth-grid{grid-template-columns:minmax(105px,1.3fr) repeat(5,minmax(0,1fr));gap:4px 7px}
+#root .cp-surface .cp-earth-grid .earth-matrix-rowlabel.group{border-top:1px solid var(--cp-line);min-height:44px;background:transparent!important}
+#root .cp-surface .cp-earth-grid .earth-matrix-rowlabel.sub{padding-left:12px;background:none!important;border:0!important;min-height:40px}
+#root .cp-surface .cp-earth-rowfocus{display:block;text-align:left;background:none;border:0;min-width:0;padding:5px 2px;color:var(--cp-ink);font:inherit;cursor:pointer;overflow:hidden;text-overflow:ellipsis}
+#root .cp-surface .cp-earth-rowfocus:hover .earth-matrix-rowname{text-decoration:underline;text-underline-offset:3px}
+#root .cp-surface .cp-earth-child-detail{grid-column:span 4;display:grid;grid-template-columns:58px minmax(0,1fr);align-items:center;gap:8px;min-width:0;color:var(--cp-dim)}
+#root .cp-surface .cp-earth-child-detail .earth-matrix-preview-cell{border:0!important}
+#root .cp-surface .cp-earth-child-detail .earth-matrix-info-cell{border:0!important}
+#root .cp-surface .cp-earth-family{border-bottom:1px solid var(--cp-line);margin:7px 0;padding-bottom:7px}
+#root .cp-surface .cp-earth-family .earth-matrix-mobile-card{border:0!important;border-radius:0;background:transparent!important}
+#root .cp-surface .earth-sub-section[hidden]{display:none!important}
+#root .cp-surface .earth-sub-header{width:100%;border:0;background:none;color:var(--cp-ink);font:inherit;text-align:left}
+#root .cp-surface .earth-sub-header .earth-sub-title{color:var(--cp-ink)!important}
+#root .cp-surface .earth-sub-header :is(.earth-sub-count,.earth-sub-chevron){color:var(--cp-dim)!important}
+
+#root .cp-surface .cp-play-glyph,#root .cp-surface .seq-play-btn:not(.playing)::after{display:inline-block;width:13px;height:15px;background:var(--cp-ink);clip-path:polygon(0 0,100% 50%,0 100%);content:""}
+#root .cp-surface .cp-stop-glyph,#root .cp-surface .seq-play-btn.playing::after{display:inline-block;width:12px;height:12px;background:var(--cp-rust);content:""}
+#root .cp-surface .seq-play-btn{font-size:0!important;background:none!important;border:0!important;display:grid;place-items:center;min-height:36px}
+#root .cp-surface .cp-brand-mark{color:var(--cp-ink);font-family:"Avenir Next","Helvetica Neue",Arial,sans-serif}
+#root .cp-surface .fx-route-popup:focus{outline:2px solid var(--cp-rust);outline-offset:4px}
+
+#root .cp-surface :is(.anchor-walker-top,.anchor-walker-card,.anchor-walker-keyboard-grid,.orbit-sequencer-top,.orbit-bloom-tools,.orbit-canvas-wrap,.orbit-inspector,.orbit-node-list){background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;border-bottom:1px solid var(--cp-line)!important}
+#root .cp-surface :is(.anchor-walker-label,.anchor-walker-card-title,.anchor-walker-keyboard-meta,.orbit-label,.orbit-canvas-meta,.orbit-inspector-title,.orbit-field){color:var(--cp-soft)!important}
+#root .cp-surface :is(.anchor-walker-toggle,.anchor-walker-select,.anchor-walker-pad-button,.anchor-walker-scale-note,.orbit-toggle,.orbit-action,.orbit-input,.orbit-select){background:#77664e10!important;color:var(--cp-ink)!important;border-color:var(--cp-line)!important;border-radius:2px!important;box-shadow:none!important}
+#root .cp-surface :is(.anchor-walker-toggle.on,.anchor-walker-pad-button.active,.anchor-walker-scale-note.active,.orbit-toggle.on,.orbit-action.primary){background:#8eac9765!important;color:var(--cp-ink)!important}
+#root .cp-surface .anchor-walker-keyboard-key{clip-path:var(--cp-cut);background:#d9cebb!important;border:0!important;border-radius:0!important;color:var(--cp-ink)!important;box-shadow:none!important}
+#root .cp-surface .anchor-walker-keyboard-key.accidental{background:var(--cp-ink)!important;color:var(--cp-paper)!important}
+#root .cp-surface .anchor-walker-keyboard-key.snap.natural{background:#8eac9770!important}
+#root .cp-surface .anchor-walker-keyboard-key.anchor{background:#bda678!important;color:var(--cp-ink)!important}
+#root .cp-surface .anchor-walker-keyboard-key.cursor{background:var(--cp-sage)!important;color:var(--cp-paper)!important}
+#root .cp-surface .anchor-walker-keyboard-key.previous{outline:2px solid #41645280}
+#root .cp-surface .cp-walker-trace{display:block;max-height:68px;overflow:visible}
+#root .cp-surface .anchor-walker-keyboard-key-note{color:inherit!important}
+#root .cp-surface .anchor-walker-keyboard-grid{padding:0 0 8px}
+#root .cp-surface .anchor-walker-keyboard-accidental-row{position:relative;z-index:2;margin-bottom:-32px;transform:translateX(calc(50% / var(--white-key-count,7)))}
+#root .cp-surface .anchor-walker-keyboard-key.accidental{aspect-ratio:1/1;min-height:44px;width:62%;justify-self:center;align-items:center}
+#root .cp-surface .anchor-walker-keyboard-key.natural{aspect-ratio:1/1.5}
+@media(max-width:900px){#root .cp-surface .anchor-walker-main,#root .cp-surface .orbit-main{grid-template-columns:minmax(0,1fr)}}
+
+#root .cp-surface .walker-ensemble-strip{background:none!important;border:0!important;border-bottom:1px solid var(--cp-line)!important;border-radius:0!important}
+#root .cp-surface :is(.walker-ensemble-title,.walker-ensemble-meta){color:var(--cp-soft)!important}
+#root .cp-surface .walker-ensemble-options button{background:#77664e10!important;color:var(--cp-ink)!important;border-color:var(--cp-line)!important;border-radius:0!important;box-shadow:none!important}
+#root .cp-surface .walker-ensemble-options button.active{background:#8eac9770!important;color:var(--cp-ink)!important}
+#root .cp-surface .anchor-walker-micro-keyboard-strip{background:none!important;border-color:var(--cp-line)!important}
+#root .cp-surface .anchor-walker-micro-key.white{background:#d9cebb!important;color:var(--cp-ink)!important;border-color:var(--cp-line)!important}
+#root .cp-surface .anchor-walker-micro-key.black{background:#59554d!important;color:var(--cp-paper)!important}
+#root .cp-surface .anchor-walker-micro-key.snap.white{background:#8eac97!important}
+#root .cp-surface .anchor-walker-micro-key.cursor{background:var(--cp-sage)!important}
+#root .cp-surface .anchor-walker-micro-key.anchor{background:#bda678!important}

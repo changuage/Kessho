@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import type { DualSliderRange } from '../../DualSlider';
 import { useSliderHelp } from '../../SliderHelpOverlay';
 import {
@@ -128,6 +128,7 @@ type ActiveEarthMatrixProps = {
   sliderProps: (paramKey: keyof SliderState) => SliderRuntime;
   getEarthTextureDebugState: () => EarthTextureDebugState;
   textureDebugAvailable?: boolean;
+  onFocusSource?: (rowId:string)=>void;
 };
 
 const EMPTY_EARTH_TEXTURE_DEBUG_STATE: EarthTextureDebugState = {
@@ -262,6 +263,7 @@ export function ActiveEarthMatrix({
   sliderProps,
   getEarthTextureDebugState,
   textureDebugAvailable = true,
+  onFocusSource,
 }: ActiveEarthMatrixProps) {
   const { announceHelp } = useSliderHelp();
   const anyWaterChildActive = WATER_LAYER_KEYS.some((key) => Boolean(state[WATER_LAYER_ENABLED_BY_LEVEL[key]]));
@@ -701,114 +703,39 @@ export function ActiveEarthMatrix({
         ))}
       </div>
 
-      <div className="earth-matrix-section">
+      <div className="earth-matrix-section cp-earth-hierarchy">
         <div className="earth-matrix-section-head">
-          <span className="earth-matrix-section-title">Shared Routing</span>
-          <span className="earth-matrix-section-meta">{sharedRows.length} active</span>
+          <span className="earth-matrix-section-title">Earth mix</span>
+          <span className="earth-matrix-section-meta">{activeRows.length} active sources · family sends</span>
         </div>
-        {sharedRows.length > 0 ? (
-          isCompactLayout ? (
-            <>
-              <div className="earth-matrix-mobile-picker" role="tablist" aria-label="Shared Earth routing columns">
-                {SHARED_COLUMNS.map((column) => (
-                  <button
-                    key={column.id}
-                    type="button"
-                    className={`earth-matrix-mobile-picker-button${activeSharedColumn === column.id ? ' active' : ''}`}
-                    onClick={() => setActiveSharedColumn(column.id)}
-                  >
-                    {column.label}
-                  </button>
-                ))}
-              </div>
-              <div className="earth-matrix-mobile-column-note">
-                Shared routing column: {activeSharedColumnConfig.label}
-              </div>
-              <div className="earth-matrix-mobile-list">
-                {sharedRows.map((row) => (
-                  <SharedMatrixMobileCard
-                    key={`${row.id}:${activeSharedColumn}`}
-                    row={row}
-                    column={activeSharedColumnConfig}
-                    state={state}
-                    sliderProps={sliderProps}
-                    onParamChange={onParamChange}
-                  />
-                ))}
-              </div>
-            </>
-          ) : (
-            <div className="earth-matrix-scroll">
-              <div className="earth-shared-matrix-grid">
-                <div className="earth-matrix-corner">Source</div>
-                {SHARED_COLUMNS.map((column) => (
-                  <div key={column.id} className="earth-matrix-header">
-                    {column.label}
-                  </div>
-                ))}
-
-                {sharedRows.map((row) => (
-                  <SharedMatrixRow
-                    key={row.id}
-                    row={row}
-                    state={state}
-                    sliderProps={sliderProps}
-                    onParamChange={onParamChange}
-                  />
-                ))}
-              </div>
-            </div>
-          )
-        ) : (
-          <div className="earth-matrix-empty">Activate a source to expose its shared routing row.</div>
-        )}
-      </div>
-
-      <div className="earth-matrix-section">
-        <div className="earth-matrix-section-head">
-          <span className="earth-matrix-section-title">Active Sources</span>
-          <span className="earth-matrix-section-meta">{activeRows.length} active</span>
-        </div>
-        {activeRows.length > 0 ? (
-          isCompactLayout ? (
-            <div className="earth-matrix-mobile-list">
-              {activeRows.map((row) => (
-                <ChildMatrixMobileCard
-                  key={row.id}
-                  row={row}
-                  state={state}
-                  sliderProps={sliderProps}
-                  onParamChange={onParamChange}
-                  textureDebugState={textureDebugState}
-                  textureDebugAvailable={textureDebugAvailable}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="earth-matrix-scroll">
-              <div className="earth-child-matrix-grid">
-                <div className="earth-matrix-corner">Source</div>
-                <div className="earth-matrix-header">Preview</div>
-                <div className="earth-matrix-header">Level</div>
-                <div className="earth-matrix-header">Info</div>
-
-                {activeRows.map((row) => (
-                  <ChildMatrixRow
-                    key={row.id}
-                    row={row}
-                    state={state}
-                    sliderProps={sliderProps}
-                    onParamChange={onParamChange}
-                    textureDebugState={textureDebugState}
-                    textureDebugAvailable={textureDebugAvailable}
-                  />
-                ))}
-              </div>
-            </div>
-          )
-        ) : (
-          <div className="earth-matrix-empty">Choose child sources above to build the active matrix.</div>
-        )}
+        {sharedRows.length ? (isCompactLayout ? <>
+          <div className="earth-matrix-mobile-picker" role="tablist" aria-label="Shared Earth routing columns">
+            {SHARED_COLUMNS.map(column=><button type="button" key={column.id}
+              className={`earth-matrix-mobile-picker-button${activeSharedColumn===column.id?' active':''}`}
+              aria-selected={activeSharedColumn===column.id} role="tab" onClick={()=>setActiveSharedColumn(column.id)}>{column.label}</button>)}
+          </div>
+          <div className="earth-matrix-mobile-column-note">Family routing: {activeSharedColumnConfig.label}</div>
+          <div className="earth-matrix-mobile-list">
+            {sharedRows.map(parent=><section className="cp-earth-family" key={parent.id} aria-label={`${parent.label} family and layers`}>
+              <SharedMatrixMobileCard row={parent} column={activeSharedColumnConfig} state={state} sliderProps={sliderProps}
+                onParamChange={onParamChange} onFocusSource={onFocusSource}/>
+              {activeRows.filter(child=>child.family===parent.label).map(row=><ChildMatrixMobileCard key={row.id} row={row}
+                state={state} sliderProps={sliderProps} onParamChange={onParamChange} textureDebugState={textureDebugState}
+                textureDebugAvailable={textureDebugAvailable} onFocusSource={onFocusSource}/>)}
+            </section>)}
+          </div>
+        </> : <div className="earth-matrix-scroll">
+          <div className="earth-shared-matrix-grid cp-earth-grid" role="group" aria-label="Earth mix, family sends and child source levels">
+            <div className="earth-matrix-corner">Sound</div>
+            {SHARED_COLUMNS.map(column=><div key={column.id} className="earth-matrix-header">{column.label}</div>)}
+            {sharedRows.map(parent=><Fragment key={parent.id}>
+              <SharedMatrixRow row={parent} state={state} sliderProps={sliderProps} onParamChange={onParamChange} onFocusSource={onFocusSource}/>
+              {activeRows.filter(child=>child.family===parent.label).map(row=><ChildMatrixRow key={row.id} row={row}
+                state={state} sliderProps={sliderProps} onParamChange={onParamChange} textureDebugState={textureDebugState}
+                textureDebugAvailable={textureDebugAvailable} onFocusSource={onFocusSource}/>)}
+            </Fragment>)}
+          </div>
+        </div>) : <div className="earth-matrix-empty">Activate a source above to show its family routing and level.</div>}
       </div>
     </section>
   );
@@ -872,11 +799,13 @@ function SharedMatrixRow({
   state,
   sliderProps,
   onParamChange,
+  onFocusSource,
 }: {
   row: SharedRow;
   state: SliderState;
   sliderProps: (paramKey: keyof SliderState) => SliderRuntime;
   onParamChange: (key: keyof SliderState, value: number) => void;
+  onFocusSource?: (rowId:string)=>void;
 }) {
   return (
     <>
@@ -886,10 +815,10 @@ function SharedMatrixRow({
         style={{ '--row-accent': row.accent } as CSSProperties}
       >
         <SectionToggle active onClick={row.toggle} title={row.toggleTitle} />
-        <span className="earth-matrix-rowmeta">
+        <button type="button" className="earth-matrix-rowmeta cp-earth-rowfocus" aria-label={`Edit ${row.label} sound`} onClick={()=>onFocusSource?.(row.id)}>
           <span className="earth-matrix-rowname">{row.label}</span>
           {row.detail ? <span className="earth-matrix-rowdetail">{row.detail}</span> : null}
-        </span>
+        </button>
       </div>
 
       {SHARED_COLUMNS.map((column) => {
@@ -917,12 +846,14 @@ function SharedMatrixMobileCard({
   state,
   sliderProps,
   onParamChange,
+  onFocusSource,
 }: {
   row: SharedRow;
   column: { id: SharedColumnId; label: string };
   state: SliderState;
   sliderProps: (paramKey: keyof SliderState) => SliderRuntime;
   onParamChange: (key: keyof SliderState, value: number) => void;
+  onFocusSource?: (rowId:string)=>void;
 }) {
   return (
     <div className="earth-matrix-mobile-card">
@@ -932,10 +863,10 @@ function SharedMatrixMobileCard({
         style={{ '--row-accent': row.accent } as CSSProperties}
       >
         <SectionToggle active onClick={row.toggle} title={row.toggleTitle} />
-        <span className="earth-matrix-rowmeta">
+        <button type="button" className="earth-matrix-rowmeta cp-earth-rowfocus" aria-label={`Edit ${row.label} sound`} onClick={()=>onFocusSource?.(row.id)}>
           <span className="earth-matrix-rowname">{row.label}</span>
           {row.detail ? <span className="earth-matrix-rowdetail">{row.detail}</span> : null}
-        </span>
+        </button>
       </div>
 
       <div className="earth-matrix-mobile-field">
@@ -961,11 +892,13 @@ function ChildMatrixRow({
   onParamChange,
   textureDebugState,
   textureDebugAvailable,
+  onFocusSource,
 }: {
   row: ChildRow;
   state: SliderState;
   sliderProps: (paramKey: keyof SliderState) => SliderRuntime;
   onParamChange: (key: keyof SliderState, value: number) => void;
+  onFocusSource?: (rowId:string)=>void;
   textureDebugState: EarthTextureDebugState;
   textureDebugAvailable: boolean;
 }) {
@@ -977,20 +910,12 @@ function ChildMatrixRow({
         style={{ '--row-accent': row.accent } as CSSProperties}
       >
         <SectionToggle active onClick={row.toggle} title={row.toggleTitle} />
-        <span className="earth-matrix-rowmeta">
+        <button type="button" className="earth-matrix-rowmeta cp-earth-rowfocus" aria-label={`Edit ${row.label} sound`} onClick={()=>onFocusSource?.(row.id)}>
           <span className="earth-matrix-rowname">{row.label}</span>
           <span className="earth-matrix-rowdetail">{row.family}</span>
-        </span>
+        </button>
       </div>
 
-      <div className="earth-matrix-preview-cell">
-        <MatrixPreview
-          kind={row.preview}
-          accent={row.accent}
-          density={row.density}
-          intensity={row.intensity}
-        />
-      </div>
 
       <EarthMatrixSliderCell
         control={row.level}
@@ -1001,6 +926,16 @@ function ChildMatrixRow({
         sliderProps={sliderProps}
         onParamChange={onParamChange}
       />
+
+      <div className="cp-earth-child-detail" aria-label="Layer preview and information; sends belong to family">
+      <div className="earth-matrix-preview-cell">
+        <MatrixPreview
+          kind={row.preview}
+          accent={row.accent}
+          density={row.density}
+          intensity={row.intensity}
+        />
+      </div>
 
       <div
         className={`earth-matrix-cell earth-matrix-info-cell${row.textureDebugKey ? ' nature' : ''}`}
@@ -1017,6 +952,7 @@ function ChildMatrixRow({
           <span className="earth-matrix-info-text">{row.info}</span>
         )}
       </div>
+      </div>
     </>
   );
 }
@@ -1028,11 +964,13 @@ function ChildMatrixMobileCard({
   onParamChange,
   textureDebugState,
   textureDebugAvailable,
+  onFocusSource,
 }: {
   row: ChildRow;
   state: SliderState;
   sliderProps: (paramKey: keyof SliderState) => SliderRuntime;
   onParamChange: (key: keyof SliderState, value: number) => void;
+  onFocusSource?: (rowId:string)=>void;
   textureDebugState: EarthTextureDebugState;
   textureDebugAvailable: boolean;
 }) {
@@ -1044,10 +982,10 @@ function ChildMatrixMobileCard({
         style={{ '--row-accent': row.accent } as CSSProperties}
       >
         <SectionToggle active onClick={row.toggle} title={row.toggleTitle} />
-        <span className="earth-matrix-rowmeta">
+        <button type="button" className="earth-matrix-rowmeta cp-earth-rowfocus" aria-label={`Edit ${row.label} sound`} onClick={()=>onFocusSource?.(row.id)}>
           <span className="earth-matrix-rowname">{row.label}</span>
           <span className="earth-matrix-rowdetail">{row.family}</span>
-        </span>
+        </button>
       </div>
 
       <div className="earth-matrix-mobile-preview-row">

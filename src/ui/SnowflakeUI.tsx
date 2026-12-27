@@ -27,7 +27,7 @@ import { resolveEffectiveSliderValue } from './sliderSystem/effectiveValue';
 const SNOWFLAKE_V2_ENABLED = true;
 const SNOWFLAKE_V2_MIN_ARM_LENGTH_RATIO = 0.8;
 const SNOWFLAKE_V2_ORNAMENT_SCALE = 0.9;
-const SNOWFLAKE_V2_STROKE_SCALE = 1.15;
+const SNOWFLAKE_V2_STROKE_SCALE = .86;
 const SNOWFLAKE_V2_CONTROL_FADE_MS = 450;
 
 // Unicode symbols with text variation selector (U+FE0E) to prevent emoji rendering on mobile
@@ -50,6 +50,24 @@ function formatRecordingTime(seconds: number): string {
 
 // Re-export SavedPreset for backwards compatibility
 export type { SavedPreset };
+
+/** Paper tip silhouette follows the existing source family, not a random arm position. */
+function paperTipFamily(engine: EngineGroupDef): number {
+  switch(engine.family) {
+    case 'stellarPlate': return 0; case 'thinSharpCrystal': return 3;
+    case 'roundedIcon': return 1; case 'hexPlate': return 4;
+    case 'fernDendrite': return 5; default: return 2;
+  }
+}
+function paperTipPath(x: number, y: number, radius: number, slot: number): string {
+  const r=Math.max(2,radius), at=(u:number,v:number)=>`${x+u*r} ${y+v*r}`;
+  if(slot===0)return `M${at(-.9,.45)} Q${at(-.75,-.85)} ${at(.08,-1)} Q${at(.92,-.9)} ${at(.92,.44)} Z`;
+  if(slot===1)return `M${at(-.9,.25)} Q${at(-.48,-.9)} ${at(.44,-.92)} Q${at(1,-.38)} ${at(.66,.65)} Q${at(-.32,1)} ${at(-.9,.25)}Z`;
+  if(slot===2)return `M${at(-1,0)} Q${at(-.7,-.9)} ${at(-.1,-.65)} Q${at(.65,-1.05)} ${at(.97,-.1)} Q${at(.65,.94)} ${at(-.1,.65)} Q${at(-.8,1)} ${at(-1,0)}Z`;
+  if(slot===3)return `M${at(0,-1)} L${at(.8,-.25)} L${at(.68,.35)} L${at(0,1)} L${at(-.6,.38)} L${at(-.67,-.35)}Z`;
+  if(slot===4)return `M${at(-.8,-.77)} Q${at(.65,-1.05)} ${at(.84,.24)} Q${at(.62,1)} ${at(-.63,.88)} Q${at(-1.05,0)} ${at(-.8,-.77)}Z`;
+  return `M${at(-1,-.3)} Q${at(-.48,-.85)} ${at(-.08,-.42)} Q${at(.55,.02)} ${at(.93,-.62)} L${at(.98,.34)} Q${at(.25,.97)} ${at(-.16,.45)} Q${at(-.62,.12)} ${at(-1,.58)}Z`;
+}
 
 interface SnowflakeUIProps {
   state: SliderState;
@@ -77,6 +95,7 @@ interface SnowflakeUIProps {
   dualSliderRanges?: Partial<Record<keyof SliderState, { min: number; max: number } | undefined>>;
   onDualRangeChange?: (key: keyof SliderState, min: number, max: number) => void;
   forceFullArmOpacity?: boolean;
+  presetName?: string;
 }
 
 // Macro slider configuration
@@ -409,7 +428,7 @@ const STATUS_COLORS = {
   endConnection: 'rgba(220, 235, 255, 0.7)',
 };
 
-const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanced, onShowJourney, onShowVisualizer, onTogglePlay, onLoadPreset, journeyPresets = [], onLoadJourneyPreset, presets, isPlaying, isRecording, recordingDuration, onStopRecording, journeyState, journeyConfig, isJourneyPlaying, activeJourneyName, journeyValidation, sliderModes, dualSliderRanges, onDualRangeChange, forceFullArmOpacity = false }) => {
+const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanced, onShowJourney, onShowVisualizer, onTogglePlay, onLoadPreset, journeyPresets = [], onLoadJourneyPreset, presets, isPlaying, isRecording, recordingDuration, onStopRecording, journeyState, journeyConfig, isJourneyPlaying, activeJourneyName, journeyValidation, sliderModes, dualSliderRanges, onDualRangeChange, forceFullArmOpacity = false, presetName }) => {
   const { announceHelp } = useSliderHelp();
   const bindHelp = useCallback((helpKey: string) => ({
     onMouseEnter: () => announceHelp(helpKey),
@@ -766,7 +785,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
   const advancedButtonBottom = bottomGap / 2 - 22; // Center of bottom gap, offset by half of 44px button height
 
   return (
-    <div style={styles.container}>
+    <div className="snowflake-cut-paper" style={styles.container}>
       {/* Armed journey status bar */}
       {!isJourneyPlaying && activeJourneyName && (
         <div
@@ -1184,7 +1203,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
           onClick={onTogglePlay}
           {...bindHelp('appPlayToggle')}
         >
-          {isPlaying ? TEXT_SYMBOLS.stop : TEXT_SYMBOLS.play}
+          {isPlaying ? TEXT_SYMBOLS.stop : '▶\uFE0E'}
         </button>
         {/* Preset button OR Recording indicator (when recording is active) */}
         {isRecording ? (
@@ -1222,7 +1241,8 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
             journeyPresets={journeyPresets}
             onLoadPreset={onLoadPreset}
             onLoadJourneyPreset={onLoadJourneyPreset}
-            buttonStyle={{ ...styles.advancedButton, color: 'rgba(255,255,255,0.6)' }}
+            buttonLabel={presetName || 'Presets'}
+            buttonStyle={{ ...styles.advancedButton, color: '#e9dfcd', width: 'auto', fontSize: '1rem', fontWeight: 500 }}
             popupTop={Math.max(58, playButtonTop + 50)}
             disableBlur={disablePresetPopupBlur}
           />
@@ -1276,11 +1296,11 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
             {/* Background gradient */}
             <defs>
               <radialGradient id="snowflake-v2-bg">
-                <stop offset="0%" stopColor="#100f0e" />
-                <stop offset="70%" stopColor="#100f0e" />
-                <stop offset="85%" stopColor="#100f0e" stopOpacity="0.7" />
-                <stop offset="92%" stopColor="#100f0e" stopOpacity="0.3" />
-                <stop offset="100%" stopColor="#100f0e" stopOpacity="0" />
+                <stop offset="0%" stopColor="#131311" />
+                <stop offset="70%" stopColor="#131311" />
+                <stop offset="85%" stopColor="#131311" stopOpacity="0.7" />
+                <stop offset="92%" stopColor="#131311" stopOpacity="0.3" />
+                <stop offset="100%" stopColor="#131311" stopOpacity="0" />
               </radialGradient>
               <filter id="snowflake-v2-ring-halo-blur" x="-50%" y="-50%" width="200%" height="200%">
                 <feGaussianBlur in="SourceGraphic" stdDeviation="12" />
@@ -1300,7 +1320,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                     key={`global-ornament-${shape.id}`}
                     d={shape.d}
                     fill={shape.fill === '#ffffff' || shape.fill === 'white' ? 'none' : shape.fill}
-                    stroke={shape.stroke === '#009ee3' ? 'rgba(210, 230, 255, 0.8)' : shape.stroke}
+                    stroke={shape.stroke === '#009ee3' ? 'rgba(211, 204, 187, 0.45)' : shape.stroke}
                     strokeWidth={shape.strokeWidth * SNOWFLAKE_V2_STROKE_SCALE}
                     opacity={shape.opacity}
                     fillRule={shape.fillRule}
@@ -1340,9 +1360,9 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                       key={`frost-${layer.id}`}
                       d={layer.d}
                       fill="none"
-                      stroke="rgba(210, 230, 255, 0.72)"
+                      stroke="rgba(188, 208, 211, 0.42)"
                       strokeWidth={(layer.strokeWidth + frostOpacity * 4.8) * SNOWFLAKE_V2_STROKE_SCALE}
-                      strokeOpacity={layer.strokeOpacity * (0.035 + frostOpacity * 0.18)}
+                      strokeOpacity={layer.strokeOpacity * (0.025 + frostOpacity * 0.14)}
                       strokeLinecap={lineCap}
                       strokeLinejoin={lineJoin}
                     />
@@ -1353,7 +1373,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                       key={layer.id}
                       d={layer.d}
                       fill="none"
-                      stroke="rgba(210, 230, 255, 0.95)"
+                      stroke="rgba(236, 224, 203, 0.92)"
                       strokeWidth={layer.strokeWidth * SNOWFLAKE_V2_STROKE_SCALE}
                       strokeOpacity={forceFullArmOpacity && !isMirror && !isZeroLevel ? Math.max(layer.strokeOpacity, 0.92) : layer.strokeOpacity}
                       strokeLinecap={lineCap}
@@ -1366,7 +1386,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                       key={shape.id}
                       d={shape.d}
                       fill={shape.fill === '#ffffff' || shape.fill === 'white' ? 'none' : shape.fill}
-                      stroke={shape.stroke === '#009ee3' ? 'rgba(210, 230, 255, 0.8)' : shape.stroke}
+                      stroke={shape.stroke === '#009ee3' ? 'rgba(211, 204, 187, 0.45)' : shape.stroke}
                       strokeWidth={shape.strokeWidth * SNOWFLAKE_V2_STROKE_SCALE}
                       opacity={forceFullArmOpacity && !isMirror && !isZeroLevel ? Math.max(shape.opacity, 0.86) : shape.opacity}
                       fillRule={shape.fillRule}
@@ -1376,6 +1396,16 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
               );
             })}
 
+            {!showV2Controls && <g aria-hidden="true" pointerEvents="none">
+              <polygon points={Array.from({length:6},(_,i)=>{const a=i*Math.PI/3-Math.PI/2;const radius=Math.max(6, v2ReverbNodeRadius*.75);return `${centerX+Math.cos(a)*radius},${centerY+Math.sin(a)*radius}`;}).join(' ')}
+                fill="rgba(19,19,17,.92)" stroke="rgba(229,219,201,.66)" strokeWidth={1.4*scaleFactor}/>
+              {v2.arms.filter(arm=>!arm.isMirror).map(arm=>{
+                const angle=(arm.slot*60-90)*Math.PI/180;
+                const distance=arm.params.geometry.radius*(maxArmLength/220);
+                const x=centerX+Math.cos(angle)*distance, y=centerY+Math.sin(angle)*distance;
+                return <path key={arm.slot} d={paperTipPath(x,y,5.2*scaleFactor,paperTipFamily(arm.engine))} fill={arm.engine.color} opacity={arm.normalizedLevel<.01?.18:.76}/>;
+              })}
+            </g>}
             <g
               opacity={showV2Controls ? 1 : 0}
               style={{
@@ -1727,13 +1757,16 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                       />
                     </g>
                   )}
+                  <path d={paperTipPath(hx,hy,(isActive?9:7)*scaleFactor,paperTipFamily(engine))}
+                    fill={isZeroLevel ? 'rgba(125,132,142,0.42)' : engine.color} opacity={isActive?1:.9}
+                    stroke={isActive?'#e7ded0':'transparent'} strokeWidth={1.1} pointerEvents="none"/>
                   <circle
                     cx={hx}
                     cy={hy}
-                    r={handleR}
-                    fill={isZeroLevel ? 'rgba(125,132,142,0.72)' : engine.color}
-                    stroke={isZeroLevel && !isActive ? 'rgba(210,220,230,0.62)' : 'white'}
-                    strokeWidth={2}
+                    r={Math.max(handleR,18*scaleFactor)}
+                    fill="transparent"
+                    stroke="none"
+                    strokeWidth={0}
                     style={{
                       cursor: 'grab',
                       filter: isActive
@@ -2171,7 +2204,7 @@ const styles: { [key: string]: React.CSSProperties } = {
     minHeight: '100dvh',
     height: '100dvh',
     width: '100%',
-    background: 'linear-gradient(180deg, #100f0e 0%, #171615 40%, #1c1b19 100%)',
+    background: '#131311',
     backgroundAttachment: 'fixed',
     overflow: 'hidden',
     padding: 'calc(10px + env(safe-area-inset-top)) calc(5px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(5px + env(safe-area-inset-left))',
@@ -2193,15 +2226,7 @@ const styles: { [key: string]: React.CSSProperties } = {
   },
   canvas: {
     borderRadius: '50%',
-    // EXPERIMENTAL soft halo edge - original was just the boxShadow below
-    // Original: boxShadow: '0 0 60px rgba(100, 150, 220, 0.2), inset 0 0 40px rgba(100, 150, 220, 0.1)',
-    boxShadow: `
-      0 0 30px rgba(60, 113, 129, 0.3),
-      0 0 60px rgba(60, 113, 129, 0.2),
-      0 0 100px rgba(60, 113, 129, 0.15),
-      0 0 150px rgba(22, 33, 62, 0.4),
-      inset 0 0 40px rgba(100, 150, 220, 0.1)
-    `,
+    boxShadow: 'none',
   },
   svgOverlay: {
     position: 'absolute',

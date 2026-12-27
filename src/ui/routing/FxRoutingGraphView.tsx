@@ -401,9 +401,12 @@ export default function FxRoutingGraphView({
 }: FxRoutingGraphViewProps) {
   const surfaceRef = React.useRef<HTMLDivElement>(null);
   const svgRef = React.useRef<SVGSVGElement>(null);
+  const paperInspectorRef=React.useRef<HTMLElement>(null);
+  const keyboardInvokerRef=React.useRef<SVGElement|null>(null);
   const rackToggleRef = React.useRef<HTMLButtonElement>(null);
   const [size, setSize] = React.useState<SurfaceSize>({ width: 1000, height: 625 });
   const [rackOpen, setRackOpen] = React.useState(false);
+  const [focusRoutes,setFocusRoutes]=React.useState(false);
   const [rackDragOffset, setRackDragOffset] = React.useState(0);
   const rackDragStart = React.useRef<number | null>(null);
   const rackDragOffsetRef = React.useRef(0);
@@ -798,6 +801,15 @@ export default function FxRoutingGraphView({
     setSelectedSource(null);
     setSelectedMaster(null);
   }, []);
+  const closePaperInspector=React.useCallback(()=>{
+    clearSelection();
+    const invoker=keyboardInvokerRef.current;keyboardInvokerRef.current=null;
+    if(invoker?.isConnected)requestAnimationFrame(()=>invoker.focus());
+  },[clearSelection]);
+  const focusPaperInspector=(invoker:SVGElement)=>{
+    keyboardInvokerRef.current=invoker;
+    requestAnimationFrame(()=>paperInspectorRef.current?.querySelector<HTMLElement>('[data-popup=true]')?.focus());
+  };
   const clientPoint = (event: Pick<PointerEvent, 'clientX' | 'clientY'>): { svg: Point; client: Point } | null => {
     const svg = svgRef.current;
     if (!svg) return null;
@@ -844,12 +856,12 @@ export default function FxRoutingGraphView({
         setRackOpen(false);
         requestAnimationFrame(() => rackToggleRef.current?.focus());
       }
-      clearSelection();
+      closePaperInspector();
       finishPointerInteraction();
     };
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [clearSelection, finishPointerInteraction, rackOpen, readOnly]);
+  }, [closePaperInspector, finishPointerInteraction, rackOpen, readOnly]);
 
   React.useEffect(() => {
     if (readOnly) return undefined;
@@ -921,6 +933,21 @@ export default function FxRoutingGraphView({
   const selected = graph.edges.find((edge) => edgeId(edge) === selectedEdge) ?? null;
   const selectedSourceRoute = sourceRoutes.find((route) => route.id === selectedSourceEdge) ?? null;
   const selectedSourceDef = sourceRows.find((source) => source.id === selectedSource) ?? null;
+  // Inspect only connected paths, never alter the canonical graph or routing.
+  const focusSource=selectedSourceDef?.id ?? selectedSourceRoute?.source.id;
+  const seeds=selectedSourceRoute ? [selectedSourceRoute.to] : focusSource
+    ? sourceRoutes.filter(route=>route.source.id===focusSource).map(route=>route.to)
+    : selectedNode ? [selectedNode] : selected ? [selected.from,selected.to] : [];
+  const focusedNodes=new Set<FxRoutingNodeId>(seeds);
+  if(focusRoutes&&!readOnly){
+    let changed=true;
+    while(changed){changed=false;for(const edge of graph.edges){
+      if(!edge.muted&&focusedNodes.has(edge.from)&&!focusedNodes.has(edge.to)){focusedNodes.add(edge.to);changed=true;}
+    }}
+  }
+  const focusing=focusRoutes&&!readOnly&&Boolean(focusSource||seeds.length)&&!connectFrom&&!connectSource;
+  const sourceFocused=(sourceId:string)=>!focusing||(focusSource?sourceId===focusSource:sourceRoutes.some(route=>route.source.id===sourceId&&focusedNodes.has(route.to)));
+  const wireFocused=(sourceId:string,node:FxRoutingNodeId)=>!focusing||(sourceFocused(sourceId)&&focusedNodes.has(node));
   const selectedRuntime = selectedSourceRoute ? sliderProps?.(selectedSourceRoute.key) : undefined;
   const selectedMode: SliderMode = selected
     ? selected.mode === 'range' ? 'shape' : selected.mode ?? 'single'
@@ -1024,6 +1051,7 @@ export default function FxRoutingGraphView({
   };
 
   return (
+    <div className={readOnly ? "cp-graph-readonly" : "cp-patch-workspace"}>
     <div ref={surfaceRef} className={`fx-node-surface journey-style${mobile ? ' mobile-flow' : ''}${readOnly ? ' read-only' : ''}`}
       style={mobile ? { height: mobileSurfaceHeight, minHeight: 680 } : undefined}
       role={readOnly ? 'img' : undefined} aria-label="Audio routing graph">
@@ -1049,7 +1077,7 @@ export default function FxRoutingGraphView({
           {activeNodes.map((node) => {
             const point = positions[node];
             const id = `master:${node}`;
-            return point ? <path key={id} style={{ '--wire-color': FX_ROUTING_NODE_ACCENTS[node] } as React.CSSProperties}
+            return point ? <path key={id} data-cp-dim={focusing&&!focusedNodes.has(node)||undefined} style={{ '--wire-color': FX_ROUTING_NODE_ACCENTS[node] } as React.CSSProperties}
               d={routePath(
                 nodeOutput(point, routedNodeOutputOffsets.get(id)),
                 masterInput(connectionOffsets.masterInput.get(id)),
@@ -1074,7 +1102,7 @@ export default function FxRoutingGraphView({
               laneOffset,
               mobile,
             );
-            return <g key={route.id} className="fx-node-wire source-wire" data-source-edge={route.id}
+            return <g key={route.id} className="fx-node-wire source-wire" data-source-edge={route.id} data-cp-dim={!wireFocused(route.source.id,route.to)||undefined}
               style={{ '--wire-color': route.source.accent } as React.CSSProperties}>
               <path className="hover" d={d} />
               <path className="visible" d={d} style={{ opacity: 0.2 + route.amount * 0.4, strokeWidth: 1 + route.amount * 2 }} />
@@ -1107,7 +1135,7 @@ export default function FxRoutingGraphView({
               mobile ? mobileLaneOffsets.get(anchorId) ?? 0 : desktopLaneOffsets.get(anchorId) ?? 0,
               mobile,
             );
-            return <g key={id} data-edge={id} data-from={edge.from} data-to={edge.to}
+            return <g key={id} data-edge={id} data-from={edge.from} data-to={edge.to} data-cp-dim={focusing&&(!focusedNodes.has(edge.from)||!focusedNodes.has(edge.to))||undefined}
               style={{ '--wire-color': FX_ROUTING_NODE_ACCENTS[edge.from] } as React.CSSProperties}
               className={`fx-node-wire${edge.muted ? ' muted' : ''}`}>
               <path className="hover" d={d} />
@@ -1153,13 +1181,15 @@ export default function FxRoutingGraphView({
             const level = clampAmount(Number(state[source.levelKey] ?? 0));
             const runtime = sliderProps?.(source.levelKey);
             const sourceConnections = sourceRoutes.filter((route) => route.source.id === source.id);
-            return <g key={source.id} data-source={source.id} transform={`translate(${point.x} ${point.y})`}
+            return <g key={source.id} data-source={source.id} data-cp-dim={!sourceFocused(source.id)||undefined} transform={`translate(${point.x} ${point.y})`}
               className="fx-source-pill" style={{ '--node-accent': source.accent, '--node-level': level } as React.CSSProperties}
               role={readOnly ? undefined : 'button'} tabIndex={readOnly ? undefined : 0}
               onPointerDown={(event) => beginConnection(event, { source: source.id })}
+              aria-label={readOnly?undefined:source.label+' route controls'}
+              onKeyDown={event=>{ if(readOnly||!['Enter',' '].includes(event.key))return;event.preventDefault();event.stopPropagation();const box=event.currentTarget.getBoundingClientRect();clearSelection();setSelectedSource(source.id);showPopup(box.x+box.width/2,box.y+box.height/2);focusPaperInspector(event.currentTarget); }}
               onClick={(event) => {
                 if (readOnly) return;
-                event.stopPropagation(); clearSelection(); setSelectedSource(source.id); showPopup(event.clientX, event.clientY);
+                event.stopPropagation(); keyboardInvokerRef.current=null; clearSelection(); setSelectedSource(source.id); showPopup(event.clientX, event.clientY);
               }}>
               <rect className="halo" x={-SOURCE_WIDTH / 2 - 6} y={-SOURCE_HEIGHT / 2 - 5} width={SOURCE_WIDTH + 12} height={SOURCE_HEIGHT + 10} rx={(SOURCE_HEIGHT + 10) / 2} />
               <rect className="shell" x={-SOURCE_WIDTH / 2} y={-SOURCE_HEIGHT / 2} width={SOURCE_WIDTH} height={SOURCE_HEIGHT} rx={SOURCE_HEIGHT / 2} />
@@ -1203,14 +1233,16 @@ export default function FxRoutingGraphView({
             const locked = connectFrom
               ? connectFrom === node || !canEnableFxRoute(graph.edges, connectFrom, node)
               : connectSource !== null && !sourceTargetKey(connectSource, node);
-            return <g key={node} data-node={node} transform={`translate(${point.x} ${point.y})`}
+            return <g key={node} data-node={node} data-cp-dim={focusing&&!focusedNodes.has(node)||undefined} transform={`translate(${point.x} ${point.y})`}
               className={`fx-journey-node${locked ? ' locked' : ''}`}
               style={{ '--node-accent': FX_ROUTING_NODE_ACCENTS[node] } as React.CSSProperties}
               role={readOnly ? undefined : 'button'} tabIndex={readOnly ? undefined : 0}
               onPointerDown={(event) => beginConnection(event, { fx: node })}
+              aria-label={readOnly?undefined:LABELS[node]+' route controls'}
+              onKeyDown={event=>{ if(readOnly||!['Enter',' '].includes(event.key))return;event.preventDefault();event.stopPropagation();const box=event.currentTarget.getBoundingClientRect();clearSelection();setSelectedNode(node);showPopup(box.x+box.width/2,box.y+box.height/2);focusPaperInspector(event.currentTarget); }}
               onClick={(event) => {
                 if (readOnly) return;
-                event.stopPropagation(); clearSelection(); setSelectedNode(node); showPopup(event.clientX, event.clientY);
+                event.stopPropagation(); keyboardInvokerRef.current=null; clearSelection(); setSelectedNode(node); showPopup(event.clientX, event.clientY);
               }}
               >
               <polygon className="glow" points={hexPoints(NODE_HALF_WIDTH + 5, NODE_HALF_HEIGHT + 4)} />
@@ -1394,6 +1426,11 @@ export default function FxRoutingGraphView({
         <strong>{Math.round((dragReadout?.value ?? 0.5) * 100)}%</strong>
       </div>}
 
+    </div>
+    {!readOnly && <aside ref={paperInspectorRef} className="cp-patch-inspector" aria-label="Patch connection editor">
+      <div className="cp-patch-title"><h3>Patch</h3><button type="button" className="cp-route-focus" aria-pressed={focusRoutes} onClick={()=>setFocusRoutes(value=>!value)}>{focusRoutes?'Focus':'All routes'}</button></div>
+      {!selected && !selectedSourceRoute && !selectedNode && !selectedSourceDef && !selectedMaster &&
+        <p>Choose an engine, effect or cable. Drag from an output seed to a supported destination.</p>}
       {!readOnly && (selected || selectedSourceRoute) && <div data-popup="true"
         tabIndex={-1}
         className={`fx-route-popup journey-popup route-control-popup${popupPoint.below ? ' below' : ''}`}
@@ -1415,7 +1452,7 @@ export default function FxRoutingGraphView({
             else if (selectedSourceRoute) onParamChange?.(selectedSourceRoute.disconnectKey, 0);
             setSelectedEdge(null); setSelectedSourceEdge(null);
           }}>Delete Connection</button>
-          <button type="button" onClick={() => { setSelectedEdge(null); setSelectedSourceEdge(null); }}>Done</button>
+          <button type="button" onClick={closePaperInspector}>Done</button>
         </div>
       </div>}
 
@@ -1455,7 +1492,7 @@ export default function FxRoutingGraphView({
             else if (selectedSourceDef) onToggleSource?.(selectedSourceDef.id, false);
             setSelectedNode(null); setSelectedSource(null);
           }}>Turn Off</button>
-          <button type="button" onClick={() => { setSelectedNode(null); setSelectedSource(null); }}>Done</button>
+          <button type="button" onClick={closePaperInspector}>Done</button>
         </div>
       </div>}
 
@@ -1535,9 +1572,10 @@ export default function FxRoutingGraphView({
           {selectedMaster === 'masterCompression' && <button type="button" className="danger" onClick={() => {
             onBooleanParamChange?.('endCompEnabled', false); setSelectedMaster(null);
           }}>Turn Off</button>}
-          <button type="button" onClick={() => setSelectedMaster(null)}>Done</button>
+          <button type="button" onClick={closePaperInspector}>Done</button>
         </div>
       </div>}
+    </aside>}
     </div>
   );
 }

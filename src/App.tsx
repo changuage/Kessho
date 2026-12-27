@@ -29,6 +29,7 @@ import {
 import { useHarmonyWorkspaceController } from './ui/harmony/useHarmonyWorkspaceController';
 import { PerformanceSession } from './ui/performanceSession';
 import './ui/performanceSwitch.css';
+import './ui/cutPaper/cutPaper.css';
 import { useHarmonyLiveProjection } from './ui/harmony/useHarmonyLiveProjection';
 import { DrumVoiceType as DrumPresetVoice } from './audio/drumPresets';
 import { morphWaterPresets, WATER_MORPH_PARAM_KEYS, INSECT_ENGINE_DEFAULTS, getWaterPresetDualRanges, getWaterPresetSliderModes } from './audio/waterPresets';
@@ -2474,6 +2475,7 @@ const App: React.FC = () => {
             onOpenMacSoundSettings={openMacSoundSettings}
           />
           <SnowflakeUI
+            presetName={statePresetName || morphSlotAName || 'Kesshō'}
             state={snowflakeActivated ? state : welcomeDisplayState}
             onChange={snowflakeActivated ? handleRoutingParamChange : handleWelcomeSliderChange}
             sliderModes={snowflakeActivated ? sliderModes : undefined}
@@ -2508,6 +2510,7 @@ const App: React.FC = () => {
   }
 
   // Render advanced UI
+  const cutPaperPage = activeTab === 'global' || activeTab === 'synth' || activeTab === 'earth' || activeTab === 'routing';
   return (
     <PresetPoolProvider value={activePresetPool} onChange={setActivePresetPool}>
       <ModulationControls.Provider value={{ state, onChange: handleSelectChange }}>
@@ -2522,7 +2525,7 @@ const App: React.FC = () => {
         }}
       >
       <div
-        className="app-container"
+        className={`app-container${cutPaperPage ? ' cp-surface' : ''}`}
         style={{
           ...activePageAccentStyle,
           ...styles.container,
@@ -2550,6 +2553,7 @@ const App: React.FC = () => {
         />
         {/* Controls - centered */}
         <div className="app-controls" style={{ ...styles.controls, paddingTop: '12px', ...m?.controls }}>
+          {cutPaperPage && <div className="cp-brand" aria-label="Current preset"><span className="cp-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><g fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 5l3 3 3-3M9 19l3-3 3 3M5 8.5l4 .8-1 4M19 15.5l-4-.8 1-4M5 15.5l4-.8-1-4M19 8.5l-4 .8 1 4"/></g></svg></span><span>{statePresetName || morphSlotAName || 'Kesshō'}</span></div>}
           {!advancedTransportButton.isPlaying ? (
             <button
               style={{
@@ -2563,7 +2567,7 @@ const App: React.FC = () => {
               disabled={creativeRendererBusy}
               title="Start"
             >
-              {TEXT_SYMBOLS.play}
+              {cutPaperPage?<span className="cp-play-glyph" aria-hidden="true"/>:TEXT_SYMBOLS.play}
             </button>
           ) : (
             <button
@@ -2575,7 +2579,7 @@ const App: React.FC = () => {
               onClick={advancedTransportButton.onStop}
               title="Stop"
             >
-              {TEXT_SYMBOLS.stop}
+              {cutPaperPage?<span className="cp-stop-glyph" aria-hidden="true"/>:TEXT_SYMBOLS.stop}
             </button>
           )}
           <SnowflakePresetLoader
@@ -2654,7 +2658,7 @@ const App: React.FC = () => {
             onClick={() => setUiMode('snowflake')}
             title="Simple Mode"
           >
-            ❄
+            {cutPaperPage?<svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><g fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 5l3 3 3-3M9 19l3-3 3 3M5 8.5l4 .8-1 4M19 15.5l-4-.8 1-4M5 15.5l4-.8-1-4M19 8.5l-4 .8 1 4"/></g></svg>:'❄'}
           </button>
         </div>
 
@@ -2663,6 +2667,7 @@ const App: React.FC = () => {
           {ADVANCED_EDITOR_TABS.map((tab) => (
             <HelpButton
               key={tab.id}
+              aria-current={activeTab === tab.id ? 'page' : undefined}
               helpKey={tab.helpKey}
               style={{
                 ...styles.tab,

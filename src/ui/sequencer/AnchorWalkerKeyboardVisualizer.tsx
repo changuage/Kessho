@@ -20,6 +20,9 @@ export interface AnchorWalkerKeyboardVisualizerProps {
   color: string;
   onAnchorSelect?: (midi: number) => void;
   onCustomSnapToggle?: (pitchClass: number) => void;
+  traceMidi?: number | null;
+  traceActive?: boolean;
+  traceIdentity?: number;
 }
 
 const BLACK_KEY_PITCH_CLASSES = new Set([1, 3, 6, 8, 10]);
@@ -103,6 +106,7 @@ export function AnchorWalkerKeyboardVisualizer({
   color,
   onAnchorSelect,
   onCustomSnapToggle,
+  traceMidi,traceActive,traceIdentity,
 }: AnchorWalkerKeyboardVisualizerProps) {
   const snapSet = useMemo(() => new Set(snapPitchClasses.map(pitchClass)), [snapPitchClasses]);
   const layerSet = useMemo(() => new Set(layerOutputMidis.map((midi) => Math.round(midi))), [layerOutputMidis]);
@@ -122,6 +126,24 @@ export function AnchorWalkerKeyboardVisualizer({
       };
     });
   }, [direction, soundingMidi]);
+  // Observe only the actual Product runtime cursor supplied by the sequencer.
+  // The stopped preview cannot create this history and repeated same-note
+  // observations are not fabricated as additional attacks.
+  const [paperTrace,setPaperTrace]=useState<Array<{midi:number;at:number}>>([]);
+  const [paperTraceNow,setPaperTraceNow]=useState(0);
+  useEffect(()=>{setPaperTrace([]);},[traceIdentity,anchorMidi]);
+  useEffect(()=>{
+    if(!traceActive||traceMidi==null||!Number.isFinite(traceMidi))return;
+    const at=performance.now(),midi=Math.round(traceMidi);
+    setPaperTrace(previous=>previous[previous.length-1]?.midi===midi?previous:[...previous.filter(point=>at-point.at<6400).slice(-31),{midi,at}]);
+    setPaperTraceNow(at);
+  },[traceActive,traceMidi,traceIdentity]);
+  const hasPaperTrace=paperTrace.length>0;
+  useEffect(()=>{
+    if(!hasPaperTrace)return;
+    const timer=window.setInterval(()=>{const now=performance.now();setPaperTraceNow(now);setPaperTrace(previous=>previous.filter(point=>now-point.at<6400));},160);
+    return ()=>window.clearInterval(timer);
+  },[hasPaperTrace]);
   const linkedByMidi = useMemo(() => {
     const map = new Map<number, Array<{ slotIndex: number; velocity?: number }>>();
     for (const output of linkedOutputMidis) {
@@ -165,6 +187,14 @@ export function AnchorWalkerKeyboardVisualizer({
       whiteKeyCount: Math.max(1, natural.length),
     };
   }, [keys]);
+  const traceX=(midi:number)=>{
+    const natural=keyRows.natural.find(key=>key.midi===midi);
+    if(natural)return (natural.whiteIndex+.5)/keyRows.whiteKeyCount*1000;
+    const accidental=keyRows.accidental.find(key=>key.midi===midi);
+    return accidental? (accidental.whiteIndex+1)/keyRows.whiteKeyCount*1000:undefined;
+  };
+  const traceAge=(at:number)=>Math.max(0,Math.min(1,(paperTraceNow-at)/6400));
+  const traceY=(at:number)=>67-49*traceAge(at);
   const relativeOutputsByMidi = useMemo(() => {
     const map = new Map<number, RelativeOutputIndicator[]>();
     const rootMidi = Math.round(anchorMidi ?? 60);
@@ -308,6 +338,17 @@ export function AnchorWalkerKeyboardVisualizer({
         </span>
         <span>{soundingMidi == null ? 'Sound' : `Sound ${formatMidiNoteName(soundingMidi)}`}</span>
       </div>
+      {hasPaperTrace&&<svg className="cp-walker-trace" viewBox="0 0 1000 77" width="100%" aria-label="Actual cursor history, fades over 6.4 seconds">
+        {paperTrace.map((point,index)=>{
+          const x=traceX(point.midi),previous=paperTrace[index-1],px=previous?traceX(previous.midi):undefined;
+          if(x==null)return null;
+          const alpha=Math.pow(1-traceAge(point.at),1.6);
+          return <g key={`${point.at}-${point.midi}`} opacity={alpha}>
+            {previous&&px!=null&&<line x1={px} x2={x} y1={traceY(previous.at)} y2={traceY(point.at)} stroke="#416452" strokeWidth="1.15"/>}
+            <circle cx={x} cy={traceY(point.at)} r={index===paperTrace.length-1?3.7:2.5} fill="#416452"><title>{formatMidiNoteName(point.midi)}</title></circle>
+          </g>;
+        })}
+      </svg>}
       <div
         className="anchor-walker-keyboard-grid"
         style={{ '--white-key-count': keyRows.whiteKeyCount } as React.CSSProperties}

@@ -65,7 +65,7 @@ export function EarthCard({
             aria-label={`${expanded ? 'Collapse' : 'Expand'} ${title}`}
             onClick={() => onToggleCard(cardId)}
           >
-            {expanded ? '▼' : '▶'}
+            {expanded ? '▾' : '▸'}
           </button>
         ) : null}
         {onToggleEnabled ? (
