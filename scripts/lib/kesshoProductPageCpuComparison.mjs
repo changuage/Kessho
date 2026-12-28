@@ -7,8 +7,72 @@ export const PAGE_CPU_HARNESS_READY_POLL_MS = 100;
 const HARNESS_READY_TIMEOUT = 'KESSHO_PAGE_CPU_HARNESS_READY_TIMEOUT';
 const HARNESS_STARTUP_FAILURE = 'KESSHO_PAGE_CPU_HARNESS_STARTUP_FAILURE';
 export const PAGE_CPU_DEFAULT_BROWSER_PROFILE = 'desktop';
-export const PAGE_CPU_COLLECTION_METHOD = 'scenario-local-pairs-fixed-epoch-v1';
+export const PAGE_CPU_COLLECTION_METHOD = 'scenario-local-two-replicates-capture-anchors-v2';
 export const PAGE_CPU_BENCHMARK_EPOCH = Date.UTC(2026, 11, 18, 12, 0, 0);
+// Both offsets are integer multiples of the fixtures' 16-second phrase. They
+// leave bounded startup/warmup room, remain in the same hourly harmony seed,
+// and move only the test Date clock forward before each new capture.
+export const PAGE_CPU_WARMUP_CLOCK_ANCHOR = PAGE_CPU_BENCHMARK_EPOCH + 128_000;
+export const PAGE_CPU_CAPTURE_CLOCK_ANCHOR = PAGE_CPU_BENCHMARK_EPOCH + 256_000;
+export const PAGE_CPU_PAIRED_REPLICATE_COUNT = 2;
+
+export function planPageCpuEngineReplicates(paired) {
+  return paired
+    ? [['core-product', 'web-ts'], ['web-ts', 'core-product']]
+    : [['core-product', 'web-ts']];
+}
+
+/** Pool elapsed CPU seconds over elapsed wall seconds from the two fixed,
+ * independently valid captures. Keep every raw capture, no selection/retry
+ * based on its metric and no changes to any original capture boundaries. */
+export function poolPageCpuReplicates(mode, rows) {
+  if (!Array.isArray(rows) || rows.length !== PAGE_CPU_PAIRED_REPLICATE_COUNT ||
+      rows.some(row => row?.mode !== mode || row.benchmarkEpoch !== PAGE_CPU_BENCHMARK_EPOCH ||
+        row.captureClockAnchor !== PAGE_CPU_CAPTURE_CLOCK_ANCHOR ||
+        !Number.isFinite(row.processCpuSeconds) || row.processCpuSeconds <= 0 ||
+        !Number.isFinite(row.wallSeconds) || row.wallSeconds <= 0 ||
+        !Number.isFinite(row.browserProcessCpuPercent) || row.browserProcessCpuPercent <= 0 ||
+        row.browserProcessCpuPercent !== row.processCpuSeconds / row.wallSeconds * 100 ||
+        row.capture?.engine !== mode || !Number.isFinite(row.capture.rms) || row.capture.rms <= 0 ||
+        !Number.isFinite(row.capture.peak) || row.capture.peak <= 0 ||
+        !Number.isSafeInteger(row.capture.frames) || row.capture.frames <= 0)) {
+    throw new Error('Incomplete or invalid paired Page CPU replicate set');
+  }
+  const cpuSeconds = rows.reduce((sum, row) => sum + row.processCpuSeconds, 0);
+  const wallSeconds = rows.reduce((sum, row) => sum + row.wallSeconds, 0);
+  if (!Number.isFinite(cpuSeconds) || !Number.isFinite(wallSeconds) || !Number.isFinite(cpuSeconds / wallSeconds * 100)) throw new Error('Invalid replicate pooled totals');
+  const byType = {};
+  for (const row of rows) {
+    for (const [type, value] of Object.entries(row.browserProcessCpuSecondsByType ?? {})) {
+      if (!Number.isFinite(value) || value < 0) throw new Error('Invalid replicate process CPU evidence');
+      byType[type] = (byType[type] ?? 0) + value;
+    }
+  }
+  return {
+    ...rows[0], // representative first capture/overlay/roster; all actuals below
+    wallSeconds, processCpuSeconds: cpuSeconds,
+    browserProcessCpuPercent: cpuSeconds / wallSeconds * 100,
+    browserProcessCpuSecondsByType: byType,
+    replicateCount: rows.length, replicates: rows,
+  };
+}
+
+export function validatePageCpuReplicateSample(defaults, scenario) {
+  if (defaults?.pairedReplicateCount !== PAGE_CPU_PAIRED_REPLICATE_COUNT ||
+      defaults?.captureClockAnchor !== PAGE_CPU_CAPTURE_CLOCK_ANCHOR) {
+    throw new Error('Paired Page CPU replicate count or capture clock anchor mismatch');
+  }
+  for (const [key, mode] of [['productDiagnostics', 'core-product'], ['webDiagnostics', 'web-ts']]) {
+    const details = scenario[key];
+    const pool = poolPageCpuReplicates(mode, details.replicates);
+    if (pool.processCpuSeconds !== details.processCpuSeconds || pool.wallSeconds !== details.wallSeconds ||
+        pool.browserProcessCpuPercent !== details.browserProcessCpuPercent ||
+        pool.browserProcessCpuPercent !== scenario[mode === 'core-product' ? 'productBrowserProcessCpuPercent' : 'webBrowserProcessCpuPercent']) {
+      throw new Error('Paired Page CPU aggregate does not match all raw replicate measurements');
+    }
+  }
+}
+
 export const PAGE_CPU_DEFAULT_SCENARIO_IDS = Object.freeze([
   'global', 'synth', 'drums', 'earth', 'granular', 'delay', 'reverb', 'texture', 'routing',
 ]);
@@ -68,6 +132,7 @@ export function collectScenarioLocalPageCpuRuns(options, measure) {
         scenario.webDiagnostics?.benchmarkEpoch !== PAGE_CPU_BENCHMARK_EPOCH) {
       throw new Error(`${planned.phase} pair ${planned.runIndex}: missing or mismatched benchmark epoch (${planned.scenarioId})`);
     }
+    validatePageCpuReplicateSample(sample.defaults, scenario);
     const index = planned.runIndex - 1;
     const run = runs[planned.phase][index] ?? {
       generatedAt: sample.generatedAt, metadata: sample.metadata, defaults: sample.defaults,

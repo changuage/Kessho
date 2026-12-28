@@ -18,6 +18,12 @@ import {
 import {
   PAGE_CPU_COLLECTION_METHOD,
   PAGE_CPU_BENCHMARK_EPOCH,
+  PAGE_CPU_WARMUP_CLOCK_ANCHOR,
+  PAGE_CPU_CAPTURE_CLOCK_ANCHOR,
+  PAGE_CPU_PAIRED_REPLICATE_COUNT,
+  planPageCpuEngineReplicates,
+  poolPageCpuReplicates,
+  validatePageCpuReplicateSample,
   PAGE_CPU_DEFAULT_SCENARIO_IDS,
   selectPageCpuScenarioIds,
   planScenarioLocalPageCpuRuns,
@@ -457,7 +463,7 @@ test('scenario-local page pairs retain all nine cases, exactly three runs per ph
   assert.equal(planScenarioLocalPageCpuRuns({ ...options, basePort: 4354 })[0].port, 4354);
   assert.throws(() => planScenarioLocalPageCpuRuns({ ...options, basePort: 65500 }), /Invalid scenario-local/);
   assert.throws(() => planScenarioLocalPageCpuRuns({ ...options, scenarioIds: ['synth','synth'] }), /Invalid scenario-local/);
-  assert.equal(PAGE_CPU_COLLECTION_METHOD, 'scenario-local-pairs-fixed-epoch-v1');
+  assert.equal(PAGE_CPU_COLLECTION_METHOD, 'scenario-local-two-replicates-capture-anchors-v2');
 });
 
 test('scenario-local aggregation accepts only complete exact captures and preserves evidence', () => {
@@ -467,10 +473,8 @@ test('scenario-local aggregation accepts only complete exact captures and preser
     calls.push(planned);
     return {
       generatedAt: 'test', metadata: { phase: planned.phase, port: planned.port },
-      defaults: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH },
-      scenarios: [{ id: planned.scenarioId, productBrowserProcessCpuPercent: planned.port,
-        productDiagnostics: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH, processRoster: { beforeCount: 4, afterCount: 5 }, capture: { frames: 12345 } },
-        webDiagnostics: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH } }],
+      defaults: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH, pairedReplicateCount: PAGE_CPU_PAIRED_REPLICATE_COUNT, captureClockAnchor: PAGE_CPU_CAPTURE_CLOCK_ANCHOR },
+      scenarios: [validReplicateScenario(planned.scenarioId)],
     };
   });
   assert.equal(calls.length, 12);
@@ -479,7 +483,7 @@ test('scenario-local aggregation accepts only complete exact captures and preser
     for (const run of measured[phase]) {
       assert.deepEqual(run.scenarios.map(s => s.id), ['synth','texture']);
       assert.deepEqual(run.scenarioRuns.map(s => s.scenarioId), ['synth','texture']);
-      assert.equal(run.scenarios[1].productDiagnostics.capture.frames, 12345);
+      assert.equal(run.scenarios[1].productDiagnostics.replicates[1].capture.frames, 12345);
       assert.equal(run.scenarioRuns[1].defaults.benchmarkEpoch, PAGE_CPU_BENCHMARK_EPOCH);
     }
   }
@@ -491,4 +495,61 @@ test('scenario-local aggregation accepts only complete exact captures and preser
     defaults: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH },
     scenarios: [{ id: p.scenarioId, productDiagnostics: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH }, webDiagnostics: { benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH + 1 } }],
   })), /missing or mismatched benchmark epoch/);
+});
+
+function makeReplicate(mode, cpu, wall) {
+  return {
+    mode, processCpuSeconds: cpu, wallSeconds: wall,
+    browserProcessCpuPercent: cpu / wall * 100,
+    benchmarkEpoch: PAGE_CPU_BENCHMARK_EPOCH,
+    captureClockAnchor: PAGE_CPU_CAPTURE_CLOCK_ANCHOR,
+    browserProcessCpuSecondsByType: { renderer: cpu },
+    processRoster: { beforeCount: 5, afterCount: 5 },
+    capture: { engine: mode, frames: 12345, rms: 0.1, peak: 0.2 },
+  };
+}
+
+function validReplicateScenario(id) {
+  const product = poolPageCpuReplicates('core-product', [makeReplicate('core-product', 2, 4), makeReplicate('core-product', 9, 12)]);
+  const web = poolPageCpuReplicates('web-ts', [makeReplicate('web-ts', 3, 4), makeReplicate('web-ts', 12, 12)]);
+  return {
+    id, productBrowserProcessCpuPercent: product.browserProcessCpuPercent,
+    webBrowserProcessCpuPercent: web.browserProcessCpuPercent,
+    productDiagnostics: product, webDiagnostics: web,
+  };
+}
+
+test('paired replicate plan is fixed ABBA; standalone keeps the original order and sample count', () => {
+  assert.deepEqual(planPageCpuEngineReplicates(true), [['core-product','web-ts'],['web-ts','core-product']]);
+  assert.deepEqual(planPageCpuEngineReplicates(false), [['core-product','web-ts']]);
+  assert.equal(PAGE_CPU_PAIRED_REPLICATE_COUNT, 2);
+  assert.equal((PAGE_CPU_WARMUP_CLOCK_ANCHOR - PAGE_CPU_BENCHMARK_EPOCH) % 16000, 0);
+  assert.equal((PAGE_CPU_CAPTURE_CLOCK_ANCHOR - PAGE_CPU_BENCHMARK_EPOCH) % 16000, 0);
+  assert.ok(PAGE_CPU_CAPTURE_CLOCK_ANCHOR > PAGE_CPU_WARMUP_CLOCK_ANCHOR);
+  assert.equal(Math.floor(PAGE_CPU_BENCHMARK_EPOCH / 3600000), Math.floor(PAGE_CPU_CAPTURE_CLOCK_ANCHOR / 3600000));
+});
+
+test('both fixed original captures are retained and pooled by actual CPU and wall seconds', () => {
+  const rows = [makeReplicate('core-product', 2, 4), makeReplicate('core-product', 9, 12)];
+  const p = poolPageCpuReplicates('core-product', rows);
+  assert.equal(p.processCpuSeconds, 11);
+  assert.equal(p.wallSeconds, 16);
+  assert.equal(p.browserProcessCpuPercent, 68.75);
+  assert.deepEqual(p.browserProcessCpuSecondsByType, { renderer: 11 });
+  assert.deepEqual(p.replicates, rows);
+  for (const invalid of [rows.slice(0,1), [...rows, ...rows], [rows[0], {...rows[1], captureClockAnchor: PAGE_CPU_CAPTURE_CLOCK_ANCHOR+1}], [rows[0], {...rows[1], browserProcessCpuPercent: 1}], [rows[0], {...rows[1], mode:'web-ts'}]]) {
+    assert.throws(() => poolPageCpuReplicates('core-product', invalid), /Incomplete or invalid/);
+  }
+  assert.throws(() => poolPageCpuReplicates('core-product', [rows[0], {...rows[1], browserProcessCpuSecondsByType:{ renderer: -1 }}]), /Invalid replicate process CPU/);
+  assert.throws(() => poolPageCpuReplicates('core-product', [rows[0], makeReplicate('core-product', 0, 4)]), /Incomplete or invalid/);
+  assert.throws(() => poolPageCpuReplicates('core-product', [rows[0], {...rows[1],capture:{...rows[1].capture,rms:0}}]), /Incomplete or invalid/);
+});
+
+test('both newly collected and reused samples require exact clock, raw replicate and pooled metric evidence', () => {
+  const defaults = { pairedReplicateCount: 2, captureClockAnchor: PAGE_CPU_CAPTURE_CLOCK_ANCHOR };
+  const s = validReplicateScenario('delay');
+  assert.doesNotThrow(() => validatePageCpuReplicateSample(defaults, s));
+  assert.throws(() => validatePageCpuReplicateSample({...defaults, pairedReplicateCount:1}, s), /replicate count/);
+  assert.throws(() => validatePageCpuReplicateSample(defaults, {...s, productBrowserProcessCpuPercent:1}), /aggregate does not match/);
+  assert.throws(() => validatePageCpuReplicateSample(defaults, {...s, productDiagnostics:{...s.productDiagnostics, replicates:s.productDiagnostics.replicates.slice(0,1)}}), /Incomplete or invalid/);
 });

@@ -33,6 +33,8 @@ import {
 } from './lib/kesshoProductPageCpuBeforeAfter.mjs';
 import {
   PAGE_CPU_COLLECTION_METHOD,
+  PAGE_CPU_PAIRED_REPLICATE_COUNT,
+  validatePageCpuReplicateSample,
   collectScenarioLocalPageCpuRuns,
   selectPageCpuScenarioIds,
 } from './lib/kesshoProductPageCpuComparison.mjs';
@@ -169,11 +171,15 @@ function summarizeRun(report) {
         // These diagnostics never replace or alter a gate metric.
         productDiagnostics: {
           benchmarkEpoch: product.benchmarkEpoch, wallSeconds: product.wallSeconds,
+          processCpuSeconds: product.processCpuSeconds, browserProcessCpuPercent: product.browserProcessCpuPercent,
+          replicates: product.replicates,
           cpuSecondsByType: product.browserProcessCpuSecondsByType, processRoster: product.processRoster,
           capture: product.capture,
         },
         webDiagnostics: {
           benchmarkEpoch: web.benchmarkEpoch, wallSeconds: web.wallSeconds,
+          processCpuSeconds: web.processCpuSeconds, browserProcessCpuPercent: web.browserProcessCpuPercent,
+          replicates: web.replicates,
           cpuSecondsByType: web.browserProcessCpuSecondsByType, processRoster: web.processRoster,
           capture: web.capture,
         },
@@ -299,6 +305,8 @@ function aggregatePhase(runs) {
         productBrowserProcessCpuPercent: row.productBrowserProcessCpuPercent,
         webBrowserProcessCpuPercent: row.webBrowserProcessCpuPercent,
       })),
+      replicateProductCpuMedians: Array.from({ length: PAGE_CPU_PAIRED_REPLICATE_COUNT }, (_, index) =>
+        medianRunValues(rows.map(row => row.productDiagnostics.replicates[index].browserProcessCpuPercent))),
     };
   });
 }
@@ -334,18 +342,27 @@ function comparePhases(baseline, current) {
         currentWeb: after.runValues[index]?.webBrowserProcessCpuPercent,
       }));
     const productVsWebRegressionPercent = medianOrNull(pairedProductVsWebRegressionValues);
+    const replicateRawRegressionPercents = before.replicateProductCpuMedians.map((value, index) =>
+      percentChange(value, after.replicateProductCpuMedians[index]));
+    assert(replicateRawRegressionPercents.every(Number.isFinite) && Number.isFinite(productRegressionPercent), 'Invalid raw replicate ordinal regression evidence');
+    const strongestRaw = Math.max(productRegressionPercent, ...replicateRawRegressionPercents);
+    // Pooling must never conceal the unchanged catastrophic guard on a
+    // complete predeclared replicate ordinal. The normal 3% comparison
+    // still uses the pooled Product/Web samples and original classifier.
+    const rawForGate = strongestRaw > PAGE_CPU_MAX_RAW_REGRESSION_PERCENT ? strongestRaw : productRegressionPercent;
     return {
       id: before.id,
       label: before.label,
       baseline: before,
       current: after,
       productRegressionPercent,
+      replicateRawRegressionPercents,
       webRegressionPercent,
       phaseMedianProductVsWebRegressionPercent,
       productVsWebRegressionPercent,
       productVsWebSavedPercent: productVsWebSavedPercent === null ? null : -productVsWebSavedPercent,
       ...classifyPageCpuRegression({
-        rawRegressionPercent: productRegressionPercent,
+        rawRegressionPercent: rawForGate,
         normalizedRegressionPercent: productVsWebRegressionPercent,
         pairedNormalizedRegressionPercents: pairedProductVsWebRegressionValues,
       }),
@@ -369,6 +386,7 @@ function writeReport(report) {
     `Runs per phase: ${report.thresholds.runCount}; aggregation: ${report.thresholds.aggregation}`,
     `Raw Product median delta (diagnostic; ${report.thresholds.maxRawProductRegressionPercent}% catastrophic guard): ${Number.isFinite(report.summary.maxProductRegressionPercent) ? `${report.summary.maxProductRegressionPercent.toFixed(2)}%` : 'n/a'}`,
     `Normalized Product/Web threshold: ${report.thresholds.maxNormalizedRegressionPercent}%; raw Product catastrophic guard: ${report.thresholds.maxRawProductRegressionPercent}%`,
+    `Maximum raw replicate-ordinal median delta (${report.thresholds.maxRawProductRegressionPercent}% guard): ${Number.isFinite(report.summary.maxReplicateRawRegressionPercent) ? report.summary.maxReplicateRawRegressionPercent.toFixed(2) + '%' : 'n/a'}`,
     `Measurement validity: retry both phases once when a Product/Web CPU sample is more than ${((MAX_MEASUREMENT_OUTLIER_RATIO - 1) * 100).toFixed(0)}% away from the phase's other samples; a second invalid set is INCONCLUSIVE`,
     '',
     `Passing scenarios: ${report.summary.passingScenarioCount ?? '-'}/${report.summary.scenarioCount ?? '-'}`,
@@ -385,8 +403,8 @@ function writeReport(report) {
     '## Method',
     '',
     '- Both revisions run the selected scenarios three times with matching duration, warmup, settle and browser settings.',
-    '- Baseline and current are paired consecutively for each scenario, with the phase order alternating per pair. They use the identical current harness, with the same fixed UTC harmony seed clock and unchanged capture windows.',
-    '- Every accepted capture retains workload, browser CPU by process type, and browser process-roster diagnostics. These are descriptive evidence only; gate metrics and limits are unchanged.',
+    '- Baseline and current are paired consecutively for each scenario, with the phase order alternating per pair. They use the identical current harness, with the same fixed UTC harmony seed, explicit capture-start phase anchors and unchanged capture windows.',
+    '- Each accepted phase/scenario sample contains two predeclared original full captures per mode (Product/Web/Web/Product), pooled by CPU seconds divided by wall seconds. All raw workload, process roster and per-type evidence is retained; no selective trials. Thresholds, audio assertions and three accepted phase groups remain unchanged. The 20% hard raw guard also applies independently to each complete replicate ordinal.',
     '- A process-info outlier causes one paired retry of both phases; rejected runs are never used as accepted samples. Their separate diagnostics are retained for diagnosis, while the gate still aggregates exactly three valid complete runs per phase.',
     '- Browser-process CPU percent is measured around the same Product/Web TS page capture used by the focused comparison.',
     '- The baseline is a detached worktree at the explicit `--baseline-ref` (or `KESSHO_PRODUCT_PAGE_CPU_BASELINE_REF`); otherwise it uses `HEAD` for tracked-dirty local changes and `HEAD^` for a clean commit.',
@@ -466,6 +484,7 @@ try {
         `Saved page CPU phases are statistically invalid: ${describePairedPageCpuQuality(savedQuality)}`,
       );
     }
+    for (const phase of ['baseline','current']) for (const run of report[phase].runs) for (const scenario of run.scenarios) validatePageCpuReplicateSample(run.defaults, scenario);
     report.measurementQuality.status = 'valid-reused';
   } else {
     const baselineRef = resolveBaselineRef(args);
@@ -563,6 +582,7 @@ try {
     failedScenarioCount: report.scenarios.filter((scenario) => scenario.status === 'regression').length,
     inconclusiveScenarioCount: report.scenarios.filter((scenario) => scenario.status === 'inconclusive').length,
     maxProductRegressionPercent: rawRegressions.length > 0 ? Math.max(...rawRegressions) : null,
+    maxReplicateRawRegressionPercent: Math.max(...report.scenarios.flatMap(scenario => scenario.replicateRawRegressionPercents)),
     medianProductRegressionPercent: rawRegressions.length > 0 ? median(rawRegressions) : null,
     maxNormalizedProductRegressionPercent: normalizedRegressions.length > 0 ? Math.max(...normalizedRegressions) : null,
   };
