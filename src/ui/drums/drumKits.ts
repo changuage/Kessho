@@ -1,3 +1,4 @@
+import { normalizeFlux, type Flux } from './flux';
 import type { GrooveAxisKey } from '../../native/midi/midiMappableParams';
 import { DEFAULT_GROOVE, moveStyle, normalizeGroove, normalizePrint, type DrumPrint, type KitHit, type Groove } from '../../audio/groove';
 import { DRUM_EUCLIDEAN_LANE_COUNT } from '../../audio/sequencerLaneCounts';
@@ -8,7 +9,8 @@ export const KIT_VARIATIONS = TAKE_DESTINATIONS;
 export type VoiceSteps = Readonly<Record<number, number>>;
 export interface DrumKit {
   selected: SequencerVariationId;
-  mode?: 'groove';
+  mode?: 'groove' | 'flux';
+  flux?: Flux;
   groove?: Groove;
   prints?: Partial<Record<SequencerVariationId, DrumPrint>>;
   // A missing step uses the existing trigger and its seeded target selection.
@@ -35,6 +37,10 @@ export function normalizeDrumKits(value: unknown): DrumKits {
     }
     const selected = KIT_VARIATIONS.find(id => id === raw.selected && variations[id]) ?? 'A';
     const kit: DrumKit = { selected, variations };
+    if (raw.flux) {
+      kit.flux = normalizeFlux(raw.flux);
+      if (raw.mode === 'flux') kit.mode = 'flux';
+    }
     if (raw.groove) {
       kit.groove = normalizeGroove(raw.groove);
       if (raw.mode === 'groove') kit.mode = 'groove';

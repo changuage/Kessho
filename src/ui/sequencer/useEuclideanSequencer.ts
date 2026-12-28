@@ -830,13 +830,6 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
         resized.push(...new Array(newSteps - resized.length).fill(defaultVal));
       }
       (next[lane] as (unknown[] | null)[])[seqIdx] = resized;
-      if (lane === 'expression' && old.ratchet[seqIdx]) {
-        next.ratchet = [...old.ratchet];
-        const ratchets = [...(old.ratchet[seqIdx] as number[])];
-        while (ratchets.length < newSteps) ratchets.push(1);
-        if (ratchets.length > newSteps) ratchets.length = newSteps;
-        next.ratchet[seqIdx] = ratchets;
-      }
       return next;
     });
   }, []);
@@ -1181,8 +1174,8 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
       const muted = resolveSequencerLaneAudibility(state, prefix === 'synth' ? 'synth' : 'drum', laneNum).muted;
 
       const cfg = lanes[idx] ?? { color: '#a855f7', name: `Seq ${laneNum}` };
-      const expressionState = subLaneStates[idx]?.expression;
-      const activeRatchet = expressionState?.enabled === true ? stepOverrides.ratchet[idx] : null;
+      const ratchetState = subLaneStates[idx]?.ratchet;
+      const activeRatchet = ratchetState?.enabled === true ? stepOverrides.ratchet[idx] : null;
 
       return {
         id: idx,
@@ -1202,7 +1195,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
           pattern,
           overrides: new Set<number>(triggerClip.edits.keys()),
           probability: stepOverrides.probability[idx] ?? new Array(triggerSteps).fill(probability),
-          ratchet: activeRatchet ?? new Array(expressionState?.steps ?? 5).fill(1),
+          ratchet: activeRatchet ?? new Array(ratchetState?.steps ?? 5).fill(1),
           trigCondition: stepOverrides.trigCondition[idx] ?? new Array(triggerSteps).fill([1, 1] as TrigCondition),
           sourceOrigin: triggerClip.origin,
           sourceLabel: triggerClip.label,

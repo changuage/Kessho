@@ -670,8 +670,13 @@ function drumLaneBaseFromState(
     defaultSequencerDivisionValue(laneNumber - 1, 'drum'),
   );
   const kit = (state?.drumKits as SliderState['drumKits'] | undefined)?.[laneNumber - 1];
+  if (kit?.mode === 'flux' && kit.flux) {
+    lane.stepCount = kit.flux.steps;
+    lane.fillCount = kit.flux.hits;
+    lane.rotation = kit.flux.rotation;
+  }
   const groove = kit?.mode === 'groove' ? kit.groove : undefined;
-  const print = kit && !groove ? kit.prints?.[kit.selected] : undefined;
+  const print = kit && !kit.mode ? kit.prints?.[kit.selected] : undefined;
   if (groove || print) {
     lane.grooveProgram = encodeGroove(laneNumber - 1, groove, print);
     lane.clockDivision = groove?.rate ?? print!.rate;
@@ -692,9 +697,9 @@ function drumLaneBaseFromState(
   lane.velocity = numberFromState(state, `${prefix}Level`, numberFromState(state, 'drumLevel', 0.75));
   lane.holdSeconds = 0.08;
   if (lane.grooveProgram) lane.swing = 0;
-  if (!groove) lane.kitSteps = kitVoiceBytes(kit);
+  if (!kit?.mode) lane.kitSteps = kitVoiceBytes(kit);
   lane.seed = encodedDrumLaneSeed(2000 + laneNumber * 31 + voiceIndex, voiceIndices);
-  Object.assign(lane, laneManualMaskFromPattern(state, prefix, resolved.steps, resolved.hits, resolved.rotation));
+  Object.assign(lane, kit?.mode === 'flux' ? laneManualMaskFromPattern(undefined, prefix, lane.stepCount, lane.fillCount, lane.rotation) : laneManualMaskFromPattern(state, prefix, resolved.steps, resolved.hits, resolved.rotation));
   return lane;
 }
 

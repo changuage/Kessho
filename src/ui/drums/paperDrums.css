@@ -1,0 +1,335 @@
+#root .paper-drums .container {
+  max-width: none;
+  gap: 26px;
+}
+#root .paper-drums .sound-panel {
+  flex: 0 0 34%;
+  border-right: 1px solid var(--cp-line);
+  padding: 0 22px 0 0;
+}
+#root .paper-drums .sequencer-panel {
+  min-width: 0;
+  padding: 0;
+  container-type: inline-size;
+}
+#root
+  .paper-drums
+  :is(
+    .voice-card,
+    .voice-card-body,
+    .vc-sidebar,
+    .voice-card-advanced,
+    .master-strip,
+    .seq-body,
+    .seq-transport,
+    .seq-trigger-always,
+    .param-section,
+    .fx-kit-preset-card
+  ) {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0;
+  padding: 4px 0;
+}
+#root .paper-drums :is(.section-header, .param-row, .section-body, .vc-sliders) {
+  background: none !important;
+  color: var(--cp-ink);
+  padding: 2px 0;
+}
+#root .paper-drums .section-body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 14px;
+}
+#root .paper-drums .param-row:not(.param-row--slider) {
+  grid-column: 1/-1;
+}
+#root .paper-drums .section-header {
+  font-size: 14px;
+  font-weight: 650;
+  border-top: 1px solid var(--cp-line);
+  padding-top: 8px;
+}
+#root .paper-drums .drum-live-viz-toggle {
+  background: none;
+  min-height: 26px;
+  padding: 0 5px;
+  color: var(--cp-soft);
+}
+.paper-envelope {
+  width: 100%;
+  display: block;
+  max-height: 105px;
+  color: var(--cp-rust);
+}
+.paper-envelope circle {
+  cursor: ew-resize;
+  touch-action: none;
+}
+.paper-voices,
+.flux-tools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+#root .paper-drums :is(.paper-row, .paper-voices, .flux-tools, .kit-players) > button {
+  font-size: 14px;
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  background: transparent !important;
+  color: var(--cp-ink) !important;
+  border: none !important;
+  border-radius: 0;
+  min-height: 32px;
+  padding: 3px 6px;
+}
+#root .paper-drums :is(.paper-voices, .flux-tools, .kit-players) > button[aria-pressed='true'],
+#root .paper-drums .flux-print,
+#root .paper-drums .paper-row > button[aria-pressed='true']:not(.row-name) {
+  color: var(--cp-paper) !important;
+  background: var(--cp-ink) !important;
+  clip-path: polygon(2% 5%, 96% 0, 100% 95%, 1% 100%);
+}
+.paper-score {
+  margin: 8px 0;
+  border-top: 1px solid var(--cp-line);
+}
+.paper-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 126px 60px minmax(0, 1fr) 32px 32px;
+  gap: 5px;
+  border-bottom: 1px solid var(--cp-line);
+  min-height: 48px;
+}
+.paper-row[data-selected='true'] {
+  background: color-mix(in srgb, var(--row-ink) 9%, transparent);
+  box-shadow: inset 3px 0 var(--row-ink);
+}
+.paper-row[data-muted='true'] .flower-strip {
+  opacity: 0.45;
+}
+.paper-row .row-name {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  font-size: 15px;
+}
+.row-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-name b {
+  color: var(--row-ink);
+  font-variant-numeric: tabular-nums;
+}
+.paper-row .row-mode {
+  font-size: 12px;
+  opacity: 0.76;
+}
+.flower-strip {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  align-items: end;
+}
+#root .paper-drums button.flower {
+  flex: 1 0 14px;
+  min-width: 0;
+  padding: 0;
+  height: 39px;
+  border: 0;
+  border-bottom: 2px solid var(--cp-line);
+  border-radius: 0;
+  background: none;
+  color: var(--cp-ink);
+  cursor: pointer;
+}
+#root .paper-drums button.flower:nth-child(4n + 1) {
+  border-left: 1px solid var(--cp-line);
+}
+#root .paper-drums button.flower:is(:hover, [aria-current='step']) {
+  background: color-mix(in srgb, var(--row-ink) 19%, transparent);
+  border-bottom-color: var(--row-ink);
+}
+.flower svg {
+  display: block;
+  width: 100%;
+  height: 34px;
+  fill: var(--row-ink);
+}
+.flux-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 22px;
+  border-top: 1px solid var(--cp-line);
+  padding: 16px 3px;
+  color: var(--cp-ink);
+}
+.flux-axis,
+.flux-tools {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+}
+.flux-map {
+  position: relative;
+  touch-action: none;
+  cursor: crosshair;
+  margin: 19px 14px 14px;
+  height: 176px;
+  border: 1px solid var(--cp-rail);
+  background:
+    linear-gradient(90deg, var(--cp-line) 1px, transparent 1px),
+    linear-gradient(var(--cp-line) 1px, transparent 1px);
+  background-size: 25% 25%;
+}
+#root .paper-drums .flux-map button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border: none;
+  cursor: grab;
+  background: var(--cp-sheet) !important;
+  color: var(--cp-ink) !important;
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 30px;
+  height: 30px;
+  clip-path: polygon(7% 7%, 97% 0, 99% 94%, 0 100%);
+}
+#root .paper-drums .flux-map button[aria-pressed='true'] {
+  background: var(--cp-rust) !important;
+  color: var(--cp-paper) !important;
+  z-index: 1;
+}
+.flux-sliders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 17px;
+  margin: 17px 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.flux-sliders label {
+  min-width: 0;
+}
+.flux-sliders output {
+  float: right;
+  font-weight: 400;
+}
+.flux-sliders input {
+  display: block;
+  width: 100%;
+  accent-color: var(--cp-rust);
+  margin: 7px 0;
+}
+.paper-drums summary {
+  cursor: pointer;
+  color: var(--cp-soft);
+  font-weight: 600;
+  font-size: 13px;
+  padding: 8px 2px;
+}
+@container (max-width:620px) {
+  .paper-row {
+    grid-template-columns: 95px minmax(0, 1fr) 28px 28px;
+    gap: 2px;
+  }
+  .row-mode {
+    display: none;
+  }
+  .paper-row .row-name {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .flux-panel {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 900px) {
+  #root .paper-drums .sound-panel {
+    flex-basis: 100%;
+    border: 0;
+    padding: 0;
+  }
+  #root .paper-drums .sequencer-panel {
+    flex-basis: 100%;
+  }
+  #root .paper-drums .voice-card-advanced {
+    max-height: 38vh;
+    overflow-y: auto;
+  }
+}
+#root .paper-drums .seq-transport {
+  min-height: 34px;
+  margin-bottom: 0;
+}
+#root .paper-drums .paper-routing {
+  border: 0;
+}
+#root .paper-drums .paper-routing summary {
+  padding: 3px 5px;
+}
+#root .paper-drums .seq-sequence-preset-row {
+  padding: 2px 0;
+  margin: 0;
+}
+#root .paper-drums .seq-spark-badge-label {
+  color: var(--cp-ink) !important;
+}
+#root .paper-drums .seq-spark-badge {
+  width: 128px;
+  justify-content: space-between;
+}
+#root .paper-drums .seq-spark-strip {
+  border-bottom: 1px solid var(--cp-line);
+  min-height: 30px;
+}
+#root .paper-drums .seq-spark-svg-wrap svg {
+  filter: saturate(0.64) brightness(0.77);
+}
+#root .paper-drums .flux-sliders input {
+  appearance: none;
+  display: block;
+  background: var(--cp-rail);
+  height: 2px;
+  margin: 14px 0 8px;
+  cursor: ew-resize;
+}
+#root .paper-drums .flux-sliders input::-webkit-slider-thumb {
+  appearance: none;
+  background: var(--cp-ink);
+  width: 11px;
+  height: 17px;
+  border-radius: 60% 40% 55% 40%;
+  transform: rotate(14deg);
+}
+#root .paper-drums .groove-summary {
+  padding: 4px 8px;
+  color: var(--cp-ink);
+  background: none;
+  border: none;
+}
+#root .paper-drums .drum-live-viz-row {
+  margin: 0;
+}
+#root .paper-drums .drum-live-viz-toggle {
+  min-height: 20px;
+  font-size: 12px;
+  border: 0;
+}
+#root .paper-drums .kit-players {
+  padding: 5px 0;
+}
+#root .paper-drums .paper-row {
+  min-height: 42px;
+}
+#root .paper-drums .flux-panel {
+  padding-top: 10px;
+}

@@ -1,3 +1,4 @@
+import { projectFlux } from './drums/flux';
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 
 import type { SliderState, SerializedStepOverrides, SerializedSubLaneState } from './state';
@@ -350,9 +351,7 @@ export function usePresetSequencerRestore({
       drumPitchSettingsRef.current = drumPitchSettings;
       synthPitchSettingsRef.current = synthPitchSettings;
 
-      setProductDrumSubLaneEnabled(mapSubLaneStatesToEnabledFlags(drumSubLaneStates, DRUM_EUCLIDEAN_LANE_COUNT));
       setProductSynthSubLaneEnabled(mapSubLaneStatesToEnabledFlags(synthSubLaneStates, SYNTH_EUCLIDEAN_LANE_COUNT));
-      setProductDrumPitchSettings(drumPitchSettings);
       setProductSynthPitchSettings(synthPitchSettings);
 
       const drumStepOverrides = expandStepOverridesToLaneCount(
@@ -360,16 +359,20 @@ export function usePresetSequencerRestore({
         DRUM_EUCLIDEAN_LANE_COUNT,
       );
       drumStepOverridesRef.current = drumStepOverrides;
+      const live = projectFlux(preset.state, drumStepOverrides, drumSubLaneStates ?? normalizeSubLaneStates(undefined, DRUM_EUCLIDEAN_LANE_COUNT), drumPitchSettings);
+      const liveLanes = live.overrides === drumStepOverrides ? drumSubLaneStates : live.lanes;
+      setProductDrumSubLaneEnabled(mapSubLaneStatesToEnabledFlags(liveLanes, DRUM_EUCLIDEAN_LANE_COUNT));
+      setProductDrumPitchSettings(live.pitch);
       const drumEngineStepOverrides = drumStepOverridesForEngineRestore(
-        drumStepOverrides,
-        drumSubLaneStates,
-        drumPitchSettings,
+        live.overrides,
+        liveLanes,
+        live.pitch,
         preset.state,
         DRUM_EUCLIDEAN_LANE_COUNT,
       );
       setProductDrumStepOverrides(
         drumEngineStepOverrides,
-        drumSubLaneStates,
+        liveLanes,
       );
       const synthStepOverrides = expandStepOverridesToLaneCount(
         deserializeStepOverrides(preset.synthStepOverrides) ?? createEmptyStepOverrides(SYNTH_EUCLIDEAN_LANE_COUNT),
@@ -388,12 +391,12 @@ export function usePresetSequencerRestore({
         synthSubLaneStates,
       );
       setProductSequencerPresetHomeSnapshots(
-        drumPitchSettings,
-        drumSubLaneStates?.map((state) => state.pitch),
+        live.pitch,
+        liveLanes?.map((state) => state.pitch),
         synthSubLaneStates?.map((state) => state.pitch),
         {
           drumStepOverrides: drumEngineStepOverrides,
-          drumSubLaneStates,
+          drumSubLaneStates: liveLanes,
           synthStepOverrides: synthEngineStepOverrides,
           synthSubLaneStates,
         },

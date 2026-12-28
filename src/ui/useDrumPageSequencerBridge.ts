@@ -77,15 +77,15 @@ export function useDrumPageSequencerBridge({
     setProductDrumStepOverrides(overrides, subLaneStates ?? drumSubLaneStatesRef.current, laneIndices);
   }, [drumSubLaneStatesRef, setProductDrumStepOverrides]);
 
-  const onPitchSettingsChange = useCallback((settings: PitchSettings[]) => {
+  const onPitchSettingsChange = useCallback((settings: PitchSettings[], live = settings) => {
     drumPitchSettingsRef.current = settings;
-    setProductDrumPitchSettings(settings);
+    setProductDrumPitchSettings(live);
   }, [drumPitchSettingsRef, setProductDrumPitchSettings]);
 
-  const onSubLaneStatesChange = useCallback((states: Record<SubLaneKind, SubLaneState>[]) => {
+  const onSubLaneStatesChange = useCallback((states: Record<SubLaneKind, SubLaneState>[], live = states) => {
     const sanitized = sanitizeSequencerSubLaneStates(states) ?? states;
     drumSubLaneStatesRef.current = sanitized;
-    setProductDrumSubLaneEnabled(subLaneEnabledFlags(sanitized));
+    setProductDrumSubLaneEnabled(subLaneEnabledFlags(live === states ? sanitized : live));
   }, [drumSubLaneStatesRef, setProductDrumSubLaneEnabled]);
 
   const onClockDivsChange = useCallback((divs: ClockDivision[]) => {

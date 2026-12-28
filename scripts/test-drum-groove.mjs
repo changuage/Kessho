@@ -97,6 +97,8 @@ const program = encodeGroove(0, undefined, takes[2]);
 const invalid = program.slice();
 invalid[1] = 15;
 transactional.commit(1, encodeDrumPrintBank(3, invalid));
+// The preview queues control messages until the render boundary.
+transactional.processor.applyPendingRenderMessages();
 assert.equal(transactional.receipt(1)?.accepted, false, 'bad rate must leave a retryable take');
 transactional.commit(2, encodeDrumPrintBank(3, program));
 assert.equal(transactional.receipt(2), undefined, 'cannot acknowledge a staged take');

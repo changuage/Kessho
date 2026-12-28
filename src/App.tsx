@@ -783,7 +783,6 @@ const App: React.FC = () => {
     runtimeComparison: globalRuntimeComparison,
     recordingProps: globalRecordingProps,
   });
-  const [drumEditingVoice, setDrumEditingVoice] = useState<string | null>(null);
   const drumViewModeRef = useRef<SequencerViewMode>('part');
   const drumStepOverridesRef = useRef<StepOverrides | undefined>(undefined);
   const drumSubLaneStatesRef = useRef<Record<SubLaneKind, SubLaneState>[] | undefined>(undefined);
@@ -2901,8 +2900,6 @@ const App: React.FC = () => {
                 evolvedOverrides={drumEvolvedOverrides}
                 beginHomeCapture={productRuntimeCore ? beginDrumHomeCapture : undefined}
                 SliderComponent={Slider}
-                editingVoice={drumEditingVoice}
-                onToggleEditing={(v) => setDrumEditingVoice((prev) => (prev === v ? null : v))}
                 onEvolveConfigsChange={productPageRuntimeSurface.drumPageSequencerBridge.onEvolveConfigsChange}
                 initialEvolveConfigs={drumEvolveConfigsRef.current}
                 presetVersion={drumPresetVersion}
