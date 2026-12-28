@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { notesCellNotes, notesLaneCellIndex, type NotesCell, type SynthSequenceVariation } from '../sequencer/synthSequenceVariations';
 import { formatMidiNoteName } from '../synth/synthNoteNames';
 import { clampSequencerRatchet, ratchetSubLaneStepIndex } from '../../audio/seqEvolveCore';
@@ -82,27 +82,72 @@ export function paperAuthoredTriggerControls(props: Pick<PaperPhraseProps,'varia
     ratchet:typeof ratchet==='number'&&Number.isFinite(ratchet)?clampSequencerRatchet(ratchet):undefined};
 }
 
+/** The visible phrase and editable rows have exactly one shared page. */
+export function paperPageGeometry(length: number, anchor: number, compact: boolean) {
+  const count = compact || length <= 8 ? 8 : 16;
+  const pages = Math.max(1,Math.ceil(length/count));
+  const start = Math.min(Math.max(0,Math.floor(anchor/count)),pages-1)*count;
+  return {start,count,pages};
+}
+
+/** Fit one uniformly scaled paper score to actual row width and 4px gaps. */
+export function paperScoreGeometry(count: number, chartHeight: number, columnWidth: number, paged: boolean) {
+  const width = Math.max(paged?320:640, count*42, columnWidth*chartHeight/146);
+  const x = (index:number) => {
+    const center=index+.5;
+    return columnWidth>4*(count-1)
+      ? ((center*(columnWidth+4)/count-2)/columnWidth)*width
+      : center*width/count;
+  };
+  return {width,x};
+}
+
 export default function PaperPhrase(props: PaperPhraseProps) {
   const { pattern, selectedCells, playhead, lastAttack, onSelectCell, disabled, printed } = props;
   const [markIndex,sourceColor]=sourceMarks[props.source??'pad1']??sourceMarks.pad1!;
   const marks = projectPaperPhrase(pattern, props.labels, props.cells, props.keyRoot, props.scaleId);
   const start = props.paperPage?.start??0;
   const count = Math.max(1,props.paperPage?.count??pattern.length);
-  const width = Math.max(props.paperPage?320:640, count * 42);
   const baseline = printed ? 126 : 44;
   const chartHeight = printed ? 134 : 52;
-  const x = (step: number) => (step-start + .5) * width / count;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [columnWidth, setColumnWidth] = useState(0);
+  useEffect(() => {
+    const column = scrollRef.current;
+    if (!column) return;
+    const measure = () => setColumnWidth(Math.round(column.getBoundingClientRect().width * 10) / 10);
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize',measure);
+      return () => window.removeEventListener('resize',measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(column);
+    return () => observer.disconnect();
+  }, []);
+  // Keep the glyphs uniformly scaled on wide/landscape viewports. Expanding
+  // only the viewBox when the height cap would letterbox avoids lateral drift.
+  const geometry=paperScoreGeometry(count,chartHeight,columnWidth,Boolean(props.paperPage));
+  const width=geometry.width;
+  // Match the real native 4px gap and preserve global step identity on each page.
+  const x=(step:number)=>geometry.x(step-start);
+  // SVG coordinates scale to the rail. Keep figure labels at readable
+  // screen sizes on compact phones, without stretching the paper marks.
+  const textScale=columnWidth>0 ? width/columnWidth : 1;
+  const numberSize=Math.max(10,9.5*textScale);
+  const numberY=Math.max(13,11.5*textScale);
+  const nameSize=(label:string)=>Math.min(Math.max(10,9.5*textScale),columnWidth>0 ? Math.max(6,((columnWidth+4)/count-4)*textScale/(Math.max(1,label.length)*.56)) : 10);
   const fixed = marks.flatMap(m => m.pitch == null ? [] : [m.pitch]);
   const low = fixed.length?Math.min(...fixed):48;
   const high = fixed.length?Math.max(low+7,...fixed):84;
   const y = (pitch: number | null) => pitch == null ? 83 : 108 - (pitch - low) / Math.max(7, high - low) * 62;
   return <section className="cp-phrase" aria-label="Authored phrase score">
     <div className="cp-phrase-caption" title={printed ? 'Authored first-loop projection, not a runtime prediction; height uses the lowest authored chord note, chance rings and ratchet divisions reflect stored values' : 'Notes follow the engine until explicitly authored'}><strong>Phrase</strong><small>{printed ? 'Pitch · Loop 01' : 'Engine notes'}</small></div>
-    <div className="cp-phrase-scroll">
+    <div className="cp-phrase-scroll" ref={scrollRef}>
       <svg viewBox={`0 0 ${width} ${chartHeight}`} width="100%" role="group" aria-label="Phrase score, projected notes and trigger steps">
         <line x1="0" x2={width} y1={baseline} y2={baseline} className="cp-phrase-base" />
         {Array.from({length:count},(_,i)=>start+i).map(step => <g key={step} aria-hidden="true">
-          <text x={x(step)} y="13" className={playhead === step ? 'playing cp-phrase-number' : 'cp-phrase-number'} textAnchor="middle">{step<pattern.length?step + 1:''}</text>
+          <text x={x(step)} y={numberY} style={{fontSize:numberSize}} className={playhead === step ? 'playing cp-phrase-number' : 'cp-phrase-number'} textAnchor="middle">{step<pattern.length?step + 1:''}</text>
           <line x1={x(step)} x2={x(step)} y1={baseline - 2} y2={baseline + 3} className="cp-phrase-tick" />
           
         </g>)}
@@ -144,7 +189,7 @@ export default function PaperPhrase(props: PaperPhraseProps) {
               })}
             </> : <g className="cp-phrase-leaf"><PaperMark index={markIndex} color="var(--cp-bud-fill)" x={px} y={py} size={16}/></g>}
             </g>
-            {m.mark && count <= 20 && <text x={px} y={py-12} textAnchor="middle" className="cp-phrase-name">{m.mark}</text>}
+            {m.mark && count <= 20 && <text x={px} y={py-12} style={{fontSize:nameSize(m.mark)}} textAnchor="middle" className="cp-phrase-name">{m.mark}</text>}
             <rect x={px-width/count/2} y={22} width={width/count} height={baseline-18} fill="transparent" />
           </g>;
         })}

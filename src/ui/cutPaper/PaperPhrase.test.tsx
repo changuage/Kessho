@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createRestNotesCell, createDefaultNotesLane, notesLaneCellIndex, type NotesCell, type SynthSequenceVariation } from '../sequencer/synthSequenceVariations';
-import PaperPhrase, { paperAuthoredTriggerControls, paperAuthoredVisualValues, projectPaperPhrase } from './PaperPhrase';
+import PaperPhrase, { paperAuthoredTriggerControls, paperAuthoredVisualValues, projectPaperPhrase, paperPageGeometry, paperScoreGeometry } from './PaperPhrase';
 
 const fixed = (notes:number[]):NotesCell=>({kind:'chord',gateBeats:1,articulation:'inherit',chord:{behavior:'fixed',degree:0,quality:'diatonic',extensions:[],voicing:{inversion:0,spread:0,register:0,bass:'inversion'},notes:notes.map(midi=>({midi,velocity:1}))}});
 test('authored projection links repeated cell owners, fixed pitches, chord crowns and explicit rests',()=>{
@@ -39,4 +39,31 @@ test('mobile page actually projects shared global indices and preserves first-lo
  const labels=pattern.map(v=>v?ordinal++%5:null);
  const html=renderToStaticMarkup(<PaperPhrase pattern={pattern} labels={labels} cells={cells} selectedCells={[3]} probability={[]} ratchet={[]} paperPage={{start:8,count:8}} playhead={8} lastAttack={8} lastPlayedCell={3} keyRoot={65} scaleId={0} printed onSelectCell={()=>{}}/>);
  assert.doesNotMatch(html,/Step 1, Notes/);assert.match(html,/Step 9, Notes cell 4/);assert.match(html,/Step 16, Notes cell 1/);assert.match(html,/Cmaj7/);
+});
+
+
+test('every desktop/compact page covers the exact active global cell indices, preserving the resize anchor',()=>{
+ for (let length=1;length<=32;length++) for(const compact of [false,true]) {
+   const first=paperPageGeometry(length,0,compact);
+   const covered:number[]=[];
+   for(let page=0;page<first.pages;page++) {
+     const next=paperPageGeometry(length,page*first.count,compact);
+     assert.equal(next.start,page*first.count);
+     for(let i=next.start;i<Math.min(length,next.start+next.count);i++)covered.push(i);
+   }
+   assert.deepEqual(covered,Array.from({length},(_,i)=>i));
+   assert.ok(paperPageGeometry(length,99,compact).start<length);
+ }
+ assert.deepEqual(paperPageGeometry(16,8,true),{start:8,count:8,pages:2});
+ assert.deepEqual(paperPageGeometry(16,8,false),{start:0,count:16,pages:1});
+ assert.deepEqual(paperPageGeometry(32,23,false),{start:16,count:16,pages:2});
+});
+
+test('responsive score centers match native grid cells without distorting the marks',()=>{
+ for(const cols of [8,16]) for(const px of [180,225,370,580,1050]) for(const height of [52,134]) {
+   const g=paperScoreGeometry(cols,height,px,true);
+   const cellWidth=(px-4*(cols-1))/cols;
+   assert.ok(px/g.width*height<=146+1e-8);
+   for(let i=0;i<cols;i++)assert.ok(Math.abs(g.x(i)*px/g.width-(i*(cellWidth+4)+cellWidth/2))<1e-7);
+ }
 });

@@ -218,7 +218,8 @@
 .fx-node-rack-backdrop,
 .fx-node-rack-sheet-header { display: none; }
 
-@media (max-width: 760px) {
+/* Graph mobile-flow and rack use the app’s <=900px responsive state. */
+@media (max-width: 900px) {
   .fx-node-surface.mobile-flow {
     width: 100%;
     min-width: 0;

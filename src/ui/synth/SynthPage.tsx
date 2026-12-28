@@ -148,7 +148,7 @@ import { getRuntimeSliderPosition } from '../runtimeSliderState';
 import { blurSelectAfterChange } from '../shared/selectFocus';
 import '../sequencer/sequencer.css';
 import './synth.css';
-import PaperPhrase from '../cutPaper/PaperPhrase';
+import PaperPhrase, { paperPageGeometry } from '../cutPaper/PaperPhrase';
 import { NativePigment, NativeEnvelope } from '../cutPaper/NativePigment';
 import SynthPresetManager from './SynthPresetManager';
 import SynthKeyboardKeys, { type SynthKeyboardKeysHandle } from './SynthKeyboardKeys';
@@ -1663,7 +1663,17 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [paperSoundFocus, setPaperSoundFocus] = useState<string>('follow');
   const [paperSoundView, setPaperSoundView] = useState<'envelope'|'filter'>('envelope');
-  const [paperGridPage,setPaperGridPage] = useState(0);
+  const [paperGridAnchor,setPaperGridAnchor] = useState(0);
+  // A score page follows the actual compact studio layout, not the unrelated
+  // global DSP/visual-efficiency mobile flag. Keep the cell anchor across resize.
+  const [compactPaperGrid,setCompactPaperGrid] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px), (pointer: coarse)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 900px), (pointer: coarse)');
+    const update = () => setCompactPaperGrid(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const synthCursor = usePerformanceSession()?.synth;
   const [paperSoundOpen, setPaperSoundOpen] = useState(false);
   const [linkedTriggerStampReady, setLinkedTriggerStampReady] = useState(false);
@@ -3908,9 +3918,11 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     [selectedVariation, selectedVariationStepCount],
   );
   const paperGridLength = Math.max(selectedVariationStepCount,shownNotesLane.length,...Object.values(selectedVariation?.lane.state.subLaneStates??seq.subLaneStates[seq.activeTab]??{}).map(lane=>lane?.enabled?lane.steps??0:0));
-  const paperPageCount = Math.max(1,Math.ceil(paperGridLength/8));
-  const paperPage = isMobile?{start:Math.min(paperGridPage,paperPageCount-1)*8,count:8}:undefined;
-  useEffect(()=>setPaperGridPage(0),[seq.activeTab,selectedVariationId]);
+  // One page geometry for the phrase, trigger, Notes and every sub-lane.
+  // Never wrap a trigger row under a score whose coordinates are on row one.
+  const paperPage = paperPageGeometry(paperGridLength,paperGridAnchor,compactPaperGrid);
+  const {count:paperColumns,pages:paperPageCount}=paperPage;
+  useEffect(()=>setPaperGridAnchor(0),[seq.activeTab,selectedVariationId]);
   const lastAttack = attackSteps[seq.activeTab] ?? -1;
   const inactiveSteps = useMemo(() => inactiveNoteSteps(selectedVariation), [selectedVariation]);
   const lastPlayedCell = selectedVariation && selectedVariationPlayhead >= 0 && lastAttack >= 0
@@ -7982,7 +7994,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   ) : null}
                 />
                 </PartLaneStack>
-                {isMobile&&paperPageCount>1&&<nav className="cp-paper-pages" aria-label="Sequence cell pages">{Array.from({length:paperPageCount},(_,index)=><button type="button" key={index} aria-pressed={paperPage?.start===8*index} onClick={()=>setPaperGridPage(index)}>{8*index+1}–{Math.min(paperGridLength,8*(index+1))}</button>)}</nav>}
+                {paperPageCount>1&&<nav className="cp-paper-pages" aria-label="Sequence cell pages">{Array.from({length:paperPageCount},(_,index)=><button type="button" key={index} aria-pressed={paperPage.start===paperColumns*index} onClick={()=>setPaperGridAnchor(paperColumns*index)}>{paperColumns*index+1}–{Math.min(paperGridLength,paperColumns*(index+1))}</button>)}</nav>}
                   </>
                 ) : (
                   <>

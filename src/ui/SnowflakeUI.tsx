@@ -31,6 +31,26 @@ const SNOWFLAKE_V2_MIN_ARM_LENGTH_RATIO = 0.8;
 const SNOWFLAKE_V2_ORNAMENT_SCALE = 0.9;
 const SNOWFLAKE_V2_STROKE_SCALE = .79;
 const SNOWFLAKE_V2_CONTROL_FADE_MS = 450;
+// Native keyboard slider conventions, using the same normalized values as pointer drags.
+function snowflakeKeyValue(key: string, value: number): number | undefined {
+  switch (key) {
+    case 'ArrowRight': case 'ArrowUp': return Math.min(1, value + .01);
+    case 'ArrowLeft': case 'ArrowDown': return Math.max(0, value - .01);
+    case 'PageUp': return Math.min(1, value + .1);
+    case 'PageDown': return Math.max(0, value - .1);
+    case 'Home': return 0;
+    case 'End': return 1;
+    default: return undefined;
+  }
+}
+function snowflakeSliderKeys(event: React.KeyboardEvent<SVGCircleElement>, value: number, commit: (next: number) => void) {
+  const next = snowflakeKeyValue(event.key, value);
+  if (next === undefined) return;
+  event.preventDefault();
+  event.stopPropagation();
+  commit(next);
+}
+
 
 // Unicode symbols with text variation selector (U+FE0E) to prevent emoji rendering on mobile
 const TEXT_SYMBOLS = {
@@ -484,6 +504,11 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
   const [specialDrag, setSpecialDrag] = useState<'hexagon' | 'ring' | 'reverb' | null>(null);
   const [specialHover, setSpecialHover] = useState<'hexagon' | 'ring' | 'reverb' | null>(null);
   const [showControls, setShowControls] = useState(true);
+  const [keyboardControlFocused, setKeyboardControlFocused] = useState(false);
+  const focusedLevelRef = useRef<string | null>(null);
+  const pendingStarFocusRef = useRef<string | null>(null);
+  const snowControlsRef = useRef<HTMLDivElement>(null);
+  const masterControlRef = useRef<SVGCircleElement>(null);
   const hideTimerRef = useRef<number | null>(null);
   
   // Journey status bar expanded state
@@ -570,7 +595,23 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
   const v2ReverbNodeRadius = Math.max(14, (14 + v2ReverbLevel * 24) * scaleFactor);
   const v2ReverbHitRadius = Math.max(38, (44 + v2ReverbLevel * 56) * scaleFactor);
   const v2ReverbLabelOffset = Math.max(34 * scaleFactor, v2ReverbNodeRadius + 14 * scaleFactor);
-  const showV2Controls = showControls || v2.draggingArm !== null || specialDrag !== null || v2.stars.some((star) => star.activePoint !== null);
+  const showV2Controls = showControls || keyboardControlFocused || v2.draggingArm !== null || specialDrag !== null || v2.stars.some((star) => star.activePoint !== null);
+  // A level set to zero can remove its real arm from the scene. Never transfer keyboard
+  // focus to a newly assigned engine at the same slot; return it to the stable master control.
+  useEffect(() => {
+    if (!focusedLevelRef.current) return;
+    if (v2.arms.some(arm => !arm.isMirror && arm.engine.id === focusedLevelRef.current)) return;
+    focusedLevelRef.current = null;
+    if (document.activeElement === document.body || !snowControlsRef.current?.contains(document.activeElement)) {
+      masterControlRef.current?.focus();
+    }
+  }, [v2.arms]);
+  useEffect(() => {
+    const engine = pendingStarFocusRef.current;
+    if (!engine) return;
+    const target = snowControlsRef.current?.querySelector<SVGCircleElement>(`[data-snow-star="${engine}"] [role="slider"]`);
+    if (target) { pendingStarFocusRef.current = null; target.focus(); }
+  }, [v2.stars]);
   const organicArmPaths = useMemo(() => new Map(v2.arms.map(arm=>[arm.slot,arm.generated.pathLayers.map(layer=>{
     const depth=Number(layer.id.replace('depth-',''))||0;
     const shape=organicPaperPath(layer.d,depth,layer.strokeWidth*SNOWFLAKE_V2_STROKE_SCALE*(depth===0?.97:depth===1?.92:.78));
@@ -1293,8 +1334,14 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
 
       {/* Snowflake centered */}
       <div style={styles.snowflakeWrapper}>
-      <div 
+      <div
+        ref={snowControlsRef}
         style={styles.canvasContainer}
+        onFocusCapture={() => { setKeyboardControlFocused(true); resetHideTimer(); }}
+        onBlurCapture={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setKeyboardControlFocused(false); focusedLevelRef.current = null; resetHideTimer();
+        }}
         onPointerMove={(e) => {
           if (SNOWFLAKE_V2_ENABLED) {
             const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -1475,6 +1522,11 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
               fill="none"
               stroke={specialHover === 'ring' || specialDrag === 'ring' ? '#3C7181' : `rgba(60,113,129,${0.18 + masterPresence * 0.42})`}
               strokeWidth={specialHover === 'ring' || specialDrag === 'ring' ? 8 : 4}
+              ref={masterControlRef}
+              className="cp-snow-key-control"
+              role="slider" tabIndex={0} aria-label="Master volume" aria-valuemin={0} aria-valuemax={100}
+              aria-valuenow={Math.round(masterPresence * 100)} aria-valuetext={Math.round(masterPresence * 100) + '%'}
+              onKeyDown={event => snowflakeSliderKeys(event, masterPresence, next => onChange('masterVolume', next))}
               style={{
                 cursor: 'crosshair',
                 filter: specialHover === 'ring' || specialDrag === 'ring' ? 'drop-shadow(0 0 12px rgba(60,113,129,0.7))' : undefined,
@@ -1518,6 +1570,10 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                 cy={centerY}
                 r={v2ReverbHitRadius}
                 fill="transparent"
+                className="cp-snow-key-control"
+                role="slider" tabIndex={0} aria-label="Global reverb" aria-valuemin={0} aria-valuemax={100}
+                aria-valuenow={Math.round(v2ReverbLevel * 100)} aria-valuetext={Math.round(v2ReverbLevel * 100) + '%'}
+                onKeyDown={event => snowflakeSliderKeys(event, v2ReverbLevel, next => onChange('reverbLevel', next))}
                 style={{ cursor: 'ns-resize', pointerEvents: 'auto' }}
                 onPointerDown={(e) => {
                   e.preventDefault();
@@ -1555,11 +1611,11 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                 y={centerY + v2ReverbLabelOffset}
                 textAnchor="middle"
                 dominantBaseline="middle"
-                fill={specialHover === 'reverb' || specialDrag === 'reverb' ? snowInk : FX_COLORS.reverb}
+                fill={snowInk}
                 stroke={snowPaper}
                 strokeWidth={2.2 * scaleFactor}
                 paintOrder="stroke"
-                fontSize={8.5 * scaleFactor}
+                fontSize={Math.max(11,8.5 * scaleFactor)}
                 fontWeight="600"
                 opacity={specialHover === 'reverb' || specialDrag === 'reverb' ? 1 : 0.68}
                 style={{ pointerEvents: 'none' }}
@@ -1605,7 +1661,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
               const availablePoints = starPoints.filter((p) => engine.sends[p.key] != null);
 
               return (
-                <g key={`star-${slot}`}>
+                <g key={`star-${slot}-${engine.id}`} data-snow-star={engine.id}>
                   {/* Background ring */}
                   <circle
                     cx={hx} cy={hy} r={ringR}
@@ -1634,8 +1690,8 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
 
                     // Label outside the ring — pushed well clear of touch area
                     const labelDist = ringR + (isMobile ? 24 : 20) * scaleFactor;
-                    const labelX = hx + point.dx * labelDist;
-                    const labelY = hy + point.dy * labelDist;
+                    const labelX = Math.max(30,Math.min(canvasSize-30,hx + point.dx * labelDist));
+                    const labelY = Math.max(13,Math.min(canvasSize-13,hy + point.dy * labelDist));
 
                     return (
                       <g key={point.key}>
@@ -1653,6 +1709,26 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                         <circle
                           cx={nodeX} cy={nodeY} r={hitR}
                           fill="transparent"
+                          className="cp-snow-key-control"
+                          role="slider" tabIndex={0}
+                          aria-label={engine.label + ' ' + ({ reverb: 'Reverb', delayA: 'Delay A', delayB: 'Delay B', granular: 'Granular', degrade: 'Degrade' }[point.key]) + ' send'}
+                          aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(point.value * 100)}
+                          aria-valuetext={Math.round(point.value * 100) + '%'}
+                          aria-keyshortcuts="Escape"
+                          onFocus={() => v2.onStarFocus(slot)}
+                          onBlur={event => {
+                            if (event.relatedTarget instanceof Element && event.relatedTarget.closest(`[data-snow-star="${engine.id}"]`)) return;
+                            v2.onStarClose(slot);
+                          }}
+                          onKeyDown={event => {
+                            if (event.key === 'Escape') {
+                              event.preventDefault(); event.stopPropagation();
+                              snowControlsRef.current?.querySelector<SVGCircleElement>(`[data-snow-level="${engine.id}"]`)?.focus();
+                              v2.onStarClose(slot);
+                              return;
+                            }
+                            snowflakeSliderKeys(event, point.value, next => v2.onStarKeyChange(slot, point.key, next));
+                          }}
                           style={{ cursor: 'pointer', pointerEvents: 'auto' }}
                           onPointerDown={(e) => {
                             e.preventDefault();
@@ -1687,11 +1763,11 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                               return (
                                 <>
                                   <rect
-                                    x={pillX - 22 * scaleFactor}
-                                    y={pillY - 11 * scaleFactor}
-                                    width={44 * scaleFactor}
-                                    height={22 * scaleFactor}
-                                    rx={11 * scaleFactor}
+                                    x={pillX - Math.max(23,22 * scaleFactor)}
+                                    y={pillY - Math.max(12,11 * scaleFactor)}
+                                    width={Math.max(46,44 * scaleFactor)}
+                                    height={Math.max(24,22 * scaleFactor)}
+                                    rx={Math.max(12,11 * scaleFactor)}
                                     fill={snowPaper}
                                     stroke={point.color}
                                     strokeWidth={1.5}
@@ -1702,7 +1778,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                                     textAnchor="middle"
                                     dominantBaseline="central"
                                     fill={snowInk}
-                                    fontSize={10 * scaleFactor}
+                                    fontSize={Math.max(12,10 * scaleFactor)}
                                     fontWeight="700"
                                   >
                                     {`${Math.round(point.value * 100)}%`}
@@ -1716,10 +1792,10 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                             x={labelX} y={labelY}
                             textAnchor="middle"
                             dominantBaseline="middle"
-                            fill={isActive ? snowInk : point.color}
-                            fontSize={(isActive ? 9 : 8.5) * scaleFactor}
+                            fill={snowInk} stroke={snowPaper} strokeWidth={2} paintOrder="stroke"
+                            fontSize={Math.max(11,(isActive ? 9 : 8.5) * scaleFactor)}
                             fontWeight="600"
-                            opacity={isActive ? 1 : 0.6}
+                            opacity={isActive ? 1 : 0.9}
                             style={{ pointerEvents: 'none' }}
                           >
                             {isActive
@@ -1764,18 +1840,18 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
 
               // Label position: well beyond the handle along the arm axis
               const labelDist = handleDist + handleR + 42 * scaleFactor;
-              const lx = centerX + Math.cos(angle) * labelDist;
-              const ly = centerY + Math.sin(angle) * labelDist;
+              const lx = Math.max(30, Math.min(canvasSize - 30, centerX + Math.cos(angle) * labelDist));
+              const ly = Math.max(13, Math.min(canvasSize - 13, centerY + Math.sin(angle) * labelDist));
 
               // On mobile, when dragging, show the % pill offset perpendicular
               // to the arm axis so it isn't hidden under the finger.
               const perpAngle = angle + Math.PI / 2;
-              const mobilePillOffsetPx = 56 * scaleFactor;
+              const mobilePillOffsetPx = Math.max(39, 56 * scaleFactor);
               const mobilePillX = hx + Math.cos(perpAngle) * mobilePillOffsetPx;
               const mobilePillY = hy + Math.sin(perpAngle) * mobilePillOffsetPx;
 
               return (
-                <g key={`handle-group-${slot}`} data-paper-handle={slot} data-engine={engine.id}>
+                <g key={`handle-group-${slot}-${engine.id}`} data-paper-handle={slot} data-engine={engine.id}>
                   {dualLevelRange && rangeMinPoint && rangeMaxPoint && rangeMidPoint && (
                     <g style={{ pointerEvents: 'none' }}>
                       <line
@@ -1803,8 +1879,26 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                   <circle
                     cx={hx}
                     cy={hy}
-                    r={Math.max(handleR,18*scaleFactor)}
+                    r={Math.max(22,handleR,18*scaleFactor)}
                     fill="transparent"
+                    className="cp-snow-key-control"
+                    data-snow-level={engine.id}
+                    role="slider" tabIndex={0} aria-label={engine.label + ' level'} aria-valuemin={0} aria-valuemax={100}
+                    aria-valuenow={Math.round(normalizedLevel * 100)} aria-valuetext={Math.round(normalizedLevel * 100) + '%'}
+                    onFocus={() => { focusedLevelRef.current = engine.id; }}
+                    onBlur={() => { if (focusedLevelRef.current === engine.id) focusedLevelRef.current = null; }}
+                    aria-keyshortcuts="Enter Space"
+                    aria-description="Press Enter or Space to open effect send controls."
+                    onKeyDown={event => {
+                      if ((event.key === 'Enter' || event.key === ' ') && Object.values(engine.sends).some(Boolean)) {
+                        event.preventDefault(); event.stopPropagation();
+                        pendingStarFocusRef.current = engine.id;
+                        v2.onStarFocus(slot);
+                        return;
+                      }
+                      snowflakeSliderKeys(event, normalizedLevel, next => v2.onLevelKeyChange(slot, next));
+                    }}
+
                     stroke="none"
                     strokeWidth={0}
                     style={{
@@ -1834,16 +1928,25 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                       resetHideTimer();
                     }}
                   />
+                  {/* The open send-star owns the local label space. Keep the actual source
+                      name/value above the diagram instead of colliding with its outward FX text. */}
+                  {isMobile && v2.stars[slot]?.isOpen && (
+                    <text x={centerX} y={-11} textAnchor="middle" fill={snowInk}
+                      stroke={snowPaper} strokeWidth={2} paintOrder="stroke" fontSize={12}
+                      fontWeight="600" pointerEvents="none">
+                      {engine.label} · {Math.round(normalizedLevel * 100)}%
+                    </text>
+                  )}
                   {/* Engine name label — shows percentage while dragging */}
                   {isActive && isMobile ? (
                     /* Mobile: floating pill offset perpendicular to arm axis */
                     <g style={{ pointerEvents: 'none' }}>
                       <rect
-                        x={mobilePillX - 24 * scaleFactor}
-                        y={mobilePillY - 12 * scaleFactor}
-                        width={48 * scaleFactor}
-                        height={24 * scaleFactor}
-                        rx={12 * scaleFactor}
+                        x={mobilePillX - Math.max(25,24 * scaleFactor)}
+                        y={mobilePillY - Math.max(12,12 * scaleFactor)}
+                        width={Math.max(50,48 * scaleFactor)}
+                        height={Math.max(24,24 * scaleFactor)}
+                        rx={Math.max(12,12 * scaleFactor)}
                         fill={snowPaper}
                         stroke={engine.color}
                         strokeWidth={1.5}
@@ -1854,13 +1957,13 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                         textAnchor="middle"
                         dominantBaseline="central"
                         fill={snowInk}
-                        fontSize={11 * scaleFactor}
+                        fontSize={Math.max(12,11 * scaleFactor)}
                         fontWeight="700"
                       >
                         {`${Math.round(normalizedLevel * 100)}%`}
                       </text>
                     </g>
-                  ) : (
+                  ) : isMobile && v2.stars[slot]?.isOpen ? null : (
                     <text
                       x={lx}
                       y={ly}
@@ -1868,9 +1971,9 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                       dominantBaseline="middle"
                       fill={snowInk}
                       stroke={snowPaper}
-                      strokeWidth={2.4 * scaleFactor}
+                      strokeWidth={Math.max(2,2.4 * scaleFactor)}
                       paintOrder="stroke"
-                      fontSize={isActive ? 10 * scaleFactor : 9 * scaleFactor}
+                      fontSize={Math.max(isActive ? 13 : 11, (isActive ? 10 : 9) * scaleFactor)}
                       fontWeight={isActive ? '700' : '500'}
                       opacity={isActive ? 1 : 0.8}
                       style={{ pointerEvents: 'none' }}

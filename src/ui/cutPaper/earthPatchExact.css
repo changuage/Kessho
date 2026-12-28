@@ -318,3 +318,14 @@ html[data-kessho-theme='dark'] #root .cp-surface .routing-root .cp-native-patch 
 #root .cp-surface .routing-root .cp-native-patch .fx-node-rack-sheet-header {display:flex;align-items:center;justify-content:space-between}
 #root .cp-surface .routing-root .cp-native-patch .fx-node-rack-sheet-header :is(strong,span){color:var(--cp-ink)!important}
 #root .cp-surface .routing-root .cp-native-patch .fx-node-rack-sheet-header .cp-patch-rack-done {border:0!important;color:var(--cp-ink)!important;background:var(--cp-cell)!important;font-size:13px;min-height:40px;padding:8px 14px}
+
+/* Mobile Patch editor anchor: keep graph scrollable, reveal the actual editor after activation. */
+#root .cp-surface .routing-root .cp-native-patch .cp-patch-editor-back {display:none}
+@media(max-width:900px){
+ #root .cp-surface .routing-root .cp-native-patch .cp-patch-inspector {scroll-margin-top:16px}
+ /* Large inherited transparent port stroke reaches the center of the short mobile source tag. */
+ #root .cp-surface .routing-root .cp-native-patch .port.output.route-port {stroke-width:18px!important}
+ #root .cp-surface .routing-root .cp-native-patch .cp-patch-editor-back {display:inline-flex;align-items:center;min-height:44px;background:transparent;border:0;border-bottom:1px solid var(--cp-line);color:var(--cp-soft);font:500 13px 'Avenir Next','Helvetica Neue',Arial,sans-serif;padding:0 12px 0 0;margin:0 0 6px;cursor:pointer}
+ #root .cp-surface .routing-root .cp-native-patch .fx-node-rack-sheet-header>div {flex:1;min-width:0}
+ #root .cp-surface .routing-root .cp-native-patch .fx-node-rack-sheet-header .cp-patch-rack-done {flex:0 0 auto;width:auto;min-width:64px}
+}

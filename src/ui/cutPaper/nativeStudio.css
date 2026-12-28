@@ -282,7 +282,10 @@
  #root .cp-surface .cp-phrase-scroll svg{min-width:0!important;max-height:none!important}
  #root .cp-surface .cp-phrase-scroll{overflow:visible}
  #root .cp-surface .cp-native-trigger>.seq-lane,#root .cp-surface .notes-lane-cells{overflow:visible}
- #root .cp-surface .cp-native-trigger .seq-step-grid,#root .cp-surface .notes-lane-cells,#root .cp-surface .cp-paper-lane-cells{grid-template-columns:repeat(8,minmax(0,1fr))!important}
+ /* The Synth supplies its shared page cell count; do not independently wrap. */
+ #root .cp-surface .cp-native-trigger .seq-step-grid{grid-template-columns:repeat(var(--seq-grid-base-columns),minmax(0,1fr))!important}
+ #root .cp-surface .notes-lane-cells{grid-template-columns:repeat(var(--cp-notes-grid,16),minmax(0,1fr))!important}
+ #root .cp-surface .cp-paper-lane-cells{grid-template-columns:repeat(var(--cp-grid-length,16),minmax(0,1fr))!important}
  #root .cp-surface .cp-paper-lane-cells{overflow:visible}
  #root .cp-surface .cp-native-trigger .seq-step-cell{height:34px!important}
  #root .cp-surface .notes-cell{height:38px!important}
@@ -464,3 +467,46 @@ html[data-kessho-theme="dark"] #root .cp-surface.cp-legacy-engine .drum-root .mu
    an FX page must not turn it into a full-width banner on every page. */
 #root .cp-surface .creative-fx-preview-notice button.fx-alt-variant-bar{width:auto!important;max-width:none!important;margin:0!important;display:inline-flex!important;justify-content:center!important;flex:0 0 auto}
 #root .cp-surface .fx-alt-variant-label{color:var(--cp-soft)!important}
+
+
+/* Physical piano swatches retain their own legible foreground in both themes. */
+#root .cp-surface .anchor-walker-keyboard-key.natural{color:#17283c!important}
+#root .cp-surface .anchor-walker-keyboard-key.snap.natural{background:#b8c5b2!important;color:#17283c!important}
+#root .cp-surface .anchor-walker-keyboard-key.accidental{background:#17283c!important;color:#faefdf!important}
+#root .cp-surface .anchor-walker-keyboard-key.anchor{background:#bda678!important;color:#17283c!important}
+#root .cp-surface .anchor-walker-keyboard-key.cursor{background:#416452!important;color:#faefdf!important}
+#root .cp-surface .anchor-walker-keyboard-key.previous{outline-color:var(--cp-sage)}
+#root .cp-surface .cp-phrase-scroll svg{height:auto}
+@media(max-width:430px){
+ /* Keep the expanded phone piano in normal row flow. A spanning keyboard
+    sharing the desktop header's explicit first grid row would overlap it. */
+ #root .cp-surface .notes-editor :is(.chord-editor,.notes-intervals){grid-template-columns:minmax(0,1fr)!important}
+ #root .cp-surface .notes-editor :is(.chord-editor-head,.chord-editor-keyboard,.chord-shapes,.chord-editor-more,.chord-editor-row,.cp-harmony-caption,.cp-harmony-interval-keys,.notes-intervals>.chord-stepper){grid-column:1/-1!important;grid-row:auto!important}
+ #root .cp-surface .notes-editor .chord-editor-head{flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px!important}
+ #root .cp-surface .notes-editor .cp-harmony-caption{flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:6px!important}
+ #root .cp-surface .cp-trigger-title .seq-drag-num{min-height:32px!important}
+ #root .cp-surface .notes-lane input.cp-note-length{min-height:28px}
+ #root .cp-surface .cp-native-trigger .seq-step-cell,#root .cp-surface .notes-cell{min-height:44px!important;height:44px!important}
+}
+
+
+/* Preserve the same cut-paper controls in WebKit. Native desktop select
+   chrome and emoji disclosure fallback otherwise leak into phone layouts. */
+#root .cp-surface .synth-root .sequencer-panel select{
+ -webkit-appearance:none;appearance:none;border:0!important;border-radius:0!important;
+ background-color:transparent!important;
+ background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%)!important;
+ background-position:calc(100% - 9px) center,calc(100% - 5px) center!important;
+ background-size:4px 4px!important;background-repeat:no-repeat!important;
+ padding-right:17px!important;color:var(--cp-soft)!important
+}
+#root .cp-surface .synth-root :is(.cp-studio-tools,.cp-trigger-tools,.cp-sequencer-more)>summary{
+ list-style:none!important;display:flex!important;align-items:center;gap:4px
+}
+#root .cp-surface .synth-root :is(.cp-studio-tools,.cp-trigger-tools,.cp-sequencer-more)>summary::-webkit-details-marker{display:none}
+#root .cp-surface .synth-root :is(.cp-studio-tools,.cp-trigger-tools,.cp-sequencer-more)>summary::marker{content:''}
+#root .cp-surface .synth-root :is(.cp-studio-tools,.cp-trigger-tools,.cp-sequencer-more)>summary::before{
+ content:'';width:0;height:0;border-top:3px solid transparent;border-bottom:3px solid transparent;border-left:5px solid var(--cp-soft);flex:none
+}
+#root .cp-surface .synth-root :is(.cp-studio-tools,.cp-trigger-tools,.cp-sequencer-more)[open]>summary::before{transform:rotate(90deg)}
+#root .cp-surface input.cp-note-length::-webkit-inner-spin-button,#root .cp-surface input.cp-note-length::-webkit-outer-spin-button{-webkit-appearance:none;appearance:none;margin:0}

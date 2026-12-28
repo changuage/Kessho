@@ -412,7 +412,7 @@ export default function FxRoutingGraphView({
   const surfaceRef = React.useRef<HTMLDivElement>(null);
   const svgRef = React.useRef<SVGSVGElement>(null);
   const paperInspectorRef=React.useRef<HTMLElement>(null);
-  const keyboardInvokerRef=React.useRef<SVGElement|null>(null);
+  const keyboardInvokerRef=React.useRef<SVGElement|HTMLElement|null>(null);
   const rackToggleRef = React.useRef<HTMLButtonElement>(null);
   const [size, setSize] = React.useState<SurfaceSize>({ width: 1000, height: 625 });
   const [rackOpen, setRackOpen] = React.useState(false);
@@ -819,11 +819,19 @@ export default function FxRoutingGraphView({
   const closePaperInspector=React.useCallback(()=>{
     clearSelection();
     const invoker=keyboardInvokerRef.current;keyboardInvokerRef.current=null;
-    if(invoker?.isConnected)requestAnimationFrame(()=>invoker.focus());
-  },[clearSelection]);
-  const focusPaperInspector=(invoker:SVGElement)=>{
+    if(invoker?.isConnected)requestAnimationFrame(()=>{
+      invoker.focus({preventScroll:true});
+      if(mobile)invoker.scrollIntoView({block:'nearest',behavior:'auto'});
+    });
+    else if(mobile)requestAnimationFrame(()=>rackToggleRef.current?.focus());
+  },[clearSelection,mobile]);
+  const focusPaperInspector=(invoker:SVGElement|HTMLElement)=>{
     keyboardInvokerRef.current=invoker;
-    requestAnimationFrame(()=>paperInspectorRef.current?.querySelector<HTMLElement>('[data-popup=true]')?.focus());
+    requestAnimationFrame(()=>{
+      const paper=paperInspectorRef.current;
+      if(mobile)paper?.scrollIntoView({block:'start',behavior:'auto'});
+      paper?.querySelector<HTMLElement>('[data-popup=true]')?.focus({preventScroll:true});
+    });
   };
   const clientPoint = (event: Pick<PointerEvent, 'clientX' | 'clientY'>): { svg: Point; client: Point } | null => {
     const svg = svgRef.current;
@@ -856,6 +864,20 @@ export default function FxRoutingGraphView({
     setConnectionPointer(null);
   }, []);
 
+  React.useEffect(() => {
+    if (!mobile || readOnly) return;
+    const surface=surfaceRef.current;
+    if(!surface)return;
+    // Pointer capture alone does not disambiguate a narrow, downward cable drag
+    // from browser pan-y. Own only genuine output seed/wire starts; blank paper scrolls.
+    const ownCableTouch=(event:TouchEvent)=>{
+      if(event.touches.length!==1 || !(event.target instanceof Element))return;
+      if(event.target.closest('.port.output.route-port, .fx-node-wire .hit') && event.cancelable)event.preventDefault();
+    };
+    surface.addEventListener('touchstart',ownCableTouch,{passive:false,capture:true});
+    return ()=>surface.removeEventListener('touchstart',ownCableTouch,{capture:true});
+  },[mobile,readOnly]);
+
   const capturePointer = (event: React.PointerEvent<SVGElement>) => {
     event.preventDefault();
     event.stopPropagation();
@@ -881,6 +903,7 @@ export default function FxRoutingGraphView({
   React.useEffect(() => {
     if (readOnly) return undefined;
     const move = (event: PointerEvent) => {
+      if(capturedPointer.current?.pointerId!==event.pointerId)return;
       if (connectFrom || connectSource) {
         event.preventDefault();
         const point = clientPoint(event);
@@ -895,6 +918,7 @@ export default function FxRoutingGraphView({
       setDragReadout({ x: event.clientX, y: event.clientY, value: amount, label: drag.label });
     };
     const up = (event: PointerEvent) => {
+      if(capturedPointer.current?.pointerId!==event.pointerId)return;
       if (connectFrom || connectSource) {
         const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<SVGGElement>('[data-node]');
         const node = target?.dataset.node as FxRoutingNodeId | undefined;
@@ -905,17 +929,29 @@ export default function FxRoutingGraphView({
           }
         }
       }
+      const drag=wireDrag.current;
+      if(mobile&&event.pointerType==='touch'&&drag&&!drag.moved){
+        const invoker=capturedPointer.current?.element;
+        clearSelection();
+        if(drag.kind==='source'){
+          const route=sourceRoutes.find(route=>route.key===drag.key&&route.id===invoker?.closest('[data-source-edge]')?.getAttribute('data-source-edge'));
+          if(route)setSelectedSourceEdge(route.id);
+        }else setSelectedEdge(drag.id);
+        showPopup(event.clientX,event.clientY);
+        if(invoker instanceof SVGElement)focusPaperInspector(invoker);
+      }
       finishPointerInteraction();
     };
+    const cancel=(event:PointerEvent)=>{if(capturedPointer.current?.pointerId===event.pointerId)finishPointerInteraction();};
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    window.addEventListener('pointercancel', cancel);
     return () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('pointercancel', cancel);
     };
-  }, [activeNodeSet, connectFrom, connectSource, finishPointerInteraction, onParamChange, readOnly, size, sourceTargetKey, updateEdge]);
+  }, [activeNodeSet, connectFrom, connectSource, finishPointerInteraction, mobile, onParamChange, readOnly, size, sourceRoutes, sourceTargetKey, updateEdge]);
 
   const setPresence = (from: FxRoutingNodeId, to: FxRoutingNodeId, enabled: boolean) => {
     if (readOnly || !onChange) return;
@@ -936,7 +972,7 @@ export default function FxRoutingGraphView({
     onParamChange(key, bus ?? Math.max(0.5, Number(state[key] ?? 0)));
   };
   const beginConnection = (event: React.PointerEvent, from: { fx?: FxRoutingNodeId; source?: string }) => {
-    if (readOnly) return;
+    if (readOnly || !event.isPrimary || capturedPointer.current) return;
     capturePointer(event as React.PointerEvent<SVGElement>);
     clearSelection();
     setConnectFrom(from.fx ?? null);
@@ -1133,20 +1169,21 @@ export default function FxRoutingGraphView({
               style={{ '--wire-color': route.source.accent } as React.CSSProperties}>
               <path className="hover" d={d} />
               <path className="visible" d={d} style={{ opacity: 0.2 + route.amount * 0.4, strokeWidth: 1 + route.amount * 2 }} />
-              {!readOnly && <path className="hit" d={d}
+              {!readOnly && <path className="hit" d={d} tabIndex={-1}
                 onPointerDown={(event) => {
+                  if(!event.isPrimary||capturedPointer.current)return;
                   capturePointer(event);
                   lastWireDragMoved.current = false;
                   wireDrag.current = { kind: 'source', key: route.key, startY: event.clientY, startAmount: route.amount, moved: false, label: route.valueLabel };
                   setDragReadout({ x: event.clientX, y: event.clientY, value: route.amount, label: route.valueLabel });
                   clearSelection();
                 }}
-                onPointerUp={finishPointerInteraction}
-                onPointerCancel={finishPointerInteraction}
+                onPointerUp={event=>{if(capturedPointer.current?.pointerId===event.pointerId&&(!mobile||event.pointerType!=='touch'))finishPointerInteraction();}}
+                onPointerCancel={event=>{if(capturedPointer.current?.pointerId===event.pointerId)finishPointerInteraction();}}
                 onClick={(event) => {
                   event.stopPropagation();
                   if (lastWireDragMoved.current) return;
-                  clearSelection(); setSelectedSourceEdge(route.id); showPopup(event.clientX, event.clientY);
+                  clearSelection(); setSelectedSourceEdge(route.id); showPopup(event.clientX, event.clientY); if(mobile)focusPaperInspector(event.currentTarget);
                 }} />}
             </g>;
           })}
@@ -1167,20 +1204,21 @@ export default function FxRoutingGraphView({
               className={`fx-node-wire${edge.muted ? ' muted' : ''}`}>
               <path className="hover" d={d} />
               <path className="visible" d={d} style={{ strokeWidth: 1.25 + clampAmount(edge.amount) * 2.5 }} />
-              {!readOnly && <path className="hit" d={d}
+              {!readOnly && <path className="hit" d={d} tabIndex={-1}
                 onPointerDown={(event) => {
+                  if(!event.isPrimary||capturedPointer.current)return;
                   capturePointer(event);
                   lastWireDragMoved.current = false;
                   wireDrag.current = { kind: 'processor', id, startY: event.clientY, startAmount: edge.amount, moved: false, label: 'Send' };
                   setDragReadout({ x: event.clientX, y: event.clientY, value: edge.amount, label: 'Send' });
                   clearSelection();
                 }}
-                onPointerUp={finishPointerInteraction}
-                onPointerCancel={finishPointerInteraction}
+                onPointerUp={event=>{if(capturedPointer.current?.pointerId===event.pointerId&&(!mobile||event.pointerType!=='touch'))finishPointerInteraction();}}
+                onPointerCancel={event=>{if(capturedPointer.current?.pointerId===event.pointerId)finishPointerInteraction();}}
                 onClick={(event) => {
                   event.stopPropagation();
                   if (lastWireDragMoved.current) return;
-                  clearSelection(); setSelectedEdge(id); showPopup(event.clientX, event.clientY);
+                  clearSelection(); setSelectedEdge(id); showPopup(event.clientX, event.clientY); if(mobile)focusPaperInspector(event.currentTarget);
                 }} />}
             </g>;
           })}
@@ -1215,7 +1253,7 @@ export default function FxRoutingGraphView({
               onKeyDown={event=>{ if(readOnly||!['Enter',' '].includes(event.key))return;event.preventDefault();event.stopPropagation();const box=event.currentTarget.getBoundingClientRect();clearSelection();setMobileFocusSourceId(source.id);setSelectedSource(source.id);showPopup(box.x+box.width/2,box.y+box.height/2);focusPaperInspector(event.currentTarget); }}
               onClick={(event) => {
                 if (readOnly) return;
-                event.stopPropagation(); keyboardInvokerRef.current=null; clearSelection(); setMobileFocusSourceId(source.id); setSelectedSource(source.id); showPopup(event.clientX, event.clientY);
+                event.stopPropagation(); keyboardInvokerRef.current=null; clearSelection(); setMobileFocusSourceId(source.id); setSelectedSource(source.id); showPopup(event.clientX, event.clientY); if(mobile)focusPaperInspector(event.currentTarget);
               }}>
               {readOnly?<><rect className="halo" x={-SOURCE_WIDTH / 2 - 6} y={-SOURCE_HEIGHT / 2 - 5} width={SOURCE_WIDTH + 12} height={SOURCE_HEIGHT + 10} rx={(SOURCE_HEIGHT + 10) / 2} />
 <rect className="shell" x={-SOURCE_WIDTH / 2} y={-SOURCE_HEIGHT / 2} width={SOURCE_WIDTH} height={SOURCE_HEIGHT} rx={SOURCE_HEIGHT / 2} />
@@ -1267,7 +1305,7 @@ export default function FxRoutingGraphView({
               onKeyDown={event=>{ if(readOnly||!['Enter',' '].includes(event.key))return;event.preventDefault();event.stopPropagation();const box=event.currentTarget.getBoundingClientRect();clearSelection();setSelectedNode(node);showPopup(box.x+box.width/2,box.y+box.height/2);focusPaperInspector(event.currentTarget); }}
               onClick={(event) => {
                 if (readOnly) return;
-                event.stopPropagation(); keyboardInvokerRef.current=null; clearSelection(); setSelectedNode(node); showPopup(event.clientX, event.clientY);
+                event.stopPropagation(); keyboardInvokerRef.current=null; clearSelection(); setSelectedNode(node); showPopup(event.clientX, event.clientY); if(mobile)focusPaperInspector(event.currentTarget);
               }}
               >
               <polygon className="glow" points={hexPoints(NODE_HALF_WIDTH + 5, NODE_HALF_HEIGHT + 4)} />
@@ -1296,12 +1334,12 @@ export default function FxRoutingGraphView({
         <g transform={`translate(${masterPosition.x} ${masterPosition.y})`} className="fx-journey-master"
           data-master-node="master"
           role={readOnly ? undefined : 'button'} tabIndex={readOnly ? undefined : 0}
-          onClick={(event) => openMasterPopup('master', event.clientX, event.clientY)}
+          onClick={(event) => {openMasterPopup('master', event.clientX, event.clientY);if(mobile&&!readOnly)focusPaperInspector(event.currentTarget);}}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' && event.key !== ' ') return;
             event.preventDefault();
             const rect = event.currentTarget.getBoundingClientRect();
-            openMasterPopup('master', rect.left + rect.width / 2, rect.top + rect.height / 2);
+            openMasterPopup('master', rect.left + rect.width / 2, rect.top + rect.height / 2); if(!readOnly)focusPaperInspector(event.currentTarget);
           }}>
           <circle r={MASTER_RADIUS + 9} className="outer" />
           {readOnly?<circle r={MASTER_RADIUS} className="body"/>:<path className="body" d="M-36 -9L-27 -30L0 -39L29 -28L39 -6L31 24L12 36L-16 34L-38 15Z"/>}
@@ -1325,13 +1363,13 @@ export default function FxRoutingGraphView({
             <g className={masterSaturationActive ? 'active master-stage' : 'off master-stage'} role={readOnly ? undefined : 'button'}
               data-master-stage="saturation"
               tabIndex={readOnly ? undefined : 0} onClick={(event) => {
-                event.stopPropagation(); openMasterPopup('masterSaturation', event.clientX, event.clientY);
+                event.stopPropagation(); openMasterPopup('masterSaturation', event.clientX, event.clientY);if(mobile&&!readOnly)focusPaperInspector(event.currentTarget);
               }} onKeyDown={(event) => {
                 event.stopPropagation();
                 if (event.key !== 'Enter' && event.key !== ' ') return;
                 event.preventDefault();
                 const rect = event.currentTarget.getBoundingClientRect();
-                openMasterPopup('masterSaturation', rect.left + rect.width / 2, rect.top + rect.height / 2);
+                openMasterPopup('masterSaturation', rect.left + rect.width / 2, rect.top + rect.height / 2);if(!readOnly)focusPaperInspector(event.currentTarget);
               }}>
               <rect x="0" y="0" width={readOnly?52:94} height="20" rx={readOnly?9:0} />
               <text x={readOnly?26:47} y="13" textAnchor="middle">{readOnly?"SAT ":"Saturation "}<LiveParamValue
@@ -1344,13 +1382,13 @@ export default function FxRoutingGraphView({
             <g className={masterCompressionActive ? 'active master-stage' : 'off master-stage'} transform={readOnly?"translate(64 0)":"translate(0 26)"}
               data-master-stage="compression"
               role={readOnly ? undefined : 'button'} tabIndex={readOnly ? undefined : 0} onClick={(event) => {
-                event.stopPropagation(); openMasterPopup('masterCompression', event.clientX, event.clientY);
+                event.stopPropagation(); openMasterPopup('masterCompression', event.clientX, event.clientY);if(mobile&&!readOnly)focusPaperInspector(event.currentTarget);
               }} onKeyDown={(event) => {
                 event.stopPropagation();
                 if (event.key !== 'Enter' && event.key !== ' ') return;
                 event.preventDefault();
                 const rect = event.currentTarget.getBoundingClientRect();
-                openMasterPopup('masterCompression', rect.left + rect.width / 2, rect.top + rect.height / 2);
+                openMasterPopup('masterCompression', rect.left + rect.width / 2, rect.top + rect.height / 2);if(!readOnly)focusPaperInspector(event.currentTarget);
               }}>
               <rect x="0" y="0" width={readOnly?52:94} height="20" rx={readOnly?9:0} />
               <text x={readOnly?26:47} y="13" textAnchor="middle">{readOnly?"COMP":"Compression"}</text>
@@ -1454,6 +1492,7 @@ export default function FxRoutingGraphView({
 
     </div>
     {!readOnly && <aside ref={paperInspectorRef} className="cp-patch-inspector" aria-label="Patch connection editor">
+      {mobile&&(selected||selectedSourceRoute||selectedNode||selectedSourceDef||selectedMaster)&&<button type="button" className="cp-patch-editor-back" onClick={closePaperInspector}>‹ Back to graph</button>}
       
       {!selected && !selectedSourceRoute && !selectedNode && !selectedSourceDef && !selectedMaster &&
         <p>Choose an engine, effect or cable. Drag from an output seed to a supported destination.</p>}

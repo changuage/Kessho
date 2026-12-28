@@ -578,7 +578,7 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                   <button
                     type="button"
                     className={cellClass}
-                    style={{ '--sc': color, touchAction: 'none' } as React.CSSProperties}
+                    style={{ '--sc': color, touchAction: onSetProbability ? 'none' : 'pan-y' } as React.CSSProperties}
                     aria-label={`Trigger step ${step + 1}`}
                     aria-pressed={inRange ? active : undefined}
                     disabled={!inRange}
@@ -598,9 +598,12 @@ const SeqLane: React.FC<SeqLaneProps> = ({
                       const onMove = (ev: PointerEvent) => {
                         const deltaX = ev.clientX - startX;
                         const deltaY = ev.clientY - startY;
+                        const absX = Math.abs(deltaX);
+                        const absY = Math.abs(deltaY);
+                        // A swipe without a supported edit gesture is not a tap.
+                        // Native vertical scrolling may cancel pointer capture.
+                        if (Math.max(absX,absY)>6) dragged=true;
                         if (dragMode === 'none') {
-                          const absX = Math.abs(deltaX);
-                          const absY = Math.abs(deltaY);
                           if (onSetTriggerHold && active && absX > 6 && absX > absY * 1.15) {
                             dragMode = 'hold';
                           } else if (absY > 5 && onSetProbability) {

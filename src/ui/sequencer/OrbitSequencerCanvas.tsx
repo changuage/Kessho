@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { getCappedCanvasDpr, useAnimationVisibility } from '../hooks/useAnimationVisibility';
+import { getMobileVisualMediaQuery } from '../hooks/mobileVisualPolicy';
 import type { OrbitNoteConfig, OrbitRuntimeVisualState, OrbitSequencerConfig, OrbitSplineConfig } from './orbitSequencerTypes';
 import {
   ORBIT_RADIUS_SCALE,
@@ -425,6 +426,7 @@ export function OrbitSequencerCanvas({
   onMoveNote,
   onUpdateSpline,
 }: OrbitSequencerCanvasProps) {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { canAnimate } = useAnimationVisibility(canvasRef, { rootMargin: '0px' });
   const configRef = useRef(config);
@@ -573,11 +575,13 @@ export function OrbitSequencerCanvas({
     if (!canAnimate) return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
-    const { width, height, dpr } = sizeRef.current;
+    const { width, height } = sizeRef.current;
     if (!canvas || !ctx || width <= 0 || height <= 0) return;
     const configNow = configRef.current;
     const nativeRuntime = runtimeVisualStateRef.current;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Backing pixels are rounded independently; use the actual render-to-CSS ratio
+    // so the visual and pointer coordinates share exactly the same logical box.
+    ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
     drawOrbit(ctx, {
       config: configNow,
       color,paper:canvas.closest('.cp-surface')!==null,
@@ -595,24 +599,55 @@ export function OrbitSequencerCanvas({
     drawStaticOrbit();
   }, [active, canAnimate, config, drawStaticOrbit, playbackEditActive, runtimeVisualState, selectedNoteId]);
 
-  useEffect(() => {
+  const drawRef = useRef(drawStaticOrbit);
+  useLayoutEffect(() => { drawRef.current = drawStaticOrbit; }, [drawStaticOrbit]);
+
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry) return;
+    const wrapper = wrapperRef.current;
+    if (!canvas || !wrapper) return;
+    // CSS owns the canvas box. Never resize an observed element's layout from
+    // inside its observer; only update the raster if actual geometry or DPR changed.
+    const resizeBacking = (width: number, height: number) => {
+      if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
       const dpr = getCappedCanvasDpr();
-      const width = Math.max(1, Math.floor(entry.contentRect.width));
-      const height = Math.max(1, Math.floor(entry.contentRect.height));
-      canvas.width = Math.floor(width * dpr);
-      canvas.height = Math.floor(height * dpr);
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
+      const previous = sizeRef.current;
+      if (previous.width === width && previous.height === height && previous.dpr === dpr) return;
+      const backingWidth = Math.max(1, Math.floor(width * dpr));
+      const backingHeight = Math.max(1, Math.floor(height * dpr));
+      if (canvas.width !== backingWidth) canvas.width = backingWidth;
+      if (canvas.height !== backingHeight) canvas.height = backingHeight;
       sizeRef.current = { width, height, dpr };
-      drawStaticOrbit();
+      drawRef.current();
+    };
+    const measure = () => {
+      // The absolutely positioned canvas fills the wrapper's content area. A
+      // window/DPR change can require a new raster even with unchanged CSS size.
+      const rect = canvas.getBoundingClientRect();
+      resizeBacking(rect.width, rect.height);
+    };
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) resizeBacking(entry.contentRect.width, entry.contentRect.height);
     });
-    observer.observe(canvas);
-    return () => observer.disconnect();
-  }, [drawStaticOrbit]);
+    observer.observe(wrapper);
+    window.addEventListener('resize', measure);
+    const mobileQuery = getMobileVisualMediaQuery();
+    mobileQuery?.addEventListener('change', measure);
+    let resolutionQuery: MediaQueryList | null = null;
+    const onResolutionChange = () => {
+      resolutionQuery?.removeEventListener('change', onResolutionChange);
+      resolutionQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      resolutionQuery.addEventListener('change', onResolutionChange);
+      measure();
+    };
+    onResolutionChange();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      mobileQuery?.removeEventListener('change', measure);
+      resolutionQuery?.removeEventListener('change', onResolutionChange);
+    };
+  }, []);
 
   const canvasPointer = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -625,7 +660,7 @@ export function OrbitSequencerCanvas({
   };
 
   return (
-    <div className="orbit-canvas-wrap">
+    <div className="orbit-canvas-wrap" ref={wrapperRef}>
       <canvas
         ref={canvasRef}
         role="img"

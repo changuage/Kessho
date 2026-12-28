@@ -344,8 +344,8 @@ export function AnchorWalkerKeyboardVisualizer({
           if(x==null)return null;
           const alpha=Math.pow(1-traceAge(point.at),1.6);
           return <g key={`${point.at}-${point.midi}`} opacity={alpha}>
-            {previous&&px!=null&&<line x1={px} x2={x} y1={traceY(previous.at)} y2={traceY(point.at)} stroke="#416452" strokeWidth="1.15"/>}
-            <circle cx={x} cy={traceY(point.at)} r={index===paperTrace.length-1?3.7:2.5} fill="#416452"><title>{formatMidiNoteName(point.midi)}</title></circle>
+            {previous&&px!=null&&<line x1={px} x2={x} y1={traceY(previous.at)} y2={traceY(point.at)} stroke="var(--cp-sage, #416452)" strokeWidth="1.15"/>}
+            <circle cx={x} cy={traceY(point.at)} r={index===paperTrace.length-1?3.7:2.5} fill="var(--cp-sage, #416452)"><title>{formatMidiNoteName(point.midi)}</title></circle>
           </g>;
         })}
       </svg>}

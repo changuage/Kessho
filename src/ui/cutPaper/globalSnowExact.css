@@ -78,7 +78,7 @@ html[data-kessho-theme="dark"] #root .cp-surface .global-root{
 #root .cp-surface .global-root .fifths-hub {inset:30%!important;background:transparent!important;gap:1px;}
 #root .cp-surface .global-root .fifths-hub small{font-size:11px!important;max-width:96px;font-weight:500;color:var(--cp-ink,#17283c)!important}
 #root .cp-surface .global-root .fifths-hub strong{font-family:Georgia,"Times New Roman",serif;font-size:27px!important;font-weight:400;line-height:1.05;letter-spacing:-.6px}
-#root .cp-surface .global-root .fifths-key{width:28px!important;height:28px!important;min-width:0!important;min-height:0!important;}
+#root .cp-surface .global-root .fifths-key{width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;}
 #root .cp-surface .global-root .fifths-key span{font-size:13px!important;font-weight:500;min-width:23px!important;height:22px!important;padding:0 3px!important;border:0!important;border-radius:0!important}
 #root .cp-surface .global-root .fifths-key[aria-pressed=true] span{background:var(--cp-ink,#17283c)!important;color:var(--cp-paper,#faefdf)!important;clip-path:var(--cp-cut)}
 #root .cp-surface .global-root .fifths-key[data-home]:not([aria-pressed=true]) span{color:var(--gs-rust,#a84b2a)!important}
@@ -190,3 +190,7 @@ html[data-kessho-theme="dark"] #root .cp-surface .global-root{
 #root :is(.snowflake-cut-paper,.cp-surface) .snowflake-preset-loader :is(.snowflake-preset-loader__tabs,.snowflake-preset-loader__sorts) button.active{
  background:var(--cp-ink,#faefdf)!important;color:var(--cp-paper,#111c2a)!important;clip-path:var(--cp-cut,polygon(0 3%,97% 0,100% 97%,1% 100%));border:0!important;
 }
+
+/* Quiet accessible affordance: only the focused SVG target gains a visible ink ring. */
+.snowflake-cut-paper .cp-snow-key-control:focus-visible {outline:none;stroke:var(--cp-ink,#17283c)!important;stroke-width:2px!important;stroke-dasharray:3 3;stroke-opacity:1!important;}
+#root .cp-surface .global-root .cp-morph-slider .sl-slider-rail{--rail-h:44px;height:44px!important;min-height:44px!important;}

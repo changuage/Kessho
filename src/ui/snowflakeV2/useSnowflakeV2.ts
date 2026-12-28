@@ -52,6 +52,11 @@ export interface SnowflakeV2State {
   onLevelDragStart: (slot: number, e: React.PointerEvent) => void;
   onLevelDrag: (clientX: number, clientY: number, centerX: number, centerY: number, maxArmLength: number, scaleFactor: number) => void;
   onLevelDragEnd: () => void;
+  onLevelKeyChange: (slot: number, normalizedLevel: number) => void;
+  /** Star keyboard controls use the same send paths and hold the existing star open. */
+  onStarFocus: (slot: number) => void;
+  onStarClose: (slot: number) => void;
+  onStarKeyChange: (slot: number, direction: StarDirection, value: number) => void;
   /** Star drag callbacks */
   onStarPointPointerDown: (slot: number, direction: StarDirection, clientX: number, clientY: number) => void;
   onStarDrag: (clientX: number, clientY: number, scaleFactor: number) => void;
@@ -258,6 +263,7 @@ export function useSnowflakeV2(
   }, [combinedFp]);
 
   // --- Level drag + Star open/auto-close timer ---
+  const keyboardStarRef = useRef<number | null>(null);
   const closeTimersRef = useRef<Array<ReturnType<typeof setTimeout> | null>>(Array.from({ length: 6 }, () => null));
   const starDragRef = useRef<{
     slot: number;
@@ -309,6 +315,7 @@ export function useSnowflakeV2(
 
   const scheduleAutoClose = useCallback((slot: number) => {
     clearCloseTimer(slot);
+    if (keyboardStarRef.current === slot) return;
     closeTimersRef.current[slot] = setTimeout(() => {
       setStars((prev) => prev.map((star, idx) =>
         idx === slot ? { isOpen: false, activePoint: null } : star
@@ -326,8 +333,20 @@ export function useSnowflakeV2(
   }, [clearCloseTimer]);
 
   const onLevelNodePointerEnter = useCallback((slot: number) => {
+    if (keyboardStarRef.current !== null && keyboardStarRef.current !== slot) return;
     openStarForSlot(slot);
   }, [openStarForSlot]);
+
+  const onStarFocus = useCallback((slot: number) => {
+    keyboardStarRef.current = slot;
+    openStarForSlot(slot);
+  }, [openStarForSlot]);
+
+  const onStarClose = useCallback((slot: number) => {
+    if (keyboardStarRef.current === slot) keyboardStarRef.current = null;
+    clearCloseTimer(slot);
+    setStars(prev => prev.map((star, idx) => idx === slot ? { isOpen: false, activePoint: null } : star));
+  }, [clearCloseTimer]);
 
   const onLevelNodePointerLeave = useCallback((slot: number) => {
     scheduleAutoClose(slot);
@@ -349,8 +368,30 @@ export function useSnowflakeV2(
       confirmed: false,
     };
 
+    if (keyboardStarRef.current !== slot) keyboardStarRef.current = null;
     openStarForSlot(slot);
   }, [assignments, openStarForSlot, getEngineForSlot, getLevelRangeMacro, state]);
+
+  // Pointer and accessible keyboard controls commit through exactly the same range-aware path.
+  const commitLevel = useCallback((engine: EngineGroupDef, normalizedLevel: number, range: LevelRangeMacro | null) => {
+    const value = engine.levelMin + clamp(normalizedLevel, 0, 1) * (engine.levelMax - engine.levelMin);
+    if (range && onDualRangeChange) {
+      const nextRange = computeRangeMacro(range.sourceRange, value, range.minValue, range.maxValue);
+      const nextMin = quantize(range.key, nextRange.min);
+      const nextMax = quantize(range.key, nextRange.max);
+      const sortedMin = Math.min(nextMin, nextMax);
+      const sortedMax = Math.max(nextMin, nextMax);
+      onDualRangeChange(range.key, sortedMin, sortedMax);
+      onChange(range.key, quantize(range.key, (sortedMin + sortedMax) * 0.5));
+      return;
+    }
+    onChange(engine.levelKey, value);
+  }, [onChange, onDualRangeChange]);
+
+  const onLevelKeyChange = useCallback((slot: number, normalizedLevel: number) => {
+    const engine = getEngineForSlot(slot);
+    if (engine) commitLevel(engine, normalizedLevel, getLevelRangeMacro(engine));
+  }, [getEngineForSlot, getLevelRangeMacro, commitLevel]);
 
   const onLevelDrag = useCallback((
     clientX: number, clientY: number,
@@ -383,24 +424,8 @@ export function useSnowflakeV2(
     const startReach = (startDistance - innerGap) / maxArmLength;
     const reach = (distance - innerGap) / maxArmLength;
     const normalizedLevel = clamp(ds.startNormalizedLevel + (reach - startReach) / LEVEL_DRAG_REACH_SPAN, 0, 1);
-    const value = engine.levelMin + normalizedLevel * (engine.levelMax - engine.levelMin);
-    if (ds.levelRangeMacro && onDualRangeChange) {
-      const nextRange = computeRangeMacro(
-        ds.levelRangeMacro.sourceRange,
-        value,
-        ds.levelRangeMacro.minValue,
-        ds.levelRangeMacro.maxValue,
-      );
-      const nextMin = quantize(ds.levelRangeMacro.key, nextRange.min);
-      const nextMax = quantize(ds.levelRangeMacro.key, nextRange.max);
-      const sortedMin = Math.min(nextMin, nextMax);
-      const sortedMax = Math.max(nextMin, nextMax);
-      onDualRangeChange(ds.levelRangeMacro.key, sortedMin, sortedMax);
-      onChange(ds.levelRangeMacro.key, quantize(ds.levelRangeMacro.key, (sortedMin + sortedMax) * 0.5));
-      return;
-    }
-    onChange(engine.levelKey, value);
-  }, [onChange, onDualRangeChange, getEngineForSlot]);
+    commitLevel(engine, normalizedLevel, ds.levelRangeMacro);
+  }, [commitLevel, getEngineForSlot]);
 
   const onLevelDragEnd = useCallback(() => {
     if (dragStateRef.current) {
@@ -424,6 +449,11 @@ export function useSnowflakeV2(
     ));
   }, [clearCloseTimer, state, getEngineForSlot]);
 
+  const onStarKeyChange = useCallback((slot: number, direction: StarDirection, value: number) => {
+    const key = getEngineForSlot(slot)?.sends[direction];
+    if (key) onChange(key, clamp(value, 0, 1));
+  }, [getEngineForSlot, onChange]);
+
   const onStarDrag = useCallback((clientX: number, clientY: number, scaleFactor: number) => {
     const drag = starDragRef.current;
     if (!drag) return;
@@ -444,8 +474,8 @@ export function useSnowflakeV2(
     const projection = deltaX * dir.x + deltaY * dir.y;
     const sensitivity = Math.max(36, 64 * scaleFactor);
     const nextValue = Math.max(0, Math.min(1, drag.startValue + projection / sensitivity));
-    onChange(sendKey, nextValue);
-  }, [onChange, getEngineForSlot]);
+    onStarKeyChange(drag.slot, drag.direction, nextValue);
+  }, [onStarKeyChange, getEngineForSlot]);
 
   const onStarDragEnd = useCallback(() => {
     const drag = starDragRef.current;
@@ -467,6 +497,10 @@ export function useSnowflakeV2(
     onLevelDragStart,
     onLevelDrag,
     onLevelDragEnd,
+    onLevelKeyChange,
+    onStarFocus,
+    onStarClose,
+    onStarKeyChange,
     onStarPointPointerDown,
     onStarDrag,
     onStarDragEnd,
