@@ -1564,7 +1564,7 @@ final class KesshoMacAudioSessionHost {
             "isPlaying": isPlaying,
             "supportsBackgroundAudio": true,
             "nativeProductRendererPrepared": nativeProductRendererPrepared,
-            "creativeFxVersion": 4,
+            "creativeFxVersion": 5,
             "creativeFxFlags": Int(nativeCreativeFxFlags),
             "nativeProductRendererRunning": nativeProductRendererRunning,
             "nativeProductRendererStartCount": nativeProductRendererStartCount,

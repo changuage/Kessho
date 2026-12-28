@@ -28,6 +28,7 @@ void KesshoProductEngine::retimeTempoSyncedFx(float previous_bpm) {
       std::fabs(previous_bpm - transport.bpm) <= 0.0001f) {
     return;
   }
+  if (fx.reverb_character.time < 0) configureReverbModule();
   const float tempo_ratio = previous_bpm / transport.bpm;
   fx.delay_a_time_left_ms = clampFloat(fx.delay_a_time_left_ms * tempo_ratio, 10.0f, 5000.0f);
   fx.delay_a_time_right_ms = clampFloat(fx.delay_a_time_right_ms * tempo_ratio, 10.0f, 5000.0f);

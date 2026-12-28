@@ -129,7 +129,7 @@ std::vector<float> impulse(int id, bool reset, bool mono, int seconds) {
 }
 
 void checkReverb() {
-    for (int id = 0; id < 13; ++id) impulse(id, false, true, 2);
+    for (int id = 0; id < 18; ++id) impulse(id, false, true, 2);
     for (int id : {0, 2, 6, 9, 10}) {
         auto e = impulse(id, false, false, 6);
         assert(e == impulse(id, true, false, 6));
@@ -143,6 +143,41 @@ void checkReverb() {
         }
         if (id >= 9) assert(e[23999] < .01f * e.back());
     }
+}
+
+void checkNebula() {
+    using namespace kessho::product::internal;
+    const auto cloud = impulse(13, false, false, 12);
+    const auto reverse = impulse(15, false, false, 12);
+    const auto original = impulse(9, false, false, 12);
+    assert(cloud[4800] == 0 && cloud[48000] > 0);
+    assert(reverse[24000] < .01f * reverse.back());
+    assert(reverse[5*48000] < .9f * reverse.back());
+    assert(original[5*48000] > .999f * original.back());
+    assert(timedMs(-.5f, 120) == 250 && timedMs(-1, 30) == 1000);
+
+    CreativeFxDecoded fx;
+    fx.flags = KESSHO_PRODUCT_FX_CREATIVE_MASK;
+    fx.granular.controls.echo_time_ms = 683;
+    auto& s = fx.reverb;
+    assert(calibratedVariation(17, s));
+    assert(resolveValid(s).blend == .5f && resolveValid(s).linger == 1);
+    s.freeze = true;
+    s.warp = 0;
+    s.time = -.5f;
+    s.feedback = 100;
+    s.crossover = 380;
+    CreativeWire wire;
+    uint32_t size = 0;
+    assert(encodeCreativeFx(fx, wire, size) && size == wire.size());
+    CreativeFxDecoded decoded;
+    assert(decodeCreativeFx(wire.data(), size, decoded));
+    const auto t = resolveValid(decoded.reverb);
+    assert(decoded.reverb.freeze && t.macro[Decay] == 120 && t.crossover == 380);
+    const auto uniform = tune(48000, 50, t);
+    for (float d : uniform.delay) assert(std::abs(d - 12000) < .01f);
+    wire.back() = 0xff;
+    assert(!decodeCreativeFx(wire.data(), size, decoded));
 }
 
 void checkLiveChanges() {
@@ -164,9 +199,14 @@ void checkLiveChanges() {
         }
         assert(crest > 1e-6);
         for (int i = 0; i < 50; ++i) {
+            if (i == 20) assert(calibratedVariation(15, state) && resolve(state, targets));
+            if (i >= 20) {
+                targets.timeMs = i % 2 ? 24 : 1000;
+                targets.warp = i % 2 ? 100 : 0;
+            }
             targets.macro[Size] = i % 2 ? 100 : 0;
             targets.macro[Motion] = 100;
-            assert(space.set(i % 2 ? 100 : 0, targets));
+            assert(space.set(i >= 20 ? 150 : i % 2 ? 100 : 0, targets));
             for (int j = 0; j < 1024; ++j) {
                 const auto v = space.sample(j ? 0 : .25f, 0);
                 assert(std::abs(v.l) < 1 && std::abs(v.r) < 1);
@@ -236,7 +276,7 @@ void writeFixtures() {
     }
     FILE* bank = std::fopen("bank.txt", "w");
     assert(bank);
-    for (int id = 0; id < 13; ++id) {
+    for (int id = 0; id < 18; ++id) {
         State s;
         Targets t;
         assert(calibratedVariation(id, s) && resolve(s, t));
@@ -258,6 +298,7 @@ int main() {
     checkForest();
     checkEcho();
     checkReverb();
+    checkNebula();
     checkLiveChanges();
     checkSleep();
     writeFixtures();

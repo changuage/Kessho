@@ -10,14 +10,16 @@ inline constexpr uint32_t wireMagic=0x3143524bu; // KRC1 little endian
 inline constexpr size_t wireBytes=232;
 inline constexpr uint32_t frozenMagic=0x3243524bu; // KRC2
 inline constexpr size_t frozenWireBytes=wireBytes+4;
+inline constexpr uint32_t spaceMagic=0x3343524bu; // KRC3
+inline constexpr size_t spaceWireBytes=wireBytes+24;
 using VoiceWire=std::array<uint8_t,wireBytes>;
 enum class VoiceDecode { Legacy, Character, Invalid };
-inline void writeU32(VoiceWire& b,size_t& pos,uint32_t v){for(int i=0;i<4;++i)b[pos++]=uint8_t(v>>(8*i));}
+template<class Buffer> inline void writeU32(Buffer& b,size_t& pos,uint32_t v){for(int i=0;i<4;++i)b[pos++]=uint8_t(v>>(8*i));}
 inline uint32_t readU32(const uint8_t* b,size_t& pos){uint32_t x=0;for(int i=0;i<4;++i)x|=uint32_t(b[pos++])<<(8*i);return x;}
 inline uint32_t floatBits(float v){uint32_t x;std::memcpy(&x,&v,4);return x;}
 inline float bitsFloat(uint32_t v){float x;std::memcpy(&x,&v,4);return x;}
 static_assert(sizeof(float)==4&&std::numeric_limits<float>::is_iec559);
-inline bool encodeVoice(const State& s,VoiceWire& out){
+inline bool encodeBase(const State& s,VoiceWire& out){
  if(!valid(s)||s.freeze)return false;
  VoiceWire b{};size_t p=0;writeU32(b,p,wireMagic);writeU32(b,p,s.revision);writeU32(b,p,wireBytes);
  writeU32(b,p,s.macroPins);writeU32(b,p,s.advPins);writeU32(b,p,floatBits(s.character));
@@ -29,7 +31,8 @@ inline bool encodeVoice(const State& s,VoiceWire& out){
  if(p!=wireBytes)return false;
  out=b;return true;
 }
-inline VoiceDecode decodeVoice(const uint8_t* b,size_t n,State& out){
+inline bool encodeVoice(const State& s,VoiceWire& out){return !extendedVoice(s)&&encodeBase(s,out);}
+inline VoiceDecode decodeBase(const uint8_t* b,size_t n,State& out){
  if(n==0)return VoiceDecode::Legacy;
  if(!b||n!=wireBytes)return VoiceDecode::Invalid;
  size_t p=0;State s{};
@@ -43,24 +46,40 @@ inline VoiceDecode decodeVoice(const uint8_t* b,size_t n,State& out){
  if(p!=wireBytes||!valid(s))return VoiceDecode::Invalid;
  out=s;return VoiceDecode::Character;
 }
-// Preserve exact KRC1 bytes when unfrozen. KRC2 differs only in its
-// explicit header and canonical true latch word; it never stores audio.
+inline VoiceDecode decodeVoice(const uint8_t* b,size_t n,State& out){
+ State s;const auto result=decodeBase(b,n,s);
+ if(result!=VoiceDecode::Character)return result;
+ if(extendedVoice(s))return VoiceDecode::Invalid;
+ out=s;return result;
+}
+// Older voices retain their exact record width, including the KRC2 latch.
 inline bool encodeVoiceRecord(const State& s,uint8_t* b,size_t n){
- if(!b||n!=(s.freeze?frozenWireBytes:wireBytes))return false;
+ const bool space=extendedVoice(s);
+ if(!b||n!=(space?spaceWireBytes:s.freeze?frozenWireBytes:wireBytes))return false;
  State plain=s;plain.freeze=false;VoiceWire old{};
- if(!encodeVoice(plain,old))return false;
+ if(!encodeBase(plain,old))return false;
  std::copy(old.begin(),old.end(),b);
- if(s.freeze){b[3]=0x32;b[4]=2;b[8]=uint8_t(frozenWireBytes);b[wireBytes]=1;b[wireBytes+1]=b[wireBytes+2]=b[wireBytes+3]=0;}
- return true;
+ if(n==wireBytes)return true;
+ size_t p=0;writeU32(b,p,space?spaceMagic:frozenMagic);writeU32(b,p,space?3:2);writeU32(b,p,n);
+ p=wireBytes;writeU32(b,p,uint32_t(s.freeze)|(uint32_t(s.contour)<<1));
+ if(space)for(float v:{s.warp,s.blend,s.crossover,s.time,s.feedback})writeU32(b,p,floatBits(v));
+ return p==n;
 }
 inline VoiceDecode decodeVoiceRecord(const uint8_t* b,size_t n,State& out){
  if(n==wireBytes||n==0)return decodeVoice(b,n,out);
- if(!b||n!=frozenWireBytes)return VoiceDecode::Invalid;
- size_t p=0;if(readU32(b,p)!=frozenMagic||readU32(b,p)!=2||readU32(b,p)!=frozenWireBytes)return VoiceDecode::Invalid;
- p=wireBytes;if(readU32(b,p)!=1)return VoiceDecode::Invalid;
- VoiceWire plain{};std::copy_n(b,wireBytes,plain.begin());plain[3]=0x31;plain[4]=1;plain[8]=uint8_t(wireBytes);
- State s{};const auto result=decodeVoice(plain.data(),plain.size(),s);
- if(result==VoiceDecode::Character){s.freeze=true;out=s;}
- return result;
+ const bool space=n==spaceWireBytes;
+ if(!b||(!space&&n!=frozenWireBytes))return VoiceDecode::Invalid;
+ size_t p=0;
+ if(readU32(b,p)!=(space?spaceMagic:frozenMagic)||readU32(b,p)!=(space?3u:2u)||readU32(b,p)!=n)return VoiceDecode::Invalid;
+ VoiceWire plain{};std::copy_n(b,wireBytes,plain.begin());
+ p=0;writeU32(plain,p,wireMagic);writeU32(plain,p,version);writeU32(plain,p,wireBytes);
+ State s;
+ if(decodeBase(plain.data(),plain.size(),s)!=VoiceDecode::Character)return VoiceDecode::Invalid;
+ p=wireBytes;const auto flags=readU32(b,p);
+ if(space?flags>3:flags!=1)return VoiceDecode::Invalid;
+ s.freeze=flags&1;s.contour=flags&2;
+ if(space)for(float* v:{&s.warp,&s.blend,&s.crossover,&s.time,&s.feedback})*v=bitsFloat(readU32(b,p));
+ if(!valid(s)||extendedVoice(s)!=space)return VoiceDecode::Invalid;
+ out=s;return VoiceDecode::Character;
 }
 }

@@ -41,7 +41,8 @@ function copy(bytes) {
 
 // The product graph skips silent blocks. The first hit must use the authored
 // voice even if no live crossfade advanced between the snapshot and trigger.
-for (const id of [6, 9]) {
+assert.equal(api.kessho_product_get_creative_fx_version(), 5);
+for (const id of [6, 9, 13, 14, 15, 16, 17]) {
   const snapshot = createCoreProductSnapshot({
     ...DEFAULT_STATE,
     drumEnabled: true,
@@ -95,7 +96,9 @@ for (const id of [6, 9]) {
     console.log('Character', id, 'first sample', first, 'energy', total, 'early share', early / total);
     assert.ok(Number.isFinite(total) && total > 1e-7);
     if (id === 6) assert.ok(first >= 0 && first < 480);
-    else assert.ok(early / total < 0.02);
+    else if (id === 9 || id === 15) assert.ok(early / total < 0.02);
+    else if (id === 13 || id === 14) assert.ok(first > 15000 && first < 20000);
+    else assert.ok(early > 0 && early / total < 0.5);
   } finally {
     api.kessho_product_destroy(engine);
     api.free(scenePtr);

@@ -17,19 +17,26 @@ inline constexpr double pi=3.14159265358979323846;
 // delayed arrivals and feedback even during long gaps in the output.
 inline float clean(float x){return std::abs(x)<3.16228e-8f?0.f:x;}
 inline bool validTargets(float character,const Targets& t){
- if(!in(character,{0,100}))return false;
+ if(!in(character,{0,150})||!in(t.warp,{0,100})||!in(t.crossover,{100,2000})||
+    (t.timeMs!=0&&!in(t.timeMs,{24,1000}))||(t.blend!=-1&&!in(t.blend,{0,1}))||!in(t.linger,{0,1}))return false;
  for(uint8_t j=0;j<MacroCount;++j)if(!in(t.macro[j],macroBounds[j]))return false;
  for(uint8_t j=0;j<AdvancedCount;++j)if(!in(t.advanced[j],advBounds[j]))return false;
  return t.macro[Bloom]>=0; // forward-only private stage; inverse added separately
 }
 class Line {
  std::vector<float> h;
- size_t mask=0,w=0,nonzero=0;
+ size_t mask=0,w=0,occupied=0;
 public:
- void prepare(size_t n){size_t cap=4;while(cap<n)cap*=2;h.assign(cap,0);mask=cap-1;w=nonzero=0;}
+ void prepare(size_t n){size_t cap=4;while(cap<n)cap*=2;h.assign(cap,0);mask=cap-1;w=occupied=0;}
  size_t capacity()const{return h.size();}
- void put(float x){const float next=clean(x);auto& dst=h[w];if(dst==0&&next!=0)++nonzero;else if(dst!=0&&next==0)--nonzero;dst=next;}
- bool empty()const{return nonzero==0;}
+ // Sequential ring writes retire the last nonzero sample after exactly
+ // one lap. No read-before-write or scan is needed to detect silence.
+ void put(float x){
+  const float next=clean(x);
+  h[w]=next;
+  occupied=next!=0?mask+1:occupied-(occupied!=0);
+ }
+ bool empty()const{return occupied==0;}
  void advance(){w=(w+1)&mask;}
  float readInteger(size_t d)const{return h[(w-d)&mask];}
  float read(float d)const{
@@ -88,6 +95,8 @@ struct Osc {
 struct Tuning {
  std::array<float,8> delay{},gl{},gm{},gh{},rate{},depth{};
  std::array<float,4> early{};
+ float nebula=0,cross=0;
+ bool bend=false;
  float spread=0,pre=0,front=0,earlyGain=0,lateGain=0,width=1,lowMix=1,highMix=1,diffusion=0,injection=0,scatterC=root8,scatterS=root8,orbit=0,distanceDelay=0,distanceBlend=0;
 };
 inline float curve(float character,float p,float h,float o){
@@ -112,6 +121,11 @@ inline constexpr float baseH[8]={38,51,67,86,109,137,161,199};
 inline constexpr float baseO[8]={28.1042f,31.8958f,34.7708f,39.7292f,111.9687f,197.2188f,263.8437f,353.7813f};
 inline Tuning tune(float fs,float character,const Targets& t){
  Tuning q;
+ constexpr float baseN[8]={39,63,101,154,203,273,339,400};
+ q.nebula=std::max(0.f,(character-100)/50);
+ q.bend=character>=100&&(q.nebula>0||t.warp!=65||t.timeMs>0);
+ q.cross=1-std::exp(float(-2*pi*t.crossover/fs));
+ character=std::min(character,100.f);
  const auto& m=t.macro;const auto& a=t.advanced;
  const float scale=.58f+.42f*m[Size]/92;
  const float distance=m[Distance]/100, motion=m[Motion]/100;
@@ -121,8 +135,12 @@ inline Tuning tune(float fs,float character,const Targets& t){
  q.orbit=std::max(0.f,(character-50.f)/50.f);
  // Fade the long output diffuser out of short, tightly gated spaces.
  q.spread=q.orbit*std::clamp((decayMid-3.f)/6.8f,0.f,1.f);
+ const float longest=lerp(curve(character,127,199,353.7813f),400,q.nebula);
  for(size_t i=0;i<8;++i){
-  const float sec=.001f*scale*curve(character,baseP[i],baseH[i],baseO[i]);
+  const float ms=lerp(curve(character,baseP[i],baseH[i],baseO[i]),baseN[i],q.nebula);
+  // Warp changes line spacing around the last tap. Size stays the sole time scale.
+  const float warped=t.warp<=65?lerp(longest,ms,t.warp/65):ms*lerp(1,ms/longest,(t.warp-65)/70);
+  const float sec=.001f*(t.timeMs>0?t.timeMs/longest:scale)*warped;
   q.delay[i]=sec*fs;
   const float life=1+q.orbit*(i<4?-.30f:.10f);
   q.gl[i]=std::pow(10.f,-3*sec/(decayLow*life));q.gm[i]=std::pow(10.f,-3*sec/(decayMid*life*curve(character,1.04f,1.10f,1.f)));
@@ -151,6 +169,13 @@ inline Tuning tune(float fs,float character,const Targets& t){
  q.diffusion=std::clamp(q.diffusion*(1.f-.28f*forwardShape),0.f,.85f);
  q.front+=curve(character,.06f,.018f,0.f)*(1.f-.85f*distance)*std::max(0.f,(forward-.55f)/.45f);
 
+ q.earlyGain*=1-q.nebula;
+ q.front*=1-q.nebula;
+ q.diffusion=lerp(q.diffusion,.95f*(.5f+.5f*density),q.nebula);
+ // At short explicit times the same T60 means many more trips through
+ // the loop. Compensate input power without changing the feedback poles.
+ if(decayMid>40)q.injection*=std::sqrt(40/decayMid);
+ if(t.timeMs>0&&t.timeMs<longest*scale)q.injection*=std::sqrt(t.timeMs/(longest*scale));
  const float angle=curve(character,45.f,45.f,43.f)*float(pi/180.);
  q.scatterC=std::cos(angle);q.scatterS=std::sin(angle);
  q.width=a[Width]/100;
@@ -162,7 +187,8 @@ class CharacterTank {
  std::array<Line,8> lines;
  std::array<Line,2> pre,early,lateSpread;
  std::array<size_t,2> spreadDelay{};
- Slew spread;
+ Slew spread,nebula,cross;
+ bool bending=false;
  // Decorrelate the late pickups outside the feedback matrix. A positive
  // direct coefficient keeps the dry and all-pass paths aligned during morphs.
  float spreadPickup(size_t k,float x,float amount){
@@ -172,7 +198,7 @@ class CharacterTank {
   const float y=.70f*input+line.readInteger(spreadDelay[k]);
   line.put(input-.70f*y);
   line.advance();
-  return x+amount*(y-x);
+  return x+amount*(lerp(y,1.4f*(y-.70f*input),nebula.value)-x);
  }
  std::array<std::array<Line,4>,2> diffusionLines;
  std::array<std::array<size_t,4>,2> diffusionDelay{};
@@ -197,9 +223,18 @@ class CharacterTank {
   // After 16 time constants, settle at the exact targets and stop updating
   // 32 per-line coefficients on every sample of a held patch.
   slewFrames=first?0:4*retime;
+  if(first){nebula.init(q.nebula);cross.init(q.cross);}
+  else{nebula.set(q.nebula);cross.set(q.cross);}
+  bending=false;
   for(size_t i=0;i<8;++i){
    if(first){delay[i].init(q.delay[i],retime);lowGain[i].init(q.gl[i]);midGain[i].init(q.gm[i]);highGain[i].init(q.gh[i]);depth[i].init(q.depth[i]);}
-   else{delay[i].request(q.delay[i]);lowGain[i].set(q.gl[i]);midGain[i].set(q.gm[i]);highGain[i].set(q.gh[i]);depth[i].set(q.depth[i]);}
+   else{
+    auto& d=delay[i];
+    if(q.bend&&!frozen&&!d.moving){
+     d.wanted=q.delay[i];
+     bending|=d.to!=d.wanted;
+    }else d.request(q.delay[i]);
+    lowGain[i].set(q.gl[i]);midGain[i].set(q.gm[i]);highGain[i].set(q.gh[i]);depth[i].set(q.depth[i]);}
    oscillator[i].rate(q.rate[i],fs);
   }
   for(size_t i=0;i<4;++i)if(first)tap[i].init(q.early[i],retime);else tap[i].request(q.early[i]);
@@ -217,12 +252,8 @@ public:
   fs=sampleRate;smooth=1-std::exp(-1.f/(fs*.020f));
   lpLow=1-std::exp(float(-2*pi*250/fs));lpHigh=1-std::exp(float(-2*pi*5000/fs));
   retime=static_cast<uint32_t>(std::lround(fs*.080f));
-  // max physical delay < .37s + < .001s modulation; cap explicit.
-  // Bound each line by its longest anchor at maximum size and motion.
-  for(size_t i=0;i<lines.size();++i){
-   const float ms=std::max({baseP[i],baseH[i],baseO[i]})*(.58f+.42f*100/92)+.54f;
-   lines[i].prepare(static_cast<size_t>(std::ceil(fs*.001f*ms))+4);
-  }
+  // One second at Warp zero, plus modulation and cubic interpolation guards.
+  for(auto& line:lines)line.prepare(size_t(std::ceil(fs*1.001f))+4);
   spreadDelay={size_t(std::round(fs*.328f)),size_t(std::round(fs*.361f))};
   for(size_t k=0;k<2;++k)lateSpread[k].prepare(size_t(spreadDelay[k])+1);
   for(auto& l:pre)l.prepare(static_cast<size_t>(std::ceil(fs*.101))+4);
@@ -298,7 +329,7 @@ public:
   const float d=distanceBlend.next(smooth);
   for(size_t k=0;k<2;++k)tankInput[k]=lerp(diffused[k],distanceDelay.read(early[k]),d);
   distanceDelay.advance();for(auto& l:early)l.advance();
-  std::array<float,8> f{},pickup{};
+  std::array<float,8> f{};
   const float norm=injection.next(smooth)*root8;
   const int inputL[8]={1,-1,1,-1,-1,1,-1,1};
   const int inputR[8]={1,1,-1,-1,1,1,-1,-1};
@@ -309,18 +340,32 @@ public:
   const int commonEarly[4]={1,-1,1,-1};
   if(slewFrames){
    --slewFrames;
+   if(slewFrames){nebula.next(smooth);cross.next(smooth);}
+   else{nebula.value=nebula.target;cross.value=cross.target;}
    for(size_t i=0;i<8;++i){
     for(auto* v:{&lowGain[i],&midGain[i],&highGain[i],&depth[i]}){
      if(slewFrames)v->next(smooth);else v->value=v->target;
     }
    }
   }
+  if(bending){
+   // Move one read head for live space gestures. Limit speed so the
+   // reader never stalls or reverses, even across a large tempo jump.
+   bending=false;
+   for(auto& d:delay)if(!d.moving){
+    const float delta=d.wanted-d.to;
+    // Ease toward the new time, with a one-ULP floor at 96 kHz / 1 s.
+    const float speed=std::clamp(std::abs(delta)*smooth,.0078125f,.5f);
+    d.to+=std::clamp(delta,-speed,speed);
+    bending|=d.to!=d.wanted;
+   }
+  }
   for(size_t i=0;i<8;++i){
    const float offset=depth[i].value*float(oscillator[i].si);
-   oscillator[i].next();if((clock&4095u)==4095u)oscillator[i].normalize();
-   const float r=delay[i].read<true>(lines[i],offset);pickup[i]=r;
+   oscillator[i].next();
+   const float r=delay[i].read<true>(lines[i],offset);
    const float gl=lowGain[i].value,gm=midGain[i].value,gh=highGain[i].value;
-   low[i]=clean(low[i]+lpLow*(r-low[i]));
+   low[i]=clean(low[i]+cross.value*(r-low[i]));
    // Frequency-dependent feedback gains: convex one-pole shelves in
    // frequency domain. Each stationary line has gain <= max(gl,gm).
    const float y=gm*r+(gl-gm)*low[i];
@@ -332,13 +377,14 @@ public:
    // the four longer paths retain independently signed stereo pickups.
    const float newL=i<4?1.1f*commonEarly[i]*root8:1.7f*oldL;
    const float newR=i<4?1.1f*commonEarly[i]*root8:1.7f*oldR;
-   lateL+=(oldL+o*(newL-oldL))*pickup[i];lateR+=(oldR+o*(newR-oldR))*pickup[i];
+   lateL+=(oldL+o*(newL-oldL))*r;lateR+=(oldR+o*(newR-oldR))*r;
    delay[i].advance();
   }
+  if((clock&4095u)==4095u)for(auto& osc:oscillator)osc.normalize();
   scatter(f,sc.next(smooth),ss.next(smooth));
+  const float mid=.5f*(tankInput[0]+tankInput[1]),side=.5f*(tankInput[0]-tankInput[1]);
   for(size_t i=0;i<8;++i){
    const float old=inputL[i]*tankInput[0]+inputR[i]*tankInput[1];
-   const float mid=.5f*(tankInput[0]+tankInput[1]),side=.5f*(tankInput[0]-tankInput[1]);
    const float next=i<4?.8f*(commonEarly[i]*mid+inputR[i]*side):1.2f*(inputL[i]*mid+inputR[i]*side);
    lines[i].put(f[i]+norm*(old+o*(next-old)));lines[i].advance();
   }

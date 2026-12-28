@@ -21,7 +21,7 @@ class InverseExciter {
  static constexpr int stereoLengths[N]={1397,3040,1892,2377,3062,1780,2291,2663,1470,3244,2648,2056,1812,2789,3277,2100,2429,1616,2963,2338};
  static constexpr int lengths[N]={1327,3067,1933,2411,2969,1699,2287,2593,1553,3229,2689,2129,1867,2819,3253,2017,2459,1613,3019,2311};
  std::vector<float> history;
- size_t mask=0,w=0,nonzero=0;
+ size_t mask=0,w=0,occupied=0;
  uint64_t activeSamples=0,clock=0;
  bool basesReady=false;
  uint32_t quantum=0,position=0,moveLength=0,moveAge=0;
@@ -52,10 +52,11 @@ class InverseExciter {
    const float depth=15.f*ratio;
    const double p=monoReference?phase[k][i]:i*2.399963+(k?.73:0.)+rate*2*pi*start;
    const double end=p+rate*(2*pi*quantum/fs);
-   base[k][i]=d+depth*std::sin(p);targetBase[k][i]=td+depth*std::sin(p);
+   const double atStart=depth*std::sin(p),atEnd=depth*std::sin(end);
+   base[k][i]=d+atStart;
    if(monoReference)phase[k][i]=end;
-   inc[k][i]=(d+depth*std::sin(end)-base[k][i])/quantum;
-   targetInc[k][i]=(td+depth*std::sin(end)-targetBase[k][i])/quantum;
+   inc[k][i]=(d+atEnd-base[k][i])/quantum;
+   if(moving){targetBase[k][i]=td+atStart;targetInc[k][i]=(td+atEnd-targetBase[k][i])/quantum;}
   }
   basesReady=true;
  }
@@ -65,7 +66,7 @@ public:
   fs=sr;ratio=sr/48000;monoReference=reference;smoother=1-std::exp(-1.f/(fs*.020f));
   quantum=uint32_t(std::lround(128*ratio));moveLength=quantum*std::max(1u,uint32_t(std::lround(.080*fs/quantum)));
   size_t cap=4;while(cap<size_t(std::ceil((3277*1.07+15)*ratio))+4)cap*=2;
-  history.assign(cap*N*2,0);mask=cap-1;w=position=moveAge=0;nonzero=0;activeSamples=clock=0;basesReady=false;initialized=moving=false;previous.fill(0);
+  history.assign(cap*N*2,0);mask=cap-1;w=position=moveAge=0;occupied=0;activeSamples=clock=0;basesReady=false;initialized=moving=false;previous.fill(0);
   for(size_t k=0;k<2;++k)for(size_t i=0;i<N;++i)phase[k][i]=i*2.399963+(k&&!monoReference?.73:0.);
   return true;
  }
@@ -77,7 +78,7 @@ public:
   return true;
  }
  size_t bytes()const{return history.size()*sizeof(float);}
- bool empty()const{return nonzero==0&&previous[0]==0&&previous[1]==0&&!monoReference;}
+ bool empty()const{return occupied==0&&previous[0]==0&&previous[1]==0&&!monoReference;}
  uint64_t processedActiveSamples()const{return activeSamples;}
  Stereo sample(float left,float right){
   if(!initialized)return {};
@@ -86,7 +87,7 @@ public:
   const float values[2]={left,right};Stereo out;float wet[2]{};
   const bool active=monoReference||!empty()||left!=0||right!=0;
   const float mix=moving?float(moveAge)/moveLength:0;
-  if(active){if(!basesReady)calculateBases();++activeSamples;for(size_t k=0;k<2;++k){
+  if(active){bool wrote=false;if(!basesReady)calculateBases();++activeSamples;for(size_t k=0;k<2;++k){
    float x=values[k]+fb*previous[k];
    for(size_t i=0;i<N;++i){
     const float d=monoReference?base[k][i]:base[k][i]+inc[k][i]*position;if(monoReference)base[k][i]+=inc[k][i];
@@ -96,11 +97,13 @@ public:
     // Keep exact normal-valued impulse math; flush only microscopic subaudible residue.
     auto& dst=row(w,i,k);
     const float next=monoReference?x+a*y:clean(x+a*y);
-    if(!monoReference){if(dst==0&&next!=0)++nonzero;else if(dst!=0&&next==0)--nonzero;}
+    wrote|=next!=0;
     dst=next;x=y;
    }
    previous[k]=monoReference?x:clean(x);wet[k]=monoReference?x*tr:clean(x*tr);
-  }}
+  }
+   occupied=wrote?mask+1:occupied-(occupied!=0);
+  }
   out={wet[0],wet[1]};w=(w+1)&mask;
   if(++position==quantum)position=0;
   ++clock;

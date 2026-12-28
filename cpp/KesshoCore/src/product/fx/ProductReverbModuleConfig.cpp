@@ -15,6 +15,7 @@ void KesshoProductEngine::configureReverbModule() {
     // Authored state is canonical. A temporary resolution-Bloom offset
     // may change effective values without writing either pin or curve.
     auto effective=effectiveCreativeCharacter(*this);
+    effective.time=kessho::reverb_character::timedMs(effective.time,transport.bpm);
     if(fx.reverb_resolution_bloom&&reverb_bloom_boost>0){
       kessho::reverb_character::Targets target;
       if(kessho::reverb_character::resolve(effective,target)){
@@ -22,7 +23,7 @@ void KesshoProductEngine::configureReverbModule() {
         kessho::reverb_character::holdMacro(effective,kessho::reverb_character::Bloom,
             clampFloat(target.macro[kessho::reverb_character::Bloom]+18.f*amount,-100.f,100.f));
         kessho::reverb_character::holdMacro(effective,kessho::reverb_character::Decay,
-            clampFloat(target.macro[kessho::reverb_character::Decay]*(1.f+.12f*amount),.4f,18.f));
+            clampFloat(target.macro[kessho::reverb_character::Decay]*(1.f+.12f*amount),.4f,kessho::reverb_character::extendedVoice(effective)?120.f:18.f));
       }
     }
     // Existing authored shared Creative fields retain their original

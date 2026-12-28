@@ -126,6 +126,7 @@ private:
   double crossfade_step_ = 1.0;
   float held_decay_gain_ = 1.0f;
   float normalization_gain_ = 1.0f;
+  double slushy_source_energy_ = -1.0;
   float normalization_target_ = 1.0f;
   bool normalization_target_valid_ = false;
   bool held_matches_unblended_capture_ = false;

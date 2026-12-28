@@ -5,7 +5,7 @@
 #include "CharacterCreativeWet.h"
 namespace kessho::reverb_character {
 class CharacterSpace {
- CharacterTank tank;InverseExciter inverse;Slew inputInverse,admission;
+ CharacterTank tank;InverseExciter inverse;Slew inputInverse,admission,tailSend;
  ReverseAccent reverse;ShimmerAccent shimmer;
  float smoothing=0;
  bool initialized=false,processed=false;
@@ -22,7 +22,9 @@ public:
   if(!tank.set(character,forward,snap)||!inverse.set(std::min(0.f,t.macro[Bloom]),t.macro[Size],t.advanced[Trail],snap))return false;
   // Only new input crossfades. The inverse's already-written history,
   // and all circulating tank history, stay audible across zero.
-  const float weight=std::clamp(.5f-t.macro[Bloom]/20.f,0.f,1.f);
+  const float weight=t.blend<0?std::clamp(.5f-t.macro[Bloom]/20.f,0.f,1.f):t.blend;
+  const float send=lerp(.075f,1.f,t.linger);
+  if(snap)tailSend.init(send);else tailSend.set(send);
   if(snap){inputInverse.init(weight);initialized=true;}else inputInverse.set(weight);
   return true;
  }
@@ -38,9 +40,10 @@ public:
   if(std::abs(i-inputInverse.target)<1e-5f)i=inputInverse.value=inputInverse.target;
   const Stereo forward={p.l*(1-i),p.r*(1-i)};
   const auto swell=inverse.sample(p.l*i,p.r*i);
-  // A small wet pickup into the same tank enriches the inverse tail
-  // without moving its measured direct swell excessively. No dry path.
-  const Stereo excitation={(forward.l+.075f*swell.l)*admit,(forward.r+.075f*swell.r)*admit};
+  // Keep the crest intact. Long inverse voices excite the same diffuse
+  // tank after the swell instead of relying on exciter feedback for decay.
+  const float send=tailSend.next(smoothing);
+  const Stereo excitation={(forward.l+send*swell.l)*admit,(forward.r+send*swell.r)*admit};
   const auto wet=tank.renderWet(forward,excitation);
   return tank.applyWidth(reverse.sample(shimmer.sample({wet.l+swell.l,wet.r+swell.r})));
  }

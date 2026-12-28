@@ -36,3 +36,13 @@ test('measured-grid interpolation preserves authentic inverse timing and meaning
  const p=inverseArrival(-80,92,18,23),q=inverseArrival(-80,92,18);
  assert(p.every((v,i)=>Math.abs(v-q[i]!-23)<1e-8));
 });
+
+test('Nebula time, inverse blend and very long decay fit the trace',()=>{
+  const voice=calibratedCharacter(15);
+  const trace={...target(voice),timeMs:1000,warp:0,blend:65};
+  const g=reverbTargetTrace(trace,false,'bloom');
+  assert(g.detail.includes('65% inverse'));
+  assert(g.svg.includes('1000 ms')&&g.svg.includes('180 s'));
+  assert(!/NaN|Infinity/.test(g.svg));
+  assert(reverbTargetTrace(trace,false,'warp').detail.includes('1000–1000 ms'));
+});

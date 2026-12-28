@@ -52,3 +52,37 @@ test('actual KRC2 C++ fixtures round-trip and capabilities cannot silently ignor
  }
  assert.throws(()=>encodeCreativeFx({reverb:{...createCharacter(),freeze:false} as never}));
 });
+
+test('Nebula and long inverse voices round trip through the extended record', async () => {
+  const { compatibleCreativeFxWidth, holdFormLayer } = await import('./coreProductCreativeFx');
+  const granular=holdFormLayer(createForm(),0,'direction',3);
+  const reverb={...calibratedCharacter(15),time:-.5,warp:33,feedback:95,blend:82,crossover:316,freeze:true as const};
+  const bytes=encodeCreativeFx({granular,reverb}),flags=creativeFlags({granular,reverb});
+  assert.equal(bytes.byteLength,484);
+  assert(!compatibleCreativeFxWidth(flags,4,bytes.byteLength));
+  assert(compatibleCreativeFxWidth(flags,5,bytes.byteLength));
+  assert.equal(hex(encodeCreativeFx(decodeCreativeFx(bytes))),hex(bytes));
+  for (const [offset,value] of [[24,255],[20,101],[16,-2],[12,0],[8,-8],[4,101]] as const) {
+    const bad=bytes.slice(0);
+    new DataView(bad).setFloat32(bad.byteLength-offset,value,true);
+    assert.throws(()=>decodeCreativeFx(bad));
+  }
+  for(const id of [13,14,15,16,17]){
+    const voice=calibratedCharacter(id);
+    const raw=encodeCreativeFx({reverb:voice});
+    assert.equal(raw.byteLength,272);
+    assert.equal(hex(encodeCreativeFx(decodeCreativeFx(raw))),hex(raw));
+  }
+  assert.equal(resolveCharacter(reverb,120).timeMs,250);
+  assert.equal(resolveCharacter(reverb,60).timeMs,500);
+  assert.equal(resolveCharacter({...reverb,feedback:100}).macro[1],120);
+  assert.equal(resolveCharacter(calibratedCharacter(17)).blend,50);
+  assert.equal(resolveCharacter(calibratedCharacter(8)).blend,100);
+  assert.equal(resolveCharacter(calibratedCharacter(15)).linger,1);
+  assert.equal(resolveCharacter(calibratedCharacter(13)).timeMs,400);
+  const mid=morphCharacter(reverb,{...reverb,time:-1,warp:65},.5);
+  assert.equal(mid.time,-.75);
+  assert.equal(mid.warp,49);
+  assert.equal(holdCharacter(reverb,'size',50).time,undefined);
+  assert.equal(holdCharacter(reverb,'decay',10).feedback,undefined);
+});

@@ -19,6 +19,11 @@ export const characterVoices = [
   'Tight Crest',
   'Short Reverse',
   'Lingering Reverse',
+  'Nebula',
+  'Endless Bloom',
+  'Reverse Infinity',
+  'Blooming Mist',
+  'Half Reverse Hall',
 ];
 
 // Compare the authored curves and pins at wire precision. Freeze is a performance latch.

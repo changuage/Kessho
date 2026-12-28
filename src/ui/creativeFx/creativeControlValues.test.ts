@@ -14,7 +14,7 @@ import {
 import { automaticSpeeds, characterVoiceId } from './creativeControlValues';
 
 test('A/B and reloaded voices follow the current authored state and pins', () => {
-  for (let id = 0; id < 13; id++) {
+  for (let id = 0; id < 18; id++) {
     const reverb = calibratedCharacter(id);
     assert.equal(characterVoiceId(decodeCreativeFx(encodeCreativeFx({ reverb })).reverb!), id);
     assert.equal(characterVoiceId({ ...reverb, freeze: true }), id);
@@ -26,7 +26,7 @@ const bank = process.env.KESSHO_CHARACTER_BANK_PATH;
 if (bank)
   test('native and TypeScript factory voices agree', () => {
     const rows = readFileSync(bank, 'utf8').trim().split('\n');
-    assert.equal(rows.length, 13);
+    assert.equal(rows.length, 18);
     rows.forEach((row, id) => {
       const native = row.split(' ').map(Number);
       const state = calibratedCharacter(id);

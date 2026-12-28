@@ -30,13 +30,13 @@ inline bool extendedForm(const kessho::core::KesshoGranularFormControls& c){
  for(const auto& l:c.layers)if(l.mask)return true;
  return false;
 }
-inline uint32_t creativeSize(uint32_t flags,bool layers=false,bool frozen=false){
+inline uint32_t creativeSize(uint32_t flags,bool layers=false,bool frozen=false,bool space=false){
  if(!flags)return 0;
- return creativeHeaderBytes+((flags&KESSHO_PRODUCT_FX_FORM_FLAG)?(layers?formLayerBytes:formWireBytes):0)+((flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG)?(frozen?kessho::reverb_character::frozenWireBytes:kessho::reverb_character::wireBytes):0);
+ return creativeHeaderBytes+((flags&KESSHO_PRODUCT_FX_FORM_FLAG)?(layers?formLayerBytes:formWireBytes):0)+((flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG)?(space?kessho::reverb_character::spaceWireBytes:frozen?kessho::reverb_character::frozenWireBytes:kessho::reverb_character::wireBytes):0);
 }
 inline bool encodeCreativeFx(const CreativeFxDecoded& e,CreativeWire& out,uint32_t& size){
  if(!validCreativeFx(e))return false;
- CreativeWire b{};size_t p=0;const bool layers=(e.flags&KESSHO_PRODUCT_FX_FORM_FLAG)&&extendedForm(e.granular.controls);const bool frozen=(e.flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG)&&e.reverb.freeze;uint32_t n=creativeSize(e.flags,layers,frozen);
+ CreativeWire b{};size_t p=0;const bool layers=(e.flags&KESSHO_PRODUCT_FX_FORM_FLAG)&&extendedForm(e.granular.controls);const bool frozen=(e.flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG)&&e.reverb.freeze;const bool space=kessho::reverb_character::extendedVoice(e.reverb);uint32_t n=creativeSize(e.flags,layers,frozen,space);
  if(n==0){out=b;size=0;return true;}
  const auto u=[&](uint32_t x){for(int i=0;i<4;++i)b[p++]=uint8_t(x>>(8*i));};
  const auto f=[&](float x){u(kessho::reverb_character::floatBits(x));};
@@ -50,7 +50,7 @@ inline bool encodeCreativeFx(const CreativeFxDecoded& e,CreativeWire& out,uint32
   if(layers)for(const auto& l:c.layers){u(l.mask);u(l.direction);const float values[]={l.position,l.length_ms,l.renewal_ms,l.motion,l.scatter,l.offset};for(size_t i=0;i<6;++i)if(l.mask&(2u<<i))f(values[i]);else u(0);}
  }
  if(e.flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG){
-  const size_t width=frozen?kessho::reverb_character::frozenWireBytes:kessho::reverb_character::wireBytes;
+  const size_t width=space?kessho::reverb_character::spaceWireBytes:frozen?kessho::reverb_character::frozenWireBytes:kessho::reverb_character::wireBytes;
   if(!kessho::reverb_character::encodeVoiceRecord(e.reverb,b.data()+p,width))return false;
   p+=width;
  }
@@ -70,7 +70,8 @@ inline bool decodeCreativeFx(const uint8_t* b,size_t n,CreativeFxDecoded& out){
  const auto extra=n-baseSize;
  const bool layers=(e.flags&KESSHO_PRODUCT_FX_FORM_FLAG)&&extra>=128;
  const bool frozen=(e.flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG)&&(extra==4||extra==132);
- if(n!=creativeSize(e.flags,layers,frozen))return false;
+ const bool space=(e.flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG)&&(extra==24||extra==152);
+ if(n!=creativeSize(e.flags,layers,frozen,space))return false;
  if(e.flags&KESSHO_PRODUCT_FX_FORM_FLAG){
   if(u()!=(layers?formLayerMagic:formMagic)||u()!=(layers?2u:1u)||u()!=(layers?formLayerBytes:formWireBytes))return false;
   auto& c=e.granular.controls;
@@ -82,7 +83,7 @@ inline bool decodeCreativeFx(const uint8_t* b,size_t n,CreativeFxDecoded& out){
   if(extendedForm(c)!=layers)return false;
  }
  if(e.flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG){
-  const size_t width=frozen?kessho::reverb_character::frozenWireBytes:kessho::reverb_character::wireBytes;
+  const size_t width=space?kessho::reverb_character::spaceWireBytes:frozen?kessho::reverb_character::frozenWireBytes:kessho::reverb_character::wireBytes;
   if(kessho::reverb_character::decodeVoiceRecord(b+p,width,e.reverb)!=kessho::reverb_character::VoiceDecode::Character)return false;
   p+=width;
  }

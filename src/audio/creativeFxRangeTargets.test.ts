@@ -12,7 +12,7 @@ import { prepareMorphPair,evaluatePreparedMorphPair } from '../app/morphInterpol
 import { updateCoreProductSampleHoldTriggerFeedback,createCoreProductSampleHoldDebugState } from './product/host/CoreProductSampleHoldFeedbackBridge';
 const state=()=>({...DEFAULT_STATE,reverbEnabled:true,granularEnabled:true,reverbCharacterV1:createCharacter(),granularFormV1:createForm()});
 const rec=(s:unknown)=>s as Record<string,unknown>;
-test('23 metadata-only controls share actual stable Product range events and physical units',()=>{
+test('25 metadata-only controls share actual stable Product range events and physical units',()=>{
  const s=state(),ids=new Set<number>(),keys=new Set<string>();
  for(const spec of creativeRangeSpecs){
   assert.ok(!ids.has(spec.paramId)&&!keys.has(spec.key));ids.add(spec.paramId);keys.add(spec.key);
@@ -32,7 +32,7 @@ test('23 metadata-only controls share actual stable Product range events and phy
   const next=setAuthoredCreativeRangeValue(rec(s),spec.key,spec.max);assert.ok(!Object.prototype.hasOwnProperty.call(next,spec.key));assert.equal(authoredCreativeRangeValue(next,spec.key),spec.max);
   assert.equal(authoredCreativeRangeValue(rec(s),spec.key),base);
  }
- assert.equal(ids.size,23);assert.equal(characterRangeSpecs.length,14);assert.equal(formRangeSpecs.length,9);
+ assert.equal(ids.size,25);assert.equal(characterRangeSpecs.length,16);assert.equal(formRangeSpecs.length,9);
 });
 test('A/B metadata preserves physical scope and actual structured Journey endpoint without scalar aliases',()=>{
  const a=state(),b=state();b.reverbCharacterV1=holdCharacter(b.reverbCharacterV1,'decay',11);

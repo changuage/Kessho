@@ -366,7 +366,7 @@ export class MacNativeProductRuntime {
     if(this.running)throw new Error('Stop native audio before changing Creative FX renderer');
     if(this.prepared&&flags===this.creativeFxFlags)return;
     const result=await this.enqueue(()=>this.plugin.prepareNativeProductRuntime({creativeFxFlags:flags,replaceStoppedCreativeRenderer:true}));
-    if(result.creativeFxFlags!==flags||(flags!==0&&![1,2,3,4].includes(result.creativeFxVersion??0)))throw new Error('Native renderer replacement not acknowledged');
+    if(result.creativeFxFlags!==flags||(flags!==0&&![1,2,3,4,5].includes(result.creativeFxVersion??0)))throw new Error('Native renderer replacement not acknowledged');
     this.creativeFxFlags=flags;this.creativeFxCapability=result.creativeFxVersion??0;this.prepared=true;
     this.stagedEvents.length=0;this.stagedEventCount=0;this.snapshotExpected=true;
   }
@@ -376,7 +376,7 @@ export class MacNativeProductRuntime {
       return;
     }
     const result = await this.enqueue(() => this.plugin.prepareNativeProductRuntime(flags === 0 ? undefined : { creativeFxFlags: flags }));
-    if (flags !== 0 && (![1, 2, 3, 4].includes(result.creativeFxVersion ?? 0) || result.creativeFxFlags !== flags)) {
+    if (flags !== 0 && (![1, 2, 3, 4, 5].includes(result.creativeFxVersion ?? 0) || result.creativeFxFlags !== flags)) {
       throw new Error('Native renderer does not support requested Creative FX preparation');
     }
     this.creativeFxFlags = flags;
@@ -446,7 +446,7 @@ export class MacNativeProductRuntime {
       const spec=creativeRangeSpecs.find(s=>s.paramId===e.paramId);
       if(!spec)throw new Error('Invalid structured FX range target');
       const owner=spec.owner==='reverbEngine'?0x20000:0x10000;
-      if(this.creativeFxCapability>=4&&(this.creativeFxFlags&owner))return true;
+      if(this.creativeFxCapability>=(spec.index===14||spec.index===15?5:4)&&(this.creativeFxFlags&owner))return true;
       if(e.value3===0&&!((e.flags??0)&1))return false;
       throw new Error('Prepared renderer cannot modulate structured FX');
     });

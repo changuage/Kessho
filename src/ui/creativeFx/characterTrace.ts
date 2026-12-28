@@ -1,21 +1,23 @@
 /** Exact authoring geometry derived from the actual Character tank. No synthetic reflection or live audio claim. */
 import { inverseArrival } from './inverseArrival';
-export type TraceTargets={character:number;size:number;decay:number;distance:number;bloom:number;tone:number;motion:number;pre:number;density:number;bass:number;width:number;rate:number;trail:number;treble:number;ret:number};
+export type TraceTargets={character:number;warp?:number;timeMs?:number;blend?:number;size:number;decay:number;distance:number;bloom:number;tone:number;motion:number;pre:number;density:number;bass:number;width:number;rate:number;trail:number;treble:number;ret:number};
 // Each mark is one defined control target, never a speculative reflected event.
 // Engine coefficients follow CharacterTank/InverseExciter/CharacterSpace.
 // This explains authoring targets, not a measured impulse response.
 export function reverbTargetTrace(v: TraceTargets,compact=false,focus='character'): {svg:string;detail:string} {
  const W=compact?460:1000,H=compact?454:288,ink='currentColor',sub='currentColor',rust='#bf5d3d',blue='#507a90',ochre='#a97638',violet='#825269';
  const f=(n:number,d=1)=>Number(n.toFixed(d)),cl=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n)),lerp=(a:number,b:number,t:number)=>a+(b-a)*t;
- const c=v.character,curve=(a:number,b:number,d:number)=>c<=50?lerp(a,b,c/50):lerp(b,d,(c-50)/50),size=.58+.42*v.size/92,dist=v.distance/100,den=v.density/100,motion=v.motion/100;
+ const c=Math.min(100,v.character),n=Math.max(0,(v.character-100)/50),curve=(a:number,b:number,d:number)=>c<=50?lerp(a,b,c/50):lerp(b,d,(c-50)/50),size=.58+.42*v.size/92,dist=v.distance/100,den=v.density/100,motion=v.motion/100;
  const tones=[v.decay*v.bass,v.decay,v.decay*v.treble];
  const taps=[0,1,2,3].map(i=>size*curve([8,13,22,31][i]!,[9,29,53,79][i]!,[28,32,35,40][i]!));
- const tank=Array.from({length:8},(_,i)=>size*curve([19,29,43,59,71,89,101,127][i]!,[38,51,67,86,109,137,161,199][i]!,[28.1042,31.8958,34.7708,39.7292,111.9687,197.2188,263.8437,353.7813][i]!));
+ const base=Array.from({length:8},(_,i)=>lerp(curve([19,29,43,59,71,89,101,127][i]!,[38,51,67,86,109,137,161,199][i]!,[28.1042,31.8958,34.7708,39.7292,111.9687,197.2188,263.8437,353.7813][i]!),[39,63,101,154,203,273,339,400][i]!,n));
+ const warp=v.warp??65,last=base[7]!,scale=(v.timeMs??last*size)/last;
+ const tank=base.map(ms=>scale*(warp<=65?lerp(last,ms,warp/65):ms*lerp(1,ms/last,(warp-65)/70)));
  const forward=Math.max(0,v.bloom/100),orbit=Math.max(0,(c-50)/50),forwardShape=(forward-curve(.30,.18,.86))*Math.min(1,forward/.10)*(1-orbit);
- const distanceTime=size*(18+75*dist),distanceBlend=dist*dist*curve(.95,.8,.2),earlyGain=curve(.18,.21,.035)*(1-.75*dist)*(.35+.65*den)*(1+.60*forwardShape),diffusion=cl(curve(.53,.55,.72)*(.5+.5*den)*(1-.28*forwardShape),0,.85);
- const inverse=cl(.5-v.bloom/20,0,1);
+ const distanceTime=size*(18+75*dist),distanceBlend=dist*dist*curve(.95,.8,.2),earlyGain=(1-n)*curve(.18,.21,.035)*(1-.75*dist)*(.35+.65*den)*(1+.60*forwardShape),diffusion=lerp(cl(curve(.53,.55,.72)*(.5+.5*den)*(1-.28*forwardShape),0,.85),.95*(.5+.5*den),n);
+ const inverse=v.blend!==undefined?v.blend/100:cl(.5-v.bloom/20,0,1);
  const arrival=inverseArrival(v.bloom,v.size,v.trail,v.pre);
- const front=curve(0,0,.396)*(1-.85*dist)*(.4+.7*forward)+curve(.06,.018,0)*(1-.85*dist)*Math.max(0,(forward-.55)/.45);
+ const front=(1-n)*curve(0,0,.396)*(1-.85*dist)*(.4+.7*forward)+curve(.06,.018,0)*(1-.85*dist)*Math.max(0,(forward-.55)/.45);
  const depth=.54*motion,rateRange=[.29*v.rate/.53,.78*v.rate/.53],lowMix=cl(.65+v.tone*.003,.3,1),highMix=cl(.7+v.tone*.003,.35,1);
  let s=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">`;
  const ln=(x1:number,y1:number,x2:number,y2:number,col=ink,op=1,sw=1,dash='')=>`<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="${col}" opacity="${f(op,3)}" stroke-width="${sw}" stroke-linecap="round"${dash?' stroke-dasharray="'+dash+'"':''}/>`;
@@ -23,7 +25,7 @@ export function reverbTargetTrace(v: TraceTargets,compact=false,focus='character
  const path=(d:string,col:string,op=1,sw=1.2)=>`<path d="${d}" stroke="${col}" stroke-width="${sw}" opacity="${f(op,3)}" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
  const rect=(x:number,y:number,w:number,h:number,col:string,op=1)=>`<path d="M${f(x)} ${f(y+1)} L${f(x+w)} ${f(y)} L${f(x+w-.5)} ${f(y+h)} L${f(x+.5)} ${f(y+h-.4)} Z" fill="${col}" opacity="${f(op,3)}"/>`;
  // Reflection and tank timing. Scale is fixed, so a change of Size really moves them.
- const L=compact?22:25,R=compact?438:470,ex=(t:number)=>L+(R-L)*t/430;
+ const L=compact?22:25,R=compact?438:470,reach=tank[7]!>425?1000:400,ex=(t:number)=>L+(R-L)*t/(reach+30);
  const earlyY=49,tankY=133,entryY=24;
  s+=tx(L,15,'Entrance',ink,13);
  // Pre-delay is a literal horizontal span. The source's sole cut-paper marker is
@@ -74,7 +76,7 @@ export function reverbTargetTrace(v: TraceTargets,compact=false,focus='character
  }
  const tankAxis=tankY+43;
  s+=ln(L,tankAxis,R,tankAxis,ink,.18);
- for(let t of [0,100,200,300,400]){const xx=ex(t);s+=ln(xx,tankAxis,xx,tankAxis+4,ink,.35);s+=tx(xx,tankAxis+15,t===400?'400 ms':String(t),sub,11,t===0?'start':t===400?'end':'middle')}
+ for(let t of [0,.25,.5,.75,1].map(f=>f*reach)){const xx=ex(t);s+=ln(xx,tankAxis,xx,tankAxis+4,ink,.35);s+=tx(xx,tankAxis+15,t===reach?reach+' ms':String(t),sub,11,t===0?'start':t===reach?'end':'middle')}
  // Bloom branch: actual fraction of newly admitted input; one bar, exact.
  const B=compact?22:25,BR=compact?438:470,BY=211,BW=BR-B;
  s+=tx(B,BY-8,'Bloom · input direction',ink,12);
@@ -98,7 +100,8 @@ export function reverbTargetTrace(v: TraceTargets,compact=false,focus='character
  // The three endpoints are exact authored T60s. Fixed logarithmic axis allows
  // simultaneous short plates and very long spaces without an automatic zoom.
  const A=compact?22:520,Z=compact?438:975,top=compact?328:28,bot=compact?411:178;
- const X=(t:number)=>A+(Z-A)*Math.log1p(t/.2)/Math.log1p(30/.2);
+ const limit=Math.max(...tones)>30?180:30;
+ const X=(t:number)=>A+(Z-A)*Math.log1p(t/.2)/Math.log1p(limit/.2);
  s+=tx(A,top-12,'Decay targets',ink,13);
  s+=tx(Z,top-12,'T60',sub,11,'end');
  s+=tx(A+5,top+11,'0 dB',sub,10);s+=tx(A+5,bot-6,'−60 dB',sub,10);
@@ -114,11 +117,12 @@ export function reverbTargetTrace(v: TraceTargets,compact=false,focus='character
   s+=path(d,cols[j]!,focus==='tone'||focus==='decay'||focus==='bass'||focus==='treble'?.97:.82,j===1?1.8:1.35);
   s+=ln(X(tones[j]!),bot-2,X(tones[j]!),bot+5,cols[j]!,.9,1.7);
  }
- for(let t of [.5,1,4,12,30]){const xx=X(t);s+=ln(xx,bot,xx,bot+4,ink,.24);s+=tx(xx,bot+17,t===30?'30 s':String(t),sub,11,t===30?'end':'middle')}
+ for(let t of limit===30?[.5,1,4,12,30]:[.5,2,10,40,180]){const xx=X(t);s+=ln(xx,bot,xx,bot+4,ink,.24);s+=tx(xx,bot+17,t===limit?limit+' s':String(t),sub,11,t===limit?'end':'middle')}
  const ly=bot+34,steps=(Z-A)/3;
  for(let j=0;j<3;j++){const xx=A+steps*j;s+=ln(xx,ly-3,xx+9,ly-3,cols[j]!,.95,2);s+=tx(xx+13,ly,names[j]!+' '+f(tones[j]!,2)+'s',cols[j]!,11)}
  s+='</svg>';
  const targetSummary:Record<string,string>={
+ warp:'Line spacing '+f(Math.min(...tank),1)+'–'+f(Math.max(...tank),1)+' ms',
  character:'Delay reach '+f(Math.min(...tank),1)+'–'+f(Math.max(...tank),1)+' ms · '+f(diffusion*100,0)+'% entrance diffusion · branches show signed stereo pickup',
  size:'Actual reflection spacing '+f(Math.min(...taps),1)+'–'+f(Math.max(...taps),1)+' ms · tank '+f(Math.min(...tank),1)+'–'+f(Math.max(...tank),1)+' ms',
  decay:'Authored T60 · bass '+f(tones[0]!,2)+' s · mid '+f(tones[1]!,2)+' s · treble '+f(tones[2]!,2)+' s',

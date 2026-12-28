@@ -10,6 +10,8 @@ using namespace kessho::reverb_character;
 bool pack(float* out,const State& s){
  Targets t;if(!out||!resolve(s,t))return false;
  out[kCharacterVersionIndex]=1;out[kCharacterIndex]=s.character;out[kCharacterFreezeIndex]=s.freeze?1.f:0.f;
+ out[kCharacterWarp]=t.warp;out[kCharacterBlend]=t.blend;out[kCharacterCrossover]=t.crossover;
+ out[kCharacterTime]=t.timeMs;out[kCharacterLinger]=t.linger;
  std::copy(t.macro.begin(),t.macro.end(),out+kCharacterMacroIndex);
  std::copy(t.advanced.begin(),t.advanced.end(),out+kCharacterAdvancedIndex);
  return true;
@@ -23,6 +25,8 @@ class CharacterReverbModule final:public IKesshoModule {
   if(!ready_||params_[kCharacterVersionIndex]!=1)return false;
   if(committed_&&params_==previous_)return true;
   Targets t;
+  t.warp=params_[kCharacterWarp];t.blend=params_[kCharacterBlend];t.crossover=params_[kCharacterCrossover];
+  t.timeMs=params_[kCharacterTime];t.linger=params_[kCharacterLinger];
   std::copy_n(params_.begin()+kCharacterMacroIndex,MacroCount,t.macro.begin());
   std::copy_n(params_.begin()+kCharacterAdvancedIndex,AdvancedCount,t.advanced.begin());
   if(params_[kCharacterFreezeIndex]!=0.f&&params_[kCharacterFreezeIndex]!=1.f)return false;

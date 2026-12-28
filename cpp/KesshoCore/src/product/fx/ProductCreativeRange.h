@@ -3,13 +3,13 @@
 #include "KesshoCore/KesshoProductCreativeFx.h"
 namespace kessho::product::internal {
 inline constexpr uint32_t creativeRangeTarget=0x7ffffff1u,creativeRangeBase=0x4b520000u;
-inline constexpr uint32_t characterRangeCount=1+kessho::reverb_character::MacroCount+kessho::reverb_character::AdvancedCount;
+inline constexpr uint32_t characterRangeCount=3+kessho::reverb_character::MacroCount+kessho::reverb_character::AdvancedCount;
 inline constexpr uint32_t formRangeStart=16,formRangeCount=9;
 inline bool characterRange(uint32_t p){return p>=creativeRangeBase&&p<creativeRangeBase+characterRangeCount;}
 inline bool formRange(uint32_t p){return p>=creativeRangeBase+formRangeStart&&p<creativeRangeBase+formRangeStart+formRangeCount;}
 inline bool creativeRangeBounds(uint32_t p,kessho::reverb_character::Bounds& b){
  using namespace kessho::reverb_character;
- if(characterRange(p)){const auto x=p-creativeRangeBase;if(!x)b={0,100};else if(x<=MacroCount)b=macroBounds[x-1];else b=advBounds[x-1-MacroCount];return true;}
+ if(characterRange(p)){const auto x=p-creativeRangeBase;if(!x)b={0,150};else if(x>=14)b={0,100};else if(x<=MacroCount)b=macroBounds[x-1];else b=advBounds[x-1-MacroCount];return true;}
  if(formRange(p)){const auto x=p-creativeRangeBase-formRangeStart;b=x==1?Bounds{20,4000}:x==6?Bounds{-1,1}:Bounds{0,1};return true;}
  return false;
 }
@@ -30,8 +30,14 @@ inline kessho::reverb_character::State effectiveCreativeCharacter(const KesshoPr
  for(uint32_t i=0;i<e.active_modulation_range_count;++i){const auto& range=e.modulation_ranges[e.active_modulation_range_indices[i]];
   if(!range.active||range.target_id!=creativeRangeTarget||!characterRange(range.param_id))continue;
   const auto x=range.param_id-creativeRangeBase;const float v=range.current_value;
-  if(x==0){if(in(v,{0,100}))s.character=v;}
-  else if(x<=MacroCount)holdMacro(s,Macro(x-1),v);
+  if(x==0){if(in(v,{0,150}))s.character=v;}
+  else if(x==14)s.warp=v;
+  else if(x==15)s.blend=v;
+  else if(x<=MacroCount){
+   if(x==Size+1)s.time=0;
+   if(x==Decay+1)s.feedback=-1;
+   holdMacro(s,Macro(x-1),v);
+  }
   else holdAdvanced(s,Advanced(x-1-MacroCount),v);
  }
  return s;

@@ -411,7 +411,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       if (![0, 0x10000, 0x20000, 0x30000].includes(this.creativeFxFlags)) {
         throw new Error('Invalid prepared Creative FX renderer flags');
       }
-      if (this.creativeFxFlags !== 0 && (![1, 2, 3, 4].includes(this.api.creativeVersion?.()) ||
+      if (this.creativeFxFlags !== 0 && (![1, 2, 3, 4, 5].includes(this.api.creativeVersion?.()) ||
           !this.api.loadCreativeSnapshot || !this.api.setCreativeFx)) {
         throw new Error('Prepared Creative FX requires compatible version-one WASM exports');
       }
@@ -420,7 +420,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       this.rightPtr = this.api.malloc(bytesPerFrame);
       this.eventPtr = this.api.malloc(EVENT_BYTES * MAX_CONTROL_EVENTS);
       this.snapshotPtr = this.api.malloc(SNAPSHOT_BYTES);
-      if (this.creativeFxFlags !== 0) { this.creativeFxCapability = this.api.creativeVersion(); this.creativeFxPtr = this.api.malloc(this.creativeFxCapability >= 3 ? 464 : this.creativeFxCapability >= 2 ? 460 : 332); }
+      if (this.creativeFxFlags !== 0) { this.creativeFxCapability = this.api.creativeVersion(); this.creativeFxPtr = this.api.malloc(this.creativeFxCapability >= 5 ? 484 : this.creativeFxCapability >= 3 ? 464 : this.creativeFxCapability >= 2 ? 460 : 332); }
       this.captureClockPtr = this.api.malloc(CAPTURE_CLOCK_BYTES);
       this.sequencerVariationBankPtr = this.api.malloc(SEQUENCER_VARIATION_BANK_BYTES);
       this.sequencerVariationRuntimePtr = this.api.malloc(SEQUENCER_VARIATION_RUNTIME_BYTES);
@@ -1879,9 +1879,9 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
   admitCreativeRangeEvent(event) {
     if(event?.targetId!==0x7ffffff1)return true;
     const index=event.paramId-0x4b520000;
-    const owner=index>=0&&index<14?0x20000:index>=16&&index<25?0x10000:0;
+    const owner=index>=0&&index<16?0x20000:index>=16&&index<25?0x10000:0;
     if(!owner)throw new Error('Invalid structured FX range target');
-    if((this.creativeFxCapability??0)>=4&&(this.creativeFxFlags&owner))return true;
+    if((this.creativeFxCapability??0)>=(index===14||index===15?5:4)&&(this.creativeFxFlags&owner))return true;
     // A renderer replaced while stopped cannot retain a range from the old instance.
     // Removal is a genuine no-op; active writes never silently succeed.
     if(event.value3===0&&!(event.flags&1))return false;
@@ -1932,7 +1932,8 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     const extra = (bytes?.byteLength ?? 0) - width;
     const layers = !!(this.creativeFxFlags & 0x10000) && this.creativeFxCapability >= 2 && extra >= 128;
     const frozen = !!(this.creativeFxFlags & 0x20000) && this.creativeFxCapability >= 3 && (extra === 4 || extra === 132);
-    if (!bytes || this.creativeFxCapability < 1 || extra !== (layers ? 128 : 0) + (frozen ? 4 : 0)) {
+    const space = !!(this.creativeFxFlags & 0x20000) && this.creativeFxCapability >= 5 && (extra === 24 || extra === 152);
+    if (!bytes || this.creativeFxCapability < 1 || extra !== (layers ? 128 : 0) + (space ? 24 : frozen ? 4 : 0)) {
       throw new Error('Missing or incompatible Creative FX state');
     }
     const d = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

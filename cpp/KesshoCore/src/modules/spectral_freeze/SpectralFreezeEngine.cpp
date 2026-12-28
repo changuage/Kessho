@@ -15,7 +15,11 @@ float clampUnit(float value) noexcept {
 }
 
 float wrapPhase(float phase) noexcept {
-  return std::remainder(phase, kTwoPi);
+  // STFT phase differences are bounded. Reduce at double precision to
+  // preserve ties-to-even and the float residual without WASM libm fmod.
+  constexpr double period = kTwoPi;
+  const double turns = std::nearbyint(double(phase) / period);
+  return float(double(phase) - turns * period);
 }
 
 float wrapBoundedPhase(float phase) noexcept {
@@ -327,6 +331,7 @@ void SpectralFreezeEngine::beginCaptureAtHop() noexcept {
 
   const bool stretch_mode = params_.mode == SpectralFreezeMode::Stretch ||
       params_.mode == SpectralFreezeMode::LivingStretch;
+  slushy_source_energy_ = -1.0;
   if (stretch_mode) {
     if (!scan_head_.configure(
             capture_.validSamples(),
@@ -470,14 +475,23 @@ float SpectralFreezeEngine::normalizationTarget() noexcept {
 #if defined(KESSHO_SPECTRAL_FREEZE_ENABLE_TEST_COUNTERS)
   ++normalization_calculation_count_;
 #endif
-  double source_energy = 0.0;
+  // Slushy updates the held spectrum every hop, but its captured source
+  // stays fixed. Stretch modes scan fresh frames and invalidate this sum.
+  const bool slushy = params_.mode == SpectralFreezeMode::Slushy;
+  if (!slushy || slushy_source_energy_ < 0.0 || !bookkeepingCacheEnabled()) {
+    double sum = 0.0;
+    for (size_t bin = 0; bin < SpectralFreezeStft::kBinCount; ++bin) {
+      const float mid = source_magnitude_[0][bin], side = source_magnitude_[1][bin];
+      sum += static_cast<double>(mid * mid + side * side);
+    }
+    slushy_source_energy_ = sum;
+  }
+  const double source_energy = slushy_source_energy_;
+  if (!slushy) slushy_source_energy_ = -1.0;
   double target_energy = 0.0;
   for (int bin = 0; bin < SpectralFreezeStft::kBinCount; ++bin) {
-    const float source_mid = source_magnitude_[0][static_cast<size_t>(bin)];
-    const float source_side = source_magnitude_[1][static_cast<size_t>(bin)];
     const float held_mid = memory_.heldMagnitude(0, bin);
     const float held_side = memory_.heldMagnitude(1, bin);
-    source_energy += static_cast<double>(source_mid * source_mid + source_side * source_side);
     target_energy += static_cast<double>(held_mid * held_mid + held_side * held_side);
   }
   normalization_target_ = target_energy > 1.0e-12

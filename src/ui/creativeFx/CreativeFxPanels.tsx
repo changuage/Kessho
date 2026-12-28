@@ -1,3 +1,5 @@
+import { getTransportMetrics } from '../../audio/transport';
+import { canEnableFxRoute } from '../../audio/fxRoutingGraph';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SliderPrimitive, type SliderRendererProps, type SliderRuntimeRendererProps } from '../sliderSystem';
 import type { SliderState } from '../state';
@@ -50,9 +52,9 @@ type CommonProps = {
   SliderComponent: React.ComponentType<SliderRendererProps<keyof SliderState>>;
 };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const macroLabels = ['Size', 'Decay', 'Distance', 'Bloom', 'Tone', 'Motion', 'Pre-delay'];
+const macroLabels = ['Size', 'Decay', 'Distance', 'Bloom', 'Tone', 'Mod depth', 'Pre-delay'];
 const macroUnits = ['%', 's', '%', '', '', '%', 'ms'];
-const advancedLabels = ['Density', 'Bass time', 'Width', 'Drift rate', 'Inverse trail', 'Treble time'];
+const advancedLabels = ['Density', 'Bass time', 'Width', 'Mod rate', 'Inverse feedback', 'Treble time'];
 const advancedUnits = ['%', '×', '%', 'Hz', '', '×'];
 function Pin({ held, label, onToggle }: { held: boolean; label: string; onToggle: () => void }) {
   return (
@@ -209,23 +211,28 @@ function PhysicalSlider({
 }
 function CharacterShape({
   state,
+  bpm,
   compact,
   focus,
   returnLevel,
   modulated = false,
 }: {
   state: CharacterState;
+  bpm: number;
   compact: boolean;
   focus: string;
   returnLevel: number;
   modulated?: boolean;
 }) {
-  const { macro: m, advanced: a } = resolveCharacter(state);
+  const { macro: m, advanced: a, warp, blend, timeMs } = resolveCharacter(state, bpm);
   const graphic = useMemo(
     () =>
       reverbTargetTrace(
         {
           character: state.character,
+          warp,
+          blend,
+          timeMs,
           size: m[0]!,
           decay: m[1]!,
           distance: m[2]!,
@@ -244,7 +251,7 @@ function CharacterShape({
         compact,
         focus,
       ),
-    [state, compact, focus, returnLevel],
+    [state, bpm, compact, focus, returnLevel],
   );
   return (
     <div className="creative-fx-shape">
@@ -318,6 +325,8 @@ export function CreativeReverbPanel({
     if (v === null || v === undefined) continue;
     const bounded = clamp(v, spec.min, spec.max);
     if (i === 0) effective = { ...effective, character: bounded };
+    else if (i === 14) effective = { ...effective, warp: bounded };
+    else if (i === 15) effective = { ...effective, blend: bounded };
     else if (i <= 7) effective = holdCharacter(effective, macroNames[i - 1]!, bounded);
     else effective = holdCharacter(effective, advancedNames[i - 8]!, bounded);
   }
@@ -338,7 +347,100 @@ export function CreativeReverbPanel({
     setName(undefined);
     setSlot(next);
   };
-  const t = resolveCharacter(c);
+  const bpm = getTransportMetrics(state).effectiveBpm;
+  const t = resolveCharacter(c, bpm);
+  const optional = (key: 'warp' | 'blend' | 'crossover' | 'time' | 'feedback', value?: number) =>
+    edit((s) => {
+      const next = { ...s };
+      if (value === undefined) delete next[key];
+      else next[key] = value;
+      return next;
+    });
+  const extra = (key: 'warp' | 'blend' | 'crossover', label: string) => {
+    const cross = key === 'crossover',
+      value = cross ? (c.crossover ?? 250) : t[key];
+    return (
+      <PhysicalSlider
+        label={label}
+        min={cross ? 100 : 0}
+        max={cross ? 2000 : 100}
+        value={value}
+        log={cross}
+        unit={cross ? 'Hz' : '%'}
+        mobile={isMobile}
+        sharedRange={cross ? undefined : shared(characterRangeSpecs[key === 'warp' ? 14 : 15]!)}
+        onInspect={() => setTraceFocus(key === 'blend' ? 'bloom' : key)}
+        onChange={(v) => optional(key, v)}
+        held={c[key] !== undefined}
+        onHold={() => optional(key, c[key] === undefined ? value : undefined)}
+      />
+    );
+  };
+  const timeControl =
+    c.time === undefined ? null : c.time > 0 ? (
+      <PhysicalSlider
+        label="Size"
+        min={24}
+        max={1000}
+        unit="ms"
+        log
+        value={c.time}
+        mobile={isMobile}
+        onInspect={() => setTraceFocus('size')}
+        onChange={(v) => optional('time', v)}
+      />
+    ) : (
+      <label className="creative-fx-inline">
+        Size
+        <select
+          aria-label="Size division"
+          value={-c.time}
+          onChange={(e) => optional('time', -Number(e.target.value))}
+        >
+          {[0.0625, 0.125, 0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4].map((beat, i) => (
+            <option value={beat} key={beat}>
+              {
+                [
+                  '1/64',
+                  '1/32',
+                  '1/16',
+                  '1/16 dotted',
+                  '1/8',
+                  '1/8 dotted',
+                  '1/4',
+                  '1/4 dotted',
+                  '1/2',
+                  '1/2 dotted',
+                  '1 bar',
+                ][i]
+              }
+            </option>
+          ))}
+        </select>
+        <small>
+          {Math.round(t.timeMs)} ms{(-c.time * 60000) / bpm > 1000 ? ' (limit)' : ''}
+        </small>
+      </label>
+    );
+  const graph = state.fxRoutingGraph;
+  const tail = graph.edges.some((e) => e.from === 'reverb' && e.to === 'freeze' && !e.muted && e.amount > 0);
+  const routeFreeze = (post: boolean) => {
+    const from = post ? 'reverb' : 'freeze',
+      to = post ? 'freeze' : 'reverb';
+    const edges = graph.edges.filter(
+      (e) => !(e.from === to && e.to === from) && !(e.from === from && e.to === to),
+    );
+    if (!canEnableFxRoute(edges, from, to)) {
+      setNotice('This route would create a feedback loop. Check the FX routing graph.');
+      return;
+    }
+    setNotice('');
+    onStateChange?.((s) => ({
+      ...s,
+      spectralFreezeRouting: post ? 'post' : 'pre',
+      fxRoutingGraph: { ...graph, edges: [...edges, { from, to, amount: 1 }] },
+    }));
+  };
   const macro = (j: number) => {
     const key = macroNames[j]!,
       [min, max] = macroBounds[j]!;
@@ -354,7 +456,7 @@ export function CreativeReverbPanel({
         step={j === 1 ? 0.01 : j === 6 ? 0.1 : 1}
         log={j === 1}
         onInspect={() => setTraceFocus(key)}
-        onChange={(v) => edit((s) => holdCharacter(s, key, v))}
+        onChange={(v) => edit((s) => holdCharacter(key === 'bloom' ? { ...s, contour: true } : s, key, v))}
         held={!!(c.macroPins & (1 << j))}
         onHold={() =>
           edit((s) => holdCharacter(s, key, s.macroPins & (1 << j) ? null : resolveCharacter(s).macro[j]!))
@@ -363,10 +465,10 @@ export function CreativeReverbPanel({
       />
     );
   };
-  const inverseOpen = resolveCharacter(effective).macro[3]! < 10;
+  const inverseOpen = resolveCharacter(effective, bpm).blend > 0;
   const adv = (j: number) => {
     if (j === 4 && !inverseOpen)
-      return <small key="trail">Inverse trail is inactive. Lower Bloom below +10 to shape the swell.</small>;
+      return <small key="trail">Use negative Bloom or raise Inverse blend to hear inverse feedback.</small>;
     const key: CharacterAdvanced = advancedNames[j]!,
       [min, max] = advancedBounds[j]!;
     return (
@@ -484,13 +586,14 @@ export function CreativeReverbPanel({
       </div>
       <CharacterShape
         state={effective}
+        bpm={bpm}
         modulated={liveValues.some((v) => v !== null)}
         compact={isMobile}
         focus={traceFocus}
         returnLevel={state.reverbLevel}
       />
       <div className="creative-fx-landmarks">
-        {(['Plate', 'Hall', 'Orbit'] as const).map((label, i) => (
+        {(['Plate', 'Hall', 'Orbit', 'Nebula'] as const).map((label, i) => (
           <button type="button" onClick={() => edit((s) => ({ ...s, character: 50 * i }))} key={label}>
             {label}
           </button>
@@ -502,14 +605,33 @@ export function CreativeReverbPanel({
         onInspect={() => setTraceFocus('character')}
         value={c.character}
         min={0}
-        max={100}
-        unit="%"
+        max={150}
         mobile={isMobile}
         onChange={(v) => edit((s) => ({ ...s, character: v }))}
       />
-      <div className="creative-fx-grid">{[0, 1, 2, 3, 4, 5].map(macro)}</div>
-      <div className="creative-fx-grid creative-fx-pair">
-        {macro(6)}
+      <div className="creative-fx-grid">
+        {timeControl ?? macro(0)}
+        {c.feedback === undefined ? (
+          macro(1)
+        ) : (
+          <PhysicalSlider
+            label="Feedback"
+            min={0}
+            max={100}
+            unit="%"
+            step={0.01}
+            value={c.feedback}
+            mobile={isMobile}
+            onInspect={() => setTraceFocus('decay')}
+            onChange={(v) => optional('feedback', v)}
+          />
+        )}
+        {macro(3)}
+        {extra('warp', 'Warp')}
+        {adv(0)}
+        {macro(5)}
+        {macro(2)}
+        {macro(4)}
         <div onFocusCapture={() => setTraceFocus('ret')} onPointerDownCapture={() => setTraceFocus('ret')}>
           <Slider
             label="Return"
@@ -538,22 +660,81 @@ export function CreativeReverbPanel({
           ))}
         </div>
         <button type="button" onClick={() => edit(followAllCharacter)}>
-          {bits(c.macroPins) + bits(c.advPins)} held · Follow all
+          {bits(c.macroPins) +
+            bits(c.advPins) +
+            [c.blend, c.warp, c.crossover, c.time, c.feedback].filter((v) => v !== undefined).length}{' '}
+          held · Follow all
         </button>
       </div>
       <div className="creative-fx-grid">
-        {(advanced === 'reflection'
-          ? [0]
-          : advanced === 'tone'
-            ? [1, 5, 4]
-            : advanced === 'motion'
-              ? [2, 3]
-              : []
-        ).map(adv)}
+        {advanced === 'reflection' && (
+          <>
+            {macro(6)}
+            <label className="creative-fx-inline">
+              Size units
+              <select
+                aria-label="Size units"
+                value={c.time === undefined ? 'percent' : c.time > 0 ? 'ms' : 'sync'}
+                onChange={(e) =>
+                  optional(
+                    'time',
+                    e.target.value === 'percent' ? undefined : e.target.value === 'ms' ? t.timeMs : -0.5,
+                  )
+                }
+              >
+                <option value="percent">Percent</option>
+                <option value="ms">Milliseconds</option>
+                <option value="sync">Tempo sync</option>
+              </select>
+            </label>
+            <small>Size sets the longest line. Warp changes the spacing of the other seven.</small>
+          </>
+        )}
+        {advanced === 'tone' && (
+          <>
+            <label className="creative-fx-inline">
+              Tail control
+              <select
+                aria-label="Tail control"
+                value={c.feedback === undefined ? 'decay' : 'feedback'}
+                onChange={(e) =>
+                  e.target.value === 'decay'
+                    ? edit((s) => holdCharacter(s, 'decay', t.macro[1]!))
+                    : optional('feedback', 100 * 10 ** ((-0.003 * t.timeMs) / t.macro[1]!))
+                }
+              >
+                <option value="decay">Decay</option>
+                <option value="feedback">Feedback</option>
+              </select>
+            </label>
+            {extra('crossover', 'Bass crossover')}
+            <small>
+              Feedback sets the longest line’s nominal gain. Decay is limited to 120 s. Hold tail stops new
+              input.
+            </small>
+          </>
+        )}
+        {(advanced === 'tone' ? [1, 5] : advanced === 'motion' ? [2, 3] : []).map(adv)}
       </div>
       {advanced === 'creative' && (
         <>
           <div className="creative-fx-grid">
+            {extra('blend', 'Inverse blend')}
+            {adv(4)}
+            <button
+              type="button"
+              aria-pressed={!!c.contour}
+              onClick={() =>
+                edit((s) => {
+                  const next = { ...s };
+                  if (next.contour) delete next.contour;
+                  else next.contour = true;
+                  return next;
+                })
+              }
+            >
+              Bloom curve · {c.contour ? 'Lingering' : 'Original → Nebula'}
+            </button>
             {(
               [
                 ['reverbShimmer', 'Shimmer'],
@@ -579,7 +760,31 @@ export function CreativeReverbPanel({
           </small>
         </>
       )}
-      {advanced === 'spectral' && spectralDetails}
+      {advanced === 'spectral' && (
+        <>
+          <div className="creative-fx-inline">
+            <span>Freeze routing</span>
+            <button
+              type="button"
+              aria-pressed={graph.edges.some(
+                (e) => e.from === 'freeze' && e.to === 'reverb' && !e.muted && e.amount > 0,
+              )}
+              onClick={() => routeFreeze(false)}
+            >
+              Input → Reverb
+            </button>
+            <button type="button" aria-pressed={tail} onClick={() => routeFreeze(true)}>
+              Reverb tail → Freeze
+            </button>
+            <small>
+              {tail
+                ? 'Captures the wet return plus any direct freeze sends.'
+                : 'Use source sends to feed spectral freeze.'}
+            </small>
+          </div>
+          {spectralDetails}
+        </>
+      )}
       {notice && <p role="status">{notice}</p>}
       <small>
         A/B compares Character settings and pins. Return, shimmer and reverse accent are shared. Global ranges
