@@ -208,6 +208,7 @@ interface SeqLaneProps {
   onChangeSteps?: (steps: number) => void;
   /** Optional printed-bank projection used without mutating the legacy model. */
   stepCountOverride?: number;
+  paperPage?: {start:number;count:number};
   valueOverride?: readonly number[];
   probabilityOverride?: readonly number[];
   ratchetOverride?: readonly number[];
@@ -282,7 +283,7 @@ const SeqLane: React.FC<SeqLaneProps> = ({
   onCycleTrigCondition,
   onToggleEnabled,
   onChangeSteps,
-  stepCountOverride,
+  stepCountOverride, paperPage,
   valueOverride,
   probabilityOverride,
   ratchetOverride,
@@ -522,14 +523,15 @@ const SeqLane: React.FC<SeqLaneProps> = ({
       ) : (
       <div className="seq-lane-body">
         {(() => {
-          const visibleCells = sequencerGridCellCount(laneSteps, selectedStep);
-          const columnCount = sequencerGridColumnCount(laneSteps, selectedStep);
+          const visibleCells = paperPage?.count ?? sequencerGridCellCount(laneSteps, selectedStep);
+          const columnCount = paperPage?.count ?? sequencerGridColumnCount(laneSteps, selectedStep);
           return (
         <div
           className="seq-step-grid"
           style={{ '--seq-grid-base-columns': columnCount } as React.CSSProperties}
         >
-          {new Array(visibleCells).fill(0).map((_, step) => {
+          {new Array(visibleCells).fill(0).map((_, index) => {
+            const step=(paperPage?.start??0)+index;
             const inRange = step < laneSteps;
             const value = inRange ? getValue(step) : 0;
             const isSelected = selectedStep === step && (lane === 'pitch' || inRange);

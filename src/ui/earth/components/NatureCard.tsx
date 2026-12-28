@@ -3,6 +3,7 @@ import type { SliderState } from '../../state';
 import { NATURE_SAMPLE_CATALOG, natureSampleDefinition, natureSlotTitle, type NatureSlotNumber } from '../../../audio/natureSampleCatalog';
 import { NATURE_SLOT_KEYS } from '../../../audio/natureSlots';
 import { EarthCard, type EarthDualSliderRenderer } from './EarthControls';
+import { PaperEarthPlot } from './PaperEarthPlot';
 
 type NatureCardProps = {
   slot: NatureSlotNumber;
@@ -60,6 +61,7 @@ export function NatureCard({
       }}
       enableTitle={isEnabled ? `Disable ${title}` : `Enable ${title}`}
     >
+      <PaperEarthPlot kind={slot===1?'waves':slot===4?'frogs':'birds'} density={Number(state[keys.sliceDensityKey])} intensity={Number(state[keys.levelKey])} accent={slot===1?'#64858b':'#758867'} active={isEnabled}/>
       <div className="param-row">
         <span className="param-label">Sample</span>
         <select
@@ -78,7 +80,7 @@ export function NatureCard({
         format: (v) => `${v.toFixed(1)} s`,
       })}
       {ds(keys.sliceDensityKey, 'Slice Density', `${accent}44`)}
-      <div className="earth-section-label" style={{ marginTop: 6, marginBottom: 4 }}>Nature {slot} Filter</div>
+      <details className="cp-earth-more"><summary>Filter controls</summary>
       <div className="param-row">
         <span className="param-label">Filter Type</span>
         <select
@@ -95,7 +97,7 @@ export function NatureCard({
         <span className="param-value">&nbsp;</span>
       </div>
       {ds(keys.filterCutoffKey, 'Filter Cutoff', `${accent}33`, { format: (v) => `${Math.round(v)} Hz`, logarithmic: true })}
-      {ds(keys.filterResonanceKey, 'Filter Resonance', `${accent}28`)}
+      {ds(keys.filterResonanceKey, 'Filter Resonance', `${accent}28`)}</details>
     </EarthCard>
   );
 }

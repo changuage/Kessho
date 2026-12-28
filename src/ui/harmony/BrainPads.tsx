@@ -1,3 +1,4 @@
+import { PaperMark, PAPER_PITCH_COLORS } from '../global/PaperMark';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useFrameNotes } from './useFrameChordName';
 import { chordName, soundingChordName, previewChordNotes, type Chord } from '../../audio/harmony/chord';
@@ -112,6 +113,7 @@ export function BrainPads({ projection, palette, selected, play, release, place,
     const pitchClasses = new Set(current.map(note => Math.round(note) % 12));
     return ordered.map(chord => ({
       name: soundingChordName(chord, key, scale),
+      pitch: ((previewChordNotes(chord, key, scale)[0]??key)%12+12)%12,
       numeral: chordName(chord, key, scale),
       shortcut: harmonyPerformanceBankTrigger(chord.degree),
       stay: previewChordNotes(chord, frame.rootMidi, scale).filter(note => pitchClasses.has(note % 12)).length,
@@ -127,7 +129,7 @@ export function BrainPads({ projection, palette, selected, play, release, place,
     </small>
     <div className="harmony-pads" data-expanded={expanded}>
       {visible.map(chord => {
-        const { name, numeral, shortcut, stay } = cards[chord.degree]!;
+        const { name, numeral, shortcut, stay, pitch } = cards[chord.degree]!;
         const now = currentDegree === chord.degree;
         return <button type="button" className="brain-play" key={chord.degree} disabled={!liveAvailable}
             data-brain-degree={chord.degree} aria-describedby={guidance}
@@ -144,6 +146,7 @@ export function BrainPads({ projection, palette, selected, play, release, place,
             onLostPointerCapture={event => finish('p' + event.pointerId, true)}
             onContextMenu={event => event.preventDefault()}
             onClick={event => { if (!event.detail) chord.degree === selectedDegree ? release() : play(chord, true); }}>
+            <svg className="cp-brain-mark" viewBox="0 0 48 48" aria-hidden="true"><PaperMark index={[0,5,3,1,2,3,4][chord.degree%7]!} color={PAPER_PITCH_COLORS[pitch]!} x={24} y={24} size={46}/></svg>
             <strong>{name}</strong>
             <small><span>{numeral}</span><span>{now ? 'Now' : stay + ' stay'}</span><kbd>{shortcut}</kbd></small>
           </button>;

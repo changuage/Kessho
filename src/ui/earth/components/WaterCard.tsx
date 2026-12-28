@@ -8,6 +8,8 @@ import {
   EarthPresetOptions,
 } from './EarthControls';
 import { blurSelectAfterChange } from '../../shared/selectFocus';
+import { PaperEarthPlot, PaperEarthGlyph } from './PaperEarthPlot';
+import { WATER_LAYER_ENABLED_BY_LEVEL, type WaterLayerLevelKey } from '../../../audio/waterLayerActivation';
 
 type WaterCardProps = {
   state: SliderState;
@@ -99,6 +101,50 @@ export function WaterCard({
     const nextEnabled = !state.waterEnabled;
     onSelectChange('waterEnabled', nextEnabled);
   };
+
+  // The cut-paper studio edits the chosen layer directly. Shared presets and
+  // body controls remain available through the Water family option, not repeated
+  // in each child editor.
+  const keyByLayer:Record<string,WaterLayerLevelKey> = {
+    hard:'waterLayerHardDrops',drops:'waterLayerWaterDrops',bubbling:'waterLayerBubbling',
+    channels:'waterLayerChannels',turbulence:'waterLayerTurbulence',surf:'waterLayerSurf',
+  };
+  const names:Record<string,string>={hard:'Hard Drops',drops:'Water Drops',bubbling:'Bubbling',channels:'Channels',turbulence:'Turbulence',surf:'Surf'};
+  const key=keyByLayer[focusedLayer];
+  if(key){
+    const enabledKey=WATER_LAYER_ENABLED_BY_LEVEL[key];
+    const isOn=Boolean(state[enabledKey]&&state.waterEnabled);
+    const density=focusedLayer==='hard'?state.waterHardDropRate/2:focusedLayer==='drops'?state.waterWaterDropRate/2.5
+      :focusedLayer==='bubbling'?state.waterBubblingRate/3:focusedLayer==='channels'?state.waterChannelsSpeed:focusedLayer==='surf'?state.waterSurfFoam:state.waterIntensity;
+    const tone=focusedLayer==='hard'?state.waterHardDropTone:focusedLayer==='drops'?state.waterDropSize
+      :focusedLayer==='channels'?state.waterChannelsMorph:focusedLayer==='surf'?state.waterSurfDepth:.5;
+    const onToggle=()=>{
+      const next=!state[enabledKey]||!state.waterEnabled;
+      if(next&&!state.waterEnabled)onSelectChange('waterEnabled',true);
+      onSelectChange(enabledKey,next);
+      if(!next&&!Object.values(WATER_LAYER_ENABLED_BY_LEVEL).some(k=>k!==enabledKey&&state[k]))onSelectChange('waterEnabled',false);
+    };
+    const f=(param:keyof SliderState,label:string,opts?:Parameters<EarthDualSliderRenderer>[3])=>ds(param,label,'#507b8c',opts);
+    const hz={format:(v:number)=>Math.round(v)+' Hz'};
+    const seconds={format:(v:number)=>v.toFixed(1)+' s'};
+    const controls:Record<string,{main:React.ReactNode[],advanced:React.ReactNode[]}>={
+      hard:{main:[f('waterHardDropRate','Rate'),f('waterHardDropBaseFreq','Base frequency',hz),f('waterHardDropTone','Tone')],advanced:[f('waterHardDropLPF','Low-pass',{...hz,logarithmic:true}),f('waterHardness','Hardness')]},
+      drops:{main:[f('waterWaterDropRate','Rate'),f('waterDropSize','Drop size'),f('waterWaterDropBaseFreq','Base frequency',hz)],advanced:[f('waterWaterDropLPF','Low-pass',{...hz,logarithmic:true})]},
+      bubbling:{main:[f('waterBubblingRate','Rate'),f('waterBubblingLPF','Low-pass',{...hz,logarithmic:true})],advanced:[]},
+      channels:{main:[f('waterChannelsSpeed','Speed'),f('waterChannelsMorph','Stream / Wind',{format:v=>v<.3?'Stream':v>.7?'Wind':'Blend'})],advanced:[]},
+      turbulence:{main:[f('waterGlassThickness','Glass')],advanced:[]},
+      surf:{main:[f('waterSurfDuration','Duration',seconds),f('waterSurfInterval','Interval',seconds),f('waterSurfFoam','Foam'),f('waterSurfDepth','Depth')],advanced:[f('waterSurfFoamBright','Foam brightness'),f('waterSurfProximity','Proximity'),f('waterSurfBody','Body frequency',hz),f('waterSurfSpray','Spray frequency',hz)]},
+    };
+    return <section className="cp-earth-focused" aria-label={names[focusedLayer]+' sound editor'}>
+      <div className="cp-earth-sound-title"><PaperEarthGlyph family="Water" kind={focusedLayer} className="cp-earth-title-glyph"/><h2>{names[focusedLayer]}</h2></div>
+      <div className="cp-earth-sound-meta"><span>Water · {isOn?'Active':'Off'}</span><button type="button" aria-pressed={isOn} onClick={onToggle}>{isOn?'On':'Off'}</button></div>
+      <PaperEarthPlot kind={focusedLayer} density={density} intensity={Number(state[key])} tone={tone} accent="#507b8c" active={isOn}/>
+      <div className="cp-earth-main-controls">{controls[focusedLayer]!.main.map((el,i)=><div key={i}>{el}</div>)}</div>
+      <details className="cp-earth-more"><summary>More sound controls</summary>
+        {f(key,'Level')}{controls[focusedLayer]!.advanced.map((el,i)=><div key={i}>{el}</div>)}
+      </details>
+    </section>;
+  }
 
   return (
     <EarthCard

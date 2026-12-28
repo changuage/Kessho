@@ -60,7 +60,7 @@ export function useNotesCellDrag(
         const to = targetAt(event);
         if (to < 0 || to === from) return;
         commit({ from, to, range: press.range });
-        const target = event.currentTarget.parentElement?.children[to] as HTMLButtonElement | undefined;
+        const target = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('[data-cell="'+to+'"]');
         target?.focus({ preventScroll: true });
       },
       onLostPointerCapture(event: PointerEvent<HTMLButtonElement>) {

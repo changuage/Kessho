@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './earth.css';
+import '../cutPaper/earthPatchExact.css';
 import { DualSlider } from '../DualSlider';
 import type { SliderMode, SliderState } from '../state';
 import { QUANTIZATION } from '../state';
@@ -39,6 +40,8 @@ import { WaterCard } from './components/WaterCard';
 import { NatureCard } from './components/NatureCard';
 import { InsectsCard } from './components/InsectsCard';
 import { ActiveEarthMatrix } from './components/ActiveEarthMatrix';
+import { natureSampleLabel } from '../../audio/natureSampleCatalog';
+import { NATURE_SLOT_KEYS } from '../../audio/natureSlots';
 import type { SliderRuntimeRendererProps } from '../sliderSystem';
 
 export interface EarthPageProps {
@@ -147,8 +150,9 @@ export default function EarthPage({
   } = usePresets('engine', 'insects2');
 
   const [paperEarthFocus,setPaperEarthFocus]=useState<EarthEngineCardId|'all'>(()=>state.waterEnabled?'water':state.nature1Enabled?'nature1':state.nature2Enabled?'nature2':state.nature3Enabled?'nature3':state.nature4Enabled?'nature4':state.insectsEnabled?'insects1':state.insects2Enabled?'insects2':'water');
-  const [paperWaterLayer,setPaperWaterLayer]=useState<string>('all');
+  const [paperWaterLayer,setPaperWaterLayer]=useState<string>(()=>state.waterLayerHardDropsEnabled?'hard':state.waterLayerWaterDropsEnabled?'drops':state.waterLayerBubblingEnabled?'bubbling':state.waterLayerChannelsEnabled?'channels':state.waterLayerTurbulenceEnabled?'turbulence':state.waterLayerSurfEnabled?'surf':'all');
   const [paperWaterFocusToken,setPaperWaterFocusToken]=useState(0);
+  const [paperSoundOpen,setPaperSoundOpen]=useState(false);
   const focusMatrixSource = useCallback((rowId:string)=>{
     const waterLayer=rowId.startsWith('child-water-')?rowId.slice('child-water-'.length):null;
     const card:EarthEngineCardId = rowId.startsWith('child-nature-') ? `nature${rowId.slice(-1)}` as EarthEngineCardId
@@ -156,7 +160,8 @@ export default function EarthPage({
       :rowId==='shared-nature' ? (state.nature1Enabled?'nature1':state.nature2Enabled?'nature2':state.nature3Enabled?'nature3':'nature4')
       :rowId==='shared-insects' ? (state.insectsEnabled?'insects1':'insects2') : 'water';
     if(!EARTH_ENGINE_CARD_IDS.includes(card)) return;
-    setPaperEarthFocus(card);
+    setPaperEarthFocus(card);setPaperSoundOpen(true);
+    if(window.matchMedia('(max-width: 900px)').matches)requestAnimationFrame(()=>document.querySelector('.earth-root .sound-panel')?.scrollIntoView({block:'start'}));
     setManualExpandedCards(previous=>({...previous,[card]:true}));
     if(card==='water'){setPaperWaterLayer(waterLayer??'all');setPaperWaterFocusToken(x=>x+1);}
   },[state.nature1Enabled,state.nature2Enabled,state.nature3Enabled,state.insectsEnabled]);
@@ -725,26 +730,6 @@ export default function EarthPage({
   return (
     <div className="earth-root">
       <div className="container">
-        <div className="earth-kit-preset-bar fx-page-header fx-page-header--identity">
-          <span className="earth-kit-label fx-page-title">≈ Earth</span>
-        </div>
-
-        <div className="earth-kit-preset-card fx-kit-preset-card">
-          <span className="fx-kit-preset-title">Kit</span>
-          <PresetDropdown
-            level="kit"
-            scope="earthKit"
-            state={state}
-            currentName={earthKitPresetName}
-            onLoad={handleEarthKitPresetLoad}
-            onStateChange={onStateChange}
-            sliderModes={sliderModes}
-            dualSliderRanges={dualSliderRanges}
-            onDualStateChange={onDualStateChange}
-            compact
-          />
-        </div>
-
         <div className="mixer-panel">
           <ActiveEarthMatrix
             state={state}
@@ -754,20 +739,14 @@ export default function EarthPage({
             getEarthTextureDebugState={getEarthTextureDebugState}
             textureDebugAvailable={textureDebugAvailable}
             onFocusSource={focusMatrixSource}
+            focusedRowId={paperEarthFocus==='water'?(paperWaterLayer==='all'?'shared-water':'child-water-'+paperWaterLayer):paperEarthFocus.startsWith('nature')?'child-nature-'+paperEarthFocus.slice(-1):'child-'+paperEarthFocus}
+            onOpenSound={()=>setPaperSoundOpen(open=>!open)}
+            soundOpen={paperSoundOpen}
           />
         </div>
 
-        <div className="sound-panel earth-engine-cards">
-          <label className="cp-sound-chooser">Edit sound
-            <select aria-label="Earth editor source" value={paperEarthFocus} onChange={(event)=>{
-              const next=event.target.value as EarthEngineCardId|'all';setPaperEarthFocus(next);
-              if(next!=='all')setManualExpandedCards(previous=>({...previous,[next]:true}));
-              if(next==='water')setPaperWaterLayer('all');
-            }}>
-              <option value="all">All engines</option>
-              {EARTH_ENGINE_CARD_IDS.map(id=><option key={id} value={id}>{id==='water'?'Water':id.startsWith('nature')?'Nature '+id.slice(-1):'Insects '+id.slice(-1)}</option>)}
-            </select>
-          </label>
+        <div className="sound-panel earth-engine-cards" data-cp-earth-open={paperSoundOpen}>
+          <button type="button" className="cp-earth-close-sound" onClick={()=>setPaperSoundOpen(false)}>Done</button>
           <div data-cp-source="water" data-cp-focused={paperEarthFocus==='all'||paperEarthFocus==='water'}>
           <WaterCard
             focusedLayer={paperWaterLayer}
@@ -801,6 +780,7 @@ export default function EarthPage({
           ))}
           <div data-cp-source="insects1" data-cp-focused={paperEarthFocus==='all'||paperEarthFocus==='insects1'}><InsectsCard
             scope="insects1"
+            state={state}
             title={`${INSECT_ENGINES[state.insectsEngine] ?? 'Insects'} — Insect 1`}
             accent="#2ecc71"
             selectedPreset={selectedInsects1Preset}
@@ -819,6 +799,7 @@ export default function EarthPage({
           /></div>
           <div data-cp-source="insects2" data-cp-focused={paperEarthFocus==='all'||paperEarthFocus==='insects2'}><InsectsCard
             scope="insects2"
+            state={state}
             title={`${INSECT_ENGINES[state.insects2Engine] ?? 'Insects'} — Insect 2`}
             accent="#27ae60"
             selectedPreset={selectedInsects2Preset}
@@ -835,6 +816,44 @@ export default function EarthPage({
               onSelectChange('insects2Enabled', !state.insects2Enabled);
             }}
           /></div>
+          <label className="cp-earth-switcher"><span>Edit sound</span>
+            <select aria-label="Earth editor source" value={paperEarthFocus==='water'?'water:'+paperWaterLayer:paperEarthFocus} onChange={(event)=>{
+              const [id,layer]=event.target.value.split(':');const next=id as EarthEngineCardId|'all';
+              setPaperEarthFocus(next);if(next!=='all')setManualExpandedCards(previous=>({...previous,[next]:true}));
+              if(next==='water'){setPaperWaterLayer(layer??'all');setPaperWaterFocusToken(x=>x+1);}
+            }}>
+              <optgroup label="Water"><option value="water:all">Shared Water controls</option>
+                <option value="water:hard">Hard Drops</option><option value="water:drops">Water Drops</option>
+                <option value="water:bubbling">Bubbling</option><option value="water:channels">Channels</option>
+                <option value="water:turbulence">Turbulence</option><option value="water:surf">Surf</option>
+              </optgroup>
+              <optgroup label="Nature">{NATURE_SLOT_KEYS.map(keys=><option key={keys.slot} value={'nature'+keys.slot}>{natureSampleLabel(state[keys.sampleIdKey],keys.slot)}</option>)}</optgroup>
+              <optgroup label="Insects"><option value="insects1">{INSECT_ENGINES[state.insectsEngine]??'Insect 1'} · 1</option><option value="insects2">{INSECT_ENGINES[state.insects2Engine]??'Insect 2'} · 2</option></optgroup>
+              <option value="all">All engines</option>
+            </select>
+          </label>
+          <details className="cp-earth-kit"><summary>Earth kit presets</summary>
+        <div className="earth-kit-preset-bar fx-page-header fx-page-header--identity">
+          <span className="earth-kit-label fx-page-title">≈ Earth</span>
+        </div>
+
+        <div className="earth-kit-preset-card fx-kit-preset-card">
+          <span className="fx-kit-preset-title">Kit</span>
+          <PresetDropdown
+            level="kit"
+            scope="earthKit"
+            state={state}
+            currentName={earthKitPresetName}
+            onLoad={handleEarthKitPresetLoad}
+            onStateChange={onStateChange}
+            sliderModes={sliderModes}
+            dualSliderRanges={dualSliderRanges}
+            onDualStateChange={onDualStateChange}
+            compact
+          />
+        </div>
+
+          </details>
         </div>
 
       </div>

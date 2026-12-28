@@ -59,6 +59,8 @@ export interface PartLaneStackProps {
   };
   /** The Trigger and Notes lanes. */
   children?: React.ReactNode;
+  paperPage?: {start:number;count:number};
+  nativePaperGrid?: boolean;
 }
 
 function sparkValues(
@@ -80,9 +82,9 @@ function sparkValues(
     case 'expression':
       return sub?.valueMode === 'range' ? range(0.75, 1) : printed ?? activeSeq.expression.velocities;
     case 'morph':
-      return sub?.valueMode === 'range' ? range(0.25, 0.75) : activeSeq.morph.values;
+      return sub?.valueMode === 'range' ? range(0.25, 0.75) : printed ?? activeSeq.morph.values;
     case 'distance':
-      return sub?.valueMode === 'range' ? range(0, 1) : activeSeq.distance.values;
+      return sub?.valueMode === 'range' ? range(0, 1) : printed ?? activeSeq.distance.values;
     case 'nudge':
       return printed ?? activeSeq.nudge.values;
     case 'probability':
@@ -97,7 +99,7 @@ function sparkValues(
 /** Synth's Part lane stack: reads the slot (or its selected variation) and wires the shared stack to it. */
 export const PartLaneStack: React.FC<PartLaneStackProps> = ({
   seq, selectedVariation, variationEdits, playhead, selectedStep, keyboardStep,
-  keyboardTargetLabel, onSelectStep, pitch, children,
+  keyboardTargetLabel, onSelectStep, pitch, children, paperPage, nativePaperGrid = false,
 }) => {
   const variationBankActive = !!variationEdits;
   const tab = seq.activeTab;
@@ -131,6 +133,7 @@ export const PartLaneStack: React.FC<PartLaneStackProps> = ({
       maxLength: EUCLIDEAN_SUB_LANE_STEP_MAX,
       direction: sub?.direction ?? 'forward',
       advance: followsHits(kind) ? 'hits' : 'steps',
+      paperRange: sub?.valueMode==='range' ? [Math.max(0,Math.min(1,sub.rangeMin??0)),Math.max(0,Math.min(1,sub.rangeMax??1))] : undefined,
       sparkline: {
         values: sparkValues(kind, activeSeq, sub, printed, override),
         playhead,
@@ -248,6 +251,9 @@ export const PartLaneStack: React.FC<PartLaneStackProps> = ({
   return (
     <SequencerLaneStack
       lanes={lanes}
+      paperGridSteps={nativePaperGrid ? (selectedVariation?.steps ?? activeSeq.trigger.steps) : undefined}
+      paperPage={paperPage}
+      onSelectPreviewStep={(kind,step)=>onSelectStep(kind,step,lanes.find(item=>item.kind===kind)?.length??1)}
       openLane={isSequencerStackLaneKind(seq.openLane) ? seq.openLane : null}
       onOpenLane={(kind) => seq.setOpenLane(kind ?? 'trigger')}
       onSetEnabled={(kind, enabled) => {

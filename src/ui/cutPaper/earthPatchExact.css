@@ -1,0 +1,320 @@
+/* Native Cut Paper Earth and Patch studios; imported only by these pages.
+ * Preserve the same data/gesture owners. Every shape is a state-backed source
+ * or routing endpoint, and every rail has the same drawable and hit interval. */
+#root .cp-surface .earth-root .container {
+  display:grid;grid-template-columns:minmax(0,30%) minmax(0,1fr);
+  grid-template-rows:auto;gap:clamp(20px,2.4vw,36px);align-items:start;
+}
+#root .cp-surface .earth-root .sound-panel {grid-column:1;grid-row:1;min-width:0;padding:0 30px 8px 0;border-right:1px solid var(--cp-line);position:sticky;top:10px}
+#root .cp-surface .earth-root .mixer-panel {grid-column:2;grid-row:1;min-width:0}
+#root .cp-surface .earth-root .earth-card {margin:0;border-bottom:0!important;padding:0!important}
+#root .cp-surface .earth-root .earth-card-body {display:flex;flex-direction:column;gap:12px;padding:8px 0 0}
+#root .cp-surface .earth-root .earth-card-header {padding:0 0 18px;gap:7px;min-height:44px}
+#root .cp-surface .earth-root .ec-name {font-size:23px!important;letter-spacing:-.6px!important}
+#root .cp-surface .cp-earth-focused {width:100%;color:var(--cp-ink)}
+#root .cp-surface .cp-earth-sound-title {display:flex;align-items:center;gap:12px;margin:0 0 16px}
+#root .cp-surface .cp-earth-sound-title i {width:16px;height:24px;display:inline-block;background:#507b8c;border-radius:68% 32% 53% 42%;transform:rotate(28deg)}
+#root .cp-surface .cp-earth-sound-title h2 {margin:0;font:650 24px/1.26 'Avenir Next','Helvetica Neue',Arial,sans-serif;letter-spacing:-.8px}
+#root .cp-surface .cp-earth-sound-meta {display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--cp-dim);margin-bottom:20px}
+#root .cp-surface .cp-earth-sound-meta button {border:0;background:transparent;color:var(--cp-ink);font:inherit;padding:5px 8px}
+#root .cp-surface .cp-earth-sound-meta button[aria-pressed=false] {color:var(--cp-dim)}
+#root .cp-surface .cp-earth-source-art {width:100%;height:auto;max-height:120px;display:block;margin:10px 0 25px}
+#root .cp-surface .cp-earth-main-controls {display:grid;gap:14px}
+#root .cp-surface .cp-earth-focused :is(.sl-slider,.earth-slider-row) {margin:0;display:grid;grid-template-columns:78px minmax(0,1fr);column-gap:5px;align-items:center;row-gap:0}
+#root .cp-surface .cp-earth-focused .sl-slider-head {display:contents!important}
+#root .cp-surface .cp-earth-focused .sl-slider-head .sl-slider-value {grid-column:3;grid-row:1;font-size:12px!important;font-family:inherit}
+#root .cp-surface .cp-earth-focused .sl-slider-rail {grid-column:2;grid-row:1}
+#root .cp-surface .cp-earth-focused .sl-slider-head .sl-slider-label {font-size:13px!important;color:var(--cp-ink)!important}
+#root .cp-surface :is(.cp-earth-more,.cp-earth-kit) {border-top:1px solid var(--cp-line);margin-top:22px;padding-top:12px}
+#root .cp-surface :is(.cp-earth-more,.cp-earth-kit) summary {cursor:pointer;font-size:12px;color:var(--cp-dim);padding:4px 0 12px}
+#root .cp-surface .cp-earth-more>div {margin-bottom:12px}
+#root .cp-surface .cp-earth-layer-select,#root .cp-surface .cp-earth-switcher {display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0;border:0;border-top:1px solid var(--cp-line);padding:16px 0 0;margin-top:18px;font-size:13px;color:var(--cp-dim)}
+#root .cp-surface :is(.cp-earth-layer-select,.cp-earth-switcher,.cp-earth-add) select {border:0!important;background:none!important;color:var(--cp-ink)!important;max-width:65%;font-size:13px}
+#root .cp-surface .earth-root .earth-kit-preset-bar {display:none}
+#root .cp-surface .earth-root .earth-kit-preset-card {grid-column:auto;grid-row:auto;padding:0!important;border:0!important}
+#root .cp-surface .earth-root .earth-active-matrix {margin:0;padding:0;min-width:0}
+#root .cp-surface .earth-root .earth-matrix-section {margin:0;padding:0;border:0!important}
+#root .cp-surface .earth-root .earth-matrix-section-head {display:flex;align-items:center;justify-content:space-between;margin:0 0 20px;gap:8px}
+#root .cp-surface .earth-root .earth-matrix-section-title {font-size:24px!important;font-weight:650;letter-spacing:-.65px;color:var(--cp-ink)!important}
+#root .cp-surface .earth-root .earth-matrix-section-meta {font-size:12px!important;letter-spacing:0;text-transform:none!important}
+#root .cp-surface .cp-earth-open-sound,#root .cp-surface .cp-earth-close-sound {display:none;border:0;background:none;color:var(--cp-ink);font:inherit}
+#root .cp-surface .earth-root .cp-earth-grid,#root .cp-surface .earth-root .cp-earth-family-desktop {
+  display:grid;grid-template-columns:minmax(142px,1.15fr) repeat(5,minmax(0,1fr));column-gap:8px;row-gap:0;
+}
+#root .cp-surface .earth-root .cp-earth-family-desktop {grid-column:1/-1;border-top:1px solid var(--cp-line);padding:4px 0 5px}
+#root .cp-surface .earth-root :is(.earth-matrix-corner,.earth-matrix-header) {border:0!important;background:none!important;color:var(--cp-dim)!important;font-size:12px!important;font-weight:400;text-transform:none;min-height:34px;gap:8px}
+#root .cp-surface .earth-root .earth-matrix-corner {justify-content:space-between}
+#root .cp-surface .earth-root .earth-matrix-header i {width:9px;height:12px;background:var(--cp-dest,#547761);border-radius:68% 25% 44% 34%;transform:rotate(23deg);display:inline-block}
+#root .cp-surface :is(.earth-root,.routing-root) [data-column="space"],#root .cp-surface .routing-root [data-column="reverb"] {--cp-dest:#94769d}
+#root .cp-surface :is(.earth-root,.routing-root) [data-column="delayA"]{--cp-dest:#507b8c}
+#root .cp-surface :is(.earth-root,.routing-root) [data-column="delayB"]{--cp-dest:#ae8743}
+#root .cp-surface :is(.earth-root,.routing-root) [data-column="granular"]{--cp-dest:#a45b48}
+#root .cp-surface .routing-root [data-column="freeze"]{--cp-dest:#83a3a2}
+#root .cp-surface .routing-root [data-column="degrade"]{--cp-dest:#90749a}
+#root .cp-surface .routing-root [data-column="creativeSaturation"]{--cp-dest:#ad754b}
+#root .cp-surface .earth-root .earth-matrix-rowlabel {padding:0 2px 0 4px!important;display:flex;align-items:center;gap:4px;border:0!important;background:none!important;min-height:48px;min-width:0}
+#root .cp-surface .earth-root .earth-matrix-rowlabel.sub {min-height:43px;padding-left:13px!important;border-left:1px solid var(--cp-line)!important;margin-left:8px;position:relative}
+#root .cp-surface .earth-root .earth-matrix-rowlabel.sub::before {content:"";position:absolute;left:0;top:50%;width:10px;border-top:1px solid var(--cp-line)}
+#root .cp-surface .earth-root .earth-matrix-rowlabel[data-focused=true] {background:color-mix(in srgb,var(--cp-ink) 5%,transparent)!important}
+#root .cp-surface .earth-root .earth-matrix-rowlabel .cp-earth-rowfocus {display:flex;flex:1;align-items:center;gap:8px;min-width:0;white-space:normal;overflow:visible;padding:4px 0!important}
+#root .cp-surface .earth-root .earth-matrix-rowname {overflow:visible;text-overflow:unset;white-space:normal!important;letter-spacing:0;font-size:13px!important;color:var(--cp-ink)!important;font-weight:550;line-height:1.2}
+#root .cp-surface .earth-root .earth-matrix-rowlabel.group .earth-matrix-rowname {font-size:14px!important;font-weight:650}
+#root .cp-surface .earth-root .earth-matrix-rowlabel[data-muted=true] .earth-matrix-rowname {color:var(--cp-dim)!important}
+#root .cp-surface .earth-root .cp-earth-glyph {flex:none;width:9px;height:12px;background:color-mix(in srgb,var(--row-accent) 60%,var(--cp-soft));border-radius:68% 32% 50% 40%;transform:rotate(25deg)}
+#root .cp-surface .earth-root .earth-matrix-rowlabel.group .cp-earth-glyph {width:13px;height:19px}
+#root .cp-surface .earth-root .layer-toggle {color:var(--cp-dim)!important;border:0!important;box-shadow:none!important;border-radius:0!important;background:none!important;min-height:32px;min-width:22px;width:22px;padding:0;font:400 18px/1 Arial}
+#root .cp-surface .earth-root .cp-earth-child-detail {grid-template-columns: minmax(60px,132px) minmax(0,1fr);gap:10px;display:grid;align-items:center}
+#root .cp-surface .earth-root .cp-earth-preview-art {display:block;width:100%;height:28px;max-width:132px}
+#root .cp-surface .earth-root .earth-matrix-preview-cell {min-height:0;padding:0!important}
+#root .cp-surface .earth-root .earth-matrix-info-text {font-size:11px;letter-spacing:0;color:var(--cp-dim)!important}
+#root .cp-surface .earth-root .earth-matrix-cell {border:0!important;min-height:42px}
+#root .cp-surface .cp-earth-add {display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--cp-line);padding:15px 3px;color:var(--cp-dim);font-size:12px}
+#root .cp-surface .cp-earth-add select{max-width:50%;padding:5px 8px 5px 0}
+#root .cp-surface .cp-earth-add span{min-width:0;text-align:right}
+#root .cp-surface .earth-root .earth-matrix-cell-slider,
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell:is(.editable,.connected) {
+  --cp-rail-reserve:34px;--cp-matrix-pigment:var(--cp-dest,color-mix(in srgb,var(--row-accent,#9b917c) 70%,var(--cp-soft)));
+  min-width:0;position:relative;overflow:visible;background:transparent!important;box-shadow:none!important;
+}
+#root .cp-surface .earth-root .earth-matrix-cell-slider.mod-b,
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell.mod-b {--cp-matrix-pigment:#ad8248}
+#root .cp-surface .earth-root .earth-matrix-cell-slider.mod-a,
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell.mod-a {--cp-matrix-pigment:#507b8c}
+#root .cp-surface .earth-root .earth-matrix-cell-slider:has(.earth-matrix-cell-edge),
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell:has(.routing-matrix-cell-edge) {--cp-rail-reserve:46px}
+#root .cp-surface :is(.earth-root .earth-matrix-cell-track,.routing-root .cp-native-patch-matrix .routing-matrix-cell-track) {left:6px;right:calc(6px + var(--cp-rail-reserve,0px));top:50%;bottom:auto!important;height:2px!important;margin:0!important;border:0!important;border-radius:0!important;background:var(--cp-rail,#77664e55)!important;box-shadow:none!important}
+#root .cp-surface :is(.earth-root .earth-matrix-cell-fill,.routing-root .cp-native-patch-matrix .routing-matrix-cell-fill) {top:50%;bottom:auto!important;height:2px!important;margin:0!important;border-radius:0!important;background:var(--cp-matrix-pigment)!important;opacity:1!important;transition:none!important}
+#root .cp-surface :is(.earth-root .earth-matrix-cell-fill.walk,.routing-root .cp-native-patch-matrix .routing-matrix-cell-fill.walk,.earth-root .earth-matrix-cell-fill.sample-hold,.routing-root .cp-native-patch-matrix .routing-matrix-cell-fill.sample-hold) {height:5px!important;background:color-mix(in srgb,var(--cp-matrix-pigment) 55%,transparent)!important;transform:translateY(-1.5px)}
+#root .cp-surface :is(.earth-root .earth-matrix-cell-indicator,.routing-root .cp-native-patch-matrix .routing-matrix-cell-indicator) {top:calc(50% + 1px);bottom:auto!important;margin:0!important;width:9px!important;height:14px!important;transform:translate(-50%,-50%) rotate(25deg);background:var(--cp-matrix-pigment)!important;border-radius:68% 32% 55% 40%;box-shadow:none!important}
+#root .cp-surface :is(.earth-root .earth-matrix-cell-edge,.routing-root .cp-native-patch-matrix .routing-matrix-cell-edge) {top:50%;bottom:auto!important;margin:0!important;transform:translate(-50%,-50%);height:12px;width:3px;opacity:1!important;background:var(--cp-matrix-pigment);box-shadow:none!important}
+#root .cp-surface :is(.earth-root .earth-matrix-cell-readout,.routing-root .cp-native-patch-matrix .routing-matrix-cell-readout) {top:50%!important;bottom:auto!important;left:auto!important;right:1px!important;padding:0!important;margin:0!important;transform:translateY(-50%);display:flex;align-items:center!important;justify-content:flex-end;gap:1px;color:var(--cp-ink)!important;font:500 11px/1 'Avenir Next','Helvetica Neue',Arial,sans-serif!important;letter-spacing:0;width:calc(var(--cp-rail-reserve,34px) - 3px);pointer-events:none}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell-readout.mode-cycle {pointer-events:auto}
+#root .cp-surface :is(.earth-root .earth-matrix-cell-value,.earth-root .earth-matrix-cell-range,.earth-root .earth-matrix-cell-mode,.routing-root .cp-native-patch-matrix .routing-matrix-cell-value,.routing-root .cp-native-patch-matrix .routing-matrix-cell-range,.routing-root .cp-native-patch-matrix .routing-matrix-cell-mode) {color:var(--cp-ink)!important;font:500 10px/1.1 'Avenir Next','Helvetica Neue',Arial,sans-serif!important;letter-spacing:0!important}
+#root .cp-surface .earth-root .earth-matrix-cell-slider:focus-visible,#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell:focus-visible {outline:1.5px solid var(--cp-rust);outline-offset:-1px}
+#root .cp-surface .routing-root .routing-card-header {display:grid;grid-template-columns:1fr 1fr 1fr;padding:0 0 12px;min-height:48px;margin:0;border-bottom:1px solid var(--cp-line)!important;align-items:center}
+#root .cp-surface .routing-root .routing-card-title {font-size:24px!important;letter-spacing:-.6px}
+#root .cp-surface .routing-root .cp-patch-fx-sub {font-size:12px;color:var(--cp-dim);margin-left:10px;font-weight:400;letter-spacing:0}
+#root .cp-surface .routing-root .routing-view-tabs {justify-self:center;margin:0;gap:18px}
+#root .cp-surface .routing-root .routing-view-tabs button {font:500 14px/1.2 'Avenir Next','Helvetica Neue',Arial,sans-serif;text-transform:none!important;border:0;background:none!important;border-radius:0;padding:8px 0}
+#root .cp-surface .routing-root .routing-view-tabs button.active {border-bottom:2px solid var(--cp-rust)!important;background:none!important;font-weight:650;color:var(--cp-ink)!important}
+#root .cp-surface .routing-root .routing-card-body {padding:0;margin:0}
+#root .cp-surface .routing-root .cp-native-patch {grid-template-columns:minmax(0,24%) minmax(0,1fr);gap:0 22px;align-items:start}
+#root .cp-surface .routing-root .cp-patch-tools {grid-column:1/-1;grid-row:1;display:flex;align-items:center;gap:20px;padding:9px 0 12px;min-height:42px}
+#root .cp-surface .routing-root .cp-patch-instruction {font-size:12px;color:var(--cp-dim);flex:1;line-height:1.4}
+#root .cp-surface .routing-root :is(.cp-route-focus,.cp-patch-activate) {background:none;border:0;color:var(--cp-soft);font:500 13px/1.3 'Avenir Next','Helvetica Neue',Arial,sans-serif;padding:5px 3px;cursor:pointer;white-space:nowrap;min-height:30px}
+#root .cp-surface .routing-root .cp-route-focus[aria-pressed=true] {border-bottom:2px solid var(--cp-rust);font-weight:650;color:var(--cp-ink)}
+#root .cp-surface .routing-root .cp-patch-activate span {margin-left:10px;color:var(--cp-dim)}
+#root .cp-surface .routing-root .cp-native-patch>.fx-node-surface {grid-column:2;grid-row:2;margin:0;min-height:545px;height:clamp(545px,63vh,660px);background:color-mix(in srgb,var(--cp-ink) 2%,transparent)!important}
+#root .cp-surface .routing-root .cp-native-patch .cp-patch-inspector {grid-row:2;grid-column:1;padding:2px 22px 10px 0;min-height:510px}
+#root .cp-surface .routing-root .cp-native-patch .fx-route-popup {width:100%;min-width:0}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-popup-title {padding:0;border:0!important;margin:4px 0 11px;gap:8px;color:var(--cp-ink)}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-popup-title strong {font-size:19px;line-height:1.25;letter-spacing:-.3px;font-weight:650;color:var(--cp-ink)!important;white-space:normal}
+#root .cp-surface .routing-root .cp-patch-inspector-meta {font-size:12px!important;color:var(--cp-dim);line-height:1.3;margin:10px 0}
+#root .cp-surface .routing-root .cp-patch-dynamics {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px 0;border-bottom:1px solid var(--cp-line);font-size:13px}
+#root .cp-surface .routing-root .cp-patch-dynamics select {border:0!important;background:transparent!important;font:inherit;color:var(--cp-ink)!important}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-popup-section {padding:8px 0;margin:0;gap:8px;border-color:var(--cp-line)!important}
+#root .cp-surface .routing-root .cp-native-patch .fx-route-popup-section-label {color:var(--cp-soft)!important;letter-spacing:0;text-transform:none;font-weight:650;font-size:13px;padding:1px 0 5px}
+#root .cp-surface .routing-root .cp-native-patch .fx-route-popup-actions button {color:var(--cp-ink)!important;border:0!important;background:color-mix(in srgb,var(--cp-ink) 9%,transparent)!important;padding:7px 12px;font:inherit}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-surface[data-popup] {overflow:visible}
+#root .cp-surface .routing-root .cp-patch-graph-headers text {fill:var(--cp-dim);font:600 10px 'Avenir Next','Helvetica Neue',Arial,sans-serif;letter-spacing:1.6px}
+#root .cp-surface .routing-root .cp-native-patch .fx-source-pill .shell,#root .cp-surface .routing-root .cp-native-patch .fx-journey-node .body {fill:color-mix(in srgb,var(--node-accent) 16%,var(--cp-paper));stroke:color-mix(in srgb,var(--node-accent) 36%,var(--cp-line));stroke-width:1;filter:none!important}
+#root .cp-surface .routing-root .cp-native-patch :is(.fx-source-pill,.fx-journey-node).selected-paper :is(.shell,.body) {fill:color-mix(in srgb,var(--node-accent) 27%,var(--cp-paper));stroke:var(--node-accent);stroke-width:1.6}
+#root .cp-surface .routing-root .cp-native-patch .cp-patch-glyph {fill:var(--node-accent);pointer-events:none}
+#root .cp-surface .routing-root .cp-native-patch .fx-source-pill .name,#root .cp-surface .routing-root .cp-native-patch .fx-journey-node .node-name {fill:var(--cp-ink)!important;font:650 12px 'Avenir Next','Helvetica Neue',Arial,sans-serif;text-transform:none}
+#root .cp-surface .routing-root .cp-native-patch .fx-source-pill .value,#root .cp-surface .routing-root .cp-native-patch .fx-journey-node .node-value {fill:var(--cp-dim)!important;font:400 11px 'Avenir Next','Helvetica Neue',Arial,sans-serif}
+#root .cp-surface .routing-root .cp-native-patch .fx-source-pill .port,#root .cp-surface .routing-root .cp-native-patch .fx-journey-node .port {fill:var(--node-accent);stroke:none;filter:none}
+#root .cp-surface .routing-root .cp-native-patch .fx-source-pill,#root .cp-surface .routing-root .cp-native-patch .fx-journey-node {cursor:pointer}
+#root .cp-surface .routing-root .cp-native-patch .port.output {cursor:crosshair}
+#root .cp-surface .routing-root .cp-native-patch .fx-journey-master .body {fill:var(--cp-ink)!important;stroke:none!important}
+#root .cp-surface .routing-root .cp-native-patch .cp-master-arrow {stroke:var(--cp-paper);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#root .cp-surface .routing-root .cp-native-patch .fx-journey-master .sub {fill:var(--cp-ink)!important;font:650 13px 'Avenir Next','Helvetica Neue',Arial,sans-serif;letter-spacing:0}
+#root .cp-surface .routing-root .cp-native-patch .fx-master-chain rect {fill:color-mix(in srgb,var(--cp-ink) 10%,transparent);stroke:var(--cp-line)}
+#root .cp-surface .routing-root .cp-native-patch .fx-master-chain .active rect {fill:color-mix(in srgb,#bda77b 34%,var(--cp-paper));stroke:var(--cp-line)}
+#root .cp-surface .routing-root .cp-native-patch .fx-master-chain .off rect {fill:color-mix(in srgb,var(--cp-ink) 5%,transparent)}
+#root .cp-surface .routing-root .cp-native-patch .fx-master-chain text {fill:var(--cp-ink)!important;font:400 10px 'Avenir Next','Helvetica Neue',Arial,sans-serif}
+#root .cp-surface .routing-root .cp-native-patch .fx-master-chain .arrow {display:none}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-master-wires path {stroke:var(--wire-color,var(--cp-line))!important;stroke-dasharray:none!important;opacity:.27;stroke-width:1.4}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-wire .hit {stroke-width:18px}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-wire .visible {stroke:var(--wire-color)!important;stroke-linecap:round;filter:none}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-ghost-wires path {stroke:var(--cp-sage)!important;filter:none!important}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-live-connection circle {fill:var(--cp-sage);filter:none}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-rack {box-shadow:none!important;left:0;right:0;border:0!important;border-top:1px solid var(--cp-line)!important}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-rack-toggle {display:none}
+#root .cp-surface .routing-root .cp-mobile-patch-sources {display:none}
+#root .cp-surface .routing-root .cp-native-matrix-tools {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;color:var(--cp-dim);font-size:12px}
+#root .cp-surface .routing-root .cp-native-matrix-tools button {border:0;background:none;color:var(--cp-ink);font:500 13px 'Avenir Next','Helvetica Neue',Arial,sans-serif;white-space:nowrap}
+#root .cp-surface .routing-root .cp-native-matrix-tools button[aria-pressed=true]{border-bottom:2px solid var(--cp-rust)}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-grid {grid-template-columns:minmax(145px,1.22fr) repeat(9,minmax(86px,1fr));gap:0;min-width:960px}
+#root .cp-surface .routing-root .cp-patch-matrix-divider {grid-column:1/-1;border-top:1px solid var(--cp-line);border-bottom:1px solid var(--cp-line);background:color-mix(in srgb,var(--cp-ink) 5%,transparent);color:var(--cp-dim);padding:7px 8px;font:500 11px/1.1 'Avenir Next','Helvetica Neue',Arial,sans-serif;letter-spacing:1.05px;text-transform:uppercase}
+#root .cp-surface .routing-root .cp-native-patch-matrix :is(.routing-matrix-corner,.routing-matrix-header,.routing-matrix-rowlabel,.routing-matrix-cell) {background:transparent!important;min-height:44px;border:0!important;border-bottom:1px solid var(--cp-line)!important;border-radius:0!important;color:var(--cp-ink)!important;box-shadow:none!important;text-transform:none}
+#root .cp-surface .routing-root .cp-native-patch-matrix :is(.routing-matrix-corner,.routing-matrix-header) {min-height:36px;font:400 12px/1.2 'Avenir Next','Helvetica Neue',Arial,sans-serif;color:var(--cp-soft)!important;gap:6px}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-header-meta {font-size:10px;color:var(--cp-dim)!important}
+#root .cp-surface .routing-root .cp-native-patch-matrix .cp-patch-column-glyph {width:10px;height:11px;display:inline-block;background:var(--cp-dest,#758867);border-radius:68% 32% 55% 35%;transform:rotate(22deg)}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-rowlabel {font:600 13px/1.3 'Avenir Next','Helvetica Neue',Arial,sans-serif;padding:0 8px;gap:7px}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-rowlabel.source-off {color:var(--cp-soft)!important;opacity:1}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-rowdot {box-shadow:none!important;width:9px;height:13px;border-radius:68% 32% 55% 40%;transform:rotate(25deg);background:color-mix(in srgb,var(--row-accent) 77%,var(--cp-soft))!important}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-rowdot.is-off {background:var(--cp-dim)!important}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell.source-off {opacity:1}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell.source-off :is(.routing-matrix-cell-indicator,.routing-matrix-cell-fill) {opacity:.55!important}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell.fx-route:not(.connected) :is(.routing-matrix-cell-track,.routing-matrix-cell-fill) {display:none}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell.fx-route:not(.connected) .routing-matrix-cell-readout {left:0!important;right:0!important;width:100%;justify-content:center}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell.fx-route:not(.connected) .routing-matrix-cell-value {font:400 18px/1 'Avenir Next','Helvetica Neue',Arial,sans-serif!important;color:var(--cp-dim)!important}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell.locked .routing-matrix-cell-value,#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell-static {color:var(--cp-dim)!important;opacity:.8}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell.dynamics-route {display:flex;align-items:center;justify-content:center;min-height:44px}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-dynamics-rail {display:none}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-dynamics-label {font:500 12px/1.2 'Avenir Next','Helvetica Neue',Arial,sans-serif;color:var(--cp-ink)!important;background:color-mix(in srgb,var(--cp-ink) 7%,transparent);padding:7px 15px;min-width:75%;text-align:left}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-dynamics-label::after {content:"⌄";float:right}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell:is(.self,.blocked,.locked) {background:transparent!important}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell.muted {opacity:.75!important}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-header-button:disabled{color:var(--cp-dim)!important;opacity:1}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell:focus-visible {outline:2px solid var(--cp-rust)}
+@media(max-width:900px){
+ #root .cp-surface .earth-root .container {grid-template-columns:minmax(0,1fr);gap:12px}
+ #root .cp-surface .earth-root .mixer-panel {grid-row:1;grid-column:1}
+ #root .cp-surface .earth-root .sound-panel {grid-row:2;grid-column:1;position:static;border:0;max-height:none;padding:8px 0}
+ #root .cp-surface .earth-root .sound-panel[data-cp-earth-open=false] {display:none}
+ #root .cp-surface .cp-earth-open-sound,#root .cp-surface .cp-earth-close-sound {display:inline-flex!important;min-height:44px;align-items:center}
+ #root .cp-surface .cp-earth-close-sound {float:right;margin-bottom:12px}
+ #root .cp-surface .earth-root .earth-matrix-section-head {margin:0 0 7px;border-bottom:1px solid var(--cp-line)}
+ #root .cp-surface .earth-root .earth-matrix-section-title {font-size:21px!important}
+ #root .cp-surface .earth-root .earth-matrix-section-meta {display:none}
+ #root .cp-surface .earth-root .cp-earth-family {margin:0;padding:5px 0;border-bottom:1px solid var(--cp-line)}
+ #root .cp-surface .earth-root .earth-matrix-mobile-list {display:grid;gap:0}
+ #root .cp-surface .earth-root .earth-matrix-mobile-card {padding:0;display:grid;gap:0}
+ #root .cp-surface .earth-root .cp-earth-family-mobile-controls {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;padding:0 0 8px}
+ #root .cp-surface .earth-root .cp-earth-family-mobile-controls .earth-matrix-mobile-field {display:flex;flex-direction:column;text-align:center;gap:0;min-width:0}
+ #root .cp-surface .earth-root .cp-earth-family-mobile-controls .earth-matrix-mobile-field-label {font-size:11px;letter-spacing:0;text-transform:none;color:var(--cp-dim)!important}
+ #root .cp-surface .earth-root .cp-earth-family-mobile-controls .earth-matrix-cell {min-width:0;--cp-rail-reserve:0px;min-height:35px}
+ #root .cp-surface .earth-root .cp-earth-family-mobile-controls .earth-matrix-cell-readout {top:auto!important;bottom:0!important;left:0!important;right:0!important;width:100%;justify-content:center;transform:none}
+ #root .cp-surface .earth-root .cp-earth-family-mobile-controls :is(.earth-matrix-cell-track,.earth-matrix-cell-fill){top:40%}
+ #root .cp-surface .earth-root .cp-earth-family-mobile-controls :is(.earth-matrix-cell-indicator,.earth-matrix-cell-edge){top:calc(40% + 1px)}
+ #root .cp-surface .earth-root .earth-matrix-mobile-card:has(.earth-matrix-rowlabel.sub) {display:grid;grid-template-columns:minmax(125px,1.04fr) minmax(0,1fr);align-items:center;min-height:44px}
+ #root .cp-surface .earth-root .earth-matrix-mobile-preview-row {display:grid;grid-template-columns: minmax(0,1.65fr) minmax(44px,.8fr);gap:4px;align-items:center}
+ #root .cp-surface .earth-root .earth-matrix-mobile-preview-row>div:first-child {grid-column:2;grid-row:1}
+ #root .cp-surface .earth-root .earth-matrix-mobile-preview-row>div:last-child {grid-column:1;grid-row:1;min-width:0}
+ #root .cp-surface .earth-root .earth-matrix-mobile-preview-row .earth-matrix-mobile-field-label {display:none}
+ #root .cp-surface .earth-root .earth-matrix-mobile-card:has(.sub)> .earth-matrix-mobile-field {grid-column:2;display:none}
+ #root .cp-surface .earth-root .earth-matrix-mobile-card:has(.sub)> .earth-matrix-rowlabel {height:100%;margin-left:8px}
+ #root .cp-surface .earth-root .earth-matrix-mobile-card:has(.sub) .earth-matrix-cell {--cp-rail-reserve:30px}
+ #root .cp-surface .earth-root .earth-matrix-rowname {font-size:12px!important}
+ #root .cp-surface .earth-root .earth-matrix-rowlabel.group .earth-matrix-rowname {font-size:14px!important}
+ #root .cp-surface .earth-root .cp-earth-add{font-size:10px;gap:5px}
+ #root .cp-surface .routing-root .routing-card-header {grid-template-columns:1fr auto;min-height:42px}
+ #root .cp-surface .routing-root .routing-view-tabs {justify-self:end}
+ #root .cp-surface .routing-root .cp-patch-fx-sub{display:none}
+ #root .cp-surface .routing-root .cp-native-patch {grid-template-columns:minmax(0,1fr);gap:0}
+ #root .cp-surface .routing-root .cp-patch-tools {grid-column:1;grid-row:1;flex-wrap:wrap;justify-content:space-between;gap:6px}
+ #root .cp-surface .routing-root .cp-patch-instruction {flex:0 0 100%;order:3;font-size:11px}
+ #root .cp-surface .routing-root .cp-mobile-patch-sources {display:flex;grid-row:2;gap:5px;overflow-x:auto;border-bottom:1px solid var(--cp-line);scrollbar-width:none}
+ #root .cp-surface .routing-root .cp-mobile-patch-sources button {border:0;background:none;min-height:37px;padding:0 8px;white-space:nowrap;font:500 12px 'Avenir Next','Helvetica Neue',Arial,sans-serif;color:var(--cp-ink)}
+ #root .cp-surface .routing-root .cp-mobile-patch-sources button::before {content:"";display:inline-block;width:7px;height:9px;border-radius:68% 32% 55% 40%;transform:rotate(25deg);background:var(--node-accent);margin-right:5px}
+ #root .cp-surface .routing-root .cp-mobile-patch-sources button[aria-pressed=true]{border-bottom:2px solid var(--cp-rust);font-weight:650}
+ #root .cp-surface .routing-root .cp-native-patch>.fx-node-surface {grid-column:1;grid-row:3;min-width:0}
+ #root .cp-surface .routing-root .cp-native-patch .cp-patch-inspector {grid-column:1;grid-row:4;min-height:0;padding:10px 0;border-right:0;border-bottom:1px solid var(--cp-line)}
+ #root .cp-surface .routing-root .cp-native-patch .cp-patch-inspector .fx-route-popup {min-height:0}
+ #root .cp-surface .routing-root .cp-native-matrix-tools {align-items:baseline;font-size:11px}
+ #root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-mobile-picker {display:flex;overflow-x:auto;gap:7px;padding:4px 0 7px;border:0!important;background:none!important}
+ #root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-mobile-picker-button {border:0!important;border-radius:0!important;background:color-mix(in srgb,var(--cp-ink) 5%,transparent)!important;color:var(--cp-ink)!important;font-size:12px;padding:8px;min-height:35px}
+ #root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-mobile-picker-button.active {border-bottom:2px solid var(--cp-rust)!important}
+ #root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-mobile-row {display:grid;grid-template-columns: minmax(105px,1fr) minmax(0,1.35fr);gap:10px}
+ #root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-mobile-head {display:grid;grid-template-columns:minmax(105px,1fr) minmax(0,1.35fr);gap:10px}
+}
+#root .cp-surface .routing-root .cp-patch-secondary {margin:12px 0;border-top:1px solid var(--cp-line);padding:8px 0}
+#root .cp-surface .routing-root .cp-patch-secondary summary {color:var(--cp-dim);font-size:12px;padding:6px 0;cursor:pointer}
+/* Final native inline rail layout: all existing modes remain directly operable. */
+#root .cp-surface .earth-root .earth-matrix-rowlabel .cp-earth-rowfocus {flex-direction:row;justify-content:flex-start;align-items:center;text-align:left}
+#root .cp-surface .earth-root .earth-matrix-rowlabel, #root .cp-surface .earth-root .earth-matrix-rowlabel.sub {border-radius:0!important}
+#root .cp-surface .earth-root .earth-matrix-rowlabel[data-focused=true] {border-radius:0!important}
+#root .cp-surface .cp-earth-focused .sl-slider,
+#root .cp-surface .routing-root .cp-native-patch .fx-popup-slider.sl-slider {display:grid;grid-template-columns:13px minmax(76px,.95fr) minmax(65px,1.7fr) minmax(42px,max-content);gap:4px;align-items:center;min-height:33px}
+#root .cp-surface .cp-earth-focused .sl-slider-head,
+#root .cp-surface .routing-root .cp-native-patch .fx-popup-slider .sl-slider-head {display:contents!important}
+#root .cp-surface .cp-earth-focused .sl-slider-head :is(.sl-slider-mode,.sl-slider-hero-dot),
+#root .cp-surface .routing-root .cp-native-patch .fx-popup-slider .sl-slider-head :is(.sl-slider-mode,.sl-slider-hero-dot) {grid-column:1;grid-row:1;min-width:0;background:transparent!important;border:0!important;width:12px}
+#root .cp-surface .cp-earth-focused .sl-slider-head .sl-slider-label,
+#root .cp-surface .routing-root .cp-native-patch .fx-popup-slider .sl-slider-head .sl-slider-label {grid-column:2;grid-row:1;font-size:12px!important;font-weight:450;color:var(--cp-ink)!important;letter-spacing:0;white-space:normal;overflow:visible;text-overflow:unset}
+#root .cp-surface .cp-earth-focused .sl-slider-head .sl-slider-value,
+#root .cp-surface .routing-root .cp-native-patch .fx-popup-slider .sl-slider-head .sl-slider-value {grid-column:4;grid-row:1;min-width:42px;width:auto;max-width:none;white-space:nowrap;overflow:visible;text-overflow:unset;text-align:right;font:500 11px/1.2 'Avenir Next','Helvetica Neue',Arial,sans-serif!important;color:var(--cp-ink)!important}
+#root .cp-surface .cp-earth-focused .sl-slider-rail,
+#root .cp-surface .routing-root .cp-native-patch .fx-popup-slider .sl-slider-rail {grid-column:3;grid-row:1}
+#root .cp-surface .routing-root .cp-native-patch .fx-popup-slider :is(.sl-slider-track,.sl-slider-fill) {height:2px!important}
+#root .cp-surface .routing-root .cp-native-patch .fx-popup-slider :is(.sl-slider-fill,.sl-slider-thumb) {background:var(--hero,var(--cp-ink))!important}
+#root .cp-surface .routing-root .cp-native-patch .fx-popup-slider {--hero:var(--node-accent,var(--cp-ink))!important}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-popup-section {gap:3px}
+#root .cp-surface .routing-root .cp-native-patch .cp-patch-editor-actions {display:flex;align-items:center;gap:8px;margin:12px 0 7px}
+#root .cp-surface .routing-root .cp-native-patch .cp-patch-editor-actions :is(button,select) {border:0!important;background:color-mix(in srgb,var(--cp-ink) 9%,transparent)!important;padding:7px 9px;color:var(--cp-ink)!important;font:500 12px 'Avenir Next','Helvetica Neue',Arial,sans-serif}
+#root .cp-surface .routing-root .cp-native-patch .cp-patch-editor-actions button.cp-patch-on {background:#7588672f!important;color:var(--cp-sage)!important;clip-path:var(--cp-cut)}
+#root .cp-surface .earth-root .cp-earth-slice-info {font-size:11px;color:var(--cp-dim);width:100%;text-align:left}
+#root .cp-surface .earth-root .cp-earth-slice-info summary {cursor:pointer;font-size:11px;color:var(--cp-dim)}
+#root .cp-surface .earth-root .cp-earth-slice-info :is(.nature-slice-viz,.nature-slice-viz-header) {background:transparent!important;color:var(--cp-ink)!important}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-grid {column-gap:4px}
+#root .cp-surface .routing-root .cp-native-patch-matrix :is(.routing-matrix-header,.routing-matrix-corner) {flex-direction:row}
+#root .cp-surface .routing-root .cp-patch-matrix-workspace {position:relative}
+#root .cp-surface .routing-root .cp-patch-matrix-activate {position:absolute;right:0;top:3px;z-index:5;min-width:82px}
+#root .cp-surface .routing-root .cp-patch-matrix-activate summary {color:var(--cp-ink);font:500 13px 'Avenir Next','Helvetica Neue',Arial,sans-serif;cursor:pointer;padding:7px 5px;text-align:right}
+#root .cp-surface .routing-root .cp-patch-matrix-activate[open] {background:var(--cp-paper);max-width:430px;border:1px solid var(--cp-line);padding:3px 8px;box-shadow:0 12px 25px #55453013}
+#root .cp-surface .routing-root .cp-patch-matrix-activate .cp-patch-activate-items {display:flex;flex-wrap:wrap;gap:5px;padding:8px 0;border-top:1px solid var(--cp-line)}
+#root .cp-surface .routing-root .cp-patch-activate-items small {flex-basis:100%;color:var(--cp-dim);font-size:11px}
+#root .cp-surface .routing-root .cp-patch-activate-items button {border:0;background:color-mix(in srgb,var(--cp-ink) 6%,transparent);color:var(--cp-ink);font:500 12px 'Avenir Next','Helvetica Neue',Arial,sans-serif;padding:7px;clip-path:var(--cp-cut)}
+#root .cp-surface .routing-root .cp-patch-activate-items button[aria-pressed=true] {background:#75886742;color:var(--cp-sage)}
+#root .cp-surface .routing-root .cp-native-matrix-tools {padding-right:105px}
+@media(max-width:900px){
+ #root .cp-surface .earth-root .earth-matrix-mobile-card:has(.sub)[data-child-focused=true] > .earth-matrix-mobile-field {display:flex;grid-column:1/-1;margin-left:18px}
+ #root .cp-surface .earth-root .earth-matrix-mobile-card:has(.sub)[data-child-focused=true] > .earth-matrix-mobile-field .earth-matrix-mobile-field-label{display:none}
+ #root .cp-surface .earth-root .container:has(.sound-panel[data-cp-earth-open=true]) .sound-panel {grid-row:1;margin-bottom:12px;border-bottom:1px solid var(--cp-line)}
+ #root .cp-surface .earth-root .container:has(.sound-panel[data-cp-earth-open=true]) .mixer-panel {grid-row:2}
+ #root .cp-surface .routing-root .cp-patch-matrix-activate[open] {max-width:100%}
+ #root .cp-surface .routing-root .cp-native-matrix-tools {padding-right:0;min-height:62px;flex-direction:column;gap:5px;align-items:flex-start}
+ #root .cp-surface .routing-root .cp-native-matrix-tools > span {max-width:calc(100% - 96px);min-width:0;white-space:normal;line-height:1.35;overflow-wrap:normal}
+}
+#root .cp-surface .earth-root .cp-earth-card-title {display:flex;align-items:center;gap:8px;min-height:42px}
+#root .cp-surface .earth-root .cp-earth-card-title .cp-earth-card-glyph{display:inline-block;flex:none;width:15px;height:21px;border-radius:68% 32% 53% 42%;background:color-mix(in srgb,var(--sc,#758867) 48%,var(--cp-soft));transform:rotate(25deg)}
+#root .cp-surface .earth-root .cp-earth-card-title .ec-name {margin:0;flex:1;white-space:normal;line-height:1.2}
+#root .cp-surface .earth-root .cp-earth-card-title .cp-earth-card-enable {border:0;background:none;color:var(--cp-ink);font:500 13px 'Avenir Next','Helvetica Neue',Arial,sans-serif}
+#root .cp-surface .earth-root .cp-earth-card-title .cp-earth-card-enable[aria-pressed=false] {color:var(--cp-dim)}
+#root .cp-surface .earth-root .cp-earth-card-title .ec-disclosure {border:0!important;background:none!important;color:var(--cp-dim)!important;width:25px;height:30px}
+#root .cp-surface .earth-root .earth-card-body> .cp-earth-source-art {margin:6px 0 12px}
+#root .cp-surface .earth-root .cp-earth-more .sl-slider {margin-bottom:10px}
+
+/* Theme-aware authored pigments. Use the actual shared Cut Paper marks instead
+   of theme-specific substitute icons. No second theme state is introduced. */
+#root .cp-surface .earth-root .cp-earth-glyph{display:inline-block;background:none!important;fill:color-mix(in srgb,var(--row-accent) 65%,var(--cp-soft));transform:none;border-radius:0;width:12px;height:15px;flex:none}
+#root .cp-surface .earth-root .earth-matrix-rowlabel.group .cp-earth-glyph{width:17px;height:23px}
+#root .cp-surface .earth-root .cp-earth-card-glyph{background:none!important;fill:color-mix(in srgb,var(--sc,#758867) 65%,var(--cp-soft));transform:none!important;width:18px;height:24px}
+#root .cp-surface .earth-root .cp-earth-title-glyph{width:21px;height:26px;fill:#507b8c;flex:none}
+#root .cp-surface .cp-earth-focused .sl-slider-value,
+#root .cp-surface .routing-root .cp-native-patch .fx-popup-slider .sl-slider-value {position:static!important;transform:none!important;grid-column:4;grid-row:1;justify-self:end}
+#root .cp-surface .routing-root .cp-native-patch .fx-journey-node .cp-patch-glyph,#root .cp-surface .routing-root .cp-native-patch .fx-source-pill .cp-patch-glyph{fill:var(--node-accent);pointer-events:none}
+#root .cp-surface .earth-root :is(.cp-earth-source-art,.cp-earth-preview-art){color:var(--cp-earth-plot-color)!important}
+html[data-kessho-theme='dark'] #root .cp-surface :is(.earth-root,.routing-root) [data-column="space"],
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root [data-column="reverb"]{--cp-dest:#b99ac0}
+html[data-kessho-theme='dark'] #root .cp-surface :is(.earth-root,.routing-root) [data-column="delayA"]{--cp-dest:#83a9b9}
+html[data-kessho-theme='dark'] #root .cp-surface :is(.earth-root,.routing-root) [data-column="delayB"]{--cp-dest:#d5b16b}
+html[data-kessho-theme='dark'] #root .cp-surface :is(.earth-root,.routing-root) [data-column="granular"]{--cp-dest:#d48672}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root [data-column="freeze"]{--cp-dest:#9fbdbd}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root [data-column="degrade"]{--cp-dest:#c2a6ca}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root [data-column="creativeSaturation"]{--cp-dest:#d49b6a}
+html[data-kessho-theme='dark'] #root .cp-surface .earth-root .cp-earth-title-glyph{fill:#8bb4c4}
+html[data-kessho-theme='dark'] #root .cp-surface .earth-root :is(.cp-earth-source-art,.cp-earth-preview-art){color:color-mix(in srgb,var(--cp-earth-plot-color) 70%,var(--cp-ink))!important}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root .cp-native-patch :is(.fx-source-pill,.fx-journey-node){--cp-node-pigment:color-mix(in srgb,var(--node-accent) 68%,var(--cp-ink))}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root .cp-native-patch :is(.fx-source-pill .shell,.fx-journey-node .body){fill:color-mix(in srgb,var(--cp-node-pigment) 17%,var(--cp-paper))!important;stroke:color-mix(in srgb,var(--cp-node-pigment) 56%,var(--cp-paper))!important}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root .cp-native-patch :is(.fx-source-pill,.fx-journey-node).selected-paper :is(.shell,.body){fill:color-mix(in srgb,var(--cp-node-pigment) 30%,var(--cp-paper))!important;stroke:var(--cp-node-pigment)!important}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root .cp-native-patch :is(.fx-source-pill,.fx-journey-node) :is(.cp-patch-glyph,.port){fill:var(--cp-node-pigment)!important}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root .cp-native-patch .fx-node-wire .visible{stroke:color-mix(in srgb,var(--wire-color) 70%,var(--cp-ink))!important}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root .cp-native-patch .fx-node-master-wires path{stroke:color-mix(in srgb,var(--wire-color,#789397) 75%,var(--cp-ink))!important;opacity:.42}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root .cp-native-patch .fx-master-chain .off text{opacity:.72}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root .cp-patch-on{background:color-mix(in srgb,#98b293 20%,transparent)!important;color:#b1ccae!important}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root .cp-patch-activate-items button[aria-pressed=true]{color:#b1ccae}
+@media(max-width:900px){#root .cp-surface .routing-root .cp-native-patch .fx-node-wire .hit{stroke-width:28px}}
+#root .cp-surface .routing-root .cp-native-patch .fx-popup-slider {--hero:var(--cp-popup-pigment,var(--cp-ink))!important}
+html[data-kessho-theme='dark'] #root .cp-surface .routing-root .cp-native-patch .fx-popup-slider {--hero:color-mix(in srgb,var(--cp-popup-pigment,var(--cp-ink)) 67%,var(--cp-ink))!important}
+#root .cp-surface .earth-root .cp-earth-switcher {display:flex!important;max-width:none!important;width:100%;margin-top:20px!important;padding-top:16px!important;gap:12px}
+#root .cp-surface .earth-root .cp-earth-switcher span {white-space:nowrap;flex:none}
+#root .cp-surface .earth-root .cp-earth-switcher select {width:auto;max-width:65%;min-width:100px;text-align:right}
+#root .cp-surface .earth-root :is(.cp-earth-family,.cp-earth-family-desktop)[data-muted=true] .earth-matrix-rowlabel.sub .earth-matrix-rowname{color:var(--cp-soft)!important}
+#root .cp-surface .earth-root :is(.cp-earth-family,.cp-earth-family-desktop)[data-muted=true] .earth-matrix-cell-fill{opacity:.6!important}
+#root .cp-surface .routing-root .cp-native-patch-matrix .cp-patch-row-glyph {flex:none;width:12px;height:16px;fill:color-mix(in srgb,var(--row-accent) 70%,var(--cp-soft))}
+#root .cp-surface .routing-root .cp-native-patch-matrix .routing-matrix-cell-static {opacity:1!important;letter-spacing:0;font:500 13px 'Avenir Next','Helvetica Neue',Arial,sans-serif}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-rack-sheet-header {display:flex;align-items:center;justify-content:space-between}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-rack-sheet-header :is(strong,span){color:var(--cp-ink)!important}
+#root .cp-surface .routing-root .cp-native-patch .fx-node-rack-sheet-header .cp-patch-rack-done {border:0!important;color:var(--cp-ink)!important;background:var(--cp-cell)!important;font-size:13px;min-height:40px;padding:8px 14px}

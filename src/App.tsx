@@ -30,6 +30,9 @@ import { useHarmonyWorkspaceController } from './ui/harmony/useHarmonyWorkspaceC
 import { PerformanceSession } from './ui/performanceSession';
 import './ui/performanceSwitch.css';
 import './ui/cutPaper/cutPaper.css';
+import './ui/cutPaper/nativeStudio.css';
+import nativePaperFlake from './ui/cutPaper/native-paper-flake.svg';
+import nativePaperFlakeDark from './ui/cutPaper/native-paper-flake-dark.svg';
 import { useHarmonyLiveProjection } from './ui/harmony/useHarmonyLiveProjection';
 import { DrumVoiceType as DrumPresetVoice } from './audio/drumPresets';
 import { morphWaterPresets, WATER_MORPH_PARAM_KEYS, INSECT_ENGINE_DEFAULTS, getWaterPresetDualRanges, getWaterPresetSliderModes } from './audio/waterPresets';
@@ -528,6 +531,12 @@ const App: React.FC = () => {
     stateRef,
   });
 
+  const [uiTheme,setUiTheme]=useState<'light'|'dark'>(()=>{try{return localStorage.getItem('kessho.ui.theme')==='dark'?'dark':'light';}catch{return 'light';}});
+  const toggleUiTheme=useCallback(()=>setUiTheme(value=>value==='dark'?'light':'dark'),[]);
+  useEffect(()=>{
+    document.documentElement.dataset.kesshoTheme=uiTheme;
+    try{localStorage.setItem('kessho.ui.theme',uiTheme);}catch{/* preference is optional in private mode */}
+  },[uiTheme]);
   const [statePresetName, setStatePresetName] = useState('');
   const [visualizerPresetName, setVisualizerPresetName] = useState('');
   const [linkedVisualizerPresetRequest, setLinkedVisualizerPresetRequest] = useState<{ name: string; nonce: number } | null>(null);
@@ -682,6 +691,18 @@ const App: React.FC = () => {
     setSnowflakeActivated,
     preloadAdvancedEditorRuntime,
   });
+  useEffect(()=>{
+    if(!isMobileViewport||uiMode!=='advanced')return;
+    const frame=requestAnimationFrame(()=>{
+      const nav=document.querySelector<HTMLElement>('.app-tab-bar');
+      const current=nav?.querySelector<HTMLElement>('[aria-current="page"]');
+      if(nav&&current){
+        const left=current.offsetLeft-nav.offsetLeft;
+        if(left<nav.scrollLeft||left+current.offsetWidth>nav.scrollLeft+nav.clientWidth)nav.scrollLeft=Math.max(0,left-12);
+      }
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[activeTab,uiMode,isMobileViewport]);
   const [synthPresetPoolRequest, setSynthPresetPoolRequest] = useState<SynthPresetPoolSource | null>(null);
   const openSynthPresetPoolFromPatch = useCallback((source: SynthPresetPoolSource) => {
     setSynthPresetPoolRequest(source);
@@ -2475,6 +2496,8 @@ const App: React.FC = () => {
             onOpenMacSoundSettings={openMacSoundSettings}
           />
           <SnowflakeUI
+            theme={uiTheme}
+            onToggleTheme={toggleUiTheme}
             presetName={statePresetName || morphSlotAName || 'Kesshō'}
             state={snowflakeActivated ? state : welcomeDisplayState}
             onChange={snowflakeActivated ? handleRoutingParamChange : handleWelcomeSliderChange}
@@ -2510,7 +2533,7 @@ const App: React.FC = () => {
   }
 
   // Render advanced UI
-  const cutPaperPage = activeTab === 'global' || activeTab === 'synth' || activeTab === 'earth' || activeTab === 'routing';
+  const nativeCutPaperPage = activeTab === 'global' || activeTab === 'synth' || activeTab === 'earth' || activeTab === 'routing';
   return (
     <PresetPoolProvider value={activePresetPool} onChange={setActivePresetPool}>
       <ModulationControls.Provider value={{ state, onChange: handleSelectChange }}>
@@ -2525,7 +2548,8 @@ const App: React.FC = () => {
         }}
       >
       <div
-        className={`app-container${cutPaperPage ? ' cp-surface' : ''}`}
+        className={`app-container cp-surface${nativeCutPaperPage ? '' : ' cp-legacy-engine'}`}
+        data-kessho-theme={uiTheme}
         style={{
           ...activePageAccentStyle,
           ...styles.container,
@@ -2553,7 +2577,8 @@ const App: React.FC = () => {
         />
         {/* Controls - centered */}
         <div className="app-controls" style={{ ...styles.controls, paddingTop: '12px', ...m?.controls }}>
-          {cutPaperPage && <div className="cp-brand" aria-label="Current preset"><span className="cp-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><g fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 5l3 3 3-3M9 19l3-3 3 3M5 8.5l4 .8-1 4M19 15.5l-4-.8 1-4M5 15.5l4-.8-1-4M19 8.5l-4 .8 1 4"/></g></svg></span><span>{statePresetName || morphSlotAName || 'Kesshō'}</span></div>}
+          <div className="cp-brand" aria-label="Current preset"><img className="cp-brand-flake" src={uiTheme==='dark'?nativePaperFlakeDark:nativePaperFlake} alt=""/><span>{statePresetName || morphSlotAName || 'Kesshō'}</span></div>
+          <div className="cp-header-transport">
           {!advancedTransportButton.isPlaying ? (
             <button
               style={{
@@ -2567,7 +2592,7 @@ const App: React.FC = () => {
               disabled={creativeRendererBusy}
               title="Start"
             >
-              {cutPaperPage?<span className="cp-play-glyph" aria-hidden="true"/>:TEXT_SYMBOLS.play}
+              <span className="cp-play-glyph" aria-hidden="true"/>
             </button>
           ) : (
             <button
@@ -2579,9 +2604,15 @@ const App: React.FC = () => {
               onClick={advancedTransportButton.onStop}
               title="Stop"
             >
-              {cutPaperPage?<span className="cp-stop-glyph" aria-hidden="true"/>:TEXT_SYMBOLS.stop}
+              <span className="cp-stop-glyph" aria-hidden="true"/>
             </button>
           )}
+          <label className="cp-header-bpm"><input type="number" aria-label="Shared tempo" min={40} max={300} value={Math.round(Number(state.sequencerMasterBPM)||120)} onChange={event=>{const n=event.currentTarget.valueAsNumber;if(Number.isFinite(n))handleSynthParameterChange('sequencerMasterBPM', Math.max(40,Math.min(300,n)));}}/><span>BPM</span></label>
+          </div>
+          <div className="cp-header-actions">
+          <button type="button" className="cp-theme-toggle" aria-label={uiTheme==='dark'?'Switch to light theme':'Switch to dark theme'} title={uiTheme==='dark'?'Light theme':'Dark theme'} onClick={toggleUiTheme} style={{...styles.iconButton,...m?.iconButton}}>
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">{uiTheme==='dark'?<><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></>:<path d="M19.5 15.1a8.6 8.6 0 0 1-10.6-10.6A8.6 8.6 0 1 0 19.5 15.1Z"/>}</svg>
+          </button>
           <SnowflakePresetLoader
             presets={savedPresets}
             journeyPresets={journeyPresets.presets}
@@ -2658,8 +2689,9 @@ const App: React.FC = () => {
             onClick={() => setUiMode('snowflake')}
             title="Simple Mode"
           >
-            {cutPaperPage?<svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><g fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 5l3 3 3-3M9 19l3-3 3 3M5 8.5l4 .8-1 4M19 15.5l-4-.8 1-4M5 15.5l4-.8-1-4M19 8.5l-4 .8 1 4"/></g></svg>:'❄'}
+            <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><g fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 5l3 3 3-3M9 19l3-3 3 3M5 8.5l4 .8-1 4M19 15.5l-4-.8 1-4M5 15.5l4-.8-1-4M19 8.5l-4 .8 1 4"/></g></svg>
           </button>
+          </div>
         </div>
 
         {/* Tab Bar */}
@@ -2676,7 +2708,7 @@ const App: React.FC = () => {
               }}
               onClick={() => setActiveTab(tab.id)}
             >
-              <span style={{ ...styles.tabIcon, ...m?.tabIcon }}>{tab.symbol}</span>
+              
               <span>{tab.label}</span>
             </HelpButton>
           ))}
@@ -2984,6 +3016,7 @@ const App: React.FC = () => {
           </PerformanceSession>
         </div>
 
+        <details className="cp-debug-disclosure"><summary>Diagnostics</summary>
         <AppDebugPanel
           state={state}
           engineState={engineState}
@@ -3003,6 +3036,7 @@ const App: React.FC = () => {
           morphPosition={displayedMorphPosition}
           mobileDebugPanelStyle={m?.debugPanel}
         />
+        </details>
 
         <AppFooterMark />
       </div>

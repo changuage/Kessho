@@ -149,6 +149,7 @@ import { blurSelectAfterChange } from '../shared/selectFocus';
 import '../sequencer/sequencer.css';
 import './synth.css';
 import PaperPhrase from '../cutPaper/PaperPhrase';
+import { NativePigment, NativeEnvelope } from '../cutPaper/NativePigment';
 import SynthPresetManager from './SynthPresetManager';
 import SynthKeyboardKeys, { type SynthKeyboardKeysHandle } from './SynthKeyboardKeys';
 import { ratePadPreset } from './padPresetRating';
@@ -1661,6 +1662,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   const pendingDiceExpectedSignatureRef = useRef<(string | null)[]>(Array.from({ length: LANE_CONFIGS.length }, () => null));
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [paperSoundFocus, setPaperSoundFocus] = useState<string>('follow');
+  const [paperSoundView, setPaperSoundView] = useState<'envelope'|'filter'>('envelope');
+  const [paperGridPage,setPaperGridPage] = useState(0);
   const synthCursor = usePerformanceSession()?.synth;
   const [paperSoundOpen, setPaperSoundOpen] = useState(false);
   const [linkedTriggerStampReady, setLinkedTriggerStampReady] = useState(false);
@@ -1677,8 +1680,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   } | null>(null);
   const [keyboardSource, setKeyboardSource] = useState<ManualSynthSource>(initialKeyboardUiState?.source ?? 'lead1');
   const [keyboardOctave, setKeyboardOctave] = useState(initialKeyboardUiState?.octave ?? 4);
-  const [padTier, setPadTier] = useState<0 | 1 | 2>(1); // 0=closed, 1=primary, 2=advanced
-  const [pad2Tier, setPad2Tier] = useState<0 | 1 | 2>(1); // Open primary sound controls in the studio
+  const [padTier, setPadTier] = useState<0 | 1 | 2>(0); // Detailed sound controls are disclosed separately
+  const [pad2Tier, setPad2Tier] = useState<0 | 1 | 2>(0); // Detailed sound controls are disclosed separately
   const [lead4opPresets, setLead4opPresets] = useState<Array<{ id: string; name: string }>>(() => STOCK_LEAD4OP_PRESETS);
   const [leadPresetPreviewCache, setLeadPresetPreviewCache] = useState<Record<string, Lead4opFMPreset>>({});
   const [leadEditorSlot, setLeadEditorSlot] = useState<LeadEditorSession | null>(null);
@@ -3624,10 +3627,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     )));
   }, [harmonyState, seq]);
 
-  const setSharedSequencerBpm = useCallback((bpm: number) => {
-    onParamChange('sequencerMasterBPM' as keyof SliderState, bpm);
-  }, [onParamChange]);
-
   // Notify parent when viewMode changes
   useEffect(() => {
     onViewModeChange?.(seq.viewMode);
@@ -3908,6 +3907,10 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     () => selectedVariation?.notesLane ?? createDefaultNotesLane(selectedVariationStepCount),
     [selectedVariation, selectedVariationStepCount],
   );
+  const paperGridLength = Math.max(selectedVariationStepCount,shownNotesLane.length,...Object.values(selectedVariation?.lane.state.subLaneStates??seq.subLaneStates[seq.activeTab]??{}).map(lane=>lane?.enabled?lane.steps??0:0));
+  const paperPageCount = Math.max(1,Math.ceil(paperGridLength/8));
+  const paperPage = isMobile?{start:Math.min(paperGridPage,paperPageCount-1)*8,count:8}:undefined;
+  useEffect(()=>setPaperGridPage(0),[seq.activeTab,selectedVariationId]);
   const lastAttack = attackSteps[seq.activeTab] ?? -1;
   const inactiveSteps = useMemo(() => inactiveNoteSteps(selectedVariation), [selectedVariation]);
   const lastPlayedCell = selectedVariation && selectedVariationPlayhead >= 0 && lastAttack >= 0
@@ -5563,10 +5566,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
         <div className="sound-panel" data-cp-mobile-open={paperSoundOpen}>
           {/* ═══ Synth Source Identity ═══ */}
           <div className="synth-source-preset-bar fx-page-header fx-page-header--identity">
-            <span className="synth-source-preset-label fx-page-title">Sound</span><button type="button" className="cp-mobile-sound-close" onClick={()=>setPaperSoundOpen(false)}>Done</button>
-          </div>
-
-          <label className="cp-sound-chooser">Edit sound
+            <span className="cp-sound-identity"><NativePigment source={focusedPaperSound}/>{SYNTH_SOURCES.find(source=>source.value===focusedPaperSound)?.label ?? 'Sound'}</span><button type="button" className="cp-mobile-sound-close" onClick={()=>setPaperSoundOpen(false)}>Done</button>
+          <label className="cp-sound-chooser"><span className="cp-visually-hidden">Edit sound</span>
             <select aria-label="Sound editor source" value={paperSoundFocus} onChange={(event) => {
               const next=event.target.value; setPaperSoundFocus(next);
               const source=next==='follow' ? sequenceSourceForPaper(activeLaneSourceDisplay) : next;
@@ -5576,6 +5577,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
               {SYNTH_SOURCES.map(source=><option key={source.value} value={source.value}>{source.label}</option>)}
             </select>
           </label>
+          </div>
           {/* ── Pad Synth Card ── */}
           <div data-cp-source="pad1" data-cp-focused={focusedPaperSound === 'pad1'} className={`synth-card${padTier > 0 ? ' editing' : ''}${pad1CardExpanded ? '' : ' collapsed'}`} style={{ '--sc': SOURCE_COLORS.pad1 } as React.CSSProperties}>
             <div
@@ -5629,21 +5631,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
               <>
             {/* ══ TIER 1 — Always visible: Presets + Interactive Viz ══ */}
             <div className="synth-card-simple sc-tier1">
-              <SynthPresetManager
-                engineScope="pad1"
-                slotAKey={'padPresetA' as keyof SliderState}
-                slotBKey={'padPresetB' as keyof SliderState}
-                state={state}
-                onSelectChange={handlePresetEndpointSelectChange}
-                sliderModes={sliderModes}
-                dualSliderRanges={dualSliderRanges}
-                color="#4a9eff"
-                repository={pad1PresetRepository}
-                onOpenPool={() => setPadPoolPopupSlot({ scope: 'pad1', slotKey: 'padPresetA' as keyof SliderState })}
-                poolButtonTitle="Edit pad preset pool"
-                poolButtonAriaLabel="Edit pad preset pool"
-                variationControls={buildPadVariationControls('pad1')}
-              />
+              
               {/* Preset A / Morph / B — single row */}
               <div className="sc-morph-row">
                 <span className="sc-morph-tag" style={{ color: '#4a9eff' }}>A</span>
@@ -5680,7 +5668,20 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
               </div>
 
               {/* Interactive Visualization — drag filter cutoff & ADSR points */}
-              <FilterLfoViz
+              <div className="cp-sound-tabs" role="group" aria-label="Sound view"><button type="button" aria-pressed={paperSoundView==='envelope'} onClick={()=>setPaperSoundView('envelope')}>Envelope</button><button type="button" aria-pressed={paperSoundView==='filter'} onClick={()=>setPaperSoundView('filter')}>Filter</button></div>
+              {paperSoundView==='envelope' ? <div className="cp-sound-envelope">
+                <NativeEnvelope attack={state.synthAttack??0} decay={state.synthDecay??0} sustain={state.synthSustain??0} hold={state.synthHold??0} release={state.synthRelease??0} color="#bf5d3d"/>
+                <div className="sc-advanced-section">
+                  
+                  <div className="cp-native-envelope-sliders">
+                    <Slider label="Attack" value={state.synthAttack} paramKey="synthAttack" format={formatEnvelopeSeconds} logarithmic ghostValue={getPreviewValue(pad1DistancePreview, 'synthAttack')} onChange={onParamChange} {...sliderProps('synthAttack')} />
+                    <Slider label="Decay" value={state.synthDecay} paramKey="synthDecay" format={formatEnvelopeSeconds} logarithmic ghostValue={getPreviewValue(pad1DistancePreview, 'synthDecay')} onChange={onParamChange} {...sliderProps('synthDecay')} />
+                    <Slider label="Sustain" value={state.synthSustain} paramKey="synthSustain" format={formatEnvelopeSustain} ghostValue={getPreviewValue(pad1DistancePreview, 'synthSustain')} onChange={onParamChange} {...sliderProps('synthSustain')} />
+                    <Slider label="Hold" value={state.synthHold} paramKey="synthHold" format={formatEnvelopeSeconds} ghostValue={getPreviewValue(pad1DistancePreview, 'synthHold')} onChange={onParamChange} {...sliderProps('synthHold')} />
+                    <Slider label="Release" value={state.synthRelease} paramKey="synthRelease" format={formatEnvelopeSeconds} logarithmic ghostValue={getPreviewValue(pad1DistancePreview, 'synthRelease')} onChange={onParamChange} {...sliderProps('synthRelease')} />
+                  </div>
+                </div>
+              </div> : <div className="cp-sound-filter"><FilterLfoViz
                 filterAType={state.filterType}
                 filterACutoff={livePad1FilterCutoff}
                 filterARes={state.filterResonance}
@@ -5727,6 +5728,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   onParamChange(modEnvMap[param], v);
                 }}
               />
+                <div className="cp-native-envelope-sliders"><Slider label="Cutoff" value={state.filterCutoff??2000} paramKey="filterCutoff" unit=" Hz" logarithmic onChange={onParamChange} {...sliderProps('filterCutoff')}/><Slider label="Resonance" value={state.filterResonance??0} paramKey="filterResonance" onChange={onParamChange} {...sliderProps('filterResonance')}/></div>
+              </div>}
 
               {/* Drive + Osc Mix — same line */}
               <div className="sc-compact-grid-3">
@@ -5735,6 +5738,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                 <Slider label="Drift" value={state.padDrift ?? 0.42} paramKey="padDrift" onChange={onParamChange} {...sliderProps('padDrift')} />
               </div>
 
+              <details className="cp-sound-more"><summary>Phase and fold</summary>
               <div className="sc-compact-grid-2" style={{ marginTop: '4px' }}>
                 <Select
                   label="Phase Reset"
@@ -5762,26 +5766,30 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   onChange={(v: number) => onSelectChange('padFoldMode' as keyof SliderState, v)}
                 />
               </div>
-            </div>
+              </details>
+            <details className="cp-sound-more"><summary>Preset library &amp; variations</summary>
+              <SynthPresetManager
+                engineScope="pad1"
+                slotAKey={'padPresetA' as keyof SliderState}
+                slotBKey={'padPresetB' as keyof SliderState}
+                state={state}
+                onSelectChange={handlePresetEndpointSelectChange}
+                sliderModes={sliderModes}
+                dualSliderRanges={dualSliderRanges}
+                color="#4a9eff"
+                repository={pad1PresetRepository}
+                onOpenPool={() => setPadPoolPopupSlot({ scope: 'pad1', slotKey: 'padPresetA' as keyof SliderState })}
+                poolButtonTitle="Edit pad preset pool"
+                poolButtonAriaLabel="Edit pad preset pool"
+                variationControls={buildPadVariationControls('pad1')}
+              />
+              </details>
+              </div>
 
             {/* ══ TIER 2 — Primary controls ══ */}
             {padTier >= 1 && (
               <div className="synth-card-tier2">
-                {/* ─── Envelope ─── */}
-                <div className="sc-advanced-section">
-                  <div className="sc-section-label">
-                    Envelope
-                  </div>
-                  <div className="sc-compact-grid-4">
-                    <Slider label="Attack" value={state.synthAttack} paramKey="synthAttack" format={formatEnvelopeSeconds} logarithmic ghostValue={getPreviewValue(pad1DistancePreview, 'synthAttack')} onChange={onParamChange} {...sliderProps('synthAttack')} />
-                    <Slider label="Decay" value={state.synthDecay} paramKey="synthDecay" format={formatEnvelopeSeconds} logarithmic ghostValue={getPreviewValue(pad1DistancePreview, 'synthDecay')} onChange={onParamChange} {...sliderProps('synthDecay')} />
-                    <Slider label="Sustain" value={state.synthSustain} paramKey="synthSustain" format={formatEnvelopeSustain} ghostValue={getPreviewValue(pad1DistancePreview, 'synthSustain')} onChange={onParamChange} {...sliderProps('synthSustain')} />
-                    <Slider label="Hold" value={state.synthHold} paramKey="synthHold" format={formatEnvelopeSeconds} ghostValue={getPreviewValue(pad1DistancePreview, 'synthHold')} onChange={onParamChange} {...sliderProps('synthHold')} />
-                    <Slider label="Release" value={state.synthRelease} paramKey="synthRelease" format={formatEnvelopeSeconds} logarithmic ghostValue={getPreviewValue(pad1DistancePreview, 'synthRelease')} onChange={onParamChange} {...sliderProps('synthRelease')} />
-                  </div>
-                </div>
-
-                <PadOscillatorViz
+                  <PadOscillatorViz
                   oscAWave={padWave(state.padOscAWave, 'sawtooth')}
                   oscAPosition={state.padOscAWavePosition ?? 0}
                   oscAPhaseDistortion={state.padOscAPhaseDistortion ?? 0}
@@ -6292,21 +6300,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
             {pad2CardExpanded && (<>
             {/* ══ TIER 1 — Always visible: Presets + Viz + Drive + Voice Assign ══ */}
             <div className="synth-card-simple sc-tier1">
-              <SynthPresetManager
-                engineScope="pad2"
-                slotAKey={'pad2PresetA' as keyof SliderState}
-                slotBKey={'pad2PresetB' as keyof SliderState}
-                state={state}
-                onSelectChange={handlePresetEndpointSelectChange}
-                sliderModes={sliderModes}
-                dualSliderRanges={dualSliderRanges}
-                color="#8b5cf6"
-                repository={pad2PresetRepository}
-                onOpenPool={() => setPadPoolPopupSlot({ scope: 'pad2', slotKey: 'pad2PresetA' as keyof SliderState })}
-                poolButtonTitle="Edit pad preset pool"
-                poolButtonAriaLabel="Edit pad preset pool"
-                variationControls={buildPadVariationControls('pad2')}
-              />
+              
               {/* Preset A/B morph */}
               {/* Preset A / Morph / B — single row */}
               <div className="sc-morph-row">
@@ -6344,7 +6338,20 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
               </div>
 
               {/* Interactive Visualization */}
-              <FilterLfoViz
+              <div className="cp-sound-tabs" role="group" aria-label="Sound view"><button type="button" aria-pressed={paperSoundView==='envelope'} onClick={()=>setPaperSoundView('envelope')}>Envelope</button><button type="button" aria-pressed={paperSoundView==='filter'} onClick={()=>setPaperSoundView('filter')}>Filter</button></div>
+              {paperSoundView==='envelope' ? <div className="cp-sound-envelope">
+                <NativeEnvelope attack={state.pad2Attack??0} decay={state.pad2Decay??0} sustain={state.pad2Sustain??0} hold={state.pad2Hold??0} release={state.pad2Release??0} color="#b38548"/>
+                <div className="sc-advanced-section">
+                  
+                  <div className="cp-native-envelope-sliders">
+                    <Slider label="Attack" value={state.pad2Attack} paramKey="pad2Attack" format={formatEnvelopeSeconds} logarithmic ghostValue={getPreviewValue(pad2DistancePreview, 'pad2Attack')} onChange={onParamChange} {...sliderProps('pad2Attack')} />
+                    <Slider label="Decay" value={state.pad2Decay} paramKey="pad2Decay" format={formatEnvelopeSeconds} logarithmic ghostValue={getPreviewValue(pad2DistancePreview, 'pad2Decay')} onChange={onParamChange} {...sliderProps('pad2Decay')} />
+                    <Slider label="Sustain" value={state.pad2Sustain} paramKey="pad2Sustain" format={formatEnvelopeSustain} ghostValue={getPreviewValue(pad2DistancePreview, 'pad2Sustain')} onChange={onParamChange} {...sliderProps('pad2Sustain')} />
+                    <Slider label="Hold" value={state.pad2Hold} paramKey="pad2Hold" format={formatEnvelopeSeconds} ghostValue={getPreviewValue(pad2DistancePreview, 'pad2Hold')} onChange={onParamChange} {...sliderProps('pad2Hold')} />
+                    <Slider label="Release" value={state.pad2Release} paramKey="pad2Release" format={formatEnvelopeSeconds} logarithmic ghostValue={getPreviewValue(pad2DistancePreview, 'pad2Release')} onChange={onParamChange} {...sliderProps('pad2Release')} />
+                  </div>
+                </div>
+              </div> : <div className="cp-sound-filter"><FilterLfoViz
                 filterAType={state.pad2FilterType ?? 'lowpass'}
                 filterACutoff={livePad2FilterCutoff}
                 filterARes={state.pad2FilterResonance ?? 0.2}
@@ -6397,6 +6404,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   onParamChange(modEnvMap[param], v);
                 }}
               />
+                <div className="cp-native-envelope-sliders"><Slider label="Cutoff" value={state.pad2FilterCutoff??2000} paramKey="pad2FilterCutoff" unit=" Hz" logarithmic onChange={onParamChange} {...sliderProps('pad2FilterCutoff')}/><Slider label="Resonance" value={state.pad2FilterResonance??0} paramKey="pad2FilterResonance" onChange={onParamChange} {...sliderProps('pad2FilterResonance')}/></div>
+              </div>}
 
               {/* Drive + Osc Mix */}
               <div className="sc-compact-grid-3">
@@ -6405,6 +6414,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                 <Slider label="Drift" value={state.pad2Drift ?? 0.42} paramKey="pad2Drift" onChange={onParamChange} {...sliderProps('pad2Drift')} />
               </div>
 
+              <details className="cp-sound-more"><summary>Phase and fold</summary>
               <div className="sc-compact-grid-2" style={{ marginTop: '4px' }}>
                 <Select
                   label="Phase Reset"
@@ -6432,26 +6442,30 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   onChange={(v: number) => onSelectChange('pad2FoldMode' as keyof SliderState, v)}
                 />
               </div>
-            </div>
+              </details>
+            <details className="cp-sound-more"><summary>Preset library &amp; variations</summary>
+              <SynthPresetManager
+                engineScope="pad2"
+                slotAKey={'pad2PresetA' as keyof SliderState}
+                slotBKey={'pad2PresetB' as keyof SliderState}
+                state={state}
+                onSelectChange={handlePresetEndpointSelectChange}
+                sliderModes={sliderModes}
+                dualSliderRanges={dualSliderRanges}
+                color="#8b5cf6"
+                repository={pad2PresetRepository}
+                onOpenPool={() => setPadPoolPopupSlot({ scope: 'pad2', slotKey: 'pad2PresetA' as keyof SliderState })}
+                poolButtonTitle="Edit pad preset pool"
+                poolButtonAriaLabel="Edit pad preset pool"
+                variationControls={buildPadVariationControls('pad2')}
+              />
+              </details>
+              </div>
 
             {/* ══ TIER 2 — Primary controls ══ */}
             {pad2Tier >= 1 && (
               <div className="synth-card-tier2">
-                {/* ─── Envelope ─── */}
-                <div className="sc-advanced-section">
-                  <div className="sc-section-label">
-                    Envelope
-                  </div>
-                  <div className="sc-compact-grid-4">
-                    <Slider label="Attack" value={state.pad2Attack} paramKey="pad2Attack" format={formatEnvelopeSeconds} logarithmic ghostValue={getPreviewValue(pad2DistancePreview, 'pad2Attack')} onChange={onParamChange} {...sliderProps('pad2Attack')} />
-                    <Slider label="Decay" value={state.pad2Decay} paramKey="pad2Decay" format={formatEnvelopeSeconds} logarithmic ghostValue={getPreviewValue(pad2DistancePreview, 'pad2Decay')} onChange={onParamChange} {...sliderProps('pad2Decay')} />
-                    <Slider label="Sustain" value={state.pad2Sustain} paramKey="pad2Sustain" format={formatEnvelopeSustain} ghostValue={getPreviewValue(pad2DistancePreview, 'pad2Sustain')} onChange={onParamChange} {...sliderProps('pad2Sustain')} />
-                    <Slider label="Hold" value={state.pad2Hold} paramKey="pad2Hold" format={formatEnvelopeSeconds} ghostValue={getPreviewValue(pad2DistancePreview, 'pad2Hold')} onChange={onParamChange} {...sliderProps('pad2Hold')} />
-                    <Slider label="Release" value={state.pad2Release} paramKey="pad2Release" format={formatEnvelopeSeconds} logarithmic ghostValue={getPreviewValue(pad2DistancePreview, 'pad2Release')} onChange={onParamChange} {...sliderProps('pad2Release')} />
-                  </div>
-                </div>
-
-                <PadOscillatorViz
+                  <PadOscillatorViz
                   oscAWave={padWave(state.pad2OscAWave, 'sawtooth')}
                   oscAPosition={state.pad2OscAWavePosition ?? 0}
                   oscAPhaseDistortion={state.pad2OscAPhaseDistortion ?? 0}
@@ -6969,15 +6983,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
             {lead1CardExpanded && (
               <>
             <div className="synth-card-simple">
-              {renderLeadPresetLoader({
-                selectedPresetId: lead1LoaderPresetId,
-                onSelectedPresetIdChange: setLead1LoaderPresetId,
-                slots: [
-                  { slotKey: 'lead1PresetA', slotLabel: 'Slot A', accentColor: '#f59e0b' },
-                  { slotKey: 'lead1PresetB', slotLabel: 'Slot B', accentColor: '#8b5cf6' },
-                ],
-                color: '#f59e0b',
-              })}
+              
               {/* Preset A / Morph / B — single row */}
               <div className="sc-morph-row">
                 <span className="sc-morph-tag" style={{ color: '#f59e0b' }}>A</span>
@@ -7015,7 +7021,18 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
 
               {/* ADSR */}
               {renderLeadAdsr(1)}
-            </div>
+            <details className="cp-sound-more"><summary>Preset library &amp; variations</summary>
+              {renderLeadPresetLoader({
+                selectedPresetId: lead1LoaderPresetId,
+                onSelectedPresetIdChange: setLead1LoaderPresetId,
+                slots: [
+                  { slotKey: 'lead1PresetA', slotLabel: 'Slot A', accentColor: '#f59e0b' },
+                  { slotKey: 'lead1PresetB', slotLabel: 'Slot B', accentColor: '#8b5cf6' },
+                ],
+                color: '#f59e0b',
+              })}
+              </details>
+              </div>
 
             {/* Advanced */}
             {editingSection === 'lead1' && (
@@ -7132,15 +7149,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
 
             {lead2CardExpanded && (
               <div className="synth-card-simple">
-                {renderLeadPresetLoader({
-                  selectedPresetId: lead2LoaderPresetId,
-                  onSelectedPresetIdChange: setLead2LoaderPresetId,
-                  slots: [
-                    { slotKey: 'lead2PresetC', slotLabel: 'Slot C', accentColor: '#06b6d4' },
-                    { slotKey: 'lead2PresetD', slotLabel: 'Slot D', accentColor: '#a78bfa' },
-                  ],
-                  color: '#06b6d4',
-                })}
+                
                 {/* Preset C / Morph / D — single row */}
                 <div className="sc-morph-row">
                   <span className="sc-morph-tag" style={{ color: '#06b6d4' }}>C</span>
@@ -7178,6 +7187,17 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
 
                 {/* ADSR */}
                 {renderLeadAdsr(2)}
+              <details className="cp-sound-more"><summary>Preset library &amp; variations</summary>
+                {renderLeadPresetLoader({
+                  selectedPresetId: lead2LoaderPresetId,
+                  onSelectedPresetIdChange: setLead2LoaderPresetId,
+                  slots: [
+                    { slotKey: 'lead2PresetC', slotLabel: 'Slot C', accentColor: '#06b6d4' },
+                    { slotKey: 'lead2PresetD', slotLabel: 'Slot D', accentColor: '#a78bfa' },
+                  ],
+                  color: '#06b6d4',
+                })}
+                </details>
               </div>
             )}
 
@@ -7247,35 +7267,22 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
 
         {/* ════════ RIGHT: Sequencer Panel ════════ */}
         <div className="sequencer-panel">
-          <div className="cp-sequencer-heading"><h2>Sequencer</h2><button className="cp-mobile-sound-open" type="button" aria-expanded={paperSoundOpen} onClick={()=>setPaperSoundOpen(open=>!open)}>Sound</button></div>
-          <PerformanceSwitch page="synth" part={seq.activeTab} chord={liveChordName} />
-          {/* ── Transport bar ── */}
-          <div className="seq-transport">
+          <div className="cp-sequencer-heading"><h2>Sequencer</h2>
+          <select className="cp-mode-select" aria-label="Sequencer type" value={activeSequencerMode} onChange={(event)=>setSequencerMode(seq.activeTab,event.target.value as typeof activeSequencerMode)}>
+            <option value="euclid">Pattern</option><option value="anchorWalker">Walker</option><option value="orbit">Orbit</option><option value="random">Random</option>
+          </select><button className="cp-mobile-sound-open" type="button" aria-expanded={paperSoundOpen} onClick={()=>setPaperSoundOpen(open=>!open)}>Sound</button>
+          {/* Local sequencer transport is distinct from app audio transport. */}
+          <div className="seq-transport cp-local-transport">
             <button
               className={`seq-play-btn${state.synthEuclideanMasterEnabled ? ' playing' : ''}`}
               data-sequencer-transport="synth"
+              aria-label={state.synthEuclideanMasterEnabled ? 'Stop sequencer' : 'Start sequencer'}
               onClick={toggleSynthSequencerTransport}
               {...bindHelp('synthSeqPlayToggle')}
             >
               {state.synthEuclideanMasterEnabled ? '\u25A0' : '\u25B6'}
             </button>
-            <NumberStepper
-              value={state.sequencerMasterBPM as number}
-              min={40}
-              max={300}
-              label="BPM"
-              onChange={setSharedSequencerBpm}
-            />
-            {!isMobile && !takingKeys && (
-              <button
-                className={`synth-keyboard-toggle${showKeyboard ? ' active' : ''}`}
-                onClick={toggleKeyboardPanel}
-                style={{ '--kb-accent': keyboardSourceInfo.color } as React.CSSProperties}
-                type="button"
-              >
-                Keys
-              </button>
-            )}
+            {activeSequencerMode==='euclid'&&<button type="button" className="cp-keys-toggle" aria-pressed={notesSelection.length>0} onClick={()=>notesSelection.length?closeNotesEditor():selectNotesCell(0,false)}>Keys</button>}
             {seq.viewMode === 'part' && !take.busy && take.controls}
             <div className="seq-view-toggle">
               <button
@@ -7295,6 +7302,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
             </div>
           </div>
 
+          </div>
           {seq.viewMode === 'part' && take.busy && takePanel}
           {!isMobile && showKeyboard && !takingKeys && (
             <div className="synth-keyboard-panel" style={{ '--kb-accent': keyboardSourceInfo.color } as React.CSSProperties}>
@@ -7415,7 +7423,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                         className="seq-slot-select"
                         aria-pressed={idx === seq.activeTab}
                         onClick={() => seq.setActiveTab(idx)}
-                      >{seqModel.name}</button>
+                       aria-label={seqModel.name}><NativePigment source={sequenceSourceForPaper(String(state[getSourceKey(idx)] ?? 'pad1'))}/><span className="cp-slot-full">{seqModel.name}</span><span className="cp-slot-short">{idx+1}</span></button>
                     </span>
                     <div className="seq-tab-ms">
                       <button
@@ -7441,16 +7449,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
               {/* Seq body */}
               <div className={`seq-body${seq.evolveFlashing[seq.activeTab] ? ' seq-evolve-flash' : ''}`} style={{ '--sc': activeSeq.color } as React.CSSProperties}>
 
-                {activeSequencerMode === 'euclid' && <SequencerVariationRail
-                  variations={variationSummaries}
-                  selectedVariation={selectedVariationId}
-                  audibleVariation={audibleVariation as SequencerVariationId | null}
-                  queuedVariation={queuedVariations[seq.activeTab] ?? null}
-                  chainEnabled={activeVariationBank?.chainEnabled ?? false}
-                  onSelectVariation={(variation) => selectVariationForEdit(seq.activeTab, variation)}
-                  onToggleChain={activeVariationBank ? toggleVariationChain : undefined}
-                  disabled={variationCaptureLocked}
-                />}
+
 
                 {/* ── Source selector + per-seq controls ── */}
                 <div className="seq-sources">
@@ -7471,27 +7470,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                         <option key={s.value} value={s.value}>{s.label}</option>
                       ))}
                     </select>
-                    <div className="seq-mode-label">
-                      Type
-                      <span className="seq-mode-segmented" role="group" aria-label={`Seq ${seq.activeTab + 1} type`}>
-                        {([
-                          ['euclid', 'Step'],
-                          ['anchorWalker', 'Walker'],
-                          ['orbit', 'Orbit'],
-                          ['random', 'Random'],
-                        ] as const).map(([mode, label]) => (
-                          <button
-                            key={mode}
-                            type="button"
-                            className={activeSequencerMode === mode ? 'active' : ''}
-                            aria-pressed={activeSequencerMode === mode}
-                            onClick={() => setSequencerMode(seq.activeTab, mode)}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </span>
-                    </div>
                     {activeSequencerMode === 'random' ? (
                       <div className="seq-mode-label">
                         Plays
@@ -7513,6 +7491,40 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                         </span>
                       </div>
                     ) : null}
+                    {activeSequencerMode === 'euclid' && <SequencerVariationRail compact
+                  variations={variationSummaries}
+                  selectedVariation={selectedVariationId}
+                  audibleVariation={audibleVariation as SequencerVariationId | null}
+                  queuedVariation={queuedVariations[seq.activeTab] ?? null}
+                  chainEnabled={activeVariationBank?.chainEnabled ?? false}
+                  onSelectVariation={(variation) => selectVariationForEdit(seq.activeTab, variation)}
+                  onToggleChain={activeVariationBank ? toggleVariationChain : undefined}
+                  disabled={variationCaptureLocked}
+                />}
+                    {activeSequencerMode !== 'random' && (
+                      <SequencerTimingControls
+                        key={activeSequencerSlot?.partId + '-' + (activeVariationBank ? selectedVariationId : activeSequencerMode)}
+                        laneIndex={seq.activeTab}
+                        showClock={activeSequencerMode !== 'anchorWalker' || walkerTrigger === 'stepGrid'}
+                        showSwing={usesBeatJoin}
+                        clock={activeVariationClockDiv}
+                        swing={selectedVariation?.lane.state.swing ?? seq.swings[seq.activeTab]}
+                        onClock={updateActiveVariationClock}
+                        onSwing={updateActiveVariationSwing}
+                        clockHelp={bindHelp('synthSeqClockSelect')}
+                      />
+                    )}
+                    <details className="cp-studio-tools"><summary>More</summary><div className="cp-studio-tools-content">
+            {!isMobile && !takingKeys && (
+              <button
+                className={`synth-keyboard-toggle${showKeyboard ? ' active' : ''}`}
+                onClick={toggleKeyboardPanel}
+                style={{ '--kb-accent': keyboardSourceInfo.color } as React.CSSProperties}
+                type="button"
+              >
+                Manual keys
+              </button>
+            )}
                     {renderBrainToggle(seq.activeTab)}
                     {savedVariationBank ? (
                       <span className="seq-bank-authority-label">
@@ -7547,19 +7559,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                         </div>
                       </label>
                     )}
-                    {activeSequencerMode !== 'random' && (
-                      <SequencerTimingControls
-                        key={activeSequencerSlot?.partId + '-' + (activeVariationBank ? selectedVariationId : activeSequencerMode)}
-                        laneIndex={seq.activeTab}
-                        showClock={activeSequencerMode !== 'anchorWalker' || walkerTrigger === 'stepGrid'}
-                        showSwing={usesBeatJoin}
-                        clock={activeVariationClockDiv}
-                        swing={selectedVariation?.lane.state.swing ?? seq.swings[seq.activeTab]}
-                        onClock={updateActiveVariationClock}
-                        onSwing={updateActiveVariationSwing}
-                        clockHelp={bindHelp('synthSeqClockSelect')}
-                      />
-                    )}
                     {activeSequencerMode === 'euclid' && (
                         <button
                           className={`seq-evolve-btn${activeEvolveConfig?.enabled ? ' on' : ''}`}
@@ -7576,13 +7575,14 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                     ) : activeSequencerMode !== 'random' ? (
                       <SequencerResumeQuantizeButton state={state} kind="synth" laneIndex={seq.activeTab} onSelectChange={onSelectChange} />
                     ) : null}
+
+                    {activeSequencerMode === 'euclid' && renderSequencePresetControl(seq.activeTab)}
+                    </div></details>
                   </div>
                 </div>
                 {activeSequencerMode === 'euclid' ? (
                   <>
-                    <div className="seq-sequence-preset-row">
-                      {renderSequencePresetControl(seq.activeTab)}
-                    </div>
+                    
 
                     {/* Evolution panel */}
                     <div className={`seq-evolve-panel${activeEvolveConfig?.enabled ? ' open' : ''}`}>
@@ -7750,6 +7750,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
 
                 <PartLaneStack
                   seq={seq}
+                  nativePaperGrid
+                  paperPage={paperPage}
                   selectedVariation={selectedVariation}
                   variationEdits={activeVariationBank ? variationEdits : undefined}
                   playhead={selectedVariationPlayhead}
@@ -7768,7 +7770,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   }}
                 >
                 {/* ── TRIGGER LANE ── */}
-                <PaperPhrase pattern={selectedVariation ? variationTriggerPattern(selectedVariation) : activeSeq.trigger.pattern.slice(0, activeSeq.trigger.steps)}
+                <PaperPhrase source={sequenceSourceForPaper(String(activeLaneSourceDisplay))} paperPage={paperPage} pattern={selectedVariation ? variationTriggerPattern(selectedVariation) : activeSeq.trigger.pattern.slice(0, activeSeq.trigger.steps)}
                   labels={notesCellLabels} cells={shownNotesCells} selectedCells={notesSelection}
                   playhead={isRunning ? selectedVariationPlayhead : -1} lastAttack={lastAttack} lastPlayedCell={lastPlayedCell} keyRoot={arpHarmonyContext.rootMidi}
                   probability={selectedVariation?.lane.overrides.probability?.[0] ?? activeSeq.trigger.probability}
@@ -7778,7 +7780,18 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   legacyProbabilityEnabled={seq.subLaneStates[seq.activeTab]?.probability?.enabled}
                   scaleId={arpHarmonyContext.scaleId} onSelectCell={index=>selectNotesCell(index,false)}
                   disabled={variationCaptureLocked} printed={!!selectedVariation} variation={selectedVariation}/>
-                <div className="seq-trigger-always">
+                <div className="seq-trigger-always cp-native-trigger">
+                  <div className="cp-native-lane-label"><div className="cp-trigger-title"><strong>Trigger</strong>
+                      <NumberStepper
+                        value={selectedVariation?.steps ?? activeVariationBank?.variations[selectedVariationId]?.steps ?? activeSeq.trigger.steps}
+                        min={2}
+                        max={EUCLIDEAN_STEP_MAX}
+                        label="Steps"
+                        shapeByDrag
+                        onChange={(v) => resizeActiveVariation(v)}
+                      />
+                    </div><small>{(selectedVariation?variationTriggerPattern(selectedVariation):activeSeq.trigger.pattern.slice(0,activeSeq.trigger.steps)).filter(Boolean).length} hits</small></div>
+                  <details className="cp-trigger-tools"><summary>Trigger controls{selectedVariation ? ' · Printed '+selectedVariationId : ''}</summary>
                   <div className="seq-lane-header">
                     <button
                       className={`seq-lane-enable-btn trigger-toggle${!activeSeq.muted ? ' on' : ''}`}
@@ -7810,14 +7823,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                           Printed {selectedVariationId} · {variationNoteCount(selectedVariation)} notes{variationHitCount(selectedVariation) !== variationNoteCount(selectedVariation) ? ` / ${variationHitCount(selectedVariation)} hits` : ''} · {selectedVariation.spanBeats.toFixed(2)} beats
                         </span>
                       ) : null}
-                      <NumberStepper
-                        value={selectedVariation?.steps ?? activeVariationBank?.variations[selectedVariationId]?.steps ?? activeSeq.trigger.steps}
-                        min={2}
-                        max={EUCLIDEAN_STEP_MAX}
-                        label="Steps"
-                        shapeByDrag
-                        onChange={(v) => resizeActiveVariation(v)}
-                      />
+
                       {selectedVariation ? (
                         <span
                           className="seq-ov-readonly-hits"
@@ -7859,10 +7865,11 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                         </span>
                       ) : null}
                     </div>
-                  </div>
+                  </div></details>
                   <SeqLane
                     sequencer={activeSeq}
                     lane="trigger"
+                    paperPage={paperPage}
                     color={activeSeq.color}
                     playhead={selectedVariationPlayhead}
                     hitCount={seq.hitCounts[seq.activeTab] ?? 0}
@@ -7899,6 +7906,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                 <NotesLanePanel
                   key={activeSequencerSlot?.partId + '-' + selectedVariationId}
                   lane={shownNotesLane}
+                  gridSteps={selectedVariation?.steps ?? activeSeq.trigger.steps}
+                  paperPage={paperPage}
                   cells={shownNotesCells}
                   lastPlayedCell={lastPlayedCell}
                   inactiveSteps={inactiveSteps}
@@ -7973,6 +7982,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   ) : null}
                 />
                 </PartLaneStack>
+                {isMobile&&paperPageCount>1&&<nav className="cp-paper-pages" aria-label="Sequence cell pages">{Array.from({length:paperPageCount},(_,index)=><button type="button" key={index} aria-pressed={paperPage?.start===8*index} onClick={()=>setPaperGridPage(index)}>{8*index+1}–{Math.min(paperGridLength,8*(index+1))}</button>)}</nav>}
                   </>
                 ) : (
                   <>
@@ -8038,7 +8048,9 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   </>
                 )}
               </div>
+              <details className="cp-sequencer-more"><summary>Harmony &amp; other workspaces</summary><PerformanceSwitch page="synth" part={seq.activeTab} chord={liveChordName}/></details>
               {/* Mini overview at bottom */}
+              <details className="cp-sequencer-more"><summary>All parts</summary>
               <SeqMiniOverview
                 patterns={seq.miniPatterns}
                 playheads={variationOverviewPlayheads}
@@ -8053,7 +8065,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   seq.setActiveTab(idx);
                 }}
               />
-
+              </details>
             </div>
           )}
 

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { LaneDirection } from '../../../audio/drumSeqTypes';
 import SeqSparkline, { type SeqSparklineProps } from './SeqSparkline';
 import LaneSettingsRow, { type LaneAdvance } from './LaneSettingsRow';
+import { lanePlayhead } from './lanePlayhead';
 import './lanes.css';
 
 /** Every lane the stack can show besides the always-present Trigger and Notes. */
@@ -31,6 +32,7 @@ export interface SequencerStackLane {
   direction: LaneDirection;
   advance: LaneAdvance;
   /** Shape and playhead for the one-line summary. */
+  paperRange?: [number,number];
   sparkline: Omit<SeqSparklineProps, 'label' | 'color' | 'steps' | 'direction' | 'enabled' | 'expanded' | 'onClick' | 'onToggleEnabled'>;
 }
 
@@ -46,6 +48,9 @@ export interface SequencerLaneStackProps {
   /** The lane's value editor, shown in the detail panel under its settings row. */
   renderEditor: (kind: SequencerStackLaneKind) => React.ReactNode;
   disabled?: boolean;
+  paperGridSteps?: number;
+  paperPage?: {start:number;count:number};
+  onSelectPreviewStep?: (kind: SequencerStackLaneKind, step:number)=>void;
   /** The Trigger and Notes lanes, always shown above the summaries. */
   children?: React.ReactNode;
 }
@@ -58,10 +63,12 @@ const labelOf = (kind: SequencerStackLaneKind) => SEQUENCER_STACK_LANES.find((la
  * one control to add or turn on an inactive lane.
  */
 export const SequencerLaneStack: React.FC<SequencerLaneStackProps> = ({
-  lanes, openLane, onOpenLane, onSetEnabled, onLength, onDirection, onAdvance, renderEditor, disabled, children,
+  lanes, openLane, onOpenLane, onSetEnabled, onLength, onDirection, onAdvance, renderEditor, disabled, paperGridSteps, paperPage, onSelectPreviewStep, children,
 }) => {
   const [addOpen, setAddOpen] = useState(false);
+  const paperOrder:SequencerStackLaneKind[]=['pitch','probability','expression','morph','distance','ratchet','nudge','trigCondition'];
   const active = lanes.filter((lane) => lane.enabled);
+  if(paperGridSteps)active.sort((a,b)=>paperOrder.indexOf(a.kind)-paperOrder.indexOf(b.kind));
   const inactive = lanes.filter((lane) => !lane.enabled);
   const open = active.find((lane) => lane.kind === openLane) ?? null;
 
@@ -71,7 +78,20 @@ export const SequencerLaneStack: React.FC<SequencerLaneStackProps> = ({
       {active.length > 0 ? (
         <div className="seq-spark-container seq-lane-summaries" role="group" aria-label="Active lanes">
           {active.map((lane) => (
-            <SeqSparkline
+            paperGridSteps ? <div key={lane.kind} className="cp-paper-lane-summary" data-lane-kind={lane.kind} style={{'--lane-color':lane.color,'--cp-grid-length':paperPage?.count??Math.max(paperGridSteps,lane.length)} as React.CSSProperties}>
+              <div className="cp-paper-lane-left"><button className="cp-paper-lane-title" type="button" aria-expanded={open?.kind===lane.kind} onClick={()=>onOpenLane(open?.kind===lane.kind?null:lane.kind)}>{lane.kind==='probability'?'Chance':labelOf(lane.kind)} <small>{lane.length}</small></button>
+              <span><button type="button" aria-label={labelOf(lane.kind)+' advance'} disabled={disabled} onClick={()=>onAdvance(lane.kind,lane.advance==='hits'?'steps':'hits')}>{lane.advance==='hits'?'Hits':'Steps'}</button> <button type="button" aria-label={labelOf(lane.kind)+' direction'} disabled={disabled} onClick={()=>onDirection(lane.kind,lane.direction==='forward'?'reverse':lane.direction==='reverse'?'pingpong':'forward')}>{lane.direction==='forward'?'→':lane.direction==='reverse'?'←':'↔'}</button></span></div>
+              <div className="cp-paper-lane-cells">{Array.from({length:paperPage?.count??Math.max(paperGridSteps,lane.length)},(_,index)=>{
+                const i=(paperPage?.start??0)+index;
+                if (i>=lane.length) return <span key={i} className="cp-paper-lane-placeholder">·</span>;
+                const raw=lane.sparkline.values[i], known=typeof raw==='number'&&Number.isFinite(raw), value=known?Math.max(0,Math.min(1,raw)):0;
+                const current=lanePlayhead(lane.length,lane.direction,lane.sparkline.playheadMode??'hit',lane.sparkline.playhead??-1,lane.sparkline.hitCount??0)===i;
+                const display=lane.kind==='ratchet' && known?Math.round(raw*4)+'×':lane.paperRange?'Range':known?(lane.kind==='pitch'||lane.kind==='nudge'||lane.kind==='trigCondition'?'Authored value':Math.round(value*100)+'%'):'Unspecified';
+                return <button key={i} type="button" className={'cp-paper-lane-cell'+(current?' current':'')} aria-current={current?'step':undefined} aria-label={labelOf(lane.kind)+' cell '+(i+1)+', '+display} title={display} onClick={()=>{onSelectPreviewStep?.(lane.kind,i);onOpenLane(lane.kind);}}>
+                 {lane.kind==='ratchet' ? <strong>{display}</strong> : lane.paperRange?<span className="cp-paper-lane-band" style={{bottom:lane.paperRange[0]*100+'%',height:(lane.paperRange[1]-lane.paperRange[0])*100+'%'}}/> : known?<i style={{height:Math.max(3, value*100)+'%',...(lane.kind==='morph'?{background:`color-mix(in srgb,#bd8d49 ${(1-value)*100}%,#9475a5)`}:{})}}/>:null}
+                </button>;
+              })}</div>
+            </div> : <SeqSparkline
               key={lane.kind}
               {...lane.sparkline}
               label={labelOf(lane.kind)}

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createFixedChord, soundingChordName, type Chord, type ChordNote } from '../../audio/harmony/chord';
 import { chordPaletteSaveBlock } from '../../audio/harmony/chordPalette';
+import { getLiveChordMidiPlacement, isLiveChordWhiteMidi } from '../harmony/live/liveKeyboardGeometry';
 import { ChordEditor, ChordSegment } from '../harmony/chord/ChordEditor';
 import PaletteRow from '../harmony/chord/PaletteRow';
 import LaneSettingsRow from '../sequencer/lanes/LaneSettingsRow';
@@ -15,6 +16,7 @@ import {
   type NotesLane,
 } from '../sequencer/synthSequenceVariations';
 import { formatMidiNoteName } from './synthNoteNames';
+import { paperChordLabel } from '../cutPaper/PaperChordLabel';
 import './notesLane.css';
 import { useNotesCellDrag, type NotesDrag } from './useNotesCellDrag';
 
@@ -23,6 +25,8 @@ const DIRECTIONS: readonly LaneDirection[] = ['forward', 'reverse', 'pingpong'];
 
 export interface NotesLanePanelProps {
   lane: NotesLane;
+  gridSteps?: number;
+  paperPage?: {start:number;count:number};
   cells: readonly NotesCell[];
   lastPlayedCell?: number;
   inactiveSteps: ReadonlyMap<number, number>;
@@ -69,7 +73,7 @@ function cellMark(cell: NotesCell, keyRoot: number, scaleId: number): { text: st
     const text = formatMidiNoteName(notes[0]!.midi);
     return { text, stack: false, label: text };
   }
-  const name = cell.chord ? soundingChordName(cell.chord, keyRoot, scaleId) : '';
+  const name = cell.chord ? paperChordLabel(cell.chord, keyRoot, scaleId) : '';
   return { text: name, stack: !name, label: (cell.chord?.behavior === 'follow' ? 'follow chord' : notes.length + ' note chord') + ', ' + name };
 }
 
@@ -88,21 +92,12 @@ const HarmonyIntervals: React.FC<{
   };
   return (
     <div className="notes-intervals">
-      <div className="chord-editor-row" role="group" aria-label="Intervals">
-        {Array.from({ length: 12 }, (_, offset) => {
-          const interval = base + offset;
-          return (
-            <button
-              key={interval}
-              type="button"
-              aria-pressed={intervals.some((note) => note.midi === interval)}
-              aria-label={`Interval ${interval > 0 ? '+' : ''}${interval}`}
-              disabled={disabled}
-              onClick={() => toggle(interval)}
-            >
-              {interval}
-            </button>
-          );
+      <div className="cp-harmony-caption"><strong>Harmony</strong><small>Intervals from the part’s note</small></div>
+      <div className="chord-editor-keys harmony-live-keyboard-keys cp-harmony-interval-keys" role="group" aria-label="Harmony intervals keyboard">
+        {Array.from({length:12},(_,offset)=>{
+          const interval=base+offset, midi=60+offset, placement=getLiveChordMidiPlacement(midi,{lowMidi:60,highMidi:71,whiteKeyCount:7,midis:Array.from({length:12},(_,n)=>60+n)}), black=!isLiveChordWhiteMidi(midi);
+          const retained=intervals.some(note=>note.midi===interval);
+          return <div key={interval} className={`harmony-live-key-slot ${black?'harmony-live-black-keys':'harmony-live-white-keys'}`} style={{'--live-key-left':placement.left+'%','--live-key-width':placement.width+'%'} as React.CSSProperties}><button type="button" className={`harmony-live-key ${black?'black':'white'}${retained?' retained':''}`} aria-pressed={retained} aria-label={`Interval ${interval>0?'+':''}${interval}`} disabled={disabled} onClick={()=>toggle(interval)}><strong>{interval===0?'Root':interval>0?'+'+interval:interval}</strong></button></div>;
         })}
       </div>
       <div className="chord-stepper" role="group" aria-label="Interval octave">
@@ -121,16 +116,31 @@ const HarmonyIntervals: React.FC<{
  * every change to the selected variation.
  */
 export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
-  lane, cells, selected, lastPlayedCell, inactiveSteps, onEnableSteps, onDragCells, hasClipboard, canUndo, keyRoot, scaleId, gateMax, disabled = false,
+  lane, gridSteps = 16, paperPage, cells, selected, lastPlayedCell, inactiveSteps, onEnableSteps, onDragCells, hasClipboard, canUndo, keyRoot, scaleId, gateMax, disabled = false,
   onSelect, onClose, onLaneChange, onKind, onArticulation, onChord, onIntervals, onGate, onCopy, onPlace, onUndo, palette, onSaveChord, onPlacePalette, onPlayPalette, liveDestination, onReturnToEngine, onRemovePalette, arpEditor,
 }) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [multiple, setMultiple] = useState(false);
+  const [entryMode, setEntryMode] = useState<'note'|'chord'|null>(null);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!opened.current && !disabled && lane.length > 0) {
+      opened.current = true;
+      if (selected.length === 0) onSelect(0,false);
+    }
+  },[disabled,lane.length,onSelect,selected.length]);
   const drag = useNotesCellDrag(cells, multiple, disabled, onDragCells);
   const { preview } = drag;
   const close = () => { setMultiple(false); onClose(); };
   const shownIndex = selected.length > 0 ? selected[selected.length - 1]! : null;
   const shown = shownIndex == null ? null : cells[shownIndex] ?? null;
+  useEffect(()=>setEntryMode(null),[shownIndex]);
+  const inferredMode = shown?.kind==='chord' && shown.chord?.behavior==='fixed' && shown.chord.notes.length===1 ? 'note' : shown?.kind;
+  const cellMode = entryMode ?? inferredMode ?? 'rest';
+  const chooseCellMode = (mode:string) => {
+    if (mode==='note' || mode==='chord') { setEntryMode(mode); return; }
+    setEntryMode(null); onKind(mode as NotesCellKind);
+  };
   const offSteps = selected.flatMap(index => {
     const step = inactiveSteps.get(index);
     return step == null ? [] : [step + 1];
@@ -146,11 +156,13 @@ export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
   }), [cells, lane.length, keyRoot, scaleId]);
 
   return (
-    <div className="notes-lane seq-lane" data-testid="notes-lane">
+    <div className="notes-lane seq-lane" data-testid="notes-lane" style={{'--cp-notes-grid': (paperPage?.count??Math.max(gridSteps,lane.length))} as React.CSSProperties}>
       <div className="notes-lane-header">
         <span className="notes-lane-title">{preview
           ? (preview.range ? 'Select ' : 'Copy ') + (preview.from + 1) + ' → ' + (preview.to + 1)
           : 'Notes'}</span>
+        <input type="number" className="cp-note-length" aria-label="Notes length" min={1} max={32} value={lane.length} disabled={disabled} onChange={event=>{const n=event.currentTarget.valueAsNumber;if(Number.isFinite(n))onLaneChange({length:Math.max(1,Math.min(32,Math.round(n)))});}}/>
+        <div className="cp-note-cycle"><button type="button" disabled={disabled} aria-label="Notes advance" title="Toggle actual hit/grid-step advance" onClick={()=>onLaneChange({advance:lane.advance==='hits'?'steps':'hits'})}>{lane.advance==='hits'?'Hits':'Steps'}</button><button type="button" aria-label="Notes direction" disabled={disabled} onClick={()=>onLaneChange({direction:DIRECTIONS[(DIRECTIONS.indexOf(direction)+1)%DIRECTIONS.length]!})}>{direction==='forward'?'→':direction==='reverse'?'←':'↔'}</button></div>
         <button type="button" className="notes-lane-settings-btn" aria-pressed={multiple}
           disabled={disabled} onClick={() => setMultiple(value => !value)}>Multi</button>
         <button
@@ -190,11 +202,13 @@ export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
       ) : null}
       <div className="notes-lane-cells" role="group" aria-label="Notes cells" data-multi={multiple || undefined}>
         {marks.map((mark, index) => {
+          if(paperPage && (index<paperPage.start || index>=paperPage.start+paperPage.count))return null;
           const isSelected = selected.includes(index);
           const offStep = inactiveSteps.get(index);
           return (
             <button
               key={index}
+              data-notes-index={index}
               type="button"
               className="notes-cell"
               {...drag.handlers(index)}
@@ -224,7 +238,7 @@ export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
                 if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
                 event.preventDefault();
                 const next = index + (event.key === 'ArrowLeft' ? -1 : 1);
-                const button = event.currentTarget.parentElement?.children[next] as HTMLButtonElement | undefined;
+                const button = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('[data-notes-index="'+next+'"]');
                 if (!button) return;
                 button.focus();
                 const additive = multiple || event.shiftKey;
@@ -236,6 +250,7 @@ export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
             </button>
           );
         })}
+        {Array.from({length:Math.max(0,paperPage ? paperPage.start+paperPage.count-Math.max(paperPage.start,lane.length) : gridSteps-lane.length)},(_,i)=><span key={'empty-'+i} className="cp-paper-lane-placeholder" aria-hidden="true">·</span>)}
       </div>
       {shown && shownIndex != null ? (
         <section
@@ -246,7 +261,7 @@ export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
               event.preventDefault();
               const lane = event.currentTarget.closest('.notes-lane');
               close();
-              lane?.querySelectorAll<HTMLButtonElement>('.notes-cell')[shownIndex]?.focus();
+              lane?.querySelector<HTMLButtonElement>('[data-notes-index="'+shownIndex+'"]')?.focus();
               return;
             }
             if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 'z') {
@@ -258,7 +273,10 @@ export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
           }}
         >
           <header className="notes-editor-head">
-            <strong>{selectionLabel}</strong>
+            <strong>{selectionLabel.replace('Cell','Notes')}</strong>
+            <nav className="cp-note-neighbors" aria-label="Select adjacent Notes cell"><button type="button" disabled={disabled||shownIndex===0} onClick={()=>onSelect(shownIndex!-1,false)} aria-label="Previous Notes cell">‹</button><button type="button" disabled={disabled||shownIndex===lane.length-1} onClick={()=>onSelect(shownIndex!+1,false)} aria-label="Next Notes cell">›</button></nav>
+            <ChordSegment label="Cell kind" value={cellMode} disabled={disabled} onChange={chooseCellMode}
+              options={[{id:'note',label:'Note'},{id:'chord',label:'Chord'},{id:'harmony',label:'Harmony'},{id:'rest',label:'Rest'}]}/>
             <div className="notes-editor-actions" role="group" aria-label="Cell actions">
               <button type="button" className="chord-editor-action" disabled={disabled} onClick={onCopy}>Copy</button>
               {hasClipboard && <button type="button" className="chord-editor-action" disabled={disabled} onClick={onPlace}>Paste</button>}
@@ -272,13 +290,6 @@ export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
             <button type="button" className="chord-editor-action" onClick={onReturnToEngine}>Return to Engine</button>
           </div>}
           <div className="notes-editor-line">
-            <ChordSegment
-              label="Cell kind"
-              value={shown.kind}
-              disabled={disabled}
-              onChange={(kind) => onKind(kind as NotesCellKind)}
-              options={[{ id: 'rest', label: 'Rest' }, { id: 'harmony', label: 'Harmony' }, { id: 'chord', label: 'Chord' }]}
-            />
             {offSteps.length > 0 && (
               <button type="button" className="chord-editor-action notes-enable-steps" disabled={disabled}
                 onClick={() => onEnableSteps(selected)}>
@@ -286,8 +297,11 @@ export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
               </button>
             )}
           </div>
-          <ChordEditor
+          {cellMode === 'harmony' ? <HarmonyIntervals intervals={shown.intervals ?? []} disabled={disabled} onChange={onIntervals} /> :
+            <div className="cp-note-editor-keyboard" data-cp-note-mode={cellMode}>
+            <ChordEditor
             key={shownIndex}
+            singleNote={cellMode==='note'}
             value={shown.kind === 'chord' && shown.chord ? shown.chord : EMPTY_ENTRY}
             noteEntry={shown.kind === 'chord' ? 'cell' : 'empty'}
             onChange={onChord}
@@ -298,9 +312,7 @@ export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
             onSave={onSaveChord}
             saveBlockedReason={shown.chord ? chordPaletteSaveBlock(palette, shown.chord) : null}
           />
-          {shown.kind === 'harmony' ? (
-            <HarmonyIntervals intervals={shown.intervals ?? []} disabled={disabled} onChange={onIntervals} />
-          ) : null}
+            </div>}
           {shown.kind === 'rest' ? null : (
             <>
               <div className="notes-editor-line">

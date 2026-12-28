@@ -26,6 +26,7 @@ export interface SequencerVariationRailProps {
   onToggleChain?: () => void;
   progress?: { variation: SequencerVariationId; step: number; totalSteps: number } | null;
   disabled?: boolean;
+  compact?: boolean;
 }
 
 const VARIATION_IDS: readonly SequencerVariationId[] = ['A', 'B', 'C', 'D'];
@@ -46,10 +47,11 @@ export const SequencerVariationRail: React.FC<SequencerVariationRailProps> = ({
   onToggleChain,
   progress = null,
   disabled = false,
+  compact = false,
 }) => {
   const byId = new Map(variations.map((variation) => [variation.id, variation]));
   return (
-    <div className="seq-variation-rail" aria-label="Phrase variations">
+    <div className={`seq-variation-rail${compact ? ' cp-variation-compact' : ''}`} aria-label="Phrase variations">
       <div className="seq-variation-heading">
         <span className="seq-variation-title">Variations</span>
         {progress ? (
@@ -85,6 +87,7 @@ export const SequencerVariationRail: React.FC<SequencerVariationRailProps> = ({
               type="button"
               role="tab"
               aria-selected={selected}
+              title={`Variation ${id} · ${steps}/${maxSteps} steps${variation?.noteCount != null ? ` · ${variation.noteCount} notes` : ''}`}
               aria-label={`Variation ${id}${audible ? ', playing' : ''}${queued ? ', requested' : ''}`}
               className={`seq-variation-tab${selected ? ' selected' : ''}${audible ? ' audible' : ''}${queued ? ' queued' : ''}${!available ? ' empty' : ''}`}
               onClick={() => onSelectVariation(id)}

@@ -1,3 +1,4 @@
+import { PAPER_PITCH_COLORS } from '../global/PaperMark';
 import { usePerformanceSession } from '../performanceSession';
 import React, { useEffect, useMemo, useState } from 'react';
 import type { HarmonyProgression } from '../../audio/harmony/harmonyTypes';
@@ -90,7 +91,7 @@ export function HarmonyOverviewSurface({ progression, keyRoot, scaleId, selected
     {keyMotion}
     <div className="harmony-strip" role="group" aria-label="Progression events">
       {rows.map(row => (
-        <button type="button" key={row.id} title={row.label + ' · ' + row.duration.value + ' ' + row.duration.unit} aria-pressed={selectedIndex === row.index}
+        <button type="button" key={row.id} style={row.exactMidiNotes.length?{'--paper-chord-pigment':PAPER_PITCH_COLORS[((row.exactMidiNotes[0]!%12)+12)%12]} as React.CSSProperties:undefined} title={row.label + ' · ' + row.duration.value + ' ' + row.duration.unit} aria-pressed={selectedIndex === row.index}
           aria-current={row.index === currentIndex ? 'step' : undefined}
           onDragOver={event => {
             if (!readOnly && event.dataTransfer.types.includes('application/x-kessho-palette')) event.preventDefault();

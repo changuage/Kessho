@@ -7,9 +7,11 @@ import type { DawOutputDeviceSelection, DawOutputRoutingConfig } from '../../aud
 import DawOutputPanel from './DawOutputPanel';
 import RoutingMuteGroupsPanel from './RoutingMuteGroupsPanel';
 import FxRoutingGraphView from './FxRoutingGraphView';
-import { FX_ROUTING_NODE_ENABLE_KEYS, type FxRoutingGraphState, type FxRoutingNodeId } from './fxRoutingGraph';
+import { FX_ROUTING_NODE_ENABLE_KEYS, FX_ROUTING_NODE_IDS, FX_ROUTING_NODE_LABELS,isFxRoutingNodeActive,type FxRoutingGraphState, type FxRoutingNodeId } from './fxRoutingGraph';
+import { ROUTING_SOURCE_REGISTRY } from './routingSourceRegistry';
 import type { RoutingMuteGroupsController, RoutingMuteGroupsState } from './routingMuteGroups';
 import './routing.css';
+import '../cutPaper/earthPatchExact.css';
 
 export interface RoutingPageProps {
   state: SliderState;
@@ -77,7 +79,7 @@ export default function RoutingPage({
           style={{ '--sc': '#a5c4d4' } as React.CSSProperties}
         >
           <div className="routing-card-header">
-            <span className="routing-card-title">FX Routing</span>
+            <span className="routing-card-title">Patch <small className="cp-patch-fx-sub">FX routing</small></span>
             <div className="routing-view-tabs" role="tablist" aria-label="Patch view">
               {([['nodes', 'Nodes'], ['matrix', 'Matrix']] as const).map(([view, label]) => (
                 <button key={view} type="button" role="tab" aria-selected={routingView === view}
@@ -90,7 +92,13 @@ export default function RoutingPage({
 
           <div className="routing-card-body">
             {routingView === 'matrix' ? (
-              <RoutingMatrix
+              <div className="cp-patch-matrix-workspace"><details className="cp-patch-matrix-activate">
+                <summary>+ Activate</summary>
+                <div className="cp-patch-activate-items"><small>Sound inputs</small>{ROUTING_SOURCE_REGISTRY.filter(source=>['pad1','pad2','lead1','lead2','sample1','sample2','drums','water','insects','nature'].includes(source.id)).map(source=><button type="button" key={source.id} aria-pressed={source.isEnabled(state)} onClick={()=>onToggleSource(source.id,!source.isEnabled(state))}>{source.label}</button>)}</div>
+                <div className="cp-patch-activate-items"><small>FX returns</small>{FX_ROUTING_NODE_IDS.map(node=><button type="button" key={node} aria-pressed={isFxRoutingNodeActive(state,node)} onClick={()=>toggleFxNode(node,!isFxRoutingNodeActive(state,node))}>{FX_ROUTING_NODE_LABELS[node]}</button>)}
+                  <button type="button" aria-pressed={Boolean(state.masterSaturationEnabled)} onClick={()=>onBooleanParamChange('masterSaturationEnabled',!state.masterSaturationEnabled)}>Master Saturation</button>
+                  <button type="button" aria-pressed={Boolean(state.endCompEnabled)} onClick={()=>onBooleanParamChange('endCompEnabled',!state.endCompEnabled)}>Master Compression</button></div>
+              </details><RoutingMatrix
                 state={state}
                 isMobile={isMobile}
                 onParamChange={onParamChange}
@@ -100,14 +108,14 @@ export default function RoutingPage({
                 helpPage="routing"
                 fxRoutingGraph={state.fxRoutingGraph}
                 onFxRoutingGraphChange={onFxRoutingGraphChange}
-              />
+              /></div>
             ) : (
               <FxRoutingGraphView state={state} graph={state.fxRoutingGraph} mobile={isMobile} onChange={onFxRoutingGraphChange}
                 onParamChange={onParamChange} onBooleanParamChange={onBooleanParamChange}
                 onToggleSource={onToggleSource} onToggleFxNode={toggleFxNode} sliderProps={sliderProps}
                 onOpenSynthPresetPool={onOpenSynthPresetPool} />
             )}
-            <RoutingMuteGroupsPanel
+            <details className="cp-patch-secondary"><summary>Mute groups &amp; random</summary><RoutingMuteGroupsPanel
               muteGroups={routingMuteGroups}
               activeSlotIndex={muteGroupsController.activeSlotIndex}
               selectedSlotIndex={muteGroupsController.selectedSlotIndex}
@@ -120,19 +128,19 @@ export default function RoutingPage({
               runtimeSnapshot={muteGroupsController.runtimeSnapshot}
               onUpdateSlotPhraseRange={muteGroupsController.updateSlotPhraseRange}
               onUpdateRandomSettings={muteGroupsController.updateRandomSettings}
-            />
+            /></details>
           </div>
         </section>
 
-        <DawOutputPanel
+        <details className="cp-patch-secondary"><summary>DAW outputs</summary><DawOutputPanel
           state={state}
           config={dawOutputRouting}
           deviceSelection={dawOutputDeviceSelection}
           onChange={onDawOutputRoutingChange}
           onDeviceSelectionChange={onDawOutputDeviceSelectionChange}
-        />
+        /></details>
 
-        <MidiPage />
+        <details className="cp-patch-secondary"><summary>MIDI routing</summary><MidiPage /></details>
       </div>
     </div>
   );

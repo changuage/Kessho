@@ -14,7 +14,6 @@ import { getTransportMetrics } from '../../audio/transport';
 import { STEM_RECORD_TRACK_IDS, STEM_RECORD_TRACK_LABELS } from '../../audio/recordingTracks';
 import { NATURE_SLOT_KEYS } from '../../audio/natureSlots';
 import { DYNAMICS_ENGINE_COLORS, SOURCE_COLORS } from '../../designSystem/colors';
-import { APP_TAB_SYMBOLS, TEXT_SYMBOLS } from '../../designSystem/textSymbols';
 import { SequencerSlider } from '../sequencer/SequencerSlider';
 import { useSliderHelp } from '../SliderHelpOverlay';
 import { getRuntimeSliderPosition } from '../runtimeSliderState';
@@ -33,7 +32,9 @@ import { GlobalRuntimeComparisonPanel, type GlobalRuntimeComparisonPanelProps } 
 import type { RoutingMuteGroupRuntimeSnapshot, RoutingMuteGroupSourceId } from '../routing';
 import FxRoutingGraphView from '../routing/FxRoutingGraphView';
 import { PartTimingSummary } from './PartTimingSummary';
+import { PaperMark } from './PaperMark';
 import './global.css';
+import '../cutPaper/globalSnowExact.css';
 
 // Note names for display
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -53,8 +54,6 @@ function formatMorphPercent(value: number): number {
 
 const SCENE_SIGNAL_EPSILON = 0.001;
 const SCENE_SIGNAL_VIEWBOX_WIDTH = 760;
-const SCENE_SIGNAL_VIEWBOX_HEIGHT = 510;
-const SCENE_SIGNAL_NODE_WIDTH = 160;
 const SCENE_SIGNAL_NODE_LAYOUT_WIDTH = 168;
 const SCENE_SIGNAL_NODE_LAYOUT_HEIGHT = 64;
 const SCENE_SIGNAL_NODE_LAYOUT_GAP = 4;
@@ -201,22 +200,6 @@ const SCENE_SIGNAL_RGB = {
   saturation: hexToRgbTriplet(DYNAMICS_ENGINE_COLORS.saturation),
   end: hexToRgbTriplet(DYNAMICS_ENGINE_COLORS.endChain),
 } as const;
-
-const SCENE_SIGNAL_SYMBOLS: Record<SceneSignalKind, string> = {
-  pad: APP_TAB_SYMBOLS.synth,
-  lead: APP_TAB_SYMBOLS.synth,
-  sample: APP_TAB_SYMBOLS.synth,
-  drum: APP_TAB_SYMBOLS.drums,
-  earth: APP_TAB_SYMBOLS.earth,
-  grain: APP_TAB_SYMBOLS.granular,
-  delay: APP_TAB_SYMBOLS.delay,
-  reverb: APP_TAB_SYMBOLS.reverb,
-  freeze: TEXT_SYMBOLS.sparkle,
-  drift: APP_TAB_SYMBOLS.dynamics,
-  degrade: APP_TAB_SYMBOLS.dynamics,
-  saturation: TEXT_SYMBOLS.filledCircle,
-  end: APP_TAB_SYMBOLS.dynamics,
-};
 
 const SCENE_SIGNAL_RUNTIME_KEYS = [
   'synthLevel',
@@ -528,14 +511,35 @@ function maxSend(sources: SceneSourceSpec[], key: keyof SceneSourceSpec['sends']
   return sources.reduce((max, source) => Math.max(max, source.sends[key]), 0);
 }
 
-function sceneSendPath(from: SceneSignalNode, to: SceneSignalNode): string {
-  const startX = from.x + SCENE_SIGNAL_NODE_WIDTH / 2 - 8;
-  const endX = to.x - SCENE_SIGNAL_NODE_WIDTH / 2 - 4;
-  const midX = (startX + endX) / 2;
-  const lift = Math.min(58, Math.abs(to.y - from.y) * 0.24);
-  return `M${startX} ${from.y} C${midX} ${from.y - lift} ${midX} ${to.y + lift} ${endX} ${to.y}`;
+// Snapshot: exact active graph, redrawn in the reference left-sound/right-FX form.
+const PAPER_SCENE_COLORS: Record<string, string> = {
+  pad1:'#bc6040', pad2:'#ad8651', lead1:'#c68737', lead2:'#967f90',
+  sample1:'#6c819b', sample2:'#a36558', drums:'#96849e', water:'#658892',
+  nature:'#7e9276', insects:'#b08544', granular:'#7e9276', delayA:'#93819a',
+  delayB:'#658892', reverb:'#b08544', freeze:'#7d9baf', masterDrift:'#6b8898',
+  masterErosion:'#ad8651', masterSaturation:'#bc6040', masterEnd:'#416452',
+};
+function paperSceneColor(node: SceneSignalNode) { return PAPER_SCENE_COLORS[node.id] ?? 'rgb('+node.rgb+')'; }
+function paperSceneMark(node: SceneSignalNode) {
+  switch(node.kind) { case 'pad': return 1; case 'lead': return 3; case 'sample': return 4; case 'drum': return 4; case 'earth': return node.id==='nature'?5:node.id==='insects'?0:1; case 'grain': return 2; case 'delay': return node.id==='delayA'?0:1; case 'reverb': return 4; default: return 5; }
 }
-
+function paperSnapshot(model: SceneSignalModel) {
+  const sources=model.nodes.filter(n=>n.role==='sound'), effects=model.nodes.filter(n=>n.role==='fx'), master=model.nodes.filter(n=>n.role==='master');
+  const h=Math.max(150, Math.max(sources.length,effects.length)*79+48);
+  const position=(nodes:SceneSignalNode[],x:number)=>nodes.map((n,i)=>({...n,x,y:nodes.length===1?h/2:44+i*(h-88)/(nodes.length-1)}));
+  const mapped=[...position(sources,205),...position(effects,545),...master.map((n,i)=>({...n,x:95+i*(570/Math.max(1,master.length-1)),y:h+53}))];
+  const byId=new Map(mapped.map(n=>[n.id,n]));
+  return {nodes:mapped,sends:model.sends.map(send=>({...send,from:byId.get(send.from.id)!,to:byId.get(send.to.id)!})),height:h+(master.length?125:0)};
+}
+function paperSnapshotRibbon(send: SceneSignalSend) {
+  const {from,to}=send, x=from.x, y=from.y, u=to.x, z=to.y, w=2+16*clamp01(send.amount);
+  const dx=(u-x)*.5;
+  if(Math.abs(u-x)<1) {
+    const bend=from.role==='fx'?-85:85;
+    return `M${x} ${y} C${x+bend} ${y+w*.25} ${u+bend} ${z-w*.25} ${u} ${z} C${u+bend+w*.65} ${z-w*.25} ${x+bend+w*.65} ${y+w*.25} ${x} ${y}Z`;
+  }
+  return `M${x} ${y} C${x+dx} ${y-w*.15} ${u-dx} ${z-w*.36} ${u} ${z} C${u-dx} ${z+w*.44} ${x+dx} ${y+w*.5} ${x} ${y}Z`;
+}
 function clampSceneSignalLayoutNode(node: SceneSignalNode): void {
   const halfHeight = SCENE_SIGNAL_NODE_LAYOUT_HEIGHT / 2;
   node.x = Math.max(
@@ -1039,6 +1043,7 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
     [dualSliderRanges, sceneRuntimeSignature, sliderModes, state],
   );
   const sceneSignal = React.useMemo(() => buildSceneSignalModel(sceneRuntimeState), [sceneRuntimeState]);
+  const paperScene = React.useMemo(() => paperSnapshot(sceneSignal), [sceneSignal]);
   const currentMuteSceneNodeIds = React.useMemo(
     () => muteSceneNodeIdsForSourceIds(routingMuteGroupSnapshot?.currentMutedSourceIds ?? []),
     [routingMuteGroupSnapshot?.currentMutedSourceIds],
@@ -1162,7 +1167,7 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
           {/* Preset Morph Section */}
           <div className="harmony-section">
             <div className="harmony-section-header" onClick={() => toggleSection('morph')}>
-              <span className={`harmony-section-chevron ${expandedSections.has('morph') ? 'expanded' : ''}`}>▶</span>
+              <span className={`harmony-section-chevron ${expandedSections.has('morph') ? 'expanded' : ''}`}>⌄</span>
               <span className="harmony-section-name">Preset Morph</span>
             </div>
             {expandedSections.has('morph') && (
@@ -1188,9 +1193,14 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
 
                 {/* Morph Position */}
                 <div className="morph-position">
-                  <div className="morph-position-track">
+                  <div className="morph-position-track cp-morph-pigment">
                     <span className="morph-endpoint a">A</span>
-                    <SliderPrimitive label="Morph Position" mode="single" variant="full" density="compact"
+                    <svg className="cp-morph-field" viewBox="0 0 277 77" preserveAspectRatio="none" aria-hidden="true">
+                      <path d="M0 5 Q28 0 54 10 T117 34 Q143 42 158 45 L199 59 Q218 69 271 74 L249 76 L81 74 L0 77 L2 41Z" fill="#cf7752" opacity=".92"/>
+                      <path d="M3 74 Q33 68 62 57 C91 46 122 42 155 32 L203 15 Q252 -2 277 2 L275 44 L277 75 L235 75 L127 77 L74 74Z" fill="#638695" opacity=".86"/>
+                      <path d="M7 74 Q39 66 64 56 Q94 46 128 38 Q150 45 158 45 L199 59 Q218 69 271 74 L248 76 L81 74Z" fill="#515155" opacity=".71"/>
+                    </svg>
+                    <SliderPrimitive label="Morph Position" mode="single" variant="full" density="compact" className="cp-morph-slider"
                       value={morphPosition} keyboardStep={0.1} dragStep={0.1}
                       formatValue={percent => Number(percent.toFixed(1)) + '%'}
                       updatePolicy="continuous" onValueChange={onMorphPositionChange}
@@ -1266,12 +1276,12 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
           {/* State Preset Save/Load */}
           <div className="harmony-section">
             <div className="harmony-section-header" onClick={() => toggleSection('state-presets')}>
-              <span className={`harmony-section-chevron ${expandedSections.has('state-presets') ? 'expanded' : ''}`}>▶</span>
+              <span className={`harmony-section-chevron ${expandedSections.has('state-presets') ? 'expanded' : ''}`}>⌄</span>
               <span className="harmony-section-name">State Presets</span>
             </div>
             {expandedSections.has('state-presets') && (
               <div className="harmony-section-body">
-                <PresetFamilyTree
+                <div className="cp-state-presets"><PresetFamilyTree
                   level="state"
                   scope="global"
                   state={state}
@@ -1282,7 +1292,7 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
                   dualSliderRanges={dualSliderRanges}
                   getSaveMetadata={getStatePresetSaveMetadata}
                   customExtract={extractOptimizedStatePresetData}
-                />
+                /></div>
               </div>
             )}
           </div>
@@ -1304,20 +1314,20 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
             style={routingMuteSnapshotStyle}
             aria-label="Active sound engines and FX sends"
           >
-            <svg className="scene-signal-map" viewBox={`0 0 ${SCENE_SIGNAL_VIEWBOX_WIDTH} ${SCENE_SIGNAL_VIEWBOX_HEIGHT}`} role="img" aria-labelledby="global-scene-signal-title">
+            <svg className="scene-signal-map" viewBox={`0 0 ${SCENE_SIGNAL_VIEWBOX_WIDTH} ${paperScene.height}`} role="img" aria-labelledby="global-scene-signal-title">
               <title id="global-scene-signal-title">Active sound engines and FX sends</title>
               <g className="scene-send-layer">
-                {sceneSignal.sends.filter((send) => !send.hidden).map((send) => (
+                {paperScene.sends.filter((send) => !send.hidden).map((send) => (
                   <path
                     key={send.id}
                     className={`scene-send-line${send.lane === 'master' ? ' master' : ''}${activeSceneNodeId ? (activeSceneConnectionIds.has(send.id) ? ' selected' : ' muted') : ''}`}
-                    style={sendStyle(send)}
-                    d={sceneSendPath(send.from, send.to)}
+                    style={{...sendStyle(send), '--paper-ribbon':paperSceneColor(send.from)} as React.CSSProperties}
+                    d={paperSnapshotRibbon(send)}
                   />
                 ))}
               </g>
               <g className="scene-node-layer">
-                {sceneSignal.nodes.map((node) => {
+                {paperScene.nodes.map((node) => {
                   const isSelected = activeSceneNodeId === node.id;
                   const isConnected = activeSceneConnectedNodeIds.has(node.id);
                   const muteCurrent = currentMuteSceneNodeIds.has(node.id);
@@ -1366,12 +1376,11 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
                         }
                       }}
                     >
-                      <rect className="scene-signal-node-halo" x="-88" y="-32" width="168" height="64" rx="32" />
-                      <rect className="scene-signal-node-shell" x="-82" y="-28" width="160" height="56" rx="28" />
-                      <rect className="scene-signal-node-core" x="-70" y="-22" width="136" height="44" rx="22" />
-                      <text className="scene-signal-node-icon" x="-51" y="3">{SCENE_SIGNAL_SYMBOLS[node.kind]}</text>
-                      <text className="scene-signal-node-name" x="-30" y="-5">{node.label}</text>
-                      <text className="scene-signal-node-value" x="-30" y="15">{scenePercent(node.level)}</text>
+                      <rect className="cp-scene-hit" x={node.role==='sound'?-182:-31} y="-30" width="215" height="62" fill="transparent"/>
+                      <PaperMark index={paperSceneMark(node)} color={paperSceneColor(node)} size={node.id==='nature'?69:60} rotation={node.kind==='pad'?37:node.kind==='lead'?10:0}/>
+                      {(isSelected||muteCurrent||muteNext)&&<path className="cp-scene-marker" d="M-19 25 L19 24" fill="none" stroke={muteCurrent?'var(--mute-current-color)':muteNext?'var(--mute-next-color)':paperSceneColor(node)} strokeWidth="3" strokeDasharray={muteNext&&!muteCurrent?'4 4':undefined}/>}
+                      <text className="scene-signal-node-name" x={node.role==='sound'?-41:node.role==='master'?0:39} y={node.role==='master'?37:-7} textAnchor={node.role==='sound'?'end':node.role==='master'?'middle':'start'}>{node.label}</text>
+                      <text className="scene-signal-node-value" x={node.role==='sound'?-41:node.role==='master'?0:39} y={node.role==='master'?58:15} textAnchor={node.role==='sound'?'end':node.role==='master'?'middle':'start'}>{scenePercent(node.level)}%</text>
                     </g>
                   );
                 })}
@@ -1553,7 +1562,7 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
           {/* Transport & Sync — collapsible (complex) */}
           <div className="harmony-section">
             <div className="harmony-section-header" onClick={() => toggleSection('transport-sync')}>
-              <span className={`harmony-section-chevron ${expandedSections.has('transport-sync') ? 'expanded' : ''}`}>▶</span>
+              <span className={`harmony-section-chevron ${expandedSections.has('transport-sync') ? 'expanded' : ''}`}>⌄</span>
               <span className="harmony-section-name">Transport & Sync</span>
             </div>
             {expandedSections.has('transport-sync') && (
@@ -1754,7 +1763,7 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
           {/* Per-Engine Tension */}
           <div className="harmony-section">
             <div className="harmony-section-header" onClick={() => toggleSection('per-engine-tension')}>
-              <span className={`harmony-section-chevron ${expandedSections.has('per-engine-tension') ? 'expanded' : ''}`}>▶</span>
+              <span className={`harmony-section-chevron ${expandedSections.has('per-engine-tension') ? 'expanded' : ''}`}>⌄</span>
               <span className="harmony-section-name">Per-Engine Tension</span>
             </div>
             {expandedSections.has('per-engine-tension') && (
@@ -1904,7 +1913,7 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
           {recordingAvailable && (
             <div className="harmony-section">
               <div className="harmony-section-header" onClick={() => toggleSection('recording')}>
-                <span className={`harmony-section-chevron ${expandedSections.has('recording') ? 'expanded' : ''}`}>▶</span>
+                <span className={`harmony-section-chevron ${expandedSections.has('recording') ? 'expanded' : ''}`}>⌄</span>
                 <span className="harmony-section-name">Recording</span>
               </div>
               {expandedSections.has('recording') && (
@@ -1960,7 +1969,7 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
           {/* Playback Timer Section */}
           <div className="harmony-section">
             <div className="harmony-section-header" onClick={() => toggleSection('playback-timer')}>
-              <span className={`harmony-section-chevron ${expandedSections.has('playback-timer') ? 'expanded' : ''}`}>▶</span>
+              <span className={`harmony-section-chevron ${expandedSections.has('playback-timer') ? 'expanded' : ''}`}>⌄</span>
               <span className="harmony-section-name">Playback Timer</span>
               <button
                 onClick={(e) => { e.stopPropagation(); onTimerEnabledChange(!playbackTimerEnabled); }}

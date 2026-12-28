@@ -2,7 +2,9 @@ import type { CSSProperties } from 'react';
 import { notesCellNotes, notesLaneCellIndex, type NotesCell, type SynthSequenceVariation } from '../sequencer/synthSequenceVariations';
 import { formatMidiNoteName } from '../synth/synthNoteNames';
 import { clampSequencerRatchet, ratchetSubLaneStepIndex } from '../../audio/seqEvolveCore';
-import { soundingChordName } from '../../audio/harmony/chord';
+import { paperChordLabel } from './PaperChordLabel';
+import { PaperMark } from '../global/PaperMark';
+const sourceMarks:Record<string,[number,string]>={pad1:[1,'#bf5d3d'],lead1:[3,'#cb8c26'],pad2:[0,'#b38548'],lead2:[4,'#936685'],sample1:[5,'#507a90'],sample2:[2,'#7a8964']};
 
 /** The score is a projection of the existing authored trigger/Notes mapping.
  * No generated/random notes or independent playback clock are created here. */
@@ -25,6 +27,8 @@ export interface PaperPhraseProps {
   onSelectCell: (cell: number) => void;
   disabled?: boolean;
   printed: boolean;
+  paperPage?: {start:number;count:number};
+  source?: string;
 }
 
 export function projectPaperPhrase(pattern: PaperPhraseProps['pattern'], labels: PaperPhraseProps['labels'], cells: PaperPhraseProps['cells'], root: number, scale: number) {
@@ -35,10 +39,10 @@ export function projectPaperPhrase(pattern: PaperPhraseProps['pattern'], labels:
     const notes = cell ? notesCellNotes(cell) : [];
     const fixed = cell?.kind === 'chord' && cell.chord?.behavior === 'fixed' && notes.length > 0;
     const pitches = fixed ? notes.map(note => note.midi).filter(Number.isFinite) : [];
-    const pitch = pitches.length ? pitches.reduce((sum, p) => sum + p, 0) / pitches.length : null;
+    const pitch = pitches.length ? Math.min(...pitches) : null;
     const mark = cell?.kind === 'rest' ? '' : cell?.kind === 'harmony' ? 'H'
       : fixed && pitches.length === 1 ? formatMidiNoteName(pitches[0]!)
-      : cell?.kind === 'chord' && cell.chord ? soundingChordName(cell.chord, root, scale) || 'Chord' : '';
+      : cell?.kind === 'chord' && cell.chord ? paperChordLabel(cell.chord, root, scale) || 'Chord' : '';
     return [{ step, cellIndex, kind: cell?.kind, pitch, mark, pitches }];
   });
 }
@@ -80,28 +84,31 @@ export function paperAuthoredTriggerControls(props: Pick<PaperPhraseProps,'varia
 
 export default function PaperPhrase(props: PaperPhraseProps) {
   const { pattern, selectedCells, playhead, lastAttack, onSelectCell, disabled, printed } = props;
+  const [markIndex,sourceColor]=sourceMarks[props.source??'pad1']??sourceMarks.pad1!;
   const marks = projectPaperPhrase(pattern, props.labels, props.cells, props.keyRoot, props.scaleId);
-  const count = Math.max(1, pattern.length);
-  const width = Math.max(500, count * 29);
-  const baseline = printed ? 126 : 36;
-  const chartHeight = printed ? 151 : 61;
-  const x = (step: number) => (step + .5) * width / count;
+  const start = props.paperPage?.start??0;
+  const count = Math.max(1,props.paperPage?.count??pattern.length);
+  const width = Math.max(props.paperPage?320:640, count * 42);
+  const baseline = printed ? 126 : 44;
+  const chartHeight = printed ? 134 : 52;
+  const x = (step: number) => (step-start + .5) * width / count;
   const fixed = marks.flatMap(m => m.pitch == null ? [] : [m.pitch]);
-  const low = Math.min(48,...fixed);
-  const high = Math.max(84,...fixed);
-  const y = (pitch: number | null) => pitch == null ? 83 : 108 - (pitch - low) / Math.max(8, high - low) * 70;
+  const low = fixed.length?Math.min(...fixed):48;
+  const high = fixed.length?Math.max(low+7,...fixed):84;
+  const y = (pitch: number | null) => pitch == null ? 83 : 108 - (pitch - low) / Math.max(7, high - low) * 62;
   return <section className="cp-phrase" aria-label="Authored phrase score">
-    <div className="cp-phrase-caption"><strong>Phrase</strong><small>{printed ? 'Authored first-loop projection · chance rings / ratchet ticks' : 'Authored trigger pattern · notes follow engine'}</small></div>
+    <div className="cp-phrase-caption" title={printed ? 'Authored first-loop projection, not a runtime prediction; height uses the lowest authored chord note, chance rings and ratchet divisions reflect stored values' : 'Notes follow the engine until explicitly authored'}><strong>Phrase</strong><small>{printed ? 'Pitch · Loop 01' : 'Engine notes'}</small></div>
     <div className="cp-phrase-scroll">
       <svg viewBox={`0 0 ${width} ${chartHeight}`} width="100%" role="group" aria-label="Phrase score, projected notes and trigger steps">
         <line x1="0" x2={width} y1={baseline} y2={baseline} className="cp-phrase-base" />
-        {pattern.map((active, step) => <g key={step} aria-hidden="true">
-          <text x={x(step)} y="13" className={playhead === step ? 'playing cp-phrase-number' : 'cp-phrase-number'} textAnchor="middle">{step + 1}</text>
+        {Array.from({length:count},(_,i)=>start+i).map(step => <g key={step} aria-hidden="true">
+          <text x={x(step)} y="13" className={playhead === step ? 'playing cp-phrase-number' : 'cp-phrase-number'} textAnchor="middle">{step<pattern.length?step + 1:''}</text>
           <line x1={x(step)} x2={x(step)} y1={baseline - 2} y2={baseline + 3} className="cp-phrase-tick" />
-          <path d={`M${x(step)-5} ${baseline+13} l10 -.3 l-1 5 l-8 .5 Z`} className={active ? 'cp-phrase-hit' : 'cp-phrase-empty'} />
+          
         </g>)}
-        {printed && marks.filter(m => m.pitch != null).length > 1 && <polyline points={marks.filter(m => m.pitch != null).map(m => `${x(m.step)},${y(m.pitch)}`).join(' ')} className="cp-phrase-contour" />}
+        {printed && marks.filter(m => m.pitch != null && m.step>=start && m.step<start+count).length > 1 && <polyline points={marks.filter(m => m.pitch != null && m.step>=start && m.step<start+count).map(m => `${x(m.step)},${y(m.pitch)}`).join(' ')} className="cp-phrase-contour" />}
         {marks.map((m,hitOrdinal) => {
+          if(m.step<start||m.step>=start+count)return null;
           const px = x(m.step), py = y(m.pitch), selected = m.cellIndex != null && selectedCells.includes(m.cellIndex);
           const live = playhead === m.step && lastAttack === m.step && m.cellIndex===props.lastPlayedCell;
           const controls=paperAuthoredTriggerControls(props,m.step,hitOrdinal);
@@ -116,7 +123,7 @@ export default function PaperPhrase(props: PaperPhraseProps) {
           const selectable = printed && m.cellIndex != null && !disabled;
           const visuals=paperAuthoredVisualValues(props.variation,m.step,hitOrdinal);
           const budScale=visuals.expression==null?1:.55+visuals.expression*.72;
-          const budStyle=visuals.morph==null?undefined:{'--cp-bud-fill':`color-mix(in srgb,#bd8d49 ${(1-visuals.morph)*100}%,#9475a5)`} as CSSProperties;
+          const budStyle=visuals.morph==null?{'--cp-bud-fill':sourceColor} as CSSProperties:{'--cp-bud-fill':`color-mix(in srgb,#bd8d49 ${(1-visuals.morph)*100}%,#9475a5)`} as CSSProperties;
           const extra=Object.entries(visuals).filter(([,v])=>v!=null).map(([k,v])=>`, authored ${k} ${Math.round(v!*100)}%`).join('');
           return <g key={m.step} className={`cp-phrase-bud${selected ? ' selected' : ''}${live ? ' sounded' : ''}`}
             style={budStyle}
@@ -125,6 +132,7 @@ export default function PaperPhrase(props: PaperPhraseProps) {
             onClick={selectable ? () => onSelectCell(m.cellIndex!) : undefined}
             onKeyDown={selectable ? event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelectCell(m.cellIndex!); } } : undefined}>
             <line x1={px} x2={px} y1={baseline} y2={py + 4} className="cp-phrase-stem" opacity={visuals.distance==null?1:1-.72*visuals.distance}/>
+            {visuals.distance!=null&&visuals.distance>0&&<ellipse cx={px} cy={baseline-1} rx={2+visuals.distance*10} ry={1+visuals.distance*3} fill="none" stroke="var(--cp-blue)" opacity={.35+visuals.distance*.5}/>}
             {repeats > 1 && Array.from({length:Math.min(4,repeats)-1},(_,i)=>{const yy=baseline-(baseline-py)*(i+1)/Math.min(4,repeats); return <line key={i} x1={px-3} x2={px+3} y1={yy} y2={yy} className="cp-phrase-ratchet"/>;})}
             {repeats>4&&<text x={px+6} y={baseline-12} className="cp-phrase-number">×{repeats}</text>}
             {m.kind!=='rest' && probability!=null && probability < 1 && <g aria-hidden="true"><circle cx={px} cy={py} r="11" fill="none" className="cp-chance-track"/><circle cx={px} cy={py} r="11" fill="none" className="cp-chance-arc" pathLength="100" strokeDasharray={`${100*probability} 100`} transform={`rotate(-90 ${px} ${py})`}/></g>}
@@ -134,7 +142,7 @@ export default function PaperPhrase(props: PaperPhraseProps) {
                 const end = px + (i - (arr.length - 1) / 2) * 4;
                 return <path key={i} d={`M${px} ${py+4} Q${end+1} ${py-1} ${end} ${py-8} Q${end-5} ${py-2} ${px} ${py+4}Z`} className="cp-phrase-leaf"/>;
               })}
-            </> : <path d={`M${px-4} ${py+5} Q${px-7} ${py-3} ${px+1} ${py-7} Q${px+9} ${py-4} ${px+4} ${py+2}Z`} className="cp-phrase-leaf" />}
+            </> : <g className="cp-phrase-leaf"><PaperMark index={markIndex} color="var(--cp-bud-fill)" x={px} y={py} size={16}/></g>}
             </g>
             {m.mark && count <= 20 && <text x={px} y={py-12} textAnchor="middle" className="cp-phrase-name">{m.mark}</text>}
             <rect x={px-width/count/2} y={22} width={width/count} height={baseline-18} fill="transparent" />

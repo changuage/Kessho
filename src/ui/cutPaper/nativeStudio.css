@@ -1,0 +1,466 @@
+/* Native Cut Paper studio primitives. The original source HTML uses this
+   proportion, material, pigment, and typography. Scoped to selected pages. */
+.cp-header-unscoped{display:contents}
+#root .cp-surface { --cp-studio-gutter:clamp(20px,3.47vw,50px);--cp-studio-rule:var(--cp-line);--cp-score-label:126px;--cp-rust:#a84b2a;--cp-sage:#416452; padding:0!important; font-family:"Avenir Next","Helvetica Neue",Arial,sans-serif; }
+#root .cp-surface::before {opacity:.053}
+#root .cp-surface .app-controls {width:calc(100% - var(--cp-studio-gutter)*2)!important; max-width:1600px!important; display:grid!important;grid-template-columns:1fr 1fr 1fr;min-height:62px!important;gap:10px!important;padding:5px 0!important;margin:0 auto 3px!important;justify-content:initial!important;align-items:center}
+#root .cp-surface .cp-brand {position:static!important;max-width:100%;font-size:21px;letter-spacing:-.6px;gap:11px;justify-content:flex-start!important;overflow:hidden}
+.cp-brand-flake {width:46px;height:46px;object-fit:contain;flex:0 0 46px}
+.cp-header-transport,.cp-header-actions {display:flex;align-items:center;gap:14px;min-width:0}
+.cp-header-transport {justify-content:center}
+.cp-header-actions {justify-content:flex-end}
+#root .cp-surface :is(.cp-header-transport,.cp-header-actions)>button {color:var(--cp-ink)!important;background:none!important;border:none!important;text-shadow:none!important;box-shadow:none!important;min-width:28px;width:28px;height:32px;font-size:19px!important;padding:3px!important}
+#root .cp-surface .cp-header-bpm{display:flex;align-items:center;gap:5px;font-weight:600;color:var(--cp-soft);font-size:12px;letter-spacing:.04em}
+#root .cp-surface .cp-header-bpm input{color:var(--cp-ink);font:500 18px/1.1 Menlo,monospace;width:50px;appearance:textfield;border:0;background:transparent;padding:0;text-align:center;min-height:32px}
+#root .cp-surface .cp-header-bpm input::-webkit-inner-spin-button {appearance:none}
+#root .cp-surface .app-tab-bar{width:calc(100% - var(--cp-studio-gutter)*2)!important;max-width:1600px!important;margin:0 auto 23px!important;justify-content:space-between!important;padding:3px 0 15px!important;gap:0!important;align-items:center}
+#root .cp-surface .app-tab-bar button{display:inline-flex!important;align-items:center;justify-content:center;font-size:16px!important;padding:5px 4px!important;min-height:30px}
+#root .cp-surface .app-tab-bar button[aria-current=page]::after{height:3px;left:2px;right:2px;bottom:-1px}
+#root .cp-surface .app-grid{width:calc(100% - var(--cp-studio-gutter)*2)!important;max-width:1600px!important;margin:0 auto!important;padding:0!important}
+#root .cp-surface .creative-fx-preview-notice{min-height:20px;padding:1px var(--cp-studio-gutter);font-size:10px;justify-content:flex-end;gap:5px;color:var(--cp-dim)}
+#root .cp-surface .creative-fx-preview-notice button{min-height:22px;font-size:10px;line-height:1;padding:2px 6px;border-color:var(--cp-rail);border-radius:0}
+#root .cp-surface .app-controls [title="Stop"] .cp-stop-glyph{display:block;width:13px;height:13px}
+/* Shared exact pigment source. */
+.cp-native-pigment{display:inline-block;width:19px;height:19px;vertical-align:middle;flex:0 0 19px}
+#root .cp-surface .synth-root .container{max-width:none!important;grid-template-columns:minmax(0,30%) minmax(0,1fr)!important;gap:34px!important;align-items:start}
+#root .cp-surface .synth-root .sound-panel{top:8px;align-self:start;padding:0 34px 0 0!important;scrollbar-width:thin}
+#root .cp-surface .synth-root .sequencer-panel{padding:0!important;border:0!important;overflow:visible}
+#root .cp-surface .cp-sound-identity{font-size:23px;font-weight:600;letter-spacing:-.6px;display:flex;align-items:center;gap:10px;color:var(--cp-ink)}
+#root .cp-surface .cp-sound-identity .cp-native-pigment{width:27px;height:27px;flex-basis:27px}
+#root .cp-surface .synth-source-preset-bar{padding:0!important;min-height:38px;border-bottom:0!important}
+#root .cp-surface .cp-sound-chooser{padding:0 0 10px;margin:2px 0 9px;border-bottom:0!important;font-size:12px}
+#root .cp-surface .cp-sound-chooser select{font-size:12px;border:0!important;color:var(--cp-soft);border-radius:0}
+#root .cp-surface .synth-card{padding:0!important;border:0!important;margin:0!important}
+#root .cp-surface .synth-card-header{padding:0!important;margin:0 0 4px!important;gap:7px;min-height:27px;justify-content:flex-end;border-bottom:0!important}
+#root .cp-surface .synth-card-header .sc-name{font-size:11px!important;color:var(--cp-dim)!important;margin-right:auto;font-weight:500;white-space:nowrap}
+#root .cp-surface :is(.sc-enable-btn,.sc-tier-btn,.sc-edit-btn,.sc-preset-editor-btn){min-height:25px;padding:3px 6px!important;font-size:11px!important;border:0!important;box-shadow:none!important;background:transparent!important;color:var(--cp-soft)!important;white-space:nowrap}
+#root .cp-surface :is(.sc-enable-btn.on,.sc-tier-btn.active,.sc-edit-btn.active){background:#41645220!important;color:var(--cp-sage)!important;clip-path:var(--cp-cut)}
+#root .cp-surface .synth-card-simple{padding:0!important;background:none!important;border:0!important}
+#root .cp-surface .cp-sound-more{font-size:12px;padding:3px 0;color:var(--cp-soft)}
+#root .cp-surface .cp-sound-more summary{cursor:pointer;min-height:22px;display:flex;align-items:center;gap:5px}
+#root .cp-surface .cp-sound-more summary::before{content:'›'}
+#root .cp-surface .cp-sound-more[open] summary::before{content:'⌄'}
+#root .cp-surface .cp-sound-more:not([open]){color:var(--cp-dim)}
+#root .cp-surface .sc-morph-row{display:grid!important;grid-template-columns:15px minmax(0,1fr) 15px minmax(0,1fr);grid-template-rows:34px 24px;align-items:center;gap:2px 6px!important;padding:0!important;margin:4px 0 12px!important;background:transparent!important}
+#root .cp-surface .sc-morph-row>*:nth-child(1){grid-column:1;grid-row:1;color:#a84b2a!important}
+#root .cp-surface .sc-morph-row>*:nth-child(2){grid-column:2;grid-row:1}
+#root .cp-surface .sc-morph-row>*:nth-child(3){grid-column:1/-1;grid-row:2;width:100%!important}
+#root .cp-surface .sc-morph-row>*:nth-child(4){grid-column:4;grid-row:1}
+#root .cp-surface .sc-morph-row>*:nth-child(5){grid-column:3;grid-row:1;color:var(--cp-ink)!important}
+#root .cp-surface .sc-morph-row .sc-preset-select{width:100%;border:0!important;padding:2px 13px 2px 2px!important;font-size:14px!important;background:transparent!important;color:var(--cp-ink)!important}
+#root .cp-surface .sc-morph-row .sl-slider-head{display:none!important}
+#root .cp-surface .sc-morph-row .sl-slider-track{height:2px!important}
+#root .cp-surface .sc-morph-row .sl-slider-thumb{background:#b95738!important}
+#root .cp-surface .cp-sound-tabs{display:flex;gap:18px;border-bottom:1px solid var(--cp-line);margin:7px 0 9px}
+#root .cp-surface .cp-sound-tabs button{font:500 15px/1.3 "Avenir Next",Arial,sans-serif;border:0;background:none;color:var(--cp-soft);padding:4px 0 10px;position:relative}
+#root .cp-surface .cp-sound-tabs button[aria-pressed=true]{color:var(--cp-ink);font-weight:650}
+#root .cp-surface .cp-sound-tabs button[aria-pressed=true]::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:3px;background:var(--cp-rust);clip-path:var(--cp-stroke)}
+.cp-native-envelope{display:block;width:100%;height:auto;margin:8px 0 12px}
+#root .cp-surface .cp-native-envelope-sliders,#root .cp-surface .synth-card-simple>.sc-compact-grid-3{display:flex!important;flex-direction:column;gap:5px!important;padding:0!important}
+#root .cp-surface .synth-card-simple>.sc-compact-grid-3{border-top:1px solid var(--cp-line);margin:15px 0 8px;padding-top:12px!important}
+#root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider{display:grid!important;grid-template-columns:minmax(70px,28%) minmax(0,1fr);gap:8px;align-items:center;min-height:32px;position:relative;padding-right:44px}
+#root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider-head{display:contents!important;font-size:14px;color:var(--cp-ink)!important}
+#root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider-value{position:absolute;right:0;top:50%;transform:translateY(-50%);white-space:nowrap}
+#root .cp-surface .synth-root .cp-native-envelope-sliders .sl-slider-rail{width:100%}
+#root .cp-surface .synth-root .sc-advanced-section{border:0!important;background:none!important;padding:0!important;margin:0}
+#root .cp-surface .synth-card-tier2,#root .cp-surface .synth-card-advanced{border-top:1px solid var(--cp-line);padding:12px 0!important;background:none!important}
+#root .cp-surface .cp-sequencer-heading{min-height:39px;margin:0 0 13px;gap:10px}
+#root .cp-surface .cp-sequencer-heading h2{font-size:24px;flex:0 0 auto}
+#root .cp-surface .cp-local-transport{display:flex!important;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px!important;margin:0 0 0 auto!important;padding:0!important;width:auto!important;min-height:0;border:0!important;background:none!important}
+#root .cp-surface .cp-local-transport :is(button,.seq-drag-num) {min-height:28px!important;border:0!important;background:transparent!important;color:var(--cp-soft)!important;font-size:12px!important}
+#root .cp-surface .cp-local-transport .seq-play-btn{width:25px!important;min-width:25px!important;max-width:25px}
+#root .cp-surface .cp-local-transport .seq-view-toggle{border:0!important;gap:4px;padding:0}
+#root .cp-surface .cp-local-transport .seq-view-btn.active{color:var(--cp-ink)!important;border-bottom:2px solid var(--cp-rust)!important}
+#root .cp-surface .synth-root .seq-slot-strip .seq-tab-bar{display:flex!important;flex-wrap:wrap!important;gap:3px!important;justify-content:space-between!important;grid-template-columns:none!important;margin:0 0 9px!important;min-height:34px}
+#root .cp-surface .synth-root .seq-slot-strip .seq-tab{display:flex!important;flex:1 1 100px!important;min-width:0!important;max-width:142px;align-items:center;justify-content:flex-start;gap:3px;border:0!important;border-bottom:2px solid transparent!important;padding:2px 1px 5px!important;margin:0;background:none!important}
+#root .cp-surface .synth-root .seq-slot-strip .seq-tab.active{border-bottom-color:var(--cp-rust)!important}
+#root .cp-surface .synth-root .seq-slot-strip :is(.seq-slot-select,.seq-tab-ms button){border:0!important;background:none!important;color:var(--cp-soft)!important;min-height:25px!important;padding:0!important;min-width:0!important;font-size:13px!important;font-weight:500}
+#root .cp-surface .synth-root .seq-slot-select {display:flex;align-items:center;gap:3px;white-space:nowrap}
+#root .cp-surface .synth-root .seq-slot-strip .seq-tab.active .seq-slot-select{font-weight:650;color:var(--cp-ink)!important}
+#root .cp-surface .synth-root .seq-slot-strip .seq-tab-ms{gap:2px!important;margin:0;padding:0}
+#root .cp-surface .synth-root .seq-slot-strip .seq-tab-ms button{font-size:10px!important;padding:2px!important;min-width:18px!important}
+#root .cp-surface .synth-root .seq-slot-strip .seq-tab-ms button.on{color:var(--cp-rust)!important}
+#root .cp-surface .synth-root .seq-body{padding:0!important;margin:0!important;border:0!important;box-shadow:none!important;background:none!important}
+#root .cp-surface .synth-root .seq-sources{margin:0 0 8px!important;padding:0!important;border:0!important;background:none!important}
+#root .cp-surface .synth-root .seq-per-controls{display:flex!important;flex-wrap:wrap;align-items:center;gap:7px 9px!important;padding:6px 0 9px!important;border-bottom:1px solid var(--cp-line);background:none!important}
+#root .cp-surface .synth-root .seq-per-controls :is(select,button){border:0!important;background:none!important;color:var(--cp-soft)!important;min-height:26px!important;border-radius:0!important;padding:2px 4px!important;font-size:12px!important;white-space:nowrap}
+#root .cp-surface .synth-root .seq-per-controls button.active{border-bottom:2px solid var(--cp-rust)!important;color:var(--cp-ink)!important}
+#root .cp-surface .synth-root .seq-per-controls .seq-mode-label{font-size:11px;gap:4px}
+#root .cp-surface .synth-root .seq-per-controls .seq-mode-segmented{border:0!important;padding:0!important;gap:3px}
+#root .cp-surface .synth-root .seq-per-controls .seq-swing-slider{width:92px!important;min-width:92px!important;flex:0 1 92px!important}
+#root .cp-surface .cp-variation-compact{display:flex!important;gap:5px!important;align-items:center;flex:0 0 auto;padding:0!important;margin:0!important;border:0}
+#root .cp-surface .cp-variation-compact .seq-variation-heading{display:flex;align-items:center;gap:3px;font-size:11px!important;margin:0!important;padding:0}
+#root .cp-surface .cp-variation-compact .seq-variation-title{text-transform:none!important;font-size:11px!important;letter-spacing:0}
+#root .cp-surface .cp-variation-compact .seq-variation-strip{display:flex!important;gap:2px!important}
+#root .cp-surface .cp-variation-compact .seq-variation-tab{width:24px;min-width:24px;min-height:24px!important;height:24px;padding:0!important;border:0!important;background:none!important;border-radius:50%!important;clip-path:none!important;display:grid;place-items:center}
+#root .cp-surface .cp-variation-compact .seq-variation-tab.selected{background:var(--cp-ink)!important;color:var(--cp-paper)!important}
+#root .cp-surface .cp-variation-compact :is(.seq-variation-tab-meta,.seq-variation-tab-phrase){display:none}
+#root .cp-surface .cp-sequencer-more{margin:2px 0 7px!important;font-size:11px;color:var(--cp-dim);border:0!important;background:none}
+#root .cp-surface .cp-sequencer-more summary{cursor:pointer;min-height:22px}
+#root .cp-surface .synth-root .seq-lane-stack{border:0!important;gap:0!important;padding:0!important;margin:0!important}
+#root .cp-surface .synth-root :is(.seq-trigger-always,.notes-lane){margin:0!important;border:0!important;box-shadow:none!important;border-radius:0!important;background:none!important;padding:5px 0!important;border-bottom:1px solid var(--cp-line)!important}
+#root .cp-surface .cp-phrase,.cp-native-trigger{display:grid!important;grid-template-columns:var(--cp-score-label) minmax(0,1fr);gap:8px!important;align-items:center}
+#root .cp-surface .cp-phrase{margin:0!important;padding:0!important;border:0!important}
+#root .cp-surface .cp-phrase-caption{display:flex!important;flex-direction:column;gap:4px!important;align-items:flex-start!important;justify-content:center!important;margin:0!important}
+#root .cp-surface .cp-phrase-caption strong{font-size:15px}
+#root .cp-surface .cp-phrase-caption small{font-size:11px!important;text-align:left!important}
+#root .cp-surface .cp-phrase-scroll svg{min-width:0!important;max-height:160px!important;overflow:visible;display:block}
+#root .cp-surface .cp-native-lane-label {display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--cp-rust)}
+#root .cp-surface .cp-native-lane-label small{font-size:12px;color:var(--cp-soft)}
+#root .cp-surface .cp-native-trigger .seq-lane-header{grid-column:2;grid-row:2;padding:0!important;min-height:18px;gap:5px!important;border:0!important;background:none!important}
+#root .cp-surface .cp-native-trigger .seq-lane-controls{gap:4px!important;justify-content:flex-start!important}
+#root .cp-surface .cp-native-trigger .seq-lane-header :is(button,.seq-drag-num,.seq-drag-num-label,.seq-printed-variation-heading,.seq-ov-readonly-hits){font-size:10px!important;min-height:19px!important;color:var(--cp-soft)!important}
+#root .cp-surface .cp-native-trigger>.seq-lane{grid-column:2;grid-row:1;padding:0!important;margin:0!important;border:0!important;background:none!important}
+#root .cp-surface .cp-native-trigger .seq-lane-body{padding:0!important;border:0!important;margin:0!important}
+#root .cp-surface .cp-native-trigger .seq-step-grid{display:grid!important;grid-template-columns:repeat(var(--seq-grid-base-columns),minmax(0,1fr))!important;gap:4px!important;margin:0!important;padding:0!important}
+#root .cp-surface .cp-native-trigger .seq-step{padding:0!important;min-width:0;gap:0!important;margin:0!important}
+#root .cp-surface .cp-native-trigger .seq-step-cell{height:34px!important;min-height:34px!important;border:0!important;clip-path:var(--cp-cut);background:var(--cp-cell)!important;box-shadow:none!important;outline:none!important}
+#root .cp-surface .cp-native-trigger .seq-step-cell.active{background:#bf5d3d!important}
+#root .cp-surface .cp-native-trigger .seq-step-cell.playing,#root .cp-surface .cp-native-trigger .seq-step-cell.active.target{background:var(--cp-ink)!important}
+#root .cp-surface .cp-native-trigger .seq-step-select-btn{height:15px!important;min-height:15px!important;padding:0!important;font:500 10px Menlo,monospace;color:var(--cp-dim)!important}
+#root .cp-surface .cp-native-trigger .seq-step-notes-cell{min-height:14px!important;height:14px!important;font-size:9px!important;color:var(--cp-dim)!important;opacity:.7;padding:0!important}
+#root .cp-surface .cp-native-trigger .seq-step-notes-cell:disabled{visibility:hidden}
+#root .cp-surface .synth-root .notes-lane{display:grid!important;grid-template-columns:var(--cp-score-label) minmax(0,1fr);gap:8px!important;align-items:start}
+#root .cp-surface .notes-lane-header{padding:0!important;min-height:34px;display:grid!important;grid-template-columns:1fr auto;gap:3px!important;background:none!important}
+#root .cp-surface .notes-lane-title{color:var(--cp-sage)!important;font-size:14px!important}
+#root .cp-surface .notes-lane-header .notes-lane-settings-btn{grid-column:1/-1;text-align:left;border:0!important;padding:0!important;background:none!important;color:var(--cp-soft)!important;font-size:11px!important;min-height:18px!important}
+#root .cp-surface .notes-lane-body{display:contents!important}
+#root .cp-surface .notes-lane-cells{display:grid!important;grid-template-columns:repeat(var(--cp-notes-grid,16),minmax(0,1fr))!important;gap:4px!important;grid-column:2}
+#root .cp-surface .notes-cell{height:36px!important;min-height:36px!important;gap:0!important;border:0!important;color:var(--cp-sage)!important;padding:2px!important;border-radius:0!important;font:600 12px/1 "Avenir Next",Arial,sans-serif}
+#root .cp-surface .notes-cell[aria-pressed=true]{color:var(--cp-paper)!important;background:#315949!important}
+#root .cp-surface .notes-cell[data-trigger-off]{background:var(--cp-cell)!important}
+#root .cp-surface .notes-cell small{font-size:9px!important}
+#root .cp-surface .notes-lane-settings{grid-column:2;gap:5px}
+#root .cp-surface .notes-editor{grid-column:1/-1;border-top:1px solid var(--cp-line);padding:9px 0 0!important;gap:6px!important;margin:0!important}
+#root .cp-surface .notes-editor-head{gap:6px!important;font-size:13px!important}
+#root .cp-surface .notes-editor-actions button,#root .cp-surface .notes-editor .chord-segment button,#root .cp-surface .notes-editor .chord-editor-row button{font-size:12px!important;min-height:23px!important;border:0!important;border-radius:0!important;background:none!important;color:var(--cp-soft)!important;padding:3px 6px!important}
+#root .cp-surface .notes-editor .chord-segment button[aria-pressed=true]{border-bottom:2px solid var(--cp-rust)!important;color:var(--cp-ink)!important;font-weight:650}
+#root .cp-surface .notes-editor .chord-editor{display:grid!important;grid-template-columns:var(--cp-score-label) minmax(0,1fr);gap:6px 8px!important;padding:0!important;margin:0!important;border:0!important;background:none!important}
+#root .cp-surface .notes-editor .chord-editor-head{grid-column:1;grid-row:1/3;display:flex!important;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:3px!important;font-size:10px!important}
+#root .cp-surface .notes-editor .chord-editor-name{font-size:21px!important;line-height:1.2;color:var(--cp-ink)!important}
+#root .cp-surface .notes-editor .chord-editor-keyboard{grid-column:2;order:0!important;min-width:0}
+#root .cp-surface .notes-editor :is(.chord-shapes,.chord-editor-more,.chord-editor-row){grid-column:2;order:0!important}
+#root .cp-surface .notes-editor .chord-editor-keys{height:94px!important;min-height:94px!important}
+#root .cp-surface .notes-editor .harmony-live-key.white{height:94px!important;background:#d9cebb!important;clip-path:var(--cp-cut);border:0!important}
+#root .cp-surface .notes-editor .harmony-live-key.white.retained{background:#8eac97!important}
+#root .cp-surface .notes-editor .harmony-live-key.black{height:55px!important;background:#302d27!important;clip-path:var(--cp-cut)}
+#root .cp-surface .notes-editor .harmony-live-key.black.retained{background:#315949!important}
+#root .cp-surface .notes-editor .chord-editor-octaves{padding:3px 0!important;gap:4px!important;min-height:22px!important}
+#root .cp-surface .notes-editor .chord-editor-octaves button{min-height:22px!important;border:0!important;background:var(--cp-cell)!important;border-radius:0!important;color:var(--cp-ink)!important}
+#root .cp-surface .notes-editor .notes-editor-line{gap:5px!important;font-size:11px!important}
+#root .cp-surface .notes-editor .notes-editor-gate input{min-height:24px!important;border:0!important;background:var(--cp-cell)!important;color:var(--cp-ink)!important}
+#root .cp-surface .cp-paper-lane-summary{display:grid;grid-template-columns:var(--cp-score-label) minmax(0,1fr);gap:8px;align-items:center;min-height:51px;border-bottom:1px solid var(--cp-line);padding:6px 0}
+#root .cp-surface .cp-paper-lane-left{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--cp-soft)}
+#root .cp-surface .cp-paper-lane-left .cp-paper-lane-title{font-size:14px;font-weight:600;color:var(--lane-color)}
+#root .cp-surface .cp-paper-lane-left button{border:0;background:none;padding:0;text-align:left;font:inherit;color:inherit;cursor:pointer}
+#root .cp-surface .cp-paper-lane-cells{display:grid;gap:4px;grid-template-columns:repeat(var(--cp-grid-length,16),minmax(0,1fr));align-items:center;min-width:0}
+#root .cp-surface .cp-paper-lane-cell{position:relative;display:grid;place-items:end center;height:33px;min-width:0;clip-path:var(--cp-cut);border:0;background:color-mix(in srgb,var(--lane-color) 16%,var(--cp-paper));padding:2px;cursor:pointer;color:var(--lane-color)}
+#root .cp-surface .cp-paper-lane-cell i{display:block;width:100%;background:var(--lane-color);clip-path:var(--cp-cut)}
+#root .cp-surface .cp-paper-lane-cell.current{outline:2px solid var(--cp-ink);outline-offset:-2px;filter:brightness(.75)}
+#root .cp-surface .cp-paper-lane-placeholder{color:var(--cp-rail);text-align:center}
+@media(max-width:900px){
+ #root .cp-surface {--cp-studio-gutter:12px;--cp-score-label:68px}
+ #root .cp-surface .app-controls {grid-template-columns:minmax(0,1fr) auto;min-height:51px!important;gap:4px!important}
+ #root .cp-surface .cp-brand{font-size:16px;gap:5px}.cp-brand-flake{width:32px;height:32px;flex-basis:32px}
+ #root .cp-surface .cp-header-transport{gap:5px;grid-column:2;justify-content:flex-end}
+ #root .cp-surface .cp-header-actions{grid-column:1/-1;justify-content:flex-end;gap:10px}
+ #root .cp-surface .app-tab-bar{overflow-x:auto;justify-content:flex-start!important;gap:14px!important;margin-bottom:12px!important;padding-bottom:7px!important}
+ #root .cp-surface .app-tab-bar button{font-size:14px!important}
+ #root .cp-surface .synth-root .container{grid-template-columns:minmax(0,1fr)!important;gap:12px!important}
+ #root .cp-surface .synth-root .sound-panel{padding:0!important;border:0!important;max-height:none;overflow:visible;position:static}
+ #root .cp-surface .cp-sequencer-heading{align-items:flex-start;flex-wrap:wrap;gap:5px}
+ #root .cp-surface .cp-sequencer-heading h2{font-size:21px}
+ #root .cp-surface .cp-local-transport{min-width:100%;justify-content:space-between}
+ #root .cp-surface .synth-root .seq-slot-strip .seq-tab{flex-basis:30%!important;max-width:none}
+ #root .cp-surface .cp-phrase{align-items:start}
+ #root .cp-surface .cp-phrase-scroll{overflow:auto}
+ #root .cp-surface .cp-phrase-scroll svg{min-width:400px!important}
+ #root .cp-surface .cp-native-trigger>.seq-lane,#root .cp-surface .notes-lane-cells{overflow-x:auto;grid-column:2}
+ #root .cp-surface .cp-native-trigger .seq-step-grid,#root .cp-surface .notes-lane-cells{grid-template-columns:repeat(var(--seq-grid-base-columns,var(--cp-notes-grid,16)),minmax(24px,1fr))!important}
+ #root .cp-surface .notes-editor .chord-editor{grid-template-columns:minmax(0,1fr)}
+ #root .cp-surface .notes-editor .chord-editor-head,#root .cp-surface .notes-editor :is(.chord-editor-keyboard,.chord-shapes,.chord-editor-more,.chord-editor-row){grid-column:1;grid-row:auto}
+ #root .cp-surface .notes-editor .chord-editor-head{flex-direction:row;align-items:center}
+ #root .cp-surface .cp-paper-lane-cells{overflow-x:auto;grid-template-columns:repeat(var(--cp-grid-length,16),minmax(22px,1fr))}
+ #root .cp-surface .cp-native-envelope-sliders .sl-slider{min-height:38px}
+}
+#root .cp-surface .cp-note-length{width:37px;min-width:0;appearance:textfield;border:0;background:transparent;color:var(--cp-ink);font:500 12px Menlo,monospace;text-align:right}
+#root .cp-surface .cp-note-cycle{grid-column:1/-1;display:flex;gap:8px;align-items:center}
+#root .cp-surface .cp-note-cycle button,#root .cp-surface .cp-note-neighbors button{border:0;background:none;color:var(--cp-soft);font:inherit;min-height:20px;padding:0 2px}
+#root .cp-surface .notes-lane-header .notes-lane-settings-btn{grid-column:auto}
+#root .cp-surface .notes-editor .notes-editor-head>strong{flex:0 0 auto;color:var(--cp-ink)}
+#root .cp-surface .notes-editor .notes-editor-head>.chord-segment{margin-right:auto;gap:3px}
+#root .cp-surface .notes-editor .cp-note-editor-keyboard{min-width:0}
+#root .cp-surface .notes-editor .notes-intervals{display:grid;grid-template-columns:var(--cp-score-label) minmax(0,1fr);gap:8px;align-items:start}
+#root .cp-surface .notes-editor .cp-harmony-caption{grid-column:1;display:flex;flex-direction:column;gap:6px;color:var(--cp-sage)}
+#root .cp-surface .notes-editor .cp-harmony-caption small{font-size:10px;color:var(--cp-soft)}
+#root .cp-surface .notes-editor .cp-harmony-interval-keys{grid-column:2}
+#root .cp-surface .notes-editor .notes-intervals>.chord-stepper{grid-column:2}
+#root .cp-surface .notes-editor .cp-note-editor-keyboard[data-cp-note-mode=rest] .chord-editor{opacity:.85}
+#root .cp-surface .cp-paper-lane-band{position:absolute;left:2px;right:2px;background:var(--lane-color);opacity:.35;border-top:1px solid currentColor;border-bottom:1px solid currentColor}
+#root .cp-surface .cp-paper-lane-cell strong{align-self:center;font-size:12px}
+#root .cp-surface .seq-lane-summaries{display:block!important;padding:0!important;margin:0!important;background:none!important;border:0!important}
+#root .cp-surface .cp-paper-lane-title small{font-size:11px;color:var(--cp-soft);font-weight:500;float:right}
+#root .cp-surface .notes-editor .chord-editor-keyboard{grid-row:1}
+#root .cp-surface .notes-editor .chord-shapes{grid-row:2}
+#root .cp-surface .notes-editor .chord-editor-head>.chord-segment{display:flex;flex-wrap:wrap}
+@media(max-width:900px){
+ #root .cp-surface .notes-editor .notes-intervals{grid-template-columns:minmax(0,1fr)}
+ #root .cp-surface .notes-editor .cp-harmony-caption,#root .cp-surface .notes-editor .cp-harmony-interval-keys,#root .cp-surface .notes-editor .notes-intervals>.chord-stepper{grid-column:1}
+ #root .cp-surface .notes-editor .chord-editor-keyboard,#root .cp-surface .notes-editor .chord-shapes{grid-row:auto}
+}
+/* Within the native studio, keep the full-width layout and one real label/rail/value line. */
+.cp-visually-hidden{position:absolute;width:1px;height:1px;left:-10000px;overflow:hidden}
+#root .cp-surface .synth-root .container{padding:0!important;margin:0!important}
+#root .cp-surface .synth-root .sound-panel{padding-right:34px!important}
+#root .cp-surface .app-controls{min-height:53px!important;margin-bottom:0!important}
+#root .cp-surface .app-tab-bar{min-height:36px!important;margin-bottom:17px!important;padding-bottom:10px!important;border-radius:0!important}
+#root .cp-surface .creative-fx-preview-notice{min-height:17px!important;justify-content:flex-end;padding:0 56px 0 0!important}
+#root:has(.cp-surface) button[title="Toggle control help"]{background:transparent!important;box-shadow:none!important;border:0!important;color:var(--cp-soft)!important;font-size:10px!important;right:9px!important;top:3px!important;padding:5px!important}
+#root .cp-surface .synth-source-preset-bar{display:flex!important;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px!important}
+#root .cp-surface .cp-sound-chooser{width:auto;display:inline-flex!important;margin:0!important;padding:0!important;max-width:45%;gap:0}
+#root .cp-surface .cp-sound-chooser select{width:100%;max-width:100%;font-size:11px!important}
+#root .cp-surface .synth-card-header{min-height:22px;margin-bottom:3px!important;order:2}
+#root .cp-surface .synth-card{display:flex;flex-direction:column}
+#root .cp-surface .synth-card-simple{order:1}
+#root .cp-surface .synth-card-tier2,#root .cp-surface .synth-card-advanced{order:3}
+#root .cp-surface .sc-morph-row{margin-top:0!important;margin-bottom:10px!important}
+#root .cp-surface .synth-root .cp-native-envelope-sliders .sl-slider,#root .cp-surface .synth-root .synth-card-simple>.sc-compact-grid-3 .sl-slider{display:grid!important;grid-template-columns:16px minmax(65px,86px) minmax(0,1fr) 49px;grid-template-rows:30px;gap:4px;align-items:center;min-height:30px!important;padding-right:0!important}
+#root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider-head{display:contents!important}
+#root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider-head>:first-child:not(.sl-slider-label){grid-row:1;grid-column:1;justify-self:start}
+#root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider-label{grid-column:2;grid-row:1;justify-self:start;white-space:nowrap;font-size:14px}
+#root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider-rail{grid-row:1;grid-column:3;width:100%!important;min-width:0}
+#root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider-value{position:static!important;grid-column:4;grid-row:1;transform:none!important;justify-self:end}
+#root .cp-surface .cp-mode-select{background:transparent!important;border:0!important;color:var(--cp-soft)!important;min-width:74px;font:500 13px "Avenir Next",Arial,sans-serif}
+#root .cp-surface .cp-local-transport .seq-play-btn{font-size:0!important;min-height:22px!important}
+#root .cp-surface .cp-sequencer-heading{min-height:30px;margin:0 0 8px}
+#root .cp-surface .synth-root .seq-slot-strip .seq-tab-bar{margin-bottom:5px!important;min-height:23px}
+#root .cp-surface .synth-root .seq-per-controls{position:relative;gap:7px!important;min-height:30px!important;padding:4px 0!important;margin:0!important}
+#root .cp-surface .synth-root .seq-per-controls .seq-swing-slider{width:96px!important}
+#root .cp-surface .cp-studio-tools{margin-left:auto;font-size:12px;color:var(--cp-soft)}
+#root .cp-surface .cp-studio-tools summary{cursor:pointer;min-height:24px;padding-top:5px}
+#root .cp-surface .cp-studio-tools-content{position:absolute;z-index:20;right:0;top:100%;max-width:100%;min-width:280px;padding:12px;background:var(--cp-paper);border:1px solid var(--cp-line);box-shadow:0 8px 18px #3b2c1918;display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-start;align-items:center}
+#root .cp-surface .cp-variation-compact .seq-variation-tab.selected{border-radius:50%!important;background:var(--cp-ink)!important;color:var(--cp-paper)!important}
+#root .cp-surface .cp-native-trigger .seq-step-select-btn{height:0!important;min-height:0!important;opacity:0;position:relative;padding:0!important;pointer-events:none}
+#root .cp-surface .cp-native-trigger .seq-step-select-btn:focus-visible{height:15px!important;min-height:15px!important;opacity:1;pointer-events:auto}
+#root .cp-surface .cp-native-trigger .seq-step-notes-cell{height:10px!important;min-height:10px!important}
+#root .cp-surface .cp-native-trigger .seq-lane-header{min-height:16px!important;grid-row:2}
+#root .cp-surface .cp-native-trigger .seq-lane-enable-btn.on{background:#a84b2a1c!important;color:var(--cp-rust)!important;border:0!important;clip-path:var(--cp-cut)}
+#root .cp-surface .cp-phrase-scroll svg{max-height:150px!important}
+#root .cp-surface .cp-phrase-caption small{font-size:12px!important}
+#root .cp-surface .cp-paper-lane-summary{min-height:46px}
+@media(max-width:900px){
+ #root .cp-surface .synth-root .sound-panel{padding:0!important}
+ #root .cp-surface .creative-fx-preview-notice{padding-right:6px!important}
+ #root:has(.cp-surface) button[title="Toggle control help"]{top:auto!important;bottom:7px!important;right:7px!important;background:var(--cp-paper)!important}
+ #root .cp-surface .cp-mode-select{font-size:12px;max-width:116px}
+ #root .cp-surface .cp-local-transport{min-width:auto!important;flex:0 0 auto;justify-content:flex-end}
+ #root .cp-surface .cp-local-transport .seq-view-toggle{display:flex}
+ #root .cp-surface .synth-root .cp-native-envelope-sliders .sl-slider,#root .cp-surface .synth-root .synth-card-simple>.sc-compact-grid-3 .sl-slider{grid-template-rows:36px;min-height:36px!important}
+}
+#root .cp-surface .cp-slot-short{display:none}
+#root .cp-surface .cp-paper-pages{display:flex;justify-content:flex-end;gap:12px;padding:8px 0}
+#root .cp-surface .cp-paper-pages button{border:0;background:none;color:var(--cp-soft);font:500 12px Menlo,monospace;padding:6px;min-height:32px}
+#root .cp-surface .cp-paper-pages button[aria-pressed=true]{color:var(--cp-ink);border-bottom:2px solid var(--cp-rust);font-weight:bold}
+#root .cp-surface .cp-keys-toggle[aria-pressed=true]{color:var(--cp-sage)!important}
+@media(max-width:900px){
+ #root .cp-surface .app-controls{display:grid!important;grid-template-columns:32px 1fr auto!important;gap:5px!important;align-items:center;min-height:44px!important;padding-top:0!important}
+ #root .cp-surface .cp-brand span{display:none}
+ #root .cp-surface .cp-header-transport{grid-column:2;justify-content:flex-start;gap:7px}
+ #root .cp-surface .cp-header-actions{grid-column:3;gap:4px;justify-content:flex-end}
+ #root .cp-surface :is(.cp-header-actions,.cp-header-transport)>button{min-width:21px!important;width:21px!important;height:26px!important;padding:0!important;font-size:15px!important}
+ #root .cp-surface .cp-header-bpm{font-size:10px}
+ #root .cp-surface .cp-header-bpm input{width:37px;font-size:15px!important}
+ #root .cp-surface .app-tab-bar{flex-wrap:nowrap!important;overflow-x:auto;gap:0!important;padding:1px 0 7px!important}
+ #root .cp-surface .app-tab-bar button{flex:0 0 25%;min-width:70px!important;white-space:nowrap;min-height:34px!important}
+ #root .cp-surface {--cp-score-label:85px}
+ #root .cp-surface .synth-root .seq-slot-strip .seq-tab-bar{flex-wrap:nowrap!important;gap:2px!important}
+ #root .cp-surface .synth-root .seq-slot-strip .seq-tab{display:flex!important;flex-direction:column;justify-content:center;flex:1 1 0%!important;min-width:0!important;align-items:center;gap:1px!important;padding:0 1px 2px!important}
+ #root .cp-surface .cp-slot-full{display:none}
+ #root .cp-surface .cp-slot-short{display:inline}
+ #root .cp-surface .seq-slot-select .cp-native-pigment{width:14px!important;height:14px!important;flex-basis:14px!important}
+ #root .cp-surface .synth-root .seq-slot-strip .seq-tab-ms{justify-content:center;gap:2px!important}
+ #root .cp-surface .cp-phrase-scroll svg{min-width:0!important;max-height:none!important}
+ #root .cp-surface .cp-phrase-scroll{overflow:visible}
+ #root .cp-surface .cp-native-trigger>.seq-lane,#root .cp-surface .notes-lane-cells{overflow:visible}
+ #root .cp-surface .cp-native-trigger .seq-step-grid,#root .cp-surface .notes-lane-cells,#root .cp-surface .cp-paper-lane-cells{grid-template-columns:repeat(8,minmax(0,1fr))!important}
+ #root .cp-surface .cp-paper-lane-cells{overflow:visible}
+ #root .cp-surface .cp-native-trigger .seq-step-cell{height:34px!important}
+ #root .cp-surface .notes-cell{height:38px!important}
+ #root .cp-surface .notes-editor .chord-editor-head>.chord-editor-name{font-size:21px}
+ #root .cp-surface .cp-sequencer-heading{min-height:29px;align-items:center}
+ #root .cp-surface .cp-sequencer-heading h2{font-size:15px}
+ #root .cp-surface .cp-mode-select{max-width:83px;font-size:12px!important}
+ #root .cp-surface .cp-local-transport{gap:4px!important;flex:0 0 auto;margin-left:0!important}
+ #root .cp-surface .cp-local-transport button{min-height:24px!important;padding:2px 3px!important;font-size:11px!important}
+ #root .cp-surface .cp-local-transport .seq-play-btn{font-size:0!important}
+ #root .cp-surface .cp-local-transport .seq-view-toggle{gap:0;padding:0}
+ #root .cp-surface .cp-local-transport .seq-view-btn{font-size:9px!important;padding-inline:3px!important}
+}
+/* One persisted, presentation-only theme preference for the whole UI. Night
+   blue / cream inversion is semantic, not a filter over colored content. */
+html[data-kessho-theme="light"] #root,html:not([data-kessho-theme]) #root{
+ --cp-paper:#faefdf;--cp-ink:#17283c;--cp-soft:#435666;--cp-dim:#66717c;--cp-line:#17283c30;
+ --cp-sheet:#fff7e9;--cp-cell:#17283c14;--cp-rail:#17283c55;--cp-rust:#a84b2a;--cp-sage:#416452;--cp-blue:#38667e;
+}
+html[data-kessho-theme="dark"] #root{
+ --cp-paper:#111c2a;--cp-ink:#faefdf;--cp-soft:#ded8cd;--cp-dim:#b9c3cf;--cp-line:#faefdf38;
+ --cp-sheet:#1b2b3c;--cp-cell:#faefdf18;--cp-rail:#faefdf66;--cp-rust:#d9896f;--cp-sage:#a8c4ac;--cp-blue:#8bb6ce;
+}
+/* Existing app backgrounds and shared components use the same presentation
+   tokens even before each other engine's detailed visual conversion. */
+html[data-kessho-theme] #root .app-container{
+ --k-bg-deep:var(--cp-paper);--k-bg-top:var(--cp-paper);--k-bg-mid:var(--cp-sheet);--k-bg-low:var(--cp-sheet);
+ --k-text:var(--cp-ink);--k-text-soft:var(--cp-soft);--k-text-muted:var(--cp-dim);--k-cream:var(--cp-ink);--k-cream-muted:var(--cp-soft);
+ --k-border:var(--cp-line);--k-border-strong:var(--cp-rail);--k-control:var(--cp-cell);--k-control-hover:var(--cp-cell);
+ --text-primary:var(--cp-ink);--text-secondary:var(--cp-soft);--text-muted:var(--cp-dim);--border-subtle:var(--cp-line);
+ background:var(--cp-paper)!important;color:var(--cp-ink)!important;
+}
+html[data-kessho-theme] #root .cp-surface{
+ --cp-paper:inherit;--cp-ink:inherit;--cp-soft:inherit;--cp-dim:inherit;--cp-line:inherit;--cp-sheet:inherit;--cp-cell:inherit;--cp-rail:inherit;--cp-rust:inherit;--cp-sage:inherit;--cp-blue:inherit;
+ --k-icy:var(--cp-blue);--k-sage:var(--cp-sage);--k-clay:var(--cp-rust);
+ --k-bg-mid:var(--cp-sheet);--k-bg-low:var(--cp-sheet);--k-glass-strong:var(--cp-sheet);--k-bg-inset:var(--cp-cell);
+ --k-control:var(--cp-cell);--k-control-hover:var(--cp-cell);--k-border-strong:var(--cp-rail);
+}
+html[data-kessho-theme="dark"] #root .app-container{color-scheme:dark}
+html[data-kessho-theme="dark"] #root .cp-surface :is(button,input,select){color-scheme:dark}
+html[data-kessho-theme="light"] #root .app-container{color-scheme:light}
+#root .cp-surface select,#root .cp-surface select option{background:var(--cp-sheet)!important;color:var(--cp-ink)!important}
+#root .cp-theme-toggle{color:var(--cp-ink)!important;display:inline-grid;place-items:center}
+#root .cp-surface .sl-slider{--thb-track:var(--cp-rail)!important}
+#root .cp-surface .sl-slider-track{background:var(--cp-rail)!important}
+#root .cp-surface .sl-slider-thumb,#root .cp-surface .sl-slider-fill{background:var(--cp-ink)!important}
+#root .cp-surface .sc-morph-row .sl-slider-thumb{background:var(--cp-rust)!important}
+#root .cp-surface .cp-native-trigger .seq-step-cell{background:var(--cp-cell)!important}
+#root .cp-surface .cp-native-trigger .seq-step-cell.active{background:var(--cp-rust)!important}
+#root .cp-surface .cp-native-trigger .seq-step-cell.playing,#root .cp-surface .cp-native-trigger .seq-step-cell.active.target{background:var(--cp-ink)!important}
+#root .cp-surface .notes-editor .harmony-live-key.black{background:#17283c!important;color:#faefdf!important}
+#root .cp-surface .notes-editor .harmony-live-key.white{background:#dfd3bf!important;color:#17283c!important}
+#root .cp-surface .notes-editor .harmony-live-key.white.retained{background:#8eac97!important;color:#17283c!important}
+#root .cp-surface .notes-editor .harmony-live-key.black.retained{background:#416452!important;color:#faefdf!important}
+#root .cp-surface .cp-studio-tools-content{background:var(--cp-sheet)!important;box-shadow:none}
+#root .cp-surface .cp-paper-lane-placeholder{color:var(--cp-dim)}
+html[data-kessho-theme="dark"] #root .cp-surface::before{opacity:.025;mix-blend-mode:screen}
+html[data-kessho-theme="dark"] #root .cp-surface .notes-cell{background:#a8c4ac24!important;color:#c5d8cb!important}
+html[data-kessho-theme="dark"] #root .cp-surface .notes-cell[aria-pressed=true]{background:#a8c4ac!important;color:#111c2a!important}
+html[data-kessho-theme="dark"] #root .cp-surface .notes-cell[data-trigger-off]:not([aria-pressed=true]){background:var(--cp-cell)!important}
+html[data-kessho-theme="dark"] #root .cp-surface .cp-phrase-leaf{fill:var(--cp-bud-fill,#a8c4ac)}
+html[data-kessho-theme="dark"] #root .cp-surface :is(.seq-view-btn.active,.seq-mode-segmented button.active,.seq-variation-tab.selected){color:var(--cp-paper)!important;background:var(--cp-ink)!important}
+html[data-kessho-theme="dark"] #root .cp-surface .cp-variation-compact .seq-variation-tab.selected{color:var(--cp-paper)!important;background:var(--cp-ink)!important}
+html[data-kessho-theme="dark"] #root .cp-surface :is(.seq-drag-num,.seq-drag-num-value,.seq-ov-readonly-hits,.synth-keyboard-toggle,.seq-source-mode-button){color:var(--cp-soft)!important;background:var(--cp-cell)!important}
+html[data-kessho-theme="dark"] #root .cp-surface .cp-mode-select,html[data-kessho-theme="dark"] #root .cp-surface .sc-preset-select{background:none!important;color:var(--cp-ink)!important}
+html[data-kessho-theme="dark"] #root .cp-surface .cp-paper-lane-cell{color:var(--cp-ink);background:var(--cp-cell)}
+html[data-kessho-theme="dark"] #root .cp-surface .cp-paper-lane-cell i{filter:brightness(1.3)}
+html[data-kessho-theme="dark"] #root .cp-surface .cp-paper-lane-title{color:var(--cp-ink)}
+html[data-kessho-theme="dark"] #root .cp-surface .cp-header-bpm input{background:none!important}
+html[data-kessho-theme="dark"] #root .cp-surface :is(.cp-sound-more,.cp-studio-tools,.cp-sequencer-more){color:var(--cp-soft)}
+html[data-kessho-theme="dark"] #root:has(.cp-surface) button[title="Toggle control help"]{color:var(--cp-ink)!important;background:var(--cp-paper)!important}
+html[data-kessho-theme="light"],html[data-kessho-theme="light"] body{background:#faefdf!important}
+html[data-kessho-theme="dark"],html[data-kessho-theme="dark"] body{background:#111c2a!important}
+html[data-kessho-theme] body:has(.cp-surface){padding:20px 0 0!important;margin:0!important}
+html[data-kessho-theme] #root{background:var(--cp-paper)!important;min-height:100dvh;color:var(--cp-ink)}
+#root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider{grid-template-columns:16px minmax(65px,86px) minmax(0,1fr) 56px!important;grid-template-rows:34px!important;column-gap:4px!important;row-gap:0!important;margin:0!important;align-content:center!important}
+#root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider-value{max-width:none!important;width:auto!important;overflow:visible!important;text-overflow:unset!important;white-space:nowrap;justify-self:end}
+#root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider-label{min-width:0!important;margin:0!important}
+#root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider-rail{min-width:0!important;width:100%!important}
+#root .cp-surface .cp-debug-disclosure{font-size:12px;color:var(--cp-dim);width:calc(100% - var(--cp-studio-gutter)*2);margin:18px auto;border-top:1px solid var(--cp-line);padding:10px 0}
+#root .cp-surface .cp-debug-disclosure summary{cursor:pointer}
+#root .app-container:not(.cp-surface)>.cp-debug-disclosure>summary{display:none}
+#root .cp-surface .seq-mini-overview{background:none!important}
+#root .cp-surface .seq-mini-overview .seq-mini-label{color:var(--cp-ink)!important}
+@media(max-width:900px){html[data-kessho-theme] body:has(.cp-surface){padding-top:0!important}
+ #root .cp-surface .synth-root :is(.cp-native-envelope-sliders,.synth-card-simple>.sc-compact-grid-3) .sl-slider{grid-template-columns:13px minmax(57px,72px) minmax(0,1fr) 50px!important;grid-template-rows:38px!important}
+}
+
+/* A light-theme legacy body rule includes #root, so override with equal
+   scope. Numeric Notes length and piano labels must retain readable ink
+   on their actual paper swatches independently of the surrounding theme. */
+html[data-kessho-theme="dark"] body:has(#root .cp-surface){background:#111c2a!important}
+html[data-kessho-theme="light"] body:has(#root .cp-surface){background:#faefdf!important}
+#root .cp-surface input.cp-note-length{background:none!important;color:var(--cp-ink)!important;border:0!important}
+#root .cp-surface input.cp-note-length:focus-visible{outline:2px solid var(--cp-blue);outline-offset:2px}
+#root .cp-surface .notes-editor .harmony-live-key.white > :is(strong,small){color:#17283c!important;opacity:1!important}
+#root .cp-surface .notes-editor .harmony-live-key.black > :is(strong,small){color:#faefdf!important;opacity:1!important}
+#root .cp-surface .cp-paper-lane-summary[data-lane-kind="probability"]{--lane-color:#7b8050!important}
+#root .cp-surface .cp-paper-lane-summary[data-lane-kind="expression"]{--lane-color:#50788c!important}
+html[data-kessho-theme="dark"] #root .cp-surface .cp-paper-lane-summary[data-lane-kind="probability"]{--lane-color:#a9ad7c!important}
+html[data-kessho-theme="dark"] #root .cp-surface .cp-paper-lane-summary[data-lane-kind="expression"]{--lane-color:#7d9eb3!important}
+
+/* The native score keeps trigger count in its label, and secondary source,
+   rotate, copy and print information under one ordinary disclosure. All
+   existing handlers remain the same; the pattern itself stays on screen. */
+#root .cp-surface .cp-trigger-title{display:flex;align-items:center;justify-content:space-between;gap:3px}
+#root .cp-surface .cp-trigger-title .seq-drag-num{font-size:11px!important;min-height:21px!important;min-width:21px!important;background:none!important;color:var(--cp-ink)!important;padding:0 2px!important}
+#root .cp-surface .cp-trigger-title .seq-drag-num-label{display:none}
+#root .cp-surface .cp-trigger-tools{grid-column:2;grid-row:2;font-size:10px;color:var(--cp-dim);min-width:0}
+#root .cp-surface .cp-trigger-tools summary{cursor:pointer;min-height:22px;display:list-item;padding:2px 0}
+#root .cp-surface .cp-trigger-tools .seq-lane-header{display:flex!important;flex-wrap:wrap;min-height:24px!important}
+#root .cp-surface .cp-native-trigger{row-gap:2px!important}
+@media(max-width:900px){
+ #root .cp-surface .app-tab-bar{margin-bottom:5px!important}
+ #root .cp-surface .cp-sequencer-heading{min-height:24px;row-gap:2px;margin:0 0 4px}
+ #root .cp-surface .cp-local-transport{min-height:22px!important}
+ #root .cp-surface .synth-root .seq-slot-strip .seq-tab-bar{min-height:31px;margin-bottom:2px!important}
+ #root .cp-surface .synth-root .seq-per-controls{gap:4px!important;min-height:25px!important}
+ #root .cp-surface .notes-cell-mark{font-size:10px!important;letter-spacing:-.3px!important;white-space:nowrap;overflow:visible!important;text-overflow:clip!important}
+ #root .cp-surface .notes-editor .chord-editor{grid-template-columns:var(--cp-score-label) minmax(0,1fr)!important;gap:5px!important}
+ #root .cp-surface .notes-editor .chord-editor-head{grid-column:1;grid-row:1/3;flex-direction:column;align-items:flex-start}
+ #root .cp-surface .notes-editor .chord-editor-keyboard{grid-column:2;grid-row:1}
+ #root .cp-surface .notes-editor .chord-shapes{grid-column:1/-1;grid-row:3}
+ #root .cp-surface .notes-editor :is(.chord-editor-more,.chord-editor-row){grid-column:1/-1}
+ #root .cp-surface .notes-editor .chord-editor-name{font-size:18px!important}
+ #root .cp-surface .notes-editor .chord-editor-head .chord-segment{gap:0}
+ #root .cp-surface .notes-editor .chord-editor-head .chord-segment button{padding:1px 2px!important;font-size:10px!important;min-height:19px!important}
+ #root .cp-surface .notes-editor .chord-editor-head .chord-editor-action{min-height:22px!important;padding:2px 5px!important}
+ #root .cp-surface .notes-editor .chord-editor-octaves{gap:2px!important;font-size:10px}
+ #root .cp-surface .notes-editor .chord-editor-octaves button{min-width:22px!important;padding:1px 4px!important}
+ #root .cp-surface .cp-paper-pages{padding:4px 0}
+}
+
+/* The other product pages retain their existing layouts and real controls,
+   but the two themes must be readable everywhere, rather than setting ink
+   colors over their former dark fixed card surfaces. The same native shell
+   and neutral token hierarchy now carry across every advanced page. */
+#root .cp-surface.cp-legacy-engine{
+ --k-glass:var(--cp-paper);--k-glass-strong:var(--cp-sheet);
+ --k-bg-card:var(--cp-sheet);--k-bg-panel:var(--cp-sheet);--k-bg-tab:var(--cp-cell);--k-bg-inset:var(--cp-cell);
+ --fx-card-bg:var(--cp-sheet);--fx-card-head-bg:transparent;--fx-card-head-hover-bg:var(--cp-cell);
+ --k-card-border:1px solid var(--cp-line);--k-card-border-open:1px solid var(--cp-rail);--k-card-head-rule:1px solid var(--cp-line);
+ --k-card-note-color:var(--cp-dim);--k-shadow-glass:none;--k-shadow-glow:none;
+ --k-gold:#9e702d;--k-violet:#86638a;--k-slate:#50788c;--k-danger:#a84b2a;--k-stop:#a84b2a;
+}
+html[data-kessho-theme="dark"] #root .cp-surface.cp-legacy-engine{
+ --k-gold:#cfad72;--k-violet:#b4a0bb;--k-slate:#8bb6ce;--k-danger:#e69a87;--k-stop:#d9896f;
+}
+#root .cp-surface.cp-legacy-engine :is(.drum-root,.granular-root,.delay-root,.reverb-root,.texture-root,.dynamics-root,.visualizer-root,.fx-alt-root){
+ --bg-base:var(--cp-paper);--bg-input:var(--cp-sheet);--bg-surface:var(--cp-sheet);--bg-elevated:var(--cp-cell);
+ --bg-control:var(--cp-cell);--bg-control-hover:color-mix(in srgb,var(--cp-ink) 13%,var(--cp-paper));
+ --border-subtle:var(--cp-line);--border-medium:var(--cp-rail);--border-accent:var(--cp-line);
+ --text-primary:var(--cp-ink);--text-secondary:var(--cp-soft);--text-muted:var(--cp-dim);--text-dim:var(--cp-dim);
+ --accent-primary:var(--cp-blue);--accent-evolve:var(--k-violet);--accent-lavender:var(--k-violet);--accent-purple:var(--k-violet);
+ color:var(--cp-ink);
+}
+#root .cp-surface.cp-legacy-engine :is(.drum-root,.granular-root,.delay-root,.reverb-root,.texture-root) :is(.seq-transport,.seq-body,.seq-lane,.seq-tab,.fx-kit-preset-card,.harmony-card,.sound-panel,.sequencer-panel){color:var(--cp-ink);border-color:var(--cp-line)!important}
+#root .cp-surface.cp-legacy-engine :is(.drum-root,.granular-root,.delay-root,.reverb-root,.texture-root) select{background:var(--cp-sheet)!important;color:var(--cp-ink)!important;border-color:var(--cp-line)!important}
+#root .cp-surface.cp-legacy-engine :is(.master-item label,.section-header,.param-row label,.morph-label,.seq-rotation-val,.seq-drag-num-label,.seq-source-badge){color:var(--cp-soft)!important}
+#root .cp-surface.cp-legacy-engine :is(.seq-drag-num,.seq-drag-num-value,.seq-source-mode-button,.seq-ov-readonly-hits,.seq-trigger-clip-btn){background:var(--cp-cell)!important;color:var(--cp-ink)!important;border-color:var(--cp-line)!important}
+#root .cp-surface.cp-legacy-engine :is(.drum-root,.granular-root,.delay-root,.reverb-root,.texture-root) input:not([type=checkbox],[type=radio],[type=range],[type=color]){background:var(--cp-sheet)!important;color:var(--cp-ink)!important;border-color:var(--cp-line)!important}
+
+/* These legacy labels formerly hardcoded light-gray/pastel ink for a black
+   dashboard. They remain the same controls and artwork; only the text
+   contrast is corrected on the shared cream/navy surfaces. */
+#root .cp-surface.cp-legacy-engine :is(.drum-enable-btn,.granular-enable-btn,.delay-toggle-btn,.reverb-freeze-btn,.dynamics-fx-toggle,.master-anim-btn,.seq-lane-enable-btn,.seq-link-btn,.seq-evolve-btn,.seq-sequence-preset-label,.seq-step-num,.seq-rotation-control button,.delay-section-label){color:var(--cp-soft)!important}
+#root .cp-surface.cp-legacy-engine .drum-root :is(.kit-players>button,.live-overdub-btn,.vc-trigger-sm,.seq-source-toggle,.seq-play-btn:not(.playing)){color:var(--cp-ink)!important}
+#root .cp-surface.cp-legacy-engine .drum-root .seq-source-toggle{background:var(--cp-cell)!important;border-color:var(--cp-line)!important}
+#root .cp-surface.cp-legacy-engine .drum-root :is(.seq-source-toggle.active,.kit-players>button[aria-pressed=true]){background:var(--cp-cell)!important;border-color:var(--cp-rust)!important;color:var(--cp-ink)!important}
+#root .cp-surface.cp-legacy-engine .drum-root .vc-name{color:color-mix(in srgb,var(--cp-ink) 70%,var(--vc,var(--cp-ink)))!important}
+#root .cp-surface.cp-legacy-engine .drum-root .drum-kit-voice button[aria-pressed=true],#root .cp-surface.cp-legacy-engine .drum-root .drum-kit-voice button[aria-pressed=mixed]{color:#17283c!important}
+html[data-kessho-theme="dark"] #root .cp-surface.cp-legacy-engine .drum-root .seq-variation-tab.selected .seq-variation-tab-meta{color:var(--cp-paper)!important}
+html[data-kessho-theme="dark"] #root .cp-surface.cp-legacy-engine .drum-root .mute-btn.on{color:var(--cp-rust)!important}
+#root .cp-surface.cp-legacy-engine :is(.granular-preset-description,.reverb-preset-description,.dynamics-preset-description,.granular-buffer-legend *, .granular-buffer-readout,.granular-chip-value,.reverb-viz-pill){color:var(--cp-soft)!important}
+#root .cp-surface.cp-legacy-engine :is(.granular-section-title,.granular-voice-name,.reverb-section-title,.dynamics-section-title,.delay-card-title){color:var(--cp-ink)!important}
+#root .cp-surface.cp-legacy-engine :is(button[title="Import preset from file"],button[title="Export preset to file"],button[title="Save preset"]){color:var(--cp-soft)!important}
+#root .cp-surface.cp-legacy-engine .seq-sequence-preset-dropdown button:not(:disabled){color:var(--cp-soft)!important}
+/* The shared activation button uses the old FX variant class. Lazy-loading
+   an FX page must not turn it into a full-width banner on every page. */
+#root .cp-surface .creative-fx-preview-notice button.fx-alt-variant-bar{width:auto!important;max-width:none!important;margin:0!important;display:inline-flex!important;justify-content:center!important;flex:0 0 auto}
+#root .cp-surface .fx-alt-variant-label{color:var(--cp-soft)!important}

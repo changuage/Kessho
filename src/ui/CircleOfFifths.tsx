@@ -1,4 +1,5 @@
 import React from 'react';
+import { PAPER_PITCH_COLORS } from './global/PaperMark';
 
 // Circle of Fifths sequence: each step is +7 semitones mod 12
 // Starting from C (0): C, G, D, A, E, B, F#/Gb, C#/Db, G#/Ab, D#/Eb, A#/Bb, F
@@ -93,6 +94,7 @@ export interface CircleOfFifthsProps {
   liveRoot?: number;
   chordLabel?: string;
   scaleName?: string;
+  scalePitchClasses?: readonly number[];
   effectiveRoot?: number;
   size?: number;              // Dial size in pixels
   // Morph visualization props
@@ -106,20 +108,23 @@ export interface CircleOfFifthsProps {
 
 // Paper sectors are the actual selectable keys and drift/morph membership,
 // not decorative orbit graphics. Existing keyboard/pointer hit targets remain.
-const paperSector = (index: number) => {
-  const at=(radius:number, phase:number)=>`${100+radius*Math.sin(phase*Math.PI/180)},${100-radius*Math.cos(phase*Math.PI/180)}`;
-  const p=index*30;
-  return `M${at(90,p-13.4)} Q${at(96,p)} ${at(90,p+13.4)} L${at(54,p+13.4)} Q${at(49,p)} ${at(54,p-13.4)} Z`;
+const paperSector = (index: number, current: boolean) => {
+  const reg=[151,154,144,148,147,141,154,143,147,150,149,150];
+  // Deterministic reference paper-wheel construction. Distinct overlap cuts, no artificial gaps.
+  const at=(radius:number, phase:number)=>`${100+radius/1.94*Math.sin(phase)},${100-radius/1.94*Math.cos(phase)}`;
+  const off=index*Math.PI/6, u=off-.26, z=(current?12:0)+reg[index]!;
+  const h=87+Math.sin(index*3.13)*4.5,edge=off+.29+(index%4)*.014;
+  return { d:`M${at(h,u+.16)} Q${at(102,u+.06)} ${at(126,u-.054)} L${at(z-9,u-.13)} Q${at(z+7,u+.04)} ${at(z+1,u+.24)} Q${at(z-4,edge-.065)} ${at(z-16,edge+.035)} L${at(110,edge+.08)} Q${at(96,edge+.11)} ${at(h-1,edge+.17)} Q${at(h-8,off+.09)} ${at(h,u+.16)}Z`,
+    fold:`M${at(h,u+.16)} Q${at(102,u+.06)} ${at(126,u-.054)} L${at(z-9,u-.13)} Q${at(z,u-.09)} ${at(z-7,u+.027)} L${at(121,u+.082)}Z`};
 };
-
 const keyPositions = COF_SEQUENCE.map((_, index) => {
   const angle = index * Math.PI / 6;
-  return { left: (50 + 40 * Math.sin(angle)) + '%', top: (50 - 40 * Math.cos(angle)) + '%' };
+  return { left: (50 + 45 * Math.sin(angle)) + '%', top: (50 - 45 * Math.cos(angle)) + '%' };
 });
 
 export const CircleOfFifths: React.FC<CircleOfFifthsProps> = ({
   homeRoot, currentStep, driftRange, driftDirection, enabled, liveRoot, effectiveRoot, chordLabel,
-  scaleName, size = 216, isMorphing, morphStartRoot, morphTargetRoot, morphProgress = 0, onSelectRoot,
+  scaleName, scalePitchClasses, size = 216, isMorphing, morphStartRoot, morphTargetRoot, morphProgress = 0, onSelectRoot,
 }) => {
   const home = semitoneToCoFIndex(homeRoot);
   const current = semitoneToCoFIndex(liveRoot ?? effectiveRoot ?? calculateDriftedRoot(homeRoot, currentStep));
@@ -131,11 +136,20 @@ export const CircleOfFifths: React.FC<CircleOfFifthsProps> = ({
   return <div className="fifths-dial" role="group" aria-label="Circle of fifths" style={{ '--dial-size': size + 'px' } as React.CSSProperties}>
     <div className="fifths-track" aria-hidden="true" />
     <svg className="cp-fifths-sectors" viewBox="0 0 200 200" aria-hidden="true">
-      {COF_SEQUENCE.map((root,index)=> {
+      {Array.from({length:12},(_,k)=>(current+1+k+12)%12).map(index=> {
+        const root=COF_SEQUENCE[index]!;
         const offset=(index-home+18)%12-6;
         const inRange=enabled&&Math.abs(offset)<=driftRange&&(driftDirection==='random'||(driftDirection==='cw'?offset>=0:offset<=0));
-        return <path key={root} d={paperSector(index)} data-root={index===current?'current':index===home?'home':route?.includes(root)?'route':inRange?'range':'other'}/>;
+        const active=index===current, inScale=scalePitchClasses?.includes(root)??false;
+        const sector=paperSector(index,active);
+        const color=active?'#bc4824':PAPER_PITCH_COLORS[root]!;
+        return <g key={root} opacity={active?1:inScale?.88:.38}>
+          <path d={sector.d} style={{fill:"#463830",stroke:"none"}} opacity=".14" transform="translate(.3 .8)"/>
+          <path d={sector.d} data-root={active?'current':index===home?'home':route?.includes(root)?'route':inRange?'range':'other'} style={{fill:color,stroke:route?.includes(root)?'#496c78':'none'}}/>
+          <path d={sector.fold} style={{fill:"#2c2522",stroke:"none"}} opacity=".12"/>
+        </g>;
       })}
+      {enabled&&COF_SEQUENCE.map((_,index)=>{const a=index*Math.PI/6+Math.PI/12;return <circle key={index} cx={100+91*Math.sin(a)} cy={100-91*Math.cos(a)} r=".8" fill="#a69a87"/>;})}
     </svg>
     <div className="fifths-hub">
       <small>{label}</small>

@@ -1,3 +1,4 @@
+import { HARMONY_SCALE_INTERVALS } from '../../audio/harmony/harmonyScaleIntervals';
 import { PerformanceSwitch } from '../performanceSession';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { HarmonyState } from '../../audio/harmony';
@@ -143,6 +144,7 @@ export function HarmonyWorkspace({ state, harmonyState, harmonyProjection, contr
             onSelectRoot={projection.liveAvailable ? selectRoot : undefined}
             chordLabel={centerChord}
             scaleName={projection.engine.scaleName}
+            scalePitchClasses={HARMONY_SCALE_INTERVALS[projection.activeFrame.scaleId]?.map(interval=>((projection.activeFrame.rootMidi+interval)%12+12)%12)}
             effectiveRoot={projection.engine.effectiveRootNote}
             driftRange={state.cofDriftRange}
             driftDirection={state.cofDriftDirection}

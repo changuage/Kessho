@@ -1,3 +1,4 @@
+import { paperChordLabel } from '../../cutPaper/PaperChordLabel';
 import { SequencerSlider } from '../../sequencer/SequencerSlider';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -34,6 +35,8 @@ export interface ChordEditorProps {
   maxNotes?: number;
   /** A Notes cell can accept its first pitch before it contains a chord. */
   noteEntry?: 'empty' | 'cell';
+  /** Note tab replaces the note rather than toggling a chord voice. */
+  singleNote?: boolean;
   disabled?: boolean;
 }
 
@@ -111,6 +114,7 @@ export const ChordEditor: React.FC<ChordEditorProps> = ({
   saveBlockedReason = null,
   maxNotes = CHORD_MAX_NOTES,
   noteEntry,
+  singleNote = false,
   disabled = false,
 }) => {
   const fixed = value.behavior === 'fixed';
@@ -118,7 +122,7 @@ export const ChordEditor: React.FC<ChordEditorProps> = ({
   const degreeLabels = useMemo(() => chordDegreeLabels(scaleId), [scaleId]);
   const name = useMemo(() => (value.behavior === 'follow'
     ? `${chordName(value, keyPc, scaleId)} (${chordRootName(value, keyPc, scaleId)})`
-    : chordName(value, keyPc, scaleId)), [keyPc, scaleId, value]);
+    : noteEntry ? paperChordLabel(value,keyPc,scaleId) : chordName(value, keyPc, scaleId)), [keyPc, scaleId, value,noteEntry]);
   const shown = useMemo(
     () => fixed ? value.notes.map((note) => note.midi) : value.notes.length > 0 ? value.notes.map((note) => note.midi) : previewChordNotes(value, keyPc, scaleId),
     [fixed, keyPc, scaleId, value],
@@ -185,20 +189,23 @@ export const ChordEditor: React.FC<ChordEditorProps> = ({
   }, [armed, keyPc, scaleId]);
 
   const toggleNote = useCallback((midi: number) => {
+    if (singleNote) { pinNotes([midi]); return; }
     if (shapeRoot(midi)) return;
     const midis = latest.current.shown;
     pinNotes(midis.includes(midi) ? midis.filter((note) => note !== midi) : [...midis, midi]);
-  }, [pinNotes, shapeRoot]);
+  }, [pinNotes, shapeRoot, singleNote]);
 
   // Held MIDI notes join the chord while the editor has focus.
   useEffect(() => {
     if (!hasFocus || disabled) return undefined;
     return subscribeHarmonyMidiCapture((event) => {
-      if (event.kind !== 'noteOn' || shapeRoot(event.midi)) return;
+      if (event.kind !== 'noteOn') return;
+      if (singleNote) { pinNotes([event.midi]); return; }
+      if (shapeRoot(event.midi)) return;
       const midis = latest.current.shown;
       if (!midis.includes(event.midi)) pinNotes([...midis, event.midi]);
     });
-  }, [disabled, hasFocus, pinNotes, shapeRoot]);
+  }, [disabled, hasFocus, pinNotes, shapeRoot, singleNote]);
 
   const setBehavior = (id: string) => {
     if (id === 'fixed' && !fixed) {
@@ -248,7 +255,7 @@ export const ChordEditor: React.FC<ChordEditorProps> = ({
         {onSave ? <button type="button" className="chord-editor-action" disabled={disabled || Boolean(saveBlockedReason)} title={saveBlockedReason ?? undefined} aria-description={saveBlockedReason ?? undefined} onClick={() => onSave(value)}>Save</button> : null}
       </header>}
 
-      <div className="chord-segment chord-shapes" role="group" aria-label="Shape">
+      {!singleNote && <div className="chord-segment chord-shapes" role="group" aria-label="Shape">
         {SHAPES.map(({ quality, label }) => (
           <button key={quality} type="button" disabled={disabled}
             aria-pressed={armed ? armed === quality : !fixed && value.quality === quality}
@@ -275,9 +282,9 @@ export const ChordEditor: React.FC<ChordEditorProps> = ({
             onClick={event => { if (!event.detail) chooseShape(quality); }}
           >{label}</button>
         ))}
-      </div>
+      </div>}
 
-      {fixed ? null : (
+      {fixed || singleNote ? null : (
         <>
           <div className="chord-editor-row" role="group" aria-label="Degree">
             {degreeLabels.map((label, index) => (

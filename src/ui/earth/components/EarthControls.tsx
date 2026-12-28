@@ -1,6 +1,7 @@
 import React from 'react';
 import { useSliderHelp } from '../../SliderHelpOverlay';
 import type { SliderState } from '../../state';
+import { PaperEarthGlyph } from './PaperEarthPlot';
 
 export type EarthDualSliderOptions = {
   format?: (v: number) => string;
@@ -56,40 +57,12 @@ export function EarthCard({
       className={`earth-card${expanded ? ' expanded' : ''}`}
       style={{ '--sc': accent } as React.CSSProperties}
     >
-      <div className={`earth-card-header${clickable ? ' clickable' : ''}`}>
-        {clickable ? (
-          <button
-            type="button"
-            className={`ec-disclosure${enabled ? ' on' : ''}`}
-            aria-expanded={expanded}
-            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${title}`}
-            onClick={() => onToggleCard(cardId)}
-          >
-            {expanded ? '▾' : '▸'}
-          </button>
-        ) : null}
-        {onToggleEnabled ? (
-          <button
-            type="button"
-            className={`ec-name ec-name-toggle${enabled ? ' on' : ' off'}`}
-            onClick={onToggleEnabled}
-            title={enableTitle}
-            aria-label={enableTitle}
-            aria-pressed={enabled}
-          >
-            {title}
-          </button>
-        ) : (
-          <span className="ec-name">{title}</span>
-        )}
-        {subtitle && !expanded && (
-          <span style={{ fontSize: '0.55rem', color: 'var(--text-dim)', fontWeight: 400 }}>{subtitle}</span>
-        )}
-        <div className="ec-header-right">
-          {enabled !== undefined && !onToggleEnabled ? <span className={`ec-status-dot ${enabled ? 'on' : 'off'}`} /> : null}
-        </div>
+      <div className="earth-card-header cp-earth-card-title">
+        <PaperEarthGlyph className="cp-earth-card-glyph" family={cardId==='water'?'Water':cardId.startsWith('nature')?'Nature':'Insects'}/><h2 className="ec-name">{title}</h2>
+        {onToggleEnabled?<button type="button" className="cp-earth-card-enable" onClick={onToggleEnabled} title={enableTitle} aria-label={enableTitle} aria-pressed={enabled}>{enabled?'On':'Off'}</button>:enabled!==undefined?<span className="cp-earth-card-enable">{enabled?'On':'Off'}</span>:null}
+        {clickable&&<button type="button" className="ec-disclosure" aria-expanded={expanded} aria-label={`${expanded?'Collapse':'Expand'} ${title}`} onClick={()=>onToggleCard(cardId)}>{expanded?'⌄':'›'}</button>}
       </div>
-
+      {subtitle&&<div className="cp-earth-sound-meta">{subtitle}</div>}
       {expanded && <div className="earth-card-body">{children}</div>}
     </div>
   );

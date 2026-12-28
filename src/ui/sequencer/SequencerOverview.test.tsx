@@ -89,6 +89,13 @@ test('Steps summaries, open editors and Walker Grid distinguish rejected trigger
   assert.equal(playing(renderToStaticMarkup(<WalkerGridLanes seq={seq} playhead={2} />)), 1);
   assert.equal(playing(stack('probability', -1)), -1);
   assert.equal(stack('probability', -1).includes('spark-playhead'), false);
+  const native=(playhead:number)=>renderToStaticMarkup(<PartLaneStack seq={{...seq,openLane:'probability'}} nativePaperGrid playhead={playhead}
+      selectedStep={0} keyboardStep={()=>null} keyboardTargetLabel="" onSelectStep={noop}
+      pitch={{displayRoot:60,displayScaleIntervals:[0,2,4],noteMin:48,noteMax:72,onNoteMin:noop,onNoteMax:noop,onMode:noop}}/>);
+  const curr=Array.from(native(2).matchAll(/class="cp-paper-lane-cell current" aria-current="step" aria-label="([^"]+)"/g),m=>m[1]!.split(',')[0]);
+  assert.deepEqual(curr,['Pitch cell 1','Probability cell 2','Ratchet cell 1','Trig conditions cell 2']);
+  assert.doesNotMatch(native(-1),/cp-paper-lane-cell current/);
+
 });
 
 test('the common timing controls show triplets, 1/64 and the musical swing percentage', () => {

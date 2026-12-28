@@ -1,4 +1,6 @@
+import {trackLeftCalc,trackWidthCalc,paperTrackRect} from '../routing/paperMatrixRails';
 import React from 'react';
+import pigmentUrl from '../cutPaper/native-paper-pigments.svg';
 import { resolveEffectiveSliderValue } from '../sliderSystem/effectiveValue';
 import type { DualSliderRange } from '../DualSlider';
 import { useSliderHelp } from '../SliderHelpOverlay';
@@ -28,8 +30,6 @@ import {
   releasePointerCaptureSafely,
   shiftRangePreservingWidth,
   setSliderTouchSelectionLock,
-  trackLeftCalc,
-  trackWidthCalc,
   useRafCoalescedEmitter,
   ModulationModeIcon,
 } from '../sliderSystem';
@@ -146,13 +146,15 @@ export default function RoutingMatrix({
   onFxRoutingGraphChange,
 }: RoutingMatrixProps) {
   const { announceHelp, announceSlider } = useSliderHelp();
+  const paperPatch=helpPage==='routing';
+  const activeFilterStorageKey=paperPatch?'routing-matrix:patch-active-filter:v2':ROUTING_MATRIX_ACTIVE_FILTER_STORAGE_KEY;
   const [draggingId, setDraggingId] = React.useState<string | null>(null);
   const [activeMobileColumn, setActiveMobileColumn] = React.useState<ColumnId>('level');
   const [expandedEarthFamilies, setExpandedEarthFamilies] = React.useState<Set<string>>(() => new Set());
   const [showActiveOnly, setShowActiveOnly] = React.useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
-      return window.sessionStorage.getItem(ROUTING_MATRIX_ACTIVE_FILTER_STORAGE_KEY) === '1';
+      const stored=window.sessionStorage.getItem(activeFilterStorageKey);return stored==null?paperPatch:stored==='1';
     } catch {
       return false;
     }
@@ -188,13 +190,13 @@ export default function RoutingMatrix({
     if (typeof window === 'undefined') return;
     try {
       window.sessionStorage.setItem(
-        ROUTING_MATRIX_ACTIVE_FILTER_STORAGE_KEY,
+        activeFilterStorageKey,
         showActiveOnly ? '1' : '0',
       );
     } catch {
       // Ignore storage failures; the filter can stay in-memory.
     }
-  }, [showActiveOnly]);
+  }, [showActiveOnly,activeFilterStorageKey]);
 
   const effectiveRows = React.useMemo(() => {
     const sourceRows = ROWS.filter((row) => !PROCESSOR_ROW_IDS.has(row.id)).flatMap(row => {
@@ -581,13 +583,13 @@ export default function RoutingMatrix({
         tabIndex={canToggle ? 0 : -1}
         onClick={childToggle ? () => onToggleSource(row.childToggleId!, false) : canToggle ? () => onToggleSource(row.id, !rowEnabled) : undefined}
       >
-        <span className={`routing-matrix-rowdot${offInAll ? ' is-off' : ''}`} style={{ backgroundColor: offInAll ? undefined : row.accent }} />
+        {paperPatch?<svg className="cp-patch-row-glyph" viewBox="0 0 100 100" aria-hidden="true"><use href={pigmentUrl+'#pig'+(row.id==='pad1'||row.id==='water'||row.fxNodeId==='reverb'?1:row.id==='pad2'||row.id==='insects'||row.fxNodeId==='delayA'?0:row.id==='lead1'||row.id==='lead2'||row.fxNodeId==='delayB'?3:row.id==='drums'||row.fxNodeId==='degrade'?4:row.fxNodeId==='granular'?5:2)}/></svg>:<span className={`routing-matrix-rowdot${offInAll ? ' is-off' : ''}`} style={{ backgroundColor: offInAll ? undefined : row.accent }} />}
         <span>{row.label}</span>
       </button>
     );
-  }, [expandedEarthFamilies, onToggleSource, showActiveOnly]);
+  }, [paperPatch,expandedEarthFamilies, onToggleSource, showActiveOnly]);
 
-  const renderSourceHeader = React.useCallback((suffix = '') => (
+  const renderSourceHeader = React.useCallback((suffix = '') => (paperPatch?<div key={'source-header'+suffix} className="routing-matrix-corner"><span className="routing-matrix-header-label">Source</span></div>:
     <button
       key={`source-header${suffix}`}
       type="button"
@@ -599,7 +601,7 @@ export default function RoutingMatrix({
       <span className="routing-matrix-header-label">Source</span>
       <span className="routing-matrix-header-meta">{showActiveOnly ? 'on' : 'all'}</span>
     </button>
-  ), [showActiveOnly]);
+  ), [showActiveOnly,paperPatch]);
 
   const renderColumnHeader = React.useCallback((column: RoutingColumn, className?: string) => {
     const headerId = `column:${column.id}`;
@@ -643,10 +645,10 @@ export default function RoutingMatrix({
           resetInteraction();
         }}
       >
-        <span className="routing-matrix-header-label">{column.label}</span>
+        {paperPatch&&<i className="cp-patch-column-glyph" data-column={column.id} aria-hidden="true"/>}<span className="routing-matrix-header-label">{column.label}</span>
       </button>
     );
-  }, [announceHelp, applyColumnDrag, cancelDrag, clearLongPress, draggingId, helpPage, resetInteraction, sliderProps, startColumnDrag, state, stopDrag, visibleRows]);
+  }, [paperPatch, announceHelp, applyColumnDrag, cancelDrag, clearLongPress, draggingId, helpPage, resetInteraction, sliderProps, startColumnDrag, state, stopDrag, visibleRows]);
 
   const renderDynamicsCell = React.useCallback((row: MatrixRow, rowEnabled: boolean, suffix = '') => {
     if (row.fxNodeId) {
@@ -787,7 +789,7 @@ export default function RoutingMatrix({
     return (
       <div
         key={`cell:${row.id}:${to}${suffix}`}
-        className={`routing-matrix-cell fx-route${edge ? ' connected' : ''}${edge?.muted ? ' muted' : ''}${locked ? ' locked' : ''}${draggingId === id ? ' dragging' : ''}`}
+        data-column={route[1]} className={`routing-matrix-cell fx-route${edge ? ' connected' : ''}${edge?.muted ? ' muted' : ''}${locked ? ' locked' : ''}${draggingId === id ? ' dragging' : ''}`}
         style={{ '--row-accent': row.accent } as React.CSSProperties}
         title={title}
         aria-label={title}
@@ -800,7 +802,7 @@ export default function RoutingMatrix({
         onKeyDown={(event) => handleKeyboard('single', event)}
         onPointerDown={(event) => {
           if (locked) return;
-          const rect = event.currentTarget.getBoundingClientRect();
+          const rect = paperTrackRect(event.currentTarget);
           const pointerNorm = pointerToTrackNorm(event.clientX, rect);
           const activeEdge = edge ?? enableFxEdge(from, to, quantize01(pointerNorm));
           if (!activeEdge) return;
@@ -828,7 +830,7 @@ export default function RoutingMatrix({
           const drag = fxDragStateRef.current;
           if (!drag || drag.id !== id || drag.pointerId !== event.pointerId) return;
           if (event.pointerType === 'touch') event.preventDefault();
-          fxCellDragEmitter.schedule(pointerToTrackNorm(event.clientX, event.currentTarget.getBoundingClientRect()));
+          fxCellDragEmitter.schedule(pointerToTrackNorm(event.clientX, paperTrackRect(event.currentTarget)));
         }}
         onPointerUp={(event) => {
           fxCellDragEmitter.flush();
@@ -885,11 +887,11 @@ export default function RoutingMatrix({
                   <span className="routing-matrix-cell-mode"><ModulationModeIcon mode={mode} /></span>
                   <span className="routing-matrix-cell-range">{rangeDisplay(range)}</span>
                 </>
-          ) : <span className="routing-matrix-cell-value">0%</span>}
+           ) : <span className="routing-matrix-cell-value">{paperPatch?(locked?'—':'+'):'0%'}</span>}
         </span>
       </div>
     );
-  }, [cancelFxCellDrag, draggingId, enableFxEdge, fxCellDragEmitter, fxRoutingGraph.edges, stopFxCellDrag, updateFxEdge]);
+  }, [paperPatch, cancelFxCellDrag, draggingId, enableFxEdge, fxCellDragEmitter, fxRoutingGraph.edges, stopFxCellDrag, updateFxEdge]);
 
   const renderCell = React.useCallback((row: MatrixRow, rowEnabled: boolean, column: RoutingColumn, suffix = '') => {
     if (!isSliderColumnId(column.id)) {
@@ -909,7 +911,7 @@ export default function RoutingMatrix({
     const fillWidth = range ? trackWidthCalc(range.max - range.min) : trackWidthCalc(value);
     const readout = cell.kind === 'editable'
       ? (mode === 'single' ? singleDisplay(value) : rangeDisplay(range))
-      : (cell.kind === 'self' ? 'Self' : '');
+      : (cell.kind === 'self' ? (paperPatch?'·':'Self') : paperPatch?'—':'');
     const isWalk = mode === 'walk' && !!range;
     const isSampleHold = mode === 'sampleHold' && !!range;
     const activeHandle = draggingId === cellId
@@ -945,7 +947,7 @@ export default function RoutingMatrix({
     return (
       <div
         key={cellId}
-        className={`routing-matrix-cell ${cell.kind}${column.id === 'level' ? ' level-col' : ''}${draggingId === cellId ? ' dragging' : ''}${offInAll ? ' source-off' : ''}${runtime?.modulationConfig ? ` mod-${runtime.modulationConfig.source}` : ''}`}
+        data-column={column.id} className={`routing-matrix-cell ${cell.kind}${column.id === 'level' ? ' level-col' : ''}${draggingId === cellId ? ' dragging' : ''}${offInAll ? ' source-off' : ''}${runtime?.modulationConfig ? ` mod-${runtime.modulationConfig.source}` : ''}`}
         style={{ '--row-accent': offInAll ? '#7e8794' : runtime?.modulationConfig?.source === 'b' ? '#e58a2b' : runtime?.modulationConfig?.source === 'a' ? '#4d9aba' : row.accent } as React.CSSProperties}
         title={runtime?.modulationConfig ? `Mod ${runtime.modulationConfig.source.toUpperCase()}: ${route?.label ?? row.label}` : cell.note ?? row.note}
         aria-disabled={cell.kind !== 'editable' || !route}
@@ -980,7 +982,7 @@ export default function RoutingMatrix({
           dblClickGuardRef.current = { time: now, cellId };
           if (isPotentialDblClick) return;
 
-          const rect = event.currentTarget.getBoundingClientRect();
+          const rect = paperTrackRect(event.currentTarget);
           const pointerNorm = pointerToTrackNorm(event.clientX, rect);
           const nextMode = getResolvedMode(runtime);
           const nextRange = nextMode === 'single' ? undefined : normalizeUnitRange(runtime.dualRange);
@@ -1059,7 +1061,7 @@ export default function RoutingMatrix({
               pendingTouch.startPointerNorm,
               pendingTouch.onDualRangeChange,
             );
-            cellDragEmitter.schedule(pointerToTrackNorm(event.clientX, event.currentTarget.getBoundingClientRect()));
+            cellDragEmitter.schedule(pointerToTrackNorm(event.clientX, paperTrackRect(event.currentTarget)));
             return;
           }
 
@@ -1069,7 +1071,7 @@ export default function RoutingMatrix({
           const drag = dragStateRef.current;
           if (!drag || drag.kind !== 'cell' || drag.dragId !== cellId || drag.pointerId !== event.pointerId) return;
           if (event.pointerType === 'touch') event.preventDefault();
-          cellDragEmitter.schedule(pointerToTrackNorm(event.clientX, event.currentTarget.getBoundingClientRect()));
+          cellDragEmitter.schedule(pointerToTrackNorm(event.clientX, paperTrackRect(event.currentTarget)));
         }}
         onPointerUp={(event) => {
           const pendingTouch = pendingCellTouchRef.current;
@@ -1200,6 +1202,7 @@ export default function RoutingMatrix({
     showActiveOnly,
     renderDynamicsCell,
     renderFxRouteCell,
+    paperPatch,
     sliderProps,
     startCellDrag,
     state,
@@ -1208,12 +1211,13 @@ export default function RoutingMatrix({
 
   return (
     <div
-      className={`routing-matrix${isMobile ? ' mobile' : ''}`}
+      className={`routing-matrix${paperPatch?' cp-native-patch-matrix':''}${isMobile ? ' mobile' : ''}`}
       onMouseEnter={() => announceHelp(ROUTING_MATRIX_OVERVIEW_HELP_KEY, {
         page: helpPage,
         label: 'FX Routing Matrix',
       })}
     >
+      {paperPatch&&<div className="cp-native-matrix-tools"><span>Drag the rail to change send · + adds an FX route · — unavailable</span><button type="button" aria-pressed={showActiveOnly} onClick={()=>setShowActiveOnly(v=>!v)}>{showActiveOnly?'Active only':'All sources'}</button></div>}
       {isMobile ? (
         <>
           <div className="routing-matrix-mobile-picker" role="tablist" aria-label="Routing matrix columns">
@@ -1239,13 +1243,13 @@ export default function RoutingMatrix({
           </div>
 
           <div className="routing-matrix-mobile-list">
-            {visibleRows.map((row) => {
+            {visibleRows.map((row,index) => {
               const rowEnabled = rowIsEnabled(row, state);
               return (
-                <div key={`${row.id}:${activeMobileColumn}`} className="routing-matrix-mobile-row">
+                <React.Fragment key={`${row.id}:${activeMobileColumn}`}>{paperPatch&&(index===0||Boolean(row.fxNodeId)!==Boolean(visibleRows[index-1]?.fxNodeId))&&<div className="cp-patch-matrix-divider">{row.fxNodeId?'FX returns':'Sound inputs'}</div>}<div className="routing-matrix-mobile-row">
                   {renderRowLabel(row, rowEnabled, ':mobile')}
                   {renderCell(row, rowEnabled, activeColumn, ':mobile')}
-                </div>
+                </div></React.Fragment>
               );
             })}
           </div>
@@ -1256,10 +1260,11 @@ export default function RoutingMatrix({
             {renderSourceHeader()}
             {COLUMNS.map((column) => renderColumnHeader(column))}
 
-            {visibleRows.map((row) => {
+            {visibleRows.map((row,index) => {
               const rowEnabled = rowIsEnabled(row, state);
               return (
                 <React.Fragment key={row.id}>
+                  {paperPatch&&(index===0||Boolean(row.fxNodeId)!==Boolean(visibleRows[index-1]?.fxNodeId))&&<div className="cp-patch-matrix-divider">{row.fxNodeId?'FX returns':'Sound inputs'}</div>}
                   {renderRowLabel(row, rowEnabled)}
                   {COLUMNS.map((column) => renderCell(row, rowEnabled, column))}
                 </React.Fragment>

@@ -28,10 +28,12 @@ import {
   type FxRoutingNodeId,
 } from './fxRoutingGraph';
 import './routing.css';
+import '../cutPaper/earthPatchExact.css';
+import pigmentUrl from '../cutPaper/native-paper-pigments.svg';
 
 const LABELS = FX_ROUTING_NODE_LABELS;
-const NODE_HALF_WIDTH = 42;
-const NODE_HALF_HEIGHT = 31;
+const NODE_HALF_WIDTH = 50;
+const NODE_HALF_HEIGHT = 25;
 const SOURCE_WIDTH = 142;
 const SOURCE_HEIGHT = 48;
 const MASTER_RADIUS = 38;
@@ -42,6 +44,14 @@ const SOUND_SOURCE_ORDER = [
 const SOUND_SOURCES = SOUND_SOURCE_ORDER
   .map((id) => ROUTING_SOURCE_REGISTRY.find((source) => source.id === id))
   .filter((source): source is RoutingSourceDef => Boolean(source));
+const paperSourceColor:Partial<Record<string,string>>={pad1:'#b95738',pad2:'#b5894b',lead1:'#ce922e',lead2:'#a36e43',sample1:'#879c89',sample2:'#867c80',drums:'#926d84',water:'#507b8c',insects:'#ae8743',nature:'#758867'};
+const paperNodeColor:Partial<Record<FxRoutingNodeId,string>>={delayA:'#507b8c',delayB:'#ad8640',granular:'#a45b48',degrade:'#90749a',freeze:'#83a3a2',reverb:'#95779e',eq1:'#597f8c',eq2:'#627e65',sidechain:'#7e755c',creativeSaturation:'#ad754b'};
+const paperOutline=(w:number,h:number)=>`M${-w} ${-h*.82} L${-w*.28} ${-h} L${w*.43} ${-h*.94} L${w} ${-h*.64} L${w*.99} ${h*.8} L${w*.3} ${h} L${-w*.43} ${h*.92} L${-w*.99} ${h*.73} Z`;
+const paperFxOutline=(w:number,h:number)=>`M${-w} 0 L${-w*.86} ${-h*.74} L${-w*.3} ${-h} L${w*.42} ${-h*.9} L${w*.84} ${-h*.7} L${w} 0 L${w*.84} ${h*.81} L${w*.31} ${h} L${-w*.4} ${h*.85} L${-w*.89} ${h*.72} Z`;
+function PaperMark({id,x,y}:{id:string;x:number;y:number}){
+ const mark=id==='pad1'||id==='sample1'||id==='water'||id==='reverb'?1:id==='pad2'||id==='insects'||id==='delayA'?0:id==='lead1'||id==='delayB'||id==='lead2'?3:id==='drums'||id==='degrade'?4:id==='granular'||id==='creativeSaturation'?5:2;
+ return <g className="cp-patch-glyph" transform={`translate(${x-9} ${y-9}) scale(.18)`} aria-hidden="true"><use href={pigmentUrl+'#pig'+mark}/></g>;
+}
 const MODE_ORDER: SliderMode[] = ['single', 'shape', 'walk', 'sampleHold'];
 
 type Point = { x: number; y: number };
@@ -289,7 +299,7 @@ function PopupSlider({
   label, value, accent, mode, range, onChange, onRangeChange, onCycleMode,
   indicatorValue, displayValue, isFlashing,
 }: PopupSliderProps) {
-  return <SliderPrimitive
+  return <div className="cp-patch-param" style={{'--cp-popup-pigment':accent} as React.CSSProperties}><SliderPrimitive
     className="fx-popup-slider"
     label={label}
     mode={mode}
@@ -309,7 +319,7 @@ function PopupSlider({
     onValueChange={(next) => onChange(next / 100)}
     onRangeChange={(next) => onRangeChange(next.min / 100, next.max / 100)}
     onModeCycle={onCycleMode}
-  />;
+  /></div>;
 }
 
 function RuntimePopupSlider({
@@ -406,7 +416,7 @@ export default function FxRoutingGraphView({
   const rackToggleRef = React.useRef<HTMLButtonElement>(null);
   const [size, setSize] = React.useState<SurfaceSize>({ width: 1000, height: 625 });
   const [rackOpen, setRackOpen] = React.useState(false);
-  const [focusRoutes,setFocusRoutes]=React.useState(false);
+  const [focusRoutes,setFocusRoutes]=React.useState(mobile);
   const [rackDragOffset, setRackDragOffset] = React.useState(0);
   const rackDragStart = React.useRef<number | null>(null);
   const rackDragOffsetRef = React.useRef(0);
@@ -416,7 +426,8 @@ export default function FxRoutingGraphView({
   const [selectedEdge, setSelectedEdge] = React.useState<string | null>(null);
   const [selectedSourceEdge, setSelectedSourceEdge] = React.useState<string | null>(null);
   const [selectedNode, setSelectedNode] = React.useState<FxRoutingNodeId | null>(null);
-  const [selectedSource, setSelectedSource] = React.useState<string | null>(null);
+  const [selectedSource, setSelectedSource] = React.useState<string | null>(()=>readOnly?null:SOUND_SOURCES.find(source=>source.isEnabled(state))?.id??null);
+  const [mobileFocusSourceId,setMobileFocusSourceId]=React.useState<string|null>(()=>SOUND_SOURCES.find(source=>source.isEnabled(state))?.id??null);
   const [selectedMaster, setSelectedMaster] = React.useState<MasterSelection | null>(null);
   const [popupPoint, setPopupPoint] = React.useState<PopupPoint>({ x: 0, y: 0, below: false });
   const [dragReadout, setDragReadout] = React.useState<DragReadout | null>(null);
@@ -446,10 +457,14 @@ export default function FxRoutingGraphView({
     [state],
   );
   const activeNodeSet = React.useMemo(() => new Set(activeNodes), [activeNodes]);
-  const sourceRows = React.useMemo(
-    () => SOUND_SOURCES.filter((source) => source.isEnabled(state)),
-    [state],
+  const allSourceRows = React.useMemo(
+    () => SOUND_SOURCES.filter(source=>source.isEnabled(state)).map(source=>readOnly?source:{...source,accent:paperSourceColor[source.id]??source.accent}),
+    [state,readOnly],
   );
+  const sourceRows=React.useMemo(()=>!readOnly&&mobile&&focusRoutes&&mobileFocusSourceId&&allSourceRows.some(row=>row.id===mobileFocusSourceId)
+    ?allSourceRows.filter(row=>row.id===mobileFocusSourceId):allSourceRows,[allSourceRows,focusRoutes,mobile,readOnly,mobileFocusSourceId]);
+  const nodeAccent=(node:FxRoutingNodeId)=>readOnly?FX_ROUTING_NODE_ACCENTS[node]:paperNodeColor[node]??FX_ROUTING_NODE_ACCENTS[node];
+
   const rackVisible = !readOnly;
   const mobileSourceRowCount = Math.max(1, Math.ceil(sourceRows.length / 2));
   const mobileFxRows = React.useMemo(() => mobileNodeRows(activeNodes, graph.edges), [activeNodes, graph.edges]);
@@ -457,7 +472,7 @@ export default function FxRoutingGraphView({
     680,
     300 + mobileSourceRowCount * 62 + Math.max(1, mobileFxRows.length) * 96,
   );
-  const graphHeight = Math.max(320, size.height - (rackVisible && !mobile ? NODE_RACK_HEIGHT : 0));
+  const graphHeight = Math.max(320, size.height - (rackVisible && rackOpen && !mobile ? NODE_RACK_HEIGHT : 0));
   const graphSize = { width: size.width, height: graphHeight };
   const mobileSourceBottom = 58 + (mobileSourceRowCount - 1) * 62 + SOURCE_HEIGHT / 2;
   const mobileFxTop = mobileSourceBottom + 84;
@@ -932,7 +947,7 @@ export default function FxRoutingGraphView({
 
   const selected = graph.edges.find((edge) => edgeId(edge) === selectedEdge) ?? null;
   const selectedSourceRoute = sourceRoutes.find((route) => route.id === selectedSourceEdge) ?? null;
-  const selectedSourceDef = sourceRows.find((source) => source.id === selectedSource) ?? null;
+  const selectedSourceDef = allSourceRows.find((source) => source.id === selectedSource) ?? null;
   // Inspect only connected paths, never alter the canonical graph or routing.
   const focusSource=selectedSourceDef?.id ?? selectedSourceRoute?.source.id;
   const seeds=selectedSourceRoute ? [selectedSourceRoute.to] : focusSource
@@ -956,7 +971,7 @@ export default function FxRoutingGraphView({
   const selectedMin = selected?.min ?? selectedRuntime?.dualRange?.min ?? selectedAmount;
   const selectedMax = selected?.max ?? selectedRuntime?.dualRange?.max ?? selectedAmount;
   const selectedRouteAccent = selected
-    ? FX_ROUTING_NODE_ACCENTS[selected.from]
+    ? nodeAccent(selected.from)
     : selectedSourceRoute?.source.accent ?? '#E8DCC4';
   const cycleProcessorMode = (edge: FxRoutingConnection) => {
     const current = edge.mode === 'range' ? 'shape' : edge.mode ?? 'single';
@@ -1001,12 +1016,12 @@ export default function FxRoutingGraphView({
       kind: 'source', id: route.id, label: route.source.label, key: route.key, amount: route.amount, accent: route.source.accent,
     })),
     ...graph.edges.filter((edge) => edge.to === selectedNode).map((edge): EditableRoute => ({
-      kind: 'processor', id: edgeId(edge), label: LABELS[edge.from], edge, accent: FX_ROUTING_NODE_ACCENTS[edge.from],
+      kind: 'processor', id: edgeId(edge), label: LABELS[edge.from], edge, accent: nodeAccent(edge.from),
     })),
   ] : [];
   const selectedOutgoing: EditableRoute[] = selectedNode
     ? graph.edges.filter((edge) => edge.from === selectedNode).map((edge): EditableRoute => ({
-      kind: 'processor', id: edgeId(edge), label: LABELS[edge.to], edge, accent: FX_ROUTING_NODE_ACCENTS[edge.from],
+      kind: 'processor', id: edgeId(edge), label: LABELS[edge.to], edge, accent: nodeAccent(edge.from),
     }))
     : selectedSourceDef
       ? sourceRoutes.filter((route) => route.source.id === selectedSourceDef.id).map((route): EditableRoute => ({
@@ -1051,9 +1066,16 @@ export default function FxRoutingGraphView({
   };
 
   return (
-    <div className={readOnly ? "cp-graph-readonly" : "cp-patch-workspace"}>
+    <div className={readOnly ? "cp-graph-readonly" : "cp-patch-workspace cp-native-patch"}>
+    {!readOnly&&<div className="cp-patch-tools">
+      <span className="cp-patch-instruction">Drag a wire to change send · tap a node to edit · drag an output seed to connect</span>
+      <button type="button" className="cp-route-focus" aria-pressed={focusRoutes} onClick={()=>setFocusRoutes(value=>!value)}>{focusRoutes?'Focus routes':'All routes'}</button>
+      <button ref={rackToggleRef} type="button" className="cp-patch-activate" aria-expanded={rackOpen} onClick={()=>setRackOpen(v=>!v)}>+ Activate <span aria-hidden="true">⌄</span></button>
+    </div>}
+    {!readOnly&&mobile&&<div className="cp-mobile-patch-sources" aria-label="Sound inputs">{allSourceRows.map(source=><button type="button" key={source.id} aria-pressed={mobileFocusSourceId===source.id} onClick={()=>{clearSelection();setMobileFocusSourceId(source.id);setSelectedSource(source.id);}} style={{'--node-accent':source.accent} as React.CSSProperties}>{source.label}</button>)}</div>}
+
     <div ref={surfaceRef} className={`fx-node-surface journey-style${mobile ? ' mobile-flow' : ''}${readOnly ? ' read-only' : ''}`}
-      style={mobile ? { height: mobileSurfaceHeight, minHeight: 680 } : undefined}
+      style={mobile ? { height: mobileSurfaceHeight, minHeight: 680 } : !readOnly ? {height:Math.max(500,112+sourceRows.length*65),minHeight:500}:undefined}
       role={readOnly ? 'img' : undefined} aria-label="Audio routing graph">
       <svg ref={svgRef} width="100%" height="100%" viewBox={`0 0 ${size.width} ${size.height}`}
         onPointerDown={(event) => { if (event.target === event.currentTarget) clearSelection(); }}>
@@ -1073,11 +1095,16 @@ export default function FxRoutingGraphView({
         <ellipse className="fx-journey-halo" cx={mobile ? size.width / 2 : size.width * 0.57} cy={graphHeight / 2}
           rx={Math.max(80, size.width * (mobile ? 0.38 : 0.25))} ry={Math.max(80, graphHeight * (mobile ? 0.4 : 0.36))} />
 
+        {!readOnly&&<g className="cp-patch-graph-headers" aria-hidden="true">
+          <text x="20" y="24">SOUND INPUTS</text>
+          <text x={mobile?20:Math.max(180,size.width*.28)} y={mobile?mobileFxTop-36:24}>FX PROCESSORS</text>
+          {!mobile&&<text x={masterPosition.x} y="24" textAnchor="middle">OUTPUT</text>}
+        </g>}
         <g className="fx-node-master-wires">
           {activeNodes.map((node) => {
             const point = positions[node];
             const id = `master:${node}`;
-            return point ? <path key={id} data-cp-dim={focusing&&!focusedNodes.has(node)||undefined} style={{ '--wire-color': FX_ROUTING_NODE_ACCENTS[node] } as React.CSSProperties}
+            return point ? <path key={id} data-cp-dim={focusing&&!focusedNodes.has(node)||undefined} style={{ '--wire-color': nodeAccent(node) } as React.CSSProperties}
               d={routePath(
                 nodeOutput(point, routedNodeOutputOffsets.get(id)),
                 masterInput(connectionOffsets.masterInput.get(id)),
@@ -1136,7 +1163,7 @@ export default function FxRoutingGraphView({
               mobile,
             );
             return <g key={id} data-edge={id} data-from={edge.from} data-to={edge.to} data-cp-dim={focusing&&(!focusedNodes.has(edge.from)||!focusedNodes.has(edge.to))||undefined}
-              style={{ '--wire-color': FX_ROUTING_NODE_ACCENTS[edge.from] } as React.CSSProperties}
+              style={{ '--wire-color': nodeAccent(edge.from) } as React.CSSProperties}
               className={`fx-node-wire${edge.muted ? ' muted' : ''}`}>
               <path className="hover" d={d} />
               <path className="visible" d={d} style={{ strokeWidth: 1.25 + clampAmount(edge.amount) * 2.5 }} />
@@ -1182,22 +1209,21 @@ export default function FxRoutingGraphView({
             const runtime = sliderProps?.(source.levelKey);
             const sourceConnections = sourceRoutes.filter((route) => route.source.id === source.id);
             return <g key={source.id} data-source={source.id} data-cp-dim={!sourceFocused(source.id)||undefined} transform={`translate(${point.x} ${point.y})`}
-              className="fx-source-pill" style={{ '--node-accent': source.accent, '--node-level': level } as React.CSSProperties}
+              className={`fx-source-pill${selectedSource===source.id?" selected-paper":""}`} style={{ '--node-accent': source.accent, '--node-level': level } as React.CSSProperties}
               role={readOnly ? undefined : 'button'} tabIndex={readOnly ? undefined : 0}
-              onPointerDown={(event) => beginConnection(event, { source: source.id })}
               aria-label={readOnly?undefined:source.label+' route controls'}
-              onKeyDown={event=>{ if(readOnly||!['Enter',' '].includes(event.key))return;event.preventDefault();event.stopPropagation();const box=event.currentTarget.getBoundingClientRect();clearSelection();setSelectedSource(source.id);showPopup(box.x+box.width/2,box.y+box.height/2);focusPaperInspector(event.currentTarget); }}
+              onKeyDown={event=>{ if(readOnly||!['Enter',' '].includes(event.key))return;event.preventDefault();event.stopPropagation();const box=event.currentTarget.getBoundingClientRect();clearSelection();setMobileFocusSourceId(source.id);setSelectedSource(source.id);showPopup(box.x+box.width/2,box.y+box.height/2);focusPaperInspector(event.currentTarget); }}
               onClick={(event) => {
                 if (readOnly) return;
-                event.stopPropagation(); keyboardInvokerRef.current=null; clearSelection(); setSelectedSource(source.id); showPopup(event.clientX, event.clientY);
+                event.stopPropagation(); keyboardInvokerRef.current=null; clearSelection(); setMobileFocusSourceId(source.id); setSelectedSource(source.id); showPopup(event.clientX, event.clientY);
               }}>
-              <rect className="halo" x={-SOURCE_WIDTH / 2 - 6} y={-SOURCE_HEIGHT / 2 - 5} width={SOURCE_WIDTH + 12} height={SOURCE_HEIGHT + 10} rx={(SOURCE_HEIGHT + 10) / 2} />
-              <rect className="shell" x={-SOURCE_WIDTH / 2} y={-SOURCE_HEIGHT / 2} width={SOURCE_WIDTH} height={SOURCE_HEIGHT} rx={SOURCE_HEIGHT / 2} />
-              <rect className="core" x={-SOURCE_WIDTH / 2 + 9} y={-SOURCE_HEIGHT / 2 + 7} width={SOURCE_WIDTH - 18} height={SOURCE_HEIGHT - 14} rx={(SOURCE_HEIGHT - 14) / 2} />
-              <text className="icon" x={-SOURCE_WIDTH / 2 + 25} y="5" textAnchor="middle">{sourceSymbol(source)}</text>
+              {readOnly?<><rect className="halo" x={-SOURCE_WIDTH / 2 - 6} y={-SOURCE_HEIGHT / 2 - 5} width={SOURCE_WIDTH + 12} height={SOURCE_HEIGHT + 10} rx={(SOURCE_HEIGHT + 10) / 2} />
+<rect className="shell" x={-SOURCE_WIDTH / 2} y={-SOURCE_HEIGHT / 2} width={SOURCE_WIDTH} height={SOURCE_HEIGHT} rx={SOURCE_HEIGHT / 2} />
+<rect className="core" x={-SOURCE_WIDTH / 2 + 9} y={-SOURCE_HEIGHT / 2 + 7} width={SOURCE_WIDTH - 18} height={SOURCE_HEIGHT - 14} rx={(SOURCE_HEIGHT - 14) / 2} />
+<text className="icon" x={-SOURCE_WIDTH / 2 + 25} y="5" textAnchor="middle">{sourceSymbol(source)}</text></>:<><path className="shell" d={paperOutline(SOURCE_WIDTH/2,SOURCE_HEIGHT/2)}/><PaperMark id={source.id} x={-SOURCE_WIDTH/2+17} y={0}/></>}
               <text className="name" x={-SOURCE_WIDTH / 2 + 45} y="-3">{source.label}</text>
               <text className="value" x={-SOURCE_WIDTH / 2 + 45} y="14">
-                <LiveParamValue paramKey={source.levelKey} value={level} runtime={runtime} />
+                <LiveParamValue paramKey={source.levelKey} value={level} runtime={runtime} />{!readOnly&&"%"}
               </text>
               {(sourceConnections.length > 0 ? sourceConnections : [{ id: `${source.id}:empty` }]).map((route) => {
                 const id = `source:${route.id}`;
@@ -1210,7 +1236,7 @@ export default function FxRoutingGraphView({
                     { x: 0, y: 0 }, 1, SOURCE_WIDTH / 2, SOURCE_HEIGHT / 2,
                     connectionOffsets.sourceOutput.get(id),
                   );
-                return <circle key={id} cx={port.x} cy={port.y} r="3" className="port output route-port" />;
+                return <circle key={id} cx={port.x} cy={port.y} r={readOnly?3:5} className="port output route-port" onPointerDown={readOnly?undefined:event=>beginConnection(event,{source:source.id})} />;
               })}
             </g>;
           })}
@@ -1234,10 +1260,9 @@ export default function FxRoutingGraphView({
               ? connectFrom === node || !canEnableFxRoute(graph.edges, connectFrom, node)
               : connectSource !== null && !sourceTargetKey(connectSource, node);
             return <g key={node} data-node={node} data-cp-dim={focusing&&!focusedNodes.has(node)||undefined} transform={`translate(${point.x} ${point.y})`}
-              className={`fx-journey-node${locked ? ' locked' : ''}`}
-              style={{ '--node-accent': FX_ROUTING_NODE_ACCENTS[node] } as React.CSSProperties}
+              className={`fx-journey-node${locked ? ' locked' : ''}${selectedNode===node?' selected-paper':''}`}
+              style={{ '--node-accent': nodeAccent(node) } as React.CSSProperties}
               role={readOnly ? undefined : 'button'} tabIndex={readOnly ? undefined : 0}
-              onPointerDown={(event) => beginConnection(event, { fx: node })}
               aria-label={readOnly?undefined:LABELS[node]+' route controls'}
               onKeyDown={event=>{ if(readOnly||!['Enter',' '].includes(event.key))return;event.preventDefault();event.stopPropagation();const box=event.currentTarget.getBoundingClientRect();clearSelection();setSelectedNode(node);showPopup(box.x+box.width/2,box.y+box.height/2);focusPaperInspector(event.currentTarget); }}
               onClick={(event) => {
@@ -1246,23 +1271,23 @@ export default function FxRoutingGraphView({
               }}
               >
               <polygon className="glow" points={hexPoints(NODE_HALF_WIDTH + 5, NODE_HALF_HEIGHT + 4)} />
-              <polygon className="body" points={hexPoints(NODE_HALF_WIDTH, NODE_HALF_HEIGHT)} />
+              {readOnly?<polygon className="body" points={hexPoints(NODE_HALF_WIDTH, NODE_HALF_HEIGHT)}/>:<><path className="body" d={paperFxOutline(NODE_HALF_WIDTH,NODE_HALF_HEIGHT)}/><PaperMark id={node} x={-NODE_HALF_WIDTH+17} y={0}/></>}
               <polygon className="inner" points={hexPoints(NODE_HALF_WIDTH - 9, NODE_HALF_HEIGHT - 8)} />
               {(incomingIds.length > 0 ? incomingIds : [`${node}:empty-in`]).map((id) => {
                 const port = mobile
                   ? verticalHexPort({ x: 0, y: 0 }, -1, connectionOffsets.nodeInput.get(id))
                   : hexPort({ x: 0, y: 0 }, -1, connectionOffsets.nodeInput.get(id));
-                return <circle key={id} cx={port.x} cy={port.y} r="3" className="port input route-port" />;
+                return <circle key={id} cx={port.x} cy={port.y} r={readOnly?3:4} className="port input route-port" />;
               })}
               {outgoingIds.map((id) => {
                 const port = mobile
                   ? verticalHexPort({ x: 0, y: 0 }, 1, routedNodeOutputOffsets.get(id))
                   : hexPort({ x: 0, y: 0 }, 1, routedNodeOutputOffsets.get(id));
-                return <circle key={id} cx={port.x} cy={port.y} r="3" className="port output route-port" />;
+                return <circle key={id} cx={port.x} cy={port.y} r={readOnly?3:5} className="port output route-port" onPointerDown={readOnly?undefined:event=>beginConnection(event,{fx:node})} />;
               })}
-              <text className="node-name" x="0" y="-3" textAnchor="middle">{LABELS[node]}</text>
-              <text className="node-value" x="0" y="12" textAnchor="middle">
-                <LiveParamValue paramKey={primary.key} value={level} runtime={runtime} />
+              <text className="node-name" x={readOnly?0:8} y="-3" textAnchor="middle">{LABELS[node]}</text>
+              <text className="node-value" x={readOnly?0:8} y="12" textAnchor="middle">
+                <LiveParamValue paramKey={primary.key} value={level} runtime={runtime} />{!readOnly&&"%"}
               </text>
             </g>;
           })}
@@ -1279,7 +1304,7 @@ export default function FxRoutingGraphView({
             openMasterPopup('master', rect.left + rect.width / 2, rect.top + rect.height / 2);
           }}>
           <circle r={MASTER_RADIUS + 9} className="outer" />
-          <circle r={MASTER_RADIUS} className="body" />
+          {readOnly?<circle r={MASTER_RADIUS} className="body"/>:<path className="body" d="M-36 -9L-27 -30L0 -39L29 -28L39 -6L31 24L12 36L-16 34L-38 15Z"/>}
           <circle r={MASTER_RADIUS - 10} className="inner" />
           {(activeNodes.length > 0 ? activeNodes : ['empty']).map((node) => {
             const id = `master:${node}`;
@@ -1294,9 +1319,9 @@ export default function FxRoutingGraphView({
               );
             return <circle key={id} cx={port.x} cy={port.y} r="3" className="port input route-port" />;
           })}
-          <text x="0" y="4" textAnchor="middle">MASTER</text>
-          <text x="0" y={MASTER_RADIUS + 18} textAnchor="middle" className="sub">MASTER FX</text>
-          <g className="fx-master-chain" transform={`translate(${-84} ${MASTER_RADIUS + 28})`}>
+          {readOnly?<text x="0" y="4" textAnchor="middle">MASTER</text>:<path className="cp-master-arrow" d="M-16 0 H17 M-12 -9L8 0L-12 9" fill="none"/>}
+          <text x="0" y={MASTER_RADIUS + 18} textAnchor="middle" className="sub">{readOnly?'MASTER FX':'Master'}</text>
+          <g className="fx-master-chain" transform={`translate(${readOnly?-84:-47} ${MASTER_RADIUS + 28})`}>
             <g className={masterSaturationActive ? 'active master-stage' : 'off master-stage'} role={readOnly ? undefined : 'button'}
               data-master-stage="saturation"
               tabIndex={readOnly ? undefined : 0} onClick={(event) => {
@@ -1308,15 +1333,15 @@ export default function FxRoutingGraphView({
                 const rect = event.currentTarget.getBoundingClientRect();
                 openMasterPopup('masterSaturation', rect.left + rect.width / 2, rect.top + rect.height / 2);
               }}>
-              <rect x="0" y="0" width="52" height="18" rx="9" />
-              <text x="26" y="12" textAnchor="middle">SAT <LiveParamValue
+              <rect x="0" y="0" width={readOnly?52:94} height="20" rx={readOnly?9:0} />
+              <text x={readOnly?26:47} y="13" textAnchor="middle">{readOnly?"SAT ":"Saturation "}<LiveParamValue
                 paramKey="masterSaturationDrive"
                 value={Number(state.masterSaturationDrive ?? 0)}
                 runtime={sliderProps?.('masterSaturationDrive')}
               /></text>
             </g>
             <text className="arrow" x="58" y="12">›</text>
-            <g className={masterCompressionActive ? 'active master-stage' : 'off master-stage'} transform="translate(64 0)"
+            <g className={masterCompressionActive ? 'active master-stage' : 'off master-stage'} transform={readOnly?"translate(64 0)":"translate(0 26)"}
               data-master-stage="compression"
               role={readOnly ? undefined : 'button'} tabIndex={readOnly ? undefined : 0} onClick={(event) => {
                 event.stopPropagation(); openMasterPopup('masterCompression', event.clientX, event.clientY);
@@ -1327,20 +1352,20 @@ export default function FxRoutingGraphView({
                 const rect = event.currentTarget.getBoundingClientRect();
                 openMasterPopup('masterCompression', rect.left + rect.width / 2, rect.top + rect.height / 2);
               }}>
-              <rect x="0" y="0" width="52" height="18" rx="9" />
-              <text x="26" y="12" textAnchor="middle">COMP</text>
+              <rect x="0" y="0" width={readOnly?52:94} height="20" rx={readOnly?9:0} />
+              <text x={readOnly?26:47} y="13" textAnchor="middle">{readOnly?"COMP":"Compression"}</text>
             </g>
             <text className="arrow" x="122" y="12">›</text>
-            <g className="active" transform="translate(128 0)">
-              <rect x="0" y="0" width="40" height="18" rx="9" />
-              <text x="20" y="12" textAnchor="middle">LIM</text>
+            <g className="active" transform={readOnly?"translate(128 0)":"translate(0 52)"}>
+              <rect x="0" y="0" width={readOnly?40:94} height="18" rx={readOnly?9:0} />
+              <text x={readOnly?20:47} y="12" textAnchor="middle">{readOnly?"LIM":"Limiter"}</text>
             </g>
           </g>
         </g>
       </svg>
 
-      {rackVisible && mobile && !selected && !selectedSourceRoute && !selectedNode && !selectedSourceDef && !selectedMaster
-        && <button ref={rackToggleRef} type="button"
+      {rackVisible && mobile && rackOpen && !selected && !selectedSourceRoute && !selectedNode && !selectedSourceDef && !selectedMaster
+        && <button type="button"
         className={`fx-node-rack-toggle${rackOpen ? ' open' : ''}`} aria-expanded={rackOpen} aria-controls="fx-node-mobile-rack"
         aria-label={`${rackOpen ? 'Close' : 'Open'} engines and FX, ${sourceRows.length} sound and ${activeFxCount} FX active`}
         onClick={() => setRackOpen((open) => !open)}>
@@ -1350,14 +1375,15 @@ export default function FxRoutingGraphView({
       {rackVisible && mobile && rackOpen && <button type="button" className="fx-node-rack-backdrop"
         aria-label="Close engine and FX switches" onClick={closeRack} />}
 
-      {rackVisible && (!mobile || rackOpen) && <div id={mobile ? 'fx-node-mobile-rack' : undefined}
+      {rackVisible && rackOpen && <div id={mobile ? 'fx-node-mobile-rack' : undefined}
         className={`fx-node-rack${mobile ? ' mobile-sheet' : ''}`}
         style={mobile && rackDragOffset > 0 ? { transform: `translateY(${-rackDragOffset}px)`, opacity: Math.max(0, 1 - rackDragOffset / 180) } : undefined}
         role={mobile ? 'region' : undefined} aria-labelledby={mobile ? 'fx-node-rack-title' : undefined}
         aria-label={mobile ? undefined : 'Engine and FX switches'}>
         {mobile && <div className="fx-node-rack-sheet-header">
           <div><strong id="fx-node-rack-title">Engines &amp; FX</strong>
-            <span>{sourceRows.length} sound · {activeFxCount} FX active</span></div>
+            <span>{allSourceRows.length} sound · {activeFxCount} FX active</span></div>
+          <button type="button" className="cp-patch-rack-done" onClick={closeRack}>Done</button>
         </div>}
         <div className="fx-node-rack-row fx-rack-sources">
           <span className="fx-node-rack-label">Sound</span>
@@ -1380,7 +1406,7 @@ export default function FxRoutingGraphView({
               const active = activeNodeSet.has(node);
               return <button key={node} type="button" className={active ? 'active' : ''} aria-pressed={active}
                 aria-label={`${LABELS[node]}, ${active ? 'on' : 'off'}`}
-                style={{ '--node-accent': FX_ROUTING_NODE_ACCENTS[node] } as React.CSSProperties}
+                style={{ '--node-accent': nodeAccent(node) } as React.CSSProperties}
                 onClick={() => onToggleFxNode?.(node, !active)}>
                 <span>{LABELS[node]}</span>
               </button>;
@@ -1428,7 +1454,7 @@ export default function FxRoutingGraphView({
 
     </div>
     {!readOnly && <aside ref={paperInspectorRef} className="cp-patch-inspector" aria-label="Patch connection editor">
-      <div className="cp-patch-title"><h3>Patch</h3><button type="button" className="cp-route-focus" aria-pressed={focusRoutes} onClick={()=>setFocusRoutes(value=>!value)}>{focusRoutes?'Focus':'All routes'}</button></div>
+      
       {!selected && !selectedSourceRoute && !selectedNode && !selectedSourceDef && !selectedMaster &&
         <p>Choose an engine, effect or cable. Drag from an output seed to a supported destination.</p>}
       {!readOnly && (selected || selectedSourceRoute) && <div data-popup="true"
@@ -1459,20 +1485,21 @@ export default function FxRoutingGraphView({
       {!readOnly && (selectedNode || selectedSourceDef) && <div data-popup="true"
         tabIndex={-1}
         className={`fx-route-popup journey-popup node-popup${popupPoint.below ? ' below' : ''}`}
-        style={{ left: popupPoint.x, top: popupPoint.y, '--node-accent': selectedNode ? FX_ROUTING_NODE_ACCENTS[selectedNode] : selectedSourceDef!.accent } as React.CSSProperties}>
+        style={{ left: popupPoint.x, top: popupPoint.y, '--node-accent': selectedNode ? nodeAccent(selectedNode) : selectedSourceDef!.accent } as React.CSSProperties}>
         <div className="fx-node-popup-title"><span />
           <strong>{selectedNode
             ? LABELS[selectedNode]
-            : `${selectedSourceDef!.label}${selectedSynthPresetSource ? ` - ${synthPresetName(state, selectedSynthPresetSource)}` : ''}`}</strong>
+            : `${selectedSourceDef!.label}`}</strong>
           {selectedSynthPresetSource ? <button type="button" className="fx-node-preset-pool"
             title={`Edit ${selectedSourceDef!.label} preset pool`}
             aria-label={`Edit ${selectedSourceDef!.label} preset pool`}
             onClick={() => onOpenSynthPresetPool?.(selectedSynthPresetSource)}>{PRESET_POOL_ICON}</button> : <b><LiveParamValue paramKey={selectedPrimary!.key}
             value={Number(state[selectedPrimary!.key] ?? 0)} runtime={selectedPrimaryRuntime} />%</b>}
         </div>
+        {selectedSourceDef&&<div className="cp-patch-inspector-meta">Sound source · active{selectedSynthPresetSource?' · '+synthPresetName(state,selectedSynthPresetSource):''}</div>}
         <RuntimePopupSlider paramKey={selectedPrimary!.key} runtime={selectedPrimaryRuntime}
           label={selectedPrimary!.label} value={Number(state[selectedPrimary!.key] ?? 0)}
-          accent={selectedNode ? FX_ROUTING_NODE_ACCENTS[selectedNode] : selectedSourceDef!.accent}
+          accent={selectedNode ? nodeAccent(selectedNode) : selectedSourceDef!.accent}
           mode={selectedPrimaryRuntime?.mode ?? 'single'} range={selectedPrimaryRuntime?.dualRange}
           onChange={(amount) => onParamChange?.(selectedPrimary!.key, amount)}
           onRangeChange={(min, max) => selectedPrimaryRuntime?.onDualRangeChange?.(selectedPrimary!.key, min, max)}
@@ -1481,17 +1508,26 @@ export default function FxRoutingGraphView({
           <div className="fx-route-popup-section-label">Receives</div>
           {selectedIncoming.map(routeSlider)}
         </div>}
-        {selectedOutgoing.length > 0 && <div className="fx-node-popup-section">
+        {selectedSourceDef&&<><div className="cp-patch-editor-actions">
+          <button type="button" className="cp-patch-on" aria-label={'Disable '+selectedSourceDef.label} onClick={()=>{onToggleSource?.(selectedSourceDef.id,false);closePaperInspector();}}>On</button>
+          <select aria-label={'Connect '+selectedSourceDef.label} value="" onChange={event=>{const target=event.target.value as FxRoutingNodeId;if(target&&sourceTargetKey(selectedSourceDef.id,target))connectSourceTo(selectedSourceDef.id,target);}}>
+            <option value="">+ Connect</option>{activeNodes.filter(node=>Boolean(sourceTargetKey(selectedSourceDef.id,node))&&!sourceRoutes.some(route=>route.source.id===selectedSourceDef.id&&route.to===node)).map(node=><option key={node} value={node}>{LABELS[node]}</option>)}
+          </select></div>
+          {selectedSourceDef.dynamicsBusKey&&<label className="cp-patch-dynamics">Dynamics<select aria-label={selectedSourceDef.label+' Dynamics'} value={Number(state[selectedSourceDef.dynamicsBusKey]??0)} onChange={event=>onParamChange?.(selectedSourceDef.dynamicsBusKey!,Number(event.target.value))}><option value={0}>Skip</option><option value={1}>EQ 1</option><option value={2}>EQ 2</option><option value={3}>Sidechain</option></select></label>}
+          <div className="fx-node-popup-section"><div className="fx-route-popup-section-label">Sends</div>
+            {Object.entries(selectedSourceDef.sends).map(([destination,key])=>paramSlider(key,LABELS[destination as FxRoutingNodeId],nodeAccent(destination as FxRoutingNodeId)))}
+            <p className="cp-patch-inspector-meta">Level is independent of send amount.</p>
+          </div></>}
+        {!selectedSourceDef&&selectedOutgoing.length > 0 && <div className="fx-node-popup-section">
           <div className="fx-route-popup-section-label">Sends</div>
           {selectedOutgoing.map(routeSlider)}
         </div>}
-        {selectedIncoming.length === 0 && selectedOutgoing.length === 0 && <div className="fx-route-popup-meta">No active connections</div>}
+        {!selectedSourceDef&&selectedIncoming.length === 0 && selectedOutgoing.length === 0 && <div className="fx-route-popup-meta">No active connections</div>}
         <div className="fx-route-popup-actions">
-          <button type="button" className="danger" onClick={() => {
+          {!selectedSourceDef&&<button type="button" className="danger" onClick={() => {
             if (selectedNode) onToggleFxNode?.(selectedNode, false);
-            else if (selectedSourceDef) onToggleSource?.(selectedSourceDef.id, false);
             setSelectedNode(null); setSelectedSource(null);
-          }}>Turn Off</button>
+          }}>Turn Off</button>}
           <button type="button" onClick={closePaperInspector}>Done</button>
         </div>
       </div>}
@@ -1520,15 +1556,15 @@ export default function FxRoutingGraphView({
           <div className="fx-route-popup-meta">
             All active sound engines and FX returns meet here, then pass through Master Saturation, Master Compression, and the safety limiter.
           </div>
-          {sourceRows.length > 0 && <div className="fx-node-popup-section">
+          {allSourceRows.length > 0 && <div className="fx-node-popup-section">
             <div className="fx-route-popup-section-label">Sound inputs</div>
-            {sourceRows.map((source) => paramSlider(source.levelKey, source.label, source.accent))}
+            {allSourceRows.map((source) => paramSlider(source.levelKey, source.label, source.accent))}
           </div>}
           {activeNodes.length > 0 && <div className="fx-node-popup-section">
             <div className="fx-route-popup-section-label">FX returns</div>
             {activeNodes.map((node) => {
               const control = NODE_PRIMARY_CONTROLS[node];
-              return paramSlider(control.key, LABELS[node], FX_ROUTING_NODE_ACCENTS[node]);
+              return paramSlider(control.key, LABELS[node], nodeAccent(node));
             })}
           </div>}
         </>}

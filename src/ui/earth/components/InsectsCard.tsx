@@ -1,5 +1,6 @@
 import { PresetRatingStars } from '../../../presets/PresetRatingStars';
 import type { SliderState } from '../../state';
+import { PaperEarthPlot } from './PaperEarthPlot';
 import {
   EarthCard,
   EarthDualSliderRenderer,
@@ -11,6 +12,7 @@ type InsectsScope = 'insects1' | 'insects2';
 
 type InsectsCardProps = {
   scope: InsectsScope;
+  state: SliderState;
   title: string;
   accent: string;
   selectedPreset: string;
@@ -28,6 +30,7 @@ type InsectsCardProps = {
 
 export function InsectsCard({
   scope,
+  state,
   title,
   accent,
   selectedPreset,
@@ -57,6 +60,7 @@ export function InsectsCard({
       enableTitle={enabled ? `Disable ${title}` : `Enable ${title}`}
       subtitle={engineName}
     >
+      <PaperEarthPlot kind="insects" density={Number(state[`${prefix}Density` as keyof SliderState])} intensity={Number(state[`${prefix}Level` as keyof SliderState])} tone={Number(state[`${prefix}Temperature` as keyof SliderState])} accent="#ae8743" active={Boolean(enabled)}/>
       <div className="earth-preset-bar">
         <select
           className="earth-select earth-preset-select"
@@ -89,10 +93,11 @@ export function InsectsCard({
       {ds(`${prefix}Density` as keyof SliderState, 'Density', accentToFill(accent))}
       {ds(`${prefix}Temperature` as keyof SliderState, 'Temperature', accentToFill(accent))}
       {ds(`${prefix}Distance` as keyof SliderState, 'Distance', accentToFill(accent))}
+      <details className="cp-earth-more"><summary>More sound controls</summary>
       {ds(`${prefix}Proximity` as keyof SliderState, 'Proximity', accentToFill(accent))}
       {ds(`${prefix}Antiphony` as keyof SliderState, 'Antiphony', accentToFill(accent))}
       {ds(`${prefix}ClickRate` as keyof SliderState, 'Click Rate', accentToFill(accent))}
-      {ds(`${prefix}Motion` as keyof SliderState, 'Motion', accentToFill(accent))}
+      {ds(`${prefix}Motion` as keyof SliderState, 'Motion', accentToFill(accent))}</details>
     </EarthCard>
   );
 }
