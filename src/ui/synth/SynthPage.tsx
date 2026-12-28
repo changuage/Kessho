@@ -1,3 +1,4 @@
+import './RandomSlotVisualization.css';
 import type { EvolvedOverrideDelivery, EvolvedSequencerPatch, SequencerHomeCaptureRequest } from '../sequencer/evolvedLaneInbox';
 import { PerformanceSwitch, usePerformanceSession, useSynthChordTarget } from '../performanceSession';
 import { useFrameChordName } from '../harmony/useFrameChordName';
@@ -50,7 +51,7 @@ import OrbitSequencerBody from '../sequencer/OrbitSequencerBody';
 import SequencerVariationRail, { type SequencerVariationId } from '../sequencer/SequencerVariationRail';
 import { selectChangedSequencerLanes, sequencerTriggerPatternSyncKey } from '../sequencer/sequencerTriggerPatternSyncKey';
 import { useSequencerPlaybackPositions } from '../sequencer/useSequencerPlaybackPositions';
-import { useSynthPartSelection } from './useSynthPartSelection';
+import { initialSynthPartIndex, useSynthPartFocus, useSynthPartSelection } from './useSynthPartSelection';
 import { useSynthLaneEdits } from './useSynthLaneEdits';
 import { selectNotesAt } from '../sequencer/synthPartEditing';
 import { useSynthTake } from './useSynthTake';
@@ -1675,6 +1676,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     return () => media.removeEventListener('change', update);
   }, []);
   const synthCursor = usePerformanceSession()?.synth;
+  const initialPaperPart = initialSynthPartIndex(state, synthCursor?.visited ? synthCursor.index : undefined);
   const [paperSoundOpen, setPaperSoundOpen] = useState(false);
   const [linkedTriggerStampReady, setLinkedTriggerStampReady] = useState(false);
   const [linkedTriggerStampMode, setLinkedTriggerStampMode] = useState(false);
@@ -1921,7 +1923,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     event.preventDefault();
     toggleSynthSourceCard(cardId, event.currentTarget.closest('[data-cp-source]')?.getAttribute('data-cp-focused') === 'true');
   }, [toggleSynthSourceCard]);
-  const focusedTelemetrySource=paperSoundFocus==='follow' ? sequenceSourceForPaper(synthSourceSelectValue(normalizeSynthEuclidSource(state[SYNTH_LANE_SOURCE_KEYS[synthCursor?.index ?? 0] ?? SYNTH_LANE_SOURCE_KEYS[0]] ?? 'lead1'))) : paperSoundFocus;
+  const focusedTelemetrySource=paperSoundFocus==='follow' ? sequenceSourceForPaper(synthSourceSelectValue(normalizeSynthEuclidSource(state[SYNTH_LANE_SOURCE_KEYS[initialPaperPart] ?? SYNTH_LANE_SOURCE_KEYS[0]] ?? 'lead1'))) : paperSoundFocus;
   const livePadFilterVizMounted = (!isMobile || paperSoundOpen) && ((focusedTelemetrySource==='pad1' && manualExpandedCards.pad1!==false) || (focusedTelemetrySource==='pad2' && manualExpandedCards.pad2!==false));
 
   const keyboardKeysRef = useRef<SynthKeyboardKeysHandle>(null);
@@ -3282,7 +3284,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   // ── Euclidean Sequencer Hook (reuses same hook as DrumPage) ──
   const liveChordName = useFrameChordName(props.harmonyProjection.activeFrame);
   const seq = useEuclideanSequencer({
-    initialPartIndex: synthCursor?.index,
+    initialPartIndex: initialPaperPart,
     state,
     onParamChange,
     onSelectChange,
@@ -3304,6 +3306,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     initialEvolveConfigs,
     resetKey: presetVersion,
   });
+  useSynthPartFocus(state, presetVersion, seq.activeTab, seq.setActiveTab, synthCursor);
   /** Pitch Advance: true indexes the lane by emitted hits, false by trigger steps. */
 
   const sequencerFaceState = useMemo(
@@ -7435,7 +7438,8 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                         className="seq-slot-select"
                         aria-pressed={idx === seq.activeTab}
                         onClick={() => seq.setActiveTab(idx)}
-                       aria-label={seqModel.name}><NativePigment source={sequenceSourceForPaper(String(state[getSourceKey(idx)] ?? 'pad1'))}/><span className="cp-slot-full">{seqModel.name}</span><span className="cp-slot-short">{idx+1}</span></button>
+                       aria-label={seqModel.name}
+                        title={`${seqModel.name} · ${sequencerFaceState.slots[idx]?.mode === 'random' ? `Random ${state[synthRandomKey(idx+1, 'Mode')] === 'notes' ? 'Notes' : 'Chords'}` : sequencerFaceState.slots[idx]?.mode === 'anchorWalker' ? 'Walker' : sequencerFaceState.slots[idx]?.mode === 'orbit' ? 'Orbit' : 'Pattern'} · ${seqModel.muted ? 'Inactive' : 'Enabled'}`}><NativePigment source={sequenceSourceForPaper(String(state[getSourceKey(idx)] ?? 'pad1'))}/><span className="cp-slot-full">{seqModel.name}</span><span className="cp-slot-short">{idx+1}</span></button>
                     </span>
                     <div className="seq-tab-ms">
                       <button
@@ -7482,6 +7486,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                         <option key={s.value} value={s.value}>{s.label}</option>
                       ))}
                     </select>
+                    {activeSeq.muted && <span className="seq-mode-label" aria-label="Selected sequencer inactive" title="This part is inactive; you can still edit it.">Inactive</span>}
                     {activeSequencerMode === 'random' ? (
                       <div className="seq-mode-label">
                         Plays
@@ -8020,6 +8025,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                       <RandomSlotSurface
                         laneNumber={seq.activeTab + 1}
                         state={state}
+                        harmonyState={harmonyState}
                         isPadSource={activeLaneSource === 'pad1' || activeLaneSource === 'pad2'}
                         onParamChange={onParamChange}
                         onSelectChange={onSelectChange}

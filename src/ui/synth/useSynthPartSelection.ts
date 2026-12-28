@@ -6,6 +6,37 @@ import { initialVariations } from '../sequencer/synthPartEditing';
 import { previousPartIndices } from '../sequencer/synthPartOrder';
 import type { NotesCell, SynthSequenceVariationId } from '../sequencer/synthSequenceVariations';
 import type { SynthKeyboardUiState } from './SynthPage';
+import { SYNTH_LANE_ENABLED_KEYS } from '../sequencer/sequencerTransportPolicy';
+import { resolveSequencerLaneAudibility } from '../../audio/sequencerAudibility';
+
+/** Open an actually enabled authored part; a deliberate prior focus is never rewritten. */
+export function initialSynthPartIndex(state: SliderState, rememberedIndex?: number): number {
+  if (typeof rememberedIndex === 'number' && Number.isInteger(rememberedIndex) && rememberedIndex >= 0 && rememberedIndex < SYNTH_LANE_ENABLED_KEYS.length) {
+    return rememberedIndex;
+  }
+  const soundingPlayer = SYNTH_LANE_ENABLED_KEYS.findIndex((key, index) => state[key] === true
+    && !resolveSequencerLaneAudibility(state, 'synth', index + 1).muted
+    && (state.synthEuclideanMasterEnabled || state.synthSequencerFaces?.slots[index]?.mode === 'random'));
+  if (soundingPlayer >= 0) return soundingPlayer;
+  const enabled = SYNTH_LANE_ENABLED_KEYS.findIndex(key => state[key] === true);
+  return enabled >= 0 ? enabled : 0;
+}
+
+/** Reset focus only at an explicit preset boundary, not on mute/morph/live updates. */
+export function useSynthPartFocus(
+  state: SliderState, presetVersion: number | undefined, activeTab: number,
+  setActiveTab: Dispatch<SetStateAction<number>>, cursor?: { index: number; visited?: boolean },
+) {
+  const preferred = initialSynthPartIndex(state);
+  const previous = useRef(presetVersion);
+  useLayoutEffect(() => {
+    const reset = presetVersion !== undefined && previous.current !== presetVersion;
+    previous.current = presetVersion;
+    const target = reset ? preferred : activeTab;
+    if (cursor) { cursor.index = target; cursor.visited = true; }
+    if (target !== activeTab) setActiveTab(target);
+  }, [presetVersion, preferred, activeTab, setActiveTab, cursor]);
+}
 
 function normalizeKeyboardStepArray(steps?: number[]): number[] {
   return Array.from({ length: SYNTH_EUCLIDEAN_LANE_COUNT }, (_, index) => {

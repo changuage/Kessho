@@ -1,5 +1,7 @@
 import React from 'react';
+import { RandomSlotVisualization, randomAuthoredRange, type RandomRangeParam, type RandomRanges } from './RandomSlotVisualization';
 import type { SliderState } from '../state';
+import type { HarmonyState } from '../../audio/harmony';
 import {
   SYNTH_RANDOM_PARAM_SPECS,
   synthRandomKey,
@@ -14,7 +16,6 @@ import {
   cyclePadVoiceAssignment,
   padVoiceAssignment,
   padVoiceAssignmentLabel,
-  padVoiceButtonStyle,
 } from './padVoiceAssignment';
 
 const CLOCK_OPTIONS: ReadonlyArray<{ value: SynthRandomClockSource; label: string }> = [
@@ -40,6 +41,7 @@ export interface RandomSlotSurfaceProps {
   laneNumber: number;
   state: SliderState;
   isPadSource: boolean;
+  harmonyState?: HarmonyState | null;
   onParamChange: (key: keyof SliderState, value: number) => void;
   onSelectChange: (key: keyof SliderState, value: SliderState[keyof SliderState]) => void;
   sliderProps: (paramKey: keyof SliderState) => SliderRuntimeRendererProps<keyof SliderState>;
@@ -56,6 +58,7 @@ export const RandomSlotSurface: React.FC<RandomSlotSurfaceProps> = ({
   laneNumber,
   state,
   isPadSource,
+  harmonyState,
   onParamChange,
   onSelectChange,
   sliderProps,
@@ -71,8 +74,16 @@ export const RandomSlotSurface: React.FC<RandomSlotSurfaceProps> = ({
     onSelectChange(key(param), value as SliderState[keyof SliderState])
   );
 
+  const ranges:RandomRanges={};
+  const rangeParams:RandomRangeParam[]=settings.Mode==='chords'?['WaveSpread','Octave']:['Density','NotesOctave','OctaveRange',...(settings.TensionMode==='bypass'?[]:['TensionValue'] as const)];
+  for(const param of rangeParams){
+    const props=sliderProps(key(param));
+    const range=randomAuthoredRange(param,props.mode,props.dualRange);
+    if(range)ranges[param]=range;
+  }
   return (
     <div className="random-slot-surface" data-random-mode={settings.Mode}>
+      <RandomSlotVisualization settings={settings} state={state} laneNumber={laneNumber} isPadSource={isPadSource} harmonyState={harmonyState} ranges={ranges}/>
       {settings.Mode === 'chords' ? (
         <>
           <div className="random-slot-row">
@@ -143,7 +154,9 @@ export const RandomSlotSurface: React.FC<RandomSlotSurfaceProps> = ({
                       key={voice}
                       type="button"
                       className={`voice-mask-btn ${assignment !== 'off' ? 'active' : ''}`}
-                      style={padVoiceButtonStyle(voice, assignment)}
+                      data-voice-assignment={assignment}
+                      aria-pressed={assignment !== 'off'}
+                      aria-label={`Voice ${voice}: ${padVoiceAssignmentLabel(assignment)}`}
                       title={`Voice ${voice}: ${padVoiceAssignmentLabel(assignment)}`}
                       onClick={() => {
                         const next = cyclePadVoiceAssignment(settings.VoiceMask, settings.Pad2VoiceAssign, voice);
@@ -160,7 +173,8 @@ export const RandomSlotSurface: React.FC<RandomSlotSurfaceProps> = ({
           ) : null}
         </>
       ) : (
-        <>
+        <div className="cp-random-control-columns">
+          <div className="cp-random-control-column">
           <Slider
             label="Note Density"
             value={numeric('Density')}
@@ -192,6 +206,7 @@ export const RandomSlotSurface: React.FC<RandomSlotSurfaceProps> = ({
           <div className="synth-octave-scale synth-octave-scale-span" aria-label="Random note span from 1 to 4 octaves">
             <span>1</span><span>2</span><span>3</span><span>4 oct</span>
           </div>
+          </div><div className="cp-random-control-column">
           <div className="random-slot-row">
             <Select
               label="Clock"
@@ -215,7 +230,7 @@ export const RandomSlotSurface: React.FC<RandomSlotSurfaceProps> = ({
               {...sliderProps(key('TensionValue'))}
             />
           ) : null}
-        </>
+          </div></div>
       )}
     </div>
   );

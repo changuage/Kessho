@@ -4,7 +4,9 @@
 // settings lived in global arrangement keys. They are now Random slots: any of
 // the six synth slots can be Random, with its own `synthEuclid<N>Random*`
 // keys. A saved preset whose `synthSequencerFaces` predates version 2 gets the
-// generators moved into slots 5 and 6 exactly once; the old keys (and their
+// generators assigned stable part identities and, for Random-only defaults without
+// opaque mute-scene references, placed at the front exactly once;
+// Random Notes precedes Random Chords when both are present. The old keys (and their
 // slider metadata) are then dropped and never saved again.
 
 import {
@@ -13,6 +15,9 @@ import {
 } from '../ui/sequencer/sequencerModeTypes';
 import { synthRandomKey, type SynthRandomParam } from '../ui/sequencer/synthRandomSlot';
 import { RETIRED_ARRANGEMENT_STATE_KEYS, RETIRED_STATE_KEYS } from './retiredStateKeys';
+import { DEFAULT_STATE } from '../ui/state';
+import { defaultEuclideanClockDivision } from '../audio/sequencerClockDivisions';
+import { normalizeSynthSequenceVariationBanks } from '../ui/sequencer/synthSequenceVariations';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -21,6 +26,8 @@ export interface SynthRandomMigrationTarget {
   dualRanges?: JsonRecord;
   sliderModes?: JsonRecord;
   dualSliderConfigs?: JsonRecord;
+  /** Optional copied preset/version metadata; lane-indexed data moves with its part. */
+  metadata?: JsonRecord;
 }
 
 /** Slots 1-4 are the only slots an older preset could have authored. */
@@ -95,6 +102,93 @@ function setRandomSettings(
   }
 }
 
+const LANE_KEY = /^synthEuclid([1-6])(?=[A-Z])/;
+const LANE_ARRAYS = [
+  'synthEvolveConfigs', 'synthClockDivs', 'synthSwings', 'synthLinked',
+  'synthSubLaneStates', 'synthPitchSettings', 'synthPitchBindingModes',
+  'synthSequenceVariationBanks', 'synthPlayConfigs', 'synthArpConfigs',
+] as const;
+
+/** Move the complete legacy part, not just its player flag. Preserve the old
+ * deterministic partId (the Random seed), dormant edits, and any authored
+ * metadata/chain reference. Current-version six-slot presets never enter this
+ * migration: their deliberate ordering remains authoritative. */
+function putLegacyRandomFirst(target: SynthRandomMigrationTarget, generated: readonly number[]) {
+  const { state, metadata } = target;
+  // Ordinary legacy Pattern playback seeds are position-dependent. If the old
+  // master is on and a previously authored lane is enabled, this is a mixed
+  // arrangement, not a Random-only default: preserve its physical order.
+  if (state.synthEuclideanMasterEnabled === true && [1, 2, 3, 4].some(lane =>
+    (state[`synthEuclid${lane}Enabled`] ?? lane === 1) === true)) return;
+  const groupSlots = (record: JsonRecord | undefined): unknown[] => {
+    const groups = record?.routingMuteGroups;
+    return groups && typeof groups === 'object' && Array.isArray((groups as JsonRecord).slots)
+      ? (groups as JsonRecord).slots as unknown[] : [];
+  };
+  // An opaque content-addressed mute scene may contain numbered part keys we
+  // cannot see here. Keep its old physical order rather than strand that scene.
+  if ([...groupSlots(state), ...groupSlots(metadata)].some(slot => slot && typeof slot === 'object' && 'sceneHash' in slot)) return;
+  const order = [...generated, ...Array.from({ length: 6 }, (_, index) => index).filter(index => !generated.includes(index))];
+  const destination = order.map((_, index) => order.indexOf(index));
+  const movedKey = (key: string) => {
+    const match = LANE_KEY.exec(key);
+    return match ? `synthEuclid${destination[Number(match[1]) - 1]! + 1}${key.slice(match[0].length)}` : key;
+  };
+  // Sparse old records inherit position-dependent scalar defaults. Carry a
+  // missing inherited value only when its new position would change that value.
+  const defaults = DEFAULT_STATE as unknown as JsonRecord;
+  for (const [key, value] of Object.entries(defaults)) {
+    if (!LANE_KEY.test(key) || key in state || value === undefined) continue;
+    if (defaults[movedKey(key)] !== value) state[key] = value;
+  }
+  for (const map of [state, target.dualRanges, target.sliderModes, target.dualSliderConfigs]) {
+    if (!map) continue;
+    const laneEntries = Object.entries(map).filter(([key]) => LANE_KEY.test(key));
+    for (const [key] of laneEntries) delete map[key];
+    for (const [key, value] of laneEntries) map[movedKey(key)] = value;
+  }
+  const moveRoutingGroups = (record: JsonRecord) => {
+    const slots = groupSlots(record);
+    if (!slots.length) return;
+    record.routingMuteGroups = { ...(record.routingMuteGroups as JsonRecord), slots: slots.map(slot => {
+      if (!slot || typeof slot !== 'object' || Array.isArray(slot)) return slot;
+      const next = { ...slot } as JsonRecord;
+      if (next.statePatch && typeof next.statePatch === 'object' && !Array.isArray(next.statePatch)) {
+        next.statePatch = Object.fromEntries(Object.entries(next.statePatch).map(([key, value]) => [movedKey(key), value]));
+      }
+      if (Array.isArray(next.activeStateKeys)) next.activeStateKeys = next.activeStateKeys.map(key => typeof key === 'string' ? movedKey(key) : key);
+      return next;
+    }) };
+  };
+  const moveArrays = (record: JsonRecord) => {
+    for (const key of LANE_ARRAYS) {
+      const values = record[key];
+      if (!Array.isArray(values) && !(record === metadata && key === 'synthClockDivs')) continue;
+      const source = Array.isArray(values) ? values : [];
+      record[key] = order.map(from => source[from] ?? (key === 'synthClockDivs' ? defaultEuclideanClockDivision(from, 'synth')
+        : key === 'synthLinked' ? false : key === 'synthSwings' ? 0 : null));
+    }
+    const overrides = record.synthStepOverrides;
+    if (overrides && typeof overrides === 'object' && !Array.isArray(overrides)) {
+      record.synthStepOverrides = Object.fromEntries(Object.entries(overrides).map(([key, value]) =>
+        [key, Array.isArray(value) ? order.map(from => value[from] ?? null) : value]));
+    }
+  };
+  moveArrays(state); moveRoutingGroups(state);
+  if (metadata && metadata !== state) { moveArrays(metadata); moveRoutingGroups(metadata); }
+  const faces = normalizeSynthSequencerFaceState(state.synthSequencerFaces);
+  state.synthSequencerFaces = { ...faces, slots: order.map(from => faces.slots[from]!) };
+  const chain = state.synthSequencerChain;
+  if (chain && typeof chain === 'object' && Array.isArray((chain as JsonRecord).entries)) {
+    state.synthSequencerChain = { ...chain, entries: ((chain as JsonRecord).entries as unknown[]).map(entry => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+      const oldIndex = Number((entry as JsonRecord).laneIndex);
+      if (!Number.isInteger(oldIndex) || oldIndex < 0 || oldIndex >= destination.length) return entry;
+      return { ...entry, laneIndex: destination[oldIndex] };
+    }) };
+  }
+}
+
 /**
  * Applies the migration to one preset record in place. Returns true when the
  * generators moved into slots. Safe on current records: anything already at
@@ -111,6 +205,8 @@ export function migrateSynthRandomSlots(target: SynthRandomMigrationTarget): boo
       migrateVoiceSources(state);
       const faces = normalizeSynthSequencerFaceState(state.synthSequencerFaces);
       let freeIndex = FIRST_FREE_SLOT_INDEX;
+      let chordIndex: number | undefined;
+      let notesIndex: number | undefined;
       const claim = (): number | null => {
         if (freeIndex > LAST_SLOT_INDEX) return null;
         const index = freeIndex;
@@ -121,6 +217,7 @@ export function migrateSynthRandomSlots(target: SynthRandomMigrationTarget): boo
       if (wantsChords) {
         const lane = claim();
         if (lane !== null) {
+          chordIndex = lane - 1;
           const { source, split } = chordSource(state);
           const fitKey = source === 'pad2' ? 'pad2FitEnvelopeToChord' : 'padFitEnvelopeToChord';
           setRandomSettings(state, lane, source, {
@@ -140,6 +237,7 @@ export function migrateSynthRandomSlots(target: SynthRandomMigrationTarget): boo
       if (wantsNotes) {
         const lane = claim();
         if (lane !== null) {
+          notesIndex = lane - 1;
           const tensionMode = state.leadTensionMode === 'locked' || state.leadTensionMode === 'bypass'
             ? state.leadTensionMode
             : 'follow';
@@ -160,6 +258,17 @@ export function migrateSynthRandomSlots(target: SynthRandomMigrationTarget): boo
       }
       state.synthSequencerFaces = faces;
       migrated = wantsChords || wantsNotes;
+      // Some old SavedPreset shapes put the variation banks only in metadata.
+      // Bring the valid bank into canonical state before the same permutation;
+      // never overwrite an explicitly authored state bank.
+      if (migrated && !('synthSequenceVariationBanks' in state) && Array.isArray(target.metadata?.synthSequenceVariationBanks)) {
+        try {
+          const banks = normalizeSynthSequenceVariationBanks(target.metadata.synthSequenceVariationBanks);
+          state.synthSequenceVariationBanks = banks;
+          target.metadata.synthSequenceVariationBanks = banks;
+        } catch { /* Leave malformed optional metadata to the existing loader validation. */ }
+      }
+      if (migrated) putLegacyRandomFirst(target, [notesIndex, chordIndex].filter((index): index is number => index !== undefined));
     }
   }
   stripRetiredStateKeys(target);
@@ -187,14 +296,14 @@ export function migrateSynthRandomPresetRecord<T extends { state?: unknown }>(re
   );
   const state = copyMap(source.state);
   if (!state) return record;
+  const next: Record<string, unknown> = { ...source, state };
   const target: SynthRandomMigrationTarget = {
-    state,
+    state, metadata: next,
     dualRanges: copyMap(source.dualRanges),
     sliderModes: copyMap(source.sliderModes),
     dualSliderConfigs: copyMap(source.dualSliderConfigs),
   };
   migrateSynthRandomSlots(target);
-  const next: Record<string, unknown> = { ...source, state: target.state };
   for (const field of ['dualRanges', 'sliderModes', 'dualSliderConfigs'] as const) {
     if (target[field]) next[field] = target[field];
   }

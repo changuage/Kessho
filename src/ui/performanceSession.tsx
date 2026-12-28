@@ -7,6 +7,8 @@ type PartCursor = { index: number };
 type NotesTarget = { partId: number; variation: SynthSequenceVariationId; cells: readonly number[] };
 type Visit = { page: Workspace; placement?: { target: NotesTarget; chord: Chord } };
 type SynthCursor = PartCursor & {
+  // The initial zero is only a placeholder until the Synth editor has really chosen a part.
+  visited?: boolean;
   target?: NotesTarget;
   selections?: number[][];
   variations?: SynthSequenceVariationId[];

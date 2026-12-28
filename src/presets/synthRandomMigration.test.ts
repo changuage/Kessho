@@ -19,6 +19,7 @@ import { autoPrintSynthSequenceVariation } from '../ui/sequencer/synthSequenceVa
 import { createCoreProductSnapshot } from '../audio/coreProductSnapshot';
 import { completeCanonicalPresetState } from './presetStateCompatibility';
 import { canonicalizeStoredPresetEntry } from './storedPresetCompatibility';
+import { decodeCurrentPresetEntry } from './currentPresetSchema';
 import { migrateSynthRandomPresetRecord, migrateSynthRandomSlots } from './synthRandomMigration';
 
 // Asset URL resolution reads window.location; the snapshot builder runs under Node here.
@@ -42,34 +43,34 @@ test('String Waves loads as two Random slots with its original sources and setti
   const faces = normalizeSynthSequencerFaceState(state.synthSequencerFaces);
   assert.equal(faces.version, SYNTH_SEQUENCER_FACE_STATE_VERSION);
   assert.equal(faces.slots.length, 6);
-  assert.deepEqual(faces.slots.map((slot) => slot.mode), ['euclid', 'euclid', 'euclid', 'euclid', 'random', 'random']);
+  assert.deepEqual(faces.slots.map((slot) => slot.mode), ['random', 'random', 'euclid', 'euclid', 'euclid', 'euclid']);
 
-  // Random Chords: slot 5 keeps the generator's source, voices and wave spread.
-  assert.equal(state.synthEuclid5Enabled, true);
-  assert.equal(state.synthEuclid5Source, 'pad1');
-  assert.equal(state.synthEuclid5RandomMode, 'chords');
-  assert.equal(state.synthEuclid5RandomVoiceCount, 6);
-  assert.equal(state.synthEuclid5RandomWaveSpread, 0.65);
-  assert.equal(state.synthEuclid5RandomVoiceMask, 63);
-  assert.equal(state.synthEuclid5RandomFitEnvelope, true);
-  assert.equal(state.synthEuclid5RandomPadSplit, false);
+  // Random Chords: slot 2 keeps the generator's source, voices and wave spread.
+  assert.equal(state.synthEuclid2Enabled, true);
+  assert.equal(state.synthEuclid2Source, 'pad1');
+  assert.equal(state.synthEuclid2RandomMode, 'chords');
+  assert.equal(state.synthEuclid2RandomVoiceCount, 6);
+  assert.equal(state.synthEuclid2RandomWaveSpread, 0.65);
+  assert.equal(state.synthEuclid2RandomVoiceMask, 63);
+  assert.equal(state.synthEuclid2RandomFitEnvelope, true);
+  assert.equal(state.synthEuclid2RandomPadSplit, false);
 
-  // Random Notes: slot 6 keeps the lead source, density, octave and clock.
-  assert.equal(state.synthEuclid6Enabled, true);
-  assert.equal(state.synthEuclid6Source, 'lead1');
-  assert.equal(state.synthEuclid6RandomMode, 'notes');
-  assert.equal(state.synthEuclid6RandomDensity, 0.5);
-  assert.equal(state.synthEuclid6RandomNotesOctave, 0);
-  assert.equal(state.synthEuclid6RandomOctaveRange, 2);
-  assert.equal(state.synthEuclid6RandomPhraseSource, 'globalPhrase');
-  assert.equal(state.synthEuclid6RandomTensionMode, 'follow');
+  // Random Notes: slot 1 keeps the lead source, density, octave and clock.
+  assert.equal(state.synthEuclid1Enabled, true);
+  assert.equal(state.synthEuclid1Source, 'lead1');
+  assert.equal(state.synthEuclid1RandomMode, 'notes');
+  assert.equal(state.synthEuclid1RandomDensity, 0.5);
+  assert.equal(state.synthEuclid1RandomNotesOctave, 0);
+  assert.equal(state.synthEuclid1RandomOctaveRange, 2);
+  assert.equal(state.synthEuclid1RandomPhraseSource, 'globalPhrase');
+  assert.equal(state.synthEuclid1RandomTensionMode, 'follow');
 
   // Moving ranges and modes follow the values to the slot keys, and the old keys' metadata is gone.
-  assert.deepEqual(loaded.dualRanges?.synthEuclid5RandomWaveSpread, { min: 0.48, max: 1 });
-  assert.equal(loaded.sliderModes?.synthEuclid5RandomWaveSpread, 'walk');
-  assert.deepEqual(loaded.dualRanges?.synthEuclid6RandomNotesOctave, { min: -1, max: 0 });
-  assert.equal(loaded.sliderModes?.synthEuclid6RandomDensity, 'walk');
-  assert.equal(loaded.dualRanges?.synthEuclid6RandomOctaveRange?.max, 2);
+  assert.deepEqual(loaded.dualRanges?.synthEuclid2RandomWaveSpread, { min: 0.48, max: 1 });
+  assert.equal(loaded.sliderModes?.synthEuclid2RandomWaveSpread, 'walk');
+  assert.deepEqual(loaded.dualRanges?.synthEuclid1RandomNotesOctave, { min: -1, max: 0 });
+  assert.equal(loaded.sliderModes?.synthEuclid1RandomDensity, 'walk');
+  assert.equal(loaded.dualRanges?.synthEuclid1RandomOctaveRange?.max, 2);
   for (const key of ['waveSpread', 'lead1Density', 'lead1Octave', 'lead1OctaveRange']) {
     assert.equal(key in (loaded.dualRanges ?? {}), false, `${key} range is dropped`);
     assert.equal(key in (loaded.sliderModes ?? {}), false, `${key} mode is dropped`);
@@ -85,22 +86,22 @@ test('the bundled loader path and the state-only path migrate String Waves ident
     normalizeSynthSequencerFaceState(fromRecord.synthSequencerFaces).slots.map((slot) => [slot.mode, slot.partId]),
     normalizeSynthSequencerFaceState(stateOnly.synthSequencerFaces).slots.map((slot) => [slot.mode, slot.partId]),
   );
-  assert.equal(stateOnly.synthEuclid5RandomWaveSpread, 0.65);
+  assert.equal(stateOnly.synthEuclid2RandomWaveSpread, 0.65);
   noRetiredKeys(stateOnly);
   assert.equal(
-    (viaRecord.dualRanges as Rec).synthEuclid5RandomWaveSpread !== undefined,
+    (viaRecord.dualRanges as Rec).synthEuclid2RandomWaveSpread !== undefined,
     true,
     'the direct-file path moves the metadata as well',
   );
 
   const snapshot = createCoreProductSnapshot(stateOnly);
-  assert.equal(snapshot.synthLanes[4]!.sequencerMode, 3);
-  assert.equal(snapshot.synthLanes[4]!.random.mode, 0);
-  assert.equal(snapshot.synthLanes[5]!.sequencerMode, 3);
-  assert.equal(snapshot.synthLanes[5]!.random.mode, 1);
+  assert.equal(snapshot.synthLanes[1]!.sequencerMode, 3);
+  assert.equal(snapshot.synthLanes[1]!.random.mode, 0);
+  assert.equal(snapshot.synthLanes[0]!.sequencerMode, 3);
+  assert.equal(snapshot.synthLanes[0]!.random.mode, 1);
   const faces = normalizeSynthSequencerFaceState(stateOnly.synthSequencerFaces);
-  assert.equal(snapshot.synthLanes[4]!.random.partId, faces.slots[4]!.partId);
-  assert.equal(snapshot.synthLanes[5]!.random.partId, faces.slots[5]!.partId);
+  assert.equal(snapshot.synthLanes[1]!.random.partId, faces.slots[1]!.partId);
+  assert.equal(snapshot.synthLanes[0]!.random.partId, faces.slots[0]!.partId);
 });
 
 test('a stored state preset migrates through the canonical storage boundary', () => {
@@ -127,8 +128,8 @@ test('a stored state preset migrates through the canonical storage boundary', ()
   }) as { versions: Array<{ data: Rec; dualRanges: Rec; sliderModes: Rec }> };
   const version = entry.versions[0]!;
   noRetiredKeys(version.data);
-  assert.equal(version.data.synthEuclid5RandomMode, 'chords');
-  assert.deepEqual(version.dualRanges.synthEuclid5RandomWaveSpread, { min: 0.48, max: 1 });
+  assert.equal(version.data.synthEuclid2RandomMode, 'chords');
+  assert.deepEqual(version.dualRanges.synthEuclid2RandomWaveSpread, { min: 0.48, max: 1 });
   assert.equal('waveSpread' in version.dualRanges, false);
 });
 
@@ -150,33 +151,33 @@ test('a chords-only preset becomes one Random Chords slot in the first free slot
   const target = { state, dualRanges: { lead1Density: { min: 1, max: 4 } } as Rec, sliderModes: {} as Rec };
   assert.equal(migrateSynthRandomSlots(target), true);
   const faces = normalizeSynthSequencerFaceState(state.synthSequencerFaces);
-  assert.deepEqual(faces.slots.map((slot) => slot.mode), ['euclid', 'euclid', 'euclid', 'euclid', 'random', 'euclid']);
-  assert.equal(state.synthEuclid5Source, 'pad1', '"both" plays on Pad 1 and splits across the pads');
-  assert.equal(state.synthEuclid5RandomPadSplit, true);
-  assert.equal(state.synthEuclid5RandomVoiceCount, 4);
-  assert.equal(state.synthEuclid5RandomWaveSpread, 0.3);
-  assert.equal(state.synthEuclid5RandomOctave, -1);
-  assert.equal(state.synthEuclid5RandomVoiceMask, 0b1111);
-  assert.equal(state.synthEuclid5RandomPad2VoiceAssign, 0b1100);
-  assert.equal(state.synthEuclid5RandomFitEnvelope, true, 'a Pad 1 chord uses the Pad 1 fit flag');
+  assert.deepEqual(faces.slots.map((slot) => slot.mode), ['random', 'euclid', 'euclid', 'euclid', 'euclid', 'euclid']);
+  assert.equal(state.synthEuclid1Source, 'pad1', '"both" plays on Pad 1 and splits across the pads');
+  assert.equal(state.synthEuclid1RandomPadSplit, true);
+  assert.equal(state.synthEuclid1RandomVoiceCount, 4);
+  assert.equal(state.synthEuclid1RandomWaveSpread, 0.3);
+  assert.equal(state.synthEuclid1RandomOctave, -1);
+  assert.equal(state.synthEuclid1RandomVoiceMask, 0b1111);
+  assert.equal(state.synthEuclid1RandomPad2VoiceAssign, 0b1100);
+  assert.equal(state.synthEuclid1RandomFitEnvelope, true, 'a Pad 1 chord uses the Pad 1 fit flag');
   assert.equal('synthEuclid6RandomDensity' in state && state.synthEuclid6RandomDensity !== undefined, false, 'no Notes slot without Random Notes');
   assert.equal(state.synthEuclid6Enabled, undefined);
   noRetiredKeys(state);
   assert.equal('lead1Density' in target.dualRanges, false, 'metadata for a generator that was off is dropped');
 });
 
-test('Random Notes alone takes the first free slot, and both generators take 5 then 6', () => {
+test('Random Notes alone takes the first free slot, and both generators use Notes 1, Chords 2', () => {
   const notesOnly: Rec = { leadRandomEnabled: true, leadRandomSource: 'piano', lead1Density: 2, leadTensionMode: 'locked', leadTensionValue: 0.4 };
   migrateSynthRandomSlots({ state: notesOnly });
-  assert.equal(notesOnly.synthEuclid5RandomMode, 'notes');
-  assert.equal(notesOnly.synthEuclid5Source, 'sample1', 'the Piano alias loads as Sample 1');
-  assert.equal(notesOnly.synthEuclid5RandomTensionMode, 'locked');
-  assert.equal(notesOnly.synthEuclid5RandomTensionValue, 0.4);
+  assert.equal(notesOnly.synthEuclid1RandomMode, 'notes');
+  assert.equal(notesOnly.synthEuclid1Source, 'sample1', 'the Piano alias loads as Sample 1');
+  assert.equal(notesOnly.synthEuclid1RandomTensionMode, 'locked');
+  assert.equal(notesOnly.synthEuclid1RandomTensionValue, 0.4);
 
   const both: Rec = { synthChordGeneratorEnabled: true, leadRandomEnabled: true };
   migrateSynthRandomSlots({ state: both });
-  assert.equal(both.synthEuclid5RandomMode, 'chords');
-  assert.equal(both.synthEuclid6RandomMode, 'notes');
+  assert.equal(both.synthEuclid2RandomMode, 'chords');
+  assert.equal(both.synthEuclid1RandomMode, 'notes');
 });
 
 test('legacy voice sources load as Pad 1 or Pad 2 voices before the global assignment is dropped', () => {
@@ -202,8 +203,8 @@ test('migrating twice, or migrating a current preset, changes nothing', () => {
     normalizeSynthSequencerFaceState(twice.synthSequencerFaces),
     normalizeSynthSequencerFaceState(once.synthSequencerFaces),
   );
-  assert.equal(twice.synthEuclid5RandomWaveSpread, 0.65);
-  assert.equal(twice.synthEuclid6Source, 'lead1');
+  assert.equal(twice.synthEuclid2RandomWaveSpread, 0.65);
+  assert.equal(twice.synthEuclid1Source, 'lead1');
 });
 
 test('partId is created once, saved, and survives save and load', () => {
@@ -254,7 +255,7 @@ test('retired generator keys are ignored on load and never saved', () => {
 test('String Waves keeps both printed parts, B selection and their sounds through a full save and reload', () => {
   const original = migratePreset(stringWaves()).state;
   let state = original;
-  for (const laneIndex of [4, 5]) {
+  for (const laneIndex of [0, 1]) {
     const slot = state.synthSequencerFaces.slots[laneIndex]!;
     assert.equal(slot.mode, 'random');
     const printed = autoPrintSynthSequenceVariation({
@@ -271,16 +272,16 @@ test('String Waves keeps both printed parts, B selection and their sounds throug
   const fromUrl = decodeStateFromUrl('?' + encodeStateToUrl(state));
   assert.ok(fromUrl);
   for (const saved of [reloaded, fromUrl]) {
-    assert.deepEqual(initialVariations(saved.synthSequenceVariationBanks), ['A', 'A', 'A', 'A', 'B', 'B']);
-    for (const index of [4, 5]) {
+    assert.deepEqual(initialVariations(saved.synthSequenceVariationBanks), ['B', 'B', 'A', 'A', 'A', 'A']);
+    for (const index of [0, 1]) {
       assert.equal(saved.synthSequencerFaces.slots[index]?.partId, original.synthSequencerFaces.slots[index]?.partId);
       assert.equal(saved.synthSequencerFaces.slots[index]?.mode, 'euclid');
       assert.equal(saved.synthSequenceVariationBanks?.[index]?.variations.B?.cells[1]?.chord?.notes[0]?.midi, 60 + index);
     }
-    assert.equal(saved.synthEuclid5Source, original.synthEuclid5Source);
-    assert.equal(saved.synthEuclid6Source, original.synthEuclid6Source);
-    assert.equal(saved.synthEuclid5RandomWaveSpread, original.synthEuclid5RandomWaveSpread);
-    assert.equal(saved.synthEuclid6RandomDensity, original.synthEuclid6RandomDensity);
+    assert.equal(saved.synthEuclid2Source, original.synthEuclid2Source);
+    assert.equal(saved.synthEuclid1Source, original.synthEuclid1Source);
+    assert.equal(saved.synthEuclid2RandomWaveSpread, original.synthEuclid2RandomWaveSpread);
+    assert.equal(saved.synthEuclid1RandomDensity, original.synthEuclid1RandomDensity);
   }
 });
 
@@ -313,4 +314,107 @@ test('stored shared pad sends split before strict decoding without overwriting a
   assert.notEqual(dualRanges!.pad1ReverbSend, dualRanges!.pad2ReverbSend);
   assert.equal(sliderModes!.pad2DelayASend, 'walk');
   assert.deepEqual(dualSliderConfigs!.pad1DelayBSend, { source: 'b', range: [0.2, 0.8] });
+});
+
+
+test('legacy front placement retains part IDs, all authored dormant fields, metadata and chain references', () => {
+  const raw = stringWaves() as { state: Rec; [key: string]: any };
+  const oldFaces = normalizeSynthSequencerFaceState(raw.state.synthSequencerFaces);
+  const oldOrder = [5, 4, 0, 1, 2, 3];
+  const migrated = migrateSynthRandomPresetRecord(raw);
+  const faces = normalizeSynthSequencerFaceState(migrated.state.synthSequencerFaces);
+  assert.deepEqual(faces.slots.map(slot => slot.partId), oldOrder.map(from => oldFaces.slots[from]!.partId));
+  // Every original old numbered key stays on its original part, apart from the
+  // existing voice-source normalization, where the fixture uses lead aliases.
+  for (const [key, value] of Object.entries(raw.state)) {
+    const match = /^synthEuclid([1-4])(?=[A-Z])/.exec(key);
+    if (!match) continue;
+    const moved = `synthEuclid${Number(match[1]) + 2}${key.slice(match[0].length)}`;
+    assert.deepEqual(migrated.state[moved], value, key);
+  }
+  assert.deepEqual(migrated.synthClockDivs.slice(2), raw.synthClockDivs);
+  assert.deepEqual(migrated.synthEvolveConfigs.slice(2), raw.synthEvolveConfigs);
+  assert.deepEqual(migrated.synthSwings.slice(2), raw.synthSwings);
+  assert.deepEqual(migrated.synthLinked.slice(2), raw.synthLinked);
+  assert.deepEqual(migrated.synthClockDivs.slice(0, 2), ['1/4', '1/4']);
+
+  const mixed: Rec = { synthChordGeneratorEnabled: true, leadRandomEnabled: true,
+    synthEuclid1Enabled: true, synthEuclid1Hits: 9, synthEuclid4Enabled: true, synthEuclid4NoteMin: 53,
+    synthEuclid4ClockSource: 'localBeat', synthEuclid2Solo: true,
+    synthSequencerFaces: { version: 1, slots: [{ partId: 99, mode: 'orbit' }, { partId: 121, mode: 'euclid' }] },
+    synthSequencerChain: { version: 1, enabled: true, entries: [{ laneIndex: 0, repeats: 3 }, { laneIndex: 3, repeats: 1 }] },
+    synthSequenceVariationBanks: ['a','b','c','d'],
+  };
+  const metadata: Rec = { synthClockDivs: ['1/16', '1/8', '1/4', '1/8T'],
+    synthSwings: [.1,.2,.3,.4], synthLinked: [true,false,true,false],
+    synthStepOverrides: { pitch: [[3], [4], [5], [6]], probability: [[.1], [.2], [.3], [.4]] },
+  };
+  const dualRanges: Rec = { synthEuclid1Level: { min: .2, max: .7 }, waveSpread: { min: .1, max: .5 } };
+  const sliderModes: Rec = { synthEuclid1Level: 'walk' };
+  const dualSliderConfigs: Rec = { synthEuclid1Level: { source: 'b', range: [.2,.7] } };
+  migrateSynthRandomSlots({state:mixed,metadata,dualRanges,sliderModes,dualSliderConfigs});
+  assert.equal(mixed.synthEuclid3Enabled,true); assert.equal(mixed.synthEuclid3Hits,9);
+  assert.equal(mixed.synthEuclid6Enabled,true); assert.equal(mixed.synthEuclid6NoteMin,53);
+  assert.equal(mixed.synthEuclid6ClockSource,'localBeat'); assert.equal(mixed.synthEuclid4Solo,true);
+  assert.deepEqual((mixed.synthSequencerFaces as any).slots.slice(2,4).map((slot:any)=>[slot.partId,slot.mode]),[[99,'orbit'],[121,'euclid']]);
+  assert.deepEqual(mixed.synthSequencerChain,{version:1,enabled:true,entries:[{laneIndex:2,repeats:3},{laneIndex:5,repeats:1}]});
+  assert.deepEqual(mixed.synthSequenceVariationBanks,[null,null,'a','b','c','d']);
+  assert.deepEqual(metadata.synthClockDivs,['1/4','1/4','1/16','1/8','1/4','1/8T']);
+  assert.deepEqual(metadata.synthSwings,[0,0,.1,.2,.3,.4]);
+  assert.deepEqual(metadata.synthLinked,[false,false,true,false,true,false]);
+  assert.deepEqual(metadata.synthStepOverrides,{pitch:[null,null,[3],[4],[5],[6]],probability:[null,null,[.1],[.2],[.3],[.4]]});
+  assert.deepEqual(dualRanges,{synthEuclid3Level:{min:.2,max:.7},synthEuclid2RandomWaveSpread:{min:.1,max:.5}});
+  assert.deepEqual(sliderModes,{synthEuclid3Level:'walk'});
+  assert.deepEqual(dualSliderConfigs,{synthEuclid3Level:{source:'b',range:[.2,.7]}});
+  const before = JSON.stringify({mixed,metadata,dualRanges,sliderModes,dualSliderConfigs});
+  assert.equal(migrateSynthRandomSlots({state:mixed,metadata,dualRanges,sliderModes,dualSliderConfigs}),false);
+  assert.equal(JSON.stringify({mixed,metadata,dualRanges,sliderModes,dualSliderConfigs}),before);
+});
+
+
+test('resolved mute scenes follow legacy parts; opaque hashed scenes retain original order without guessing', () => {
+  const state: Rec = { synthChordGeneratorEnabled:true, leadRandomEnabled:true, synthEuclid1Enabled:false };
+  const metadata: Rec = { routingMuteGroups:{schemaVersion:3,slots:[{mutedSourceIds:[],statePatch:{synthEuclid1Enabled:false,synthEuclid2Solo:true,granularEnabled:true}},{activeStateKeys:['synthEuclid4Enabled','padEnabled']}]}};
+  migrateSynthRandomSlots({state,metadata});
+  assert.deepEqual(metadata.routingMuteGroups,{schemaVersion:3,slots:[{mutedSourceIds:[],statePatch:{synthEuclid3Enabled:false,synthEuclid4Solo:true,granularEnabled:true}},{activeStateKeys:['synthEuclid6Enabled','padEnabled']}]});
+  const opaque: Rec = {synthChordGeneratorEnabled:true,leadRandomEnabled:true,synthEuclid1Enabled:false};
+  const linked: Rec = {routingMuteGroups:{schemaVersion:4,slots:[{sceneHash:'opaque-known-ref'},null]}};
+  const before=JSON.stringify(linked);
+  migrateSynthRandomSlots({state:opaque,metadata:linked});
+  assert.deepEqual(normalizeSynthSequencerFaceState(opaque.synthSequencerFaces).slots.map(slot=>slot.mode),['euclid','euclid','euclid','euclid','random','random']);
+  assert.equal(opaque.synthEuclid5RandomMode,'chords'); assert.equal(opaque.synthEuclid6RandomMode,'notes');
+  assert.equal(JSON.stringify(linked),before);
+});
+
+
+test('legacy mixed audible Pattern arrangement retains physical seed ownership instead of reordering', () => {
+  const mixed: Rec = {synthEuclideanMasterEnabled:true,synthEuclid1Enabled:true,synthEuclid1Hits:7,synthChordGeneratorEnabled:true,leadRandomEnabled:true};
+  migrateSynthRandomSlots({state:mixed});
+  assert.equal(mixed.synthEuclid1Hits,7);
+  assert.equal(mixed.synthEuclid5RandomMode,'chords'); assert.equal(mixed.synthEuclid6RandomMode,'notes');
+  assert.deepEqual(normalizeSynthSequencerFaceState(mixed.synthSequencerFaces).slots.map(slot=>slot.mode),['euclid','euclid','euclid','euclid','random','random']);
+});
+
+
+test('valid top-level-only legacy variation bank survives direct and stored preset migration', () => {
+  const printed = autoPrintSynthSequenceVariation({baseLane:{overrides:{},state:{}},phraseBeats:4,targetVariation:'B',bank:null,
+    notes:[{onsetBeats:1,durationBeats:.5,velocity:.7,pitch:72}]});
+  assert.ok(printed.bank);
+  const raw = stringWaves() as {state:Rec;[key:string]:any};
+  delete raw.state.synthSequenceVariationBanks;
+  raw.synthSequenceVariationBanks = [printed.bank,null,null,null];
+  const before = JSON.stringify(raw);
+  const direct = migratePreset(raw);
+  assert.equal(direct.state.synthSequenceVariationBanks[2]?.variations.B?.cells[1]?.chord?.notes[0]?.midi,72);
+  assert.deepEqual(direct.synthSequenceVariationBanks,direct.state.synthSequenceVariationBanks);
+  assert.equal(JSON.stringify(raw),before);
+  const bundle = migrateSynthRandomPresetRecord(raw);
+  assert.equal(bundle.synthSequenceVariationBanks[2]?.variations.B?.cells[1]?.chord?.notes[0]?.midi,72);
+  assert.deepEqual((bundle.state.synthSequenceVariationBanks as any[])[2],bundle.synthSequenceVariationBanks[2]);
+  const stored = canonicalizeStoredPresetEntry({id:'s',type:'state',scope:'global',name:'Legacy',author:'user',library:'user',currentVersion:1,createdAt:1,updatedAt:1,
+    versions:[{v:1,note:'',timestamp:1,data:{synthChordGeneratorEnabled:true,leadRandomEnabled:true,synthEuclid1Enabled:false,synthEuclideanMasterEnabled:false},synthSequenceVariationBanks:raw.synthSequenceVariationBanks,synthEvolveConfigs:raw.synthEvolveConfigs,synthClockDivs:raw.synthClockDivs}]});
+  const entry = decodeCurrentPresetEntry(stored);
+  assert.equal(entry.versions[0]!.synthSequenceVariationBanks?.[2]?.variations.B?.cells[1]?.chord?.notes[0]?.midi,72);
+  assert.deepEqual(entry.versions[0]!.synthEvolveConfigs?.slice(2),raw.synthEvolveConfigs);
+  assert.deepEqual(entry.versions[0]!.synthClockDivs?.slice(2),raw.synthClockDivs);
 });

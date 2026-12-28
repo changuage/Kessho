@@ -184,7 +184,7 @@ function canonicalizeStoredVersion(
       sliderModes: isRecord(version.sliderModes) ? { ...version.sliderModes } : undefined,
       dualSliderConfigs: isRecord(version.dualSliderConfigs) ? { ...version.dualSliderConfigs } : undefined,
     };
-    const target = { state: data, ...metadataMaps };
+    const target = { state: data, ...metadataMaps, metadata: version };
     if (type === 'state') {
       migrateSynthRandomSlots(target);
       migrateLegacyWavesPreset(target);

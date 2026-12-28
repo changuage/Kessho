@@ -3771,7 +3771,7 @@ export const DEFAULT_STATE: SliderState = {
   synthEuclid4Probability: 1.0,
   synthEuclid4Source: 'lead1' as const,
   synthEuclid4VoiceMask: 128,
-  // Lane 5 - repeats Lane 1 (slots 5 and 6 are usually Random)
+  // Lane 5 - repeats Lane 1 (any slot may host a Random player)
   synthEuclid5Enabled: false,
   synthEuclid5Solo: false,
   synthEuclid5ResumeQuantization: 'nextBeat',
@@ -6463,6 +6463,8 @@ const PRESET_MIGRATION_MAP: Array<{
  * Safe to call on already-migrated presets (no-op if old fields absent).
  */
 export function migratePreset(preset: any): SavedPreset {
+  // Work on a private record: legacy lane metadata is permuted, never the caller’s arrays.
+  preset = { ...preset };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const state: Record<string, any> = { ...preset.state };
   delete state.drumScatterState;
@@ -6671,7 +6673,7 @@ export function migratePreset(preset: any): SavedPreset {
   // progression keeps its events with slot sources turned into Auto) and the
   // Palette is validated.
   // The arrangement keys are folded into Random slots first (once), then dropped.
-  migrateSynthRandomSlots({ state, dualRanges, sliderModes, dualSliderConfigs });
+  migrateSynthRandomSlots({ state, dualRanges, sliderModes, dualSliderConfigs, metadata: preset });
   state.harmonyProgression = sanitizeHarmonyProgression(state.harmonyProgression);
   if (state.harmonyProgressionA !== undefined) state.harmonyProgressionA = sanitizeHarmonyProgression(state.harmonyProgressionA);
   if (state.harmonyProgressionB !== undefined) state.harmonyProgressionB = sanitizeHarmonyProgression(state.harmonyProgressionB);
