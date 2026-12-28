@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { loadGranularFactory } from '../src/presets/factoryPresets.ts';
+import { resolveFormPreset } from '../src/ui/creativeFx/formPresets.ts';
+import { getVersionData, applyCascade } from '../src/presets/codec.ts';
+import { decodeCurrentPresetEntry } from '../src/presets/currentPresetSchema.ts';
 import { DEFAULT_STATE } from '../src/ui/state.ts';
 import { createCoreProductSnapshot, encodeCoreProductSnapshot } from '../src/audio/coreProductSnapshot.ts';
 import {
@@ -105,6 +109,52 @@ for (const id of [6, 9, 13, 14, 15, 16, 17]) {
     api.free(fxPtr);
   }
 }
+
+// Measure just the wet return. Dry Pad 1 audio must never pass this check.
+const bank = await loadGranularFactory();
+assert.ok(bank.length > 0);
+for (const item of bank) {
+  const entry = resolveFormPreset(decodeCurrentPresetEntry(JSON.parse(JSON.stringify(item))));
+  const state = applyCascade(DEFAULT_STATE, getVersionData(entry), 3, 'granular');
+  const snapshot = createCoreProductSnapshot({
+    ...state, padEnabled: true, granularPad1Send: 1, granularLevel: 1,
+  });
+  assert.ok(snapshot.creativeFx?.granular, entry.name);
+  const scene = encodeCoreProductSnapshot(snapshot), fx = encodeCreativeFx(snapshot.creativeFx);
+  const engine = api.kessho_product_create(48000, frames, creativeFlags(snapshot.creativeFx));
+  assert.ok(engine);
+  const scenePtr = copy(scene), fxPtr = copy(fx);
+  try {
+    assert.equal(api.kessho_product_load_snapshot_with_creative_fx_v1(
+      engine, scenePtr, scene.byteLength, fxPtr, fx.byteLength), 1, entry.name);
+    assert.equal(api.kessho_product_set_graph_taps_enabled(engine, 1), 1);
+    let energy = 0;
+    for (let block = 0; block < 1500; block++) {
+      if (block % 250 === 10) {
+        const trigger = new DataView(api.memory.buffer, event, 40);
+        new Uint8Array(api.memory.buffer, event, 40).fill(0);
+        trigger.setUint32(4, 14, true); // Manual note on
+        trigger.setUint32(8, 1, true); // Pad 1
+        trigger.setFloat32(20, 60, true);
+        trigger.setFloat32(24, 0.9, true);
+        trigger.setFloat32(28, 0.3, true);
+        assert.equal(api.kessho_product_enqueue_event(engine, event), 1);
+      }
+      api.kessho_product_render(engine, left, right, frames);
+      assert.equal(api.kessho_product_get_graph_tap(engine, 16, left, right, frames), 1); // Granular return
+      const l = new Float32Array(api.memory.buffer, left, frames);
+      const r = new Float32Array(api.memory.buffer, right, frames);
+      for (let j = 0; j < frames; j++) energy += l[j] ** 2 + r[j] ** 2;
+    }
+    console.log('Form', entry.name, energy);
+    assert.ok(Number.isFinite(energy) && energy > 1e-7, entry.name);
+  } finally {
+    api.kessho_product_destroy(engine);
+    api.free(scenePtr);
+    api.free(fxPtr);
+  }
+}
+
 api.free(event);
 api.free(left);
 api.free(right);

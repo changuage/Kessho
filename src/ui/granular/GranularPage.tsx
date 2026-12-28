@@ -420,7 +420,13 @@ const GranularPage: React.FC<GranularPageProps> = ({
   }), []);
   const [scenePresetName, setScenePresetName] = useState<string | undefined>();
   const [scenePresetDescription, setScenePresetDescription] = useState<string>('');
-  const handleScenePresetLoad = useCallback((entry: PresetEntry, _data: Record<string, unknown>) => {
+  const [sceneNotice, setSceneNotice] = useState('');
+  const handleScenePresetLoad = useCallback((entry: PresetEntry, data: Record<string, unknown>) => {
+    if (data.granularFormV1 != null) {
+      setSceneNotice('This preset uses Form. Stop playback and select Form to load it.');
+      return false;
+    }
+    setSceneNotice('');
     setScenePresetName(entry.name);
     const currentVersion = entry.versions.find(version => version.v === entry.currentVersion);
     setScenePresetDescription(entry.description ?? currentVersion?.note ?? '');
@@ -718,17 +724,20 @@ const GranularPage: React.FC<GranularPageProps> = ({
   const monitor = liveBufferTelemetryAvailable && <button type="button" className="cp-fx-choice" aria-pressed={visualizerEnabled}
     onClick={()=>liveBufferVisualizerToggle.setEnabled(!visualizerEnabled)}>Live buffer</button>;
   const studioPreset = (
-    <PresetDropdown
-      className="granular-preset-toolbar"
-      level="source"
-      scope="granular"
-      state={state}
-      currentName={scenePresetName}
-      onLoad={handleScenePresetLoad}
-      onStateChange={onStateChange}
-      presetOptions={granularSceneExtract}
-      compact
-    />
+    <>
+      <PresetDropdown
+        className="granular-preset-toolbar"
+        level="source"
+        scope="granular"
+        state={state}
+        currentName={scenePresetName}
+        onLoad={handleScenePresetLoad}
+        onStateChange={onStateChange}
+        presetOptions={granularSceneExtract}
+        compact
+      />
+      {sceneNotice && <small role="status">{sceneNotice}</small>}
+    </>
   );
   if (studio && !state.granularFormV1) return <PaperGranular preset={studioPreset} {...{data,monitor,state,onSelectChange,onParamChange,SliderComponent}} sliderProps={sliderWithGhost}/>;
   if (state.granularFormV1) return <CreativeGranularPanel studioBuffer={studio?data:undefined} monitor={monitor} presetBehavior={creativePresetBehavior} state={state} isMobile={isMobile} onParamChange={onParamChange} onStateChange={onStateChange} sliderProps={sliderProps} SliderComponent={SliderComponent} liveCount={activeGrainCount} bufferView={liveBufferTelemetryAvailable && visualizerEnabled ? (

@@ -129,6 +129,8 @@ export interface UsePresetsResult {
 }
 
 export interface UsePresetsOptions {
+  /** Provide a panel-specific view of a stored entry for recall and export. */
+  resolveEntry?: (entry: PresetEntry) => PresetEntry;
   /**
    * Custom param extraction function. When provided, overrides the default
    * `extractParams(state, level, scope)` during save. Useful for composite
@@ -292,6 +294,7 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
     return result.entry;
   }, [type, scope, storeScope, paramLevel, commandService, refresh, options, presets]);
 
+  const resolveEntry = options?.resolveEntry;
   const load = useCallback(async (name: string, version?: number): Promise<PresetEntry | null> => {
     const activeStore = getPresetStore();
     const entry = await activeStore.load(type, name, storeScope, version);
@@ -305,8 +308,8 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
           .catch((error) => console.warn('Failed to compact local preset versions:', error));
       }
     }
-    return entry;
-  }, [type, storeScope, store, commandService]);
+    return entry && resolveEntry ? resolveEntry(entry) : entry;
+  }, [type, storeScope, store, commandService, resolveEntry]);
 
   const loadById = useCallback(async (id: string, version?: number): Promise<PresetEntry | null> => {
     const activeStore = getPresetStore();
@@ -321,8 +324,8 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
           .catch((error) => console.warn('Failed to compact local preset versions:', error));
       }
     }
-    return entry;
-  }, [store, commandService]);
+    return entry && resolveEntry ? resolveEntry(entry) : entry;
+  }, [store, commandService, resolveEntry]);
 
   const remove = useCallback(async (name: string): Promise<boolean> => {
     if (!PRESET_DELETE_ENABLED) return false;

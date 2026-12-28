@@ -32,6 +32,7 @@ import {
   type FormState,
   type FormLayerKey,
 } from '../../audio/coreProductCreativeFx';
+import { resolveFormPreset } from './formPresets';
 import { reverbTargetTrace } from './characterTrace';
 import { automaticSpeeds, characterVoiceId, characterVoices } from './creativeControlValues';
 import { TailDiagram } from '../cutPaper/PaperReverb';
@@ -1036,13 +1037,16 @@ export function CreativeGranularPanel({
           <PresetDropdown
             {...presetBehavior}
             behaviorKeys={formBehaviorKeys}
+            presetOptions={{ resolveEntry: resolveFormPreset }}
             level="source"
             scope="granular"
             state={state}
             currentName={name}
             onLoad={(entry, data) => {
               if (!validForm(data.granularFormV1)) {
-                setNotice('This setup uses Legacy. Select it in a fresh stopped Legacy session.');
+                setNotice(data.granularFormV1 == null
+                  ? 'This preset uses Legacy. Stop playback and select Legacy to load it.'
+                  : 'This preset has invalid Form settings.');
                 return false;
               }
               setNotice('');
@@ -1054,6 +1058,7 @@ export function CreativeGranularPanel({
           />
         </div>
       </div>
+      {notice && <p role="status">{notice}</p>}
       <div className={studioBuffer ? 'cp-fx-composition studio' : 'cp-fx-composition'}>
       <div className="cp-fx-composition-plot">
       <div className="creative-fx-buffer">
@@ -1252,7 +1257,6 @@ export function CreativeGranularPanel({
           <small>Only the Granular → shared Reverb path is affected.</small>
         </>
       )}
-      {notice && <p role="status">{notice}</p>}
     </section>
   );
 }

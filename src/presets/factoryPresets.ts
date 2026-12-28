@@ -8,7 +8,7 @@
 //   Euclid:  shared pattern bank                     → 32 L1 engine presets
 //   Reverb:  REVERB_CHARACTER_PRESETS               → 8 L3 source presets
 //   Lead:    Lead4opFM manifest (lazy-fetched)      → loaded on demand, not stored here
-//   Granular: composite granular presets             → deferred; current store cannot round-trip them safely
+//   Granular: composite granular presets             → L3 source presets
 //   LFO:     UI helper presets                      → deferred; no matching ParamRegistry scope
 
 import type { PresetEntry } from './types';
@@ -455,7 +455,7 @@ async function loadLfoFactory(): Promise<PresetEntry[]> {
 
 // ─── Granular presets ─────────────────────────────────────────────────────────
 
-async function loadGranularFactory(): Promise<PresetEntry[]> {
+export async function loadGranularFactory(): Promise<PresetEntry[]> {
   const entries: PresetEntry[] = [];
   try {
     const {
