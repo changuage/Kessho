@@ -1826,6 +1826,15 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
               const isZeroLevel = normalizedLevel < 0.01;
               const handleR = (isActive ? 16 : 12) * scaleFactor;
               const dualLevelRange = getSnowflakeDualLevelRange(engine, sliderModes, dualSliderRanges);
+              // The range line is authored; the moving arm may show a separately resolved
+              // scalar. Repeated keyboard nudges must advance the authored midpoint.
+              const levelControlNorm = dualLevelRange?.midNorm ?? normalizedLevel;
+              const levelControlPercent = dualLevelRange
+                ? Number((levelControlNorm * 100).toFixed(1))
+                : Math.round(levelControlNorm * 100);
+              const levelControlText = dualLevelRange
+                ? `${levelControlPercent}% midpoint, range ${Math.round(dualLevelRange.minNorm * 100)}–${Math.round(dualLevelRange.maxNorm * 100)}%`
+                : `${levelControlPercent}%`;
               const rangePoint = (levelNorm: number) => {
                 const reach = SNOWFLAKE_V2_MIN_ARM_LENGTH_RATIO + levelNorm * (1 - SNOWFLAKE_V2_MIN_ARM_LENGTH_RATIO);
                 const dist = innerGap + reach * maxArmLength;
@@ -1884,7 +1893,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                     className="cp-snow-key-control"
                     data-snow-level={engine.id}
                     role="slider" tabIndex={0} aria-label={engine.label + ' level'} aria-valuemin={0} aria-valuemax={100}
-                    aria-valuenow={Math.round(normalizedLevel * 100)} aria-valuetext={Math.round(normalizedLevel * 100) + '%'}
+                    aria-valuenow={levelControlPercent} aria-valuetext={levelControlText}
                     onFocus={() => { focusedLevelRef.current = engine.id; }}
                     onBlur={() => { if (focusedLevelRef.current === engine.id) focusedLevelRef.current = null; }}
                     aria-keyshortcuts="Enter Space"
@@ -1896,7 +1905,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                         v2.onStarFocus(slot);
                         return;
                       }
-                      snowflakeSliderKeys(event, normalizedLevel, next => v2.onLevelKeyChange(slot, next));
+                      snowflakeSliderKeys(event, levelControlNorm, next => v2.onLevelKeyChange(slot, next));
                     }}
 
                     stroke="none"
@@ -1934,7 +1943,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                     <text x={centerX} y={-11} textAnchor="middle" fill={snowInk}
                       stroke={snowPaper} strokeWidth={2} paintOrder="stroke" fontSize={12}
                       fontWeight="600" pointerEvents="none">
-                      {engine.label} · {Math.round(normalizedLevel * 100)}%
+                      {engine.label} · {levelControlPercent}%
                     </text>
                   )}
                   {/* Engine name label — shows percentage while dragging */}
@@ -1960,7 +1969,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                         fontSize={Math.max(12,11 * scaleFactor)}
                         fontWeight="700"
                       >
-                        {`${Math.round(normalizedLevel * 100)}%`}
+                        {`${levelControlPercent}%`}
                       </text>
                     </g>
                   ) : isMobile && v2.stars[slot]?.isOpen ? null : (
@@ -1978,7 +1987,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                       opacity={isActive ? 1 : 0.8}
                       style={{ pointerEvents: 'none' }}
                     >
-                      {isActive ? `${Math.round(normalizedLevel * 100)}%` : engine.label}
+                      {isActive ? `${levelControlPercent}%` : engine.label}
                     </text>
                   )}
                 </g>

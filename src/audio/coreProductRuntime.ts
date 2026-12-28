@@ -104,6 +104,7 @@ type PendingSnapshotReceipt = {
 };
 
 type PendingSequencerVariationCommit = {
+  sequencerId: 1 | 2;
   laneIndex: number;
   resolve: (accepted: boolean) => void;
   reject: (error: Error) => void;
@@ -615,12 +616,26 @@ export class CoreProductRuntime {
   }
 
   async suspend(): Promise<void> {
-    ++this.playbackRevision;
+    const revision = ++this.playbackRevision;
     this.playbackRequested = false;
     this.browserAudioSession.setPlaybackRequested(false);
     this.pauseMediaSessionPlayback();
     if (this.nativeRuntime) await this.nativeRuntime.suspend();
-    else await this.context?.suspend();
+    else {
+      await this.context?.suspend();
+      // A verified, nonsuperseded Stop has no audio boundary on which to
+      // settle these requests. A missing receipt is NOT a native success:
+      // their host synchronizer marks the lane unknown and replays its
+      // current authored target on restart.
+      if (revision === this.playbackRevision && !this.renderRunning) {
+        const error = Object.assign(new Error('Synth variation transaction interrupted by Stop'), { name: 'AbortError' });
+        for (const [id, pending] of this.pendingSequencerVariationCommits) {
+          if (pending.sequencerId !== 1) continue;
+          this.pendingSequencerVariationCommits.delete(id);
+          pending.reject(error);
+        }
+      }
+    }
   }
 
   dispose(): void {
@@ -788,7 +803,11 @@ export class CoreProductRuntime {
     if (!Number.isInteger(laneIndex) || laneIndex < 0 || laneIndex >= SYNTH_EUCLIDEAN_LANE_COUNT) {
       throw new RangeError(`Invalid synth variation lane: ${laneIndex}`);
     }
+    const revision = this.playbackRevision;
     await this.ensureStarted();
+    if (revision !== this.playbackRevision || !this.renderRunning) {
+      throw Object.assign(new Error('Synth variation transaction requires a running audio runtime'), { name: 'AbortError' });
+    }
     if (this.nativeRuntime) {
       return this.nativeRuntime.commitSynthSequenceVariationBank(laneIndex, bank, partId);
     }
@@ -808,7 +827,7 @@ export class CoreProductRuntime {
     const requestId = ++this.sequencerVariationRequestId;
     const node = this.requireNode('submitVariationBank');
     const receipt = new Promise<boolean>((resolve, reject) => {
-      this.pendingSequencerVariationCommits.set(requestId, { laneIndex, resolve, reject });
+      this.pendingSequencerVariationCommits.set(requestId, { sequencerId, laneIndex, resolve, reject });
     });
     try {
       node.port.postMessage(

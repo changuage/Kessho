@@ -241,6 +241,7 @@ function createDelegate(overrides: Partial<ProductLifecycleDelegate> = {}) {
       await snapshotGate.promise;
       calls.push('loadDone');
     },
+    syncVariationsBeforeStart: async () => { calls.push('variationReceipt'); },
     postRuntimeProductEvent: () => { calls.push('postStart'); },
     flushRuntimeProductEvents: () => { calls.push('flushRuntimeEvents'); },
     publishStateChange: (running) => { calls.push(`publish:${running}`); },
@@ -273,6 +274,7 @@ function createDelegate(overrides: Partial<ProductLifecycleDelegate> = {}) {
     calls.slice(calls.indexOf('loadDone')),
     [
       'loadDone',
+      'variationReceipt',
       'outputGain:1:0.01',
       'running:true',
       'sequencerStart',
@@ -281,7 +283,7 @@ function createDelegate(overrides: Partial<ProductLifecycleDelegate> = {}) {
       'flushModulation',
       'publish:true',
     ],
-    'running surfaces must start only after the Product Core snapshot ack has arrived',
+    'running surfaces must start only after the Product Core snapshot and variation receipts have arrived',
   );
 }
 

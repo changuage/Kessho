@@ -185,6 +185,7 @@ class CoreProductEngineHost {
     resetSynthNoteRangeOverrides: () => { this.synthNoteRangeOverrides.fill(null); },
     updateRuntimeTelemetryPolling: () => this.updateRuntimeTelemetryPolling(),
     loadLatestSnapshot: (reason, includeClockStartDelay, awaitAudioThreadAck) => this.loadLatestSnapshot(reason, includeClockStartDelay, awaitAudioThreadAck),
+    syncVariationsBeforeStart: (isCurrent) => this.stateApplyCoordinator.syncVariationsBeforeStart(isCurrent),
     postRuntimeProductEvent: (event) => this.postRuntimeProductEvent(event), flushRuntimeProductEvents: () => this.productEventBatcher.flushWhenRuntimeRunning(),
     publishStateChange: (isRunning) => this.stateChangeCallback?.(this.createEngineState(isRunning)),
   });

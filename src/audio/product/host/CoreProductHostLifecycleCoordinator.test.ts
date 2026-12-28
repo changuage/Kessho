@@ -3,7 +3,7 @@ import test from 'node:test';
 import { CoreProductHostLifecycleCoordinator } from './CoreProductHostLifecycleCoordinator';
 
 test('stopping during startup prevents a late asset or snapshot completion from starting audio', async () => {
-  for (const blockedStage of ['resume', 'assets', 'snapshot']) {
+  for (const blockedStage of ['resume', 'assets', 'snapshot', 'variations']) {
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
     let reached!: () => void;
@@ -22,6 +22,7 @@ test('stopping during startup prevents a late asset or snapshot completion from 
       },
       assetRegistrar: { ensureDefaultAssetsForState: async () => { await wait('assets'); return { status: 'ready' }; } },
       loadLatestSnapshot: () => wait('snapshot'),
+      syncVariationsBeforeStart: () => wait('variations'),
       sequencerChain: { start: noop, stop: noop },
       realtimeTimestampMapper: { reset: noop },
       sequencerVisuals: { reset: noop },
@@ -70,6 +71,7 @@ test('a second start during startup supersedes the first without failing either 
       snapshotLoads += 1;
       if (snapshotLoads === 1) await firstSnapshot;
     },
+    syncVariationsBeforeStart: async () => undefined,
     sequencerChain: { start: noop, stop: noop },
     realtimeTimestampMapper: { reset: noop },
     sequencerVisuals: { reset: noop },
@@ -98,4 +100,37 @@ test('a second start during startup supersedes the first without failing either 
   const stop = coordinator.stop(false);
   await assert.rejects(replay, { name: 'AbortError' }, 'Stop still cancels a pending start');
   await stop;
+});
+
+test('start and resume wait for real variation acknowledgement before START; superseded startup cannot publish', async () => {
+  const events:string[]=[];
+  const gates:Array<{resolve:()=>void; current:()=>boolean}>=[];
+  const noop=()=>undefined;
+  const coordinator=new CoreProductHostLifecycleCoordinator({
+    runtime:{resume:async()=>undefined,suspend:async()=>undefined,setOutputGain:noop},
+    assetRegistrar:{ensureDefaultAssetsForState:async()=>({status:'ready'})},
+    loadLatestSnapshot:async()=>{events.push('snapshot');},
+    syncVariationsBeforeStart:(current:()=>boolean)=>new Promise<void>(resolve=>{
+      gates.push({resolve:()=>{events.push('receipt');resolve();},current});
+    }),
+    sequencerChain:{start:noop,stop:noop},realtimeTimestampMapper:{reset:noop},sequencerVisuals:{reset:noop},
+    modulationRangeBridge:{flushModulationRanges:noop},setLatestSliderState:noop,latestSliderState:()=>({}),adapterState:()=>({}),
+    flushRuntimeProductEvents:noop,setRuntimeReady:noop,resetSequencerEvolveState:noop,resetSynthNoteRangeOverrides:noop,
+    updateRuntimeTelemetryPolling:noop,publishStateChange:noop,setRunning:(run:boolean)=>events.push('running:'+run),
+    postRuntimeProductEvent:()=>events.push('START'),
+  } as unknown as ConstructorParameters<typeof CoreProductHostLifecycleCoordinator>[0]);
+  const waitFor=(n:number)=>new Promise<void>(resolve=>{const poll=()=>gates.length>=n?resolve():setTimeout(poll,0);poll();});
+  const first=coordinator.start();await waitFor(1);
+  assert.deepEqual(events,['snapshot']);assert.ok(gates[0]!.current());
+  const newer=coordinator.start();await waitFor(2);
+  assert.equal(gates[0]!.current(),false);
+  gates[1]!.resolve();await newer;
+  gates[0]!.resolve();await first;
+  assert.equal(events.filter(x=>x==='START').length,1);
+  assert.deepEqual(events.slice(0,5),['snapshot','snapshot','receipt','running:true','START']);
+  await coordinator.stop(false);
+  const resumed=coordinator.resume();await waitFor(3);
+  assert.equal(events.filter(x=>x==='START').length,1);
+  gates[2]!.resolve();await resumed;
+  assert.deepEqual(events.slice(-3),['receipt','running:true','START']);
 });

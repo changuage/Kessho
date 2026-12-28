@@ -38,7 +38,7 @@ type HostStateApplyContext = {
 export class CoreProductHostStateApplyCoordinator {
   private readonly variations = new CoreProductSynthSequenceVariationSynchronizer(SYNTH_EUCLIDEAN_LANE_COUNT);
   private sequencerTransportStartInFlight = false;
-  private readonly variationRuntime = () => this.context.runtimeReady() && this.context.running() ? this.context.runtime : null;
+  private readonly variationRuntime = () => this.context.runtimeReady() && this.context.running() && this.context.runtime.renderRunning ? this.context.runtime : null;
 
   constructor(private readonly context: HostStateApplyContext) {}
 
@@ -73,13 +73,23 @@ export class CoreProductHostStateApplyCoordinator {
   }
 
   commitVariationBank(laneIndex: number, bank: SynthSequenceVariationBank | null): Promise<boolean> {
-    return this.variations.commit(laneIndex, bank, this.variationRuntime);
+    return this.variations.commit(laneIndex, bank, this.variationRuntime, () => !this.context.running());
   }
 
   syncVariations(): Promise<void> {
     // A preloaded/suspended runtime cannot produce an audio-boundary receipt.
     // Keep the target pending until the lifecycle is actually running.
     return this.variations.sync(this.variationRuntime);
+  }
+
+  syncVariationsBeforeStart(isCurrent: () => boolean): Promise<void> {
+    // The lifecycle has resumed the renderer and installed an acknowledged
+    // stopped snapshot, but has not started the transport. Ordinary edits
+    // and preload still use the stricter running-transport gate above.
+    if (this.context.running()) return this.syncVariations();
+    return this.variations.replayBeforeStart(() =>
+      isCurrent() && this.context.runtimeReady() && !this.context.running() &&
+      this.context.runtime.renderRunning ? this.context.runtime : null);
   }
 
   resetAppliedForRendererReplacement(): Promise<void> {return this.variations.resetAppliedForRendererReplacement();}

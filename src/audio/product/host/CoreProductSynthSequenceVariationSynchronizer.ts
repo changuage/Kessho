@@ -22,7 +22,9 @@ function assertAccepted(accepted: boolean, laneIndex: number): void {
 /** Serializes bank transactions and keeps the last accepted target for replay. */
 export class CoreProductSynthSequenceVariationSynchronizer {
   private readonly targets: Array<SynthSequenceVariationBank | null>;
-  private applied: Array<{ signature: string | null }>;
+  // undefined means a submitted transaction lost its receipt; the native
+  // bank may have changed, so even an empty latest target must be replayed.
+  private applied: Array<{ signature: string | null | undefined }>;
   private readonly partIds: Array<number | undefined>;
   private readonly targetSignatures: Array<string | null>;
   private readonly owners: Array<string | undefined>;
@@ -77,19 +79,33 @@ export class CoreProductSynthSequenceVariationSynchronizer {
     laneIndex: number,
     bank: SynthSequenceVariationBank | null,
     runtime: () => CoreProductSynthSequenceVariationRuntimeBridge | null,
+    canAcceptStoppedAuthored: () => boolean = () => false,
   ): Promise<boolean> {
     this.assertLane(laneIndex);
     const normalized = bank === null ? null : normalizeSynthSequenceVariationBank(bank);
+    // Stopped edits are accepted as authored data only, before any possibly
+    // pending audio transaction. React publishes the guarded target; next
+    // Play syncs it. Never set the native applied signature here.
+    if (canAcceptStoppedAuthored()) return Promise.resolve(true);
     const previousTargetSignature = this.targetSignatures[laneIndex];
     const version = this.ownerVersions[laneIndex];
     const normalizedSignature = contentSignature(normalized);
     return this.enqueue(async () => {
       if (version !== this.ownerVersions[laneIndex]) return false;
       const bridge = runtime();
-      if (!bridge) throw new Error('Product Core runtime is not ready for a synth variation commit');
+      if (!bridge) {
+        if (canAcceptStoppedAuthored()) return true;
+        throw new Error('Product Core runtime is not ready for a synth variation commit');
+      }
       const applied = this.applied[laneIndex]!;
-      const accepted = await bridge.commitSynthSequenceVariationBank(laneIndex, normalized, this.partIds[laneIndex]);
-      assertAccepted(accepted, laneIndex);
+      let accepted: boolean;
+      try {
+        accepted = await bridge.commitSynthSequenceVariationBank(laneIndex, normalized, this.partIds[laneIndex]);
+        assertAccepted(accepted, laneIndex);
+      } catch (error) {
+        applied.signature = undefined;
+        throw error;
+      }
       applied.signature = normalizedSignature;
       // Two empty banks have identical signatures. A receipt still belongs
       // to the player that requested it, even if it moved away and back.
@@ -119,24 +135,52 @@ export class CoreProductSynthSequenceVariationSynchronizer {
     });
   }
 
+  /** A stopped transport on a running renderer can genuinely acknowledge
+   * variation banks. Startup alone holds START until the latest authored
+   * target is acknowledged, including empty banks with unknown native state. */
+  replayBeforeStart(runtime: () => CoreProductSynthSequenceVariationRuntimeBridge | null): Promise<void> {
+    const requireRuntime = () => {
+      const bridge = runtime();
+      if (!bridge) throw Object.assign(new Error('Synth variation startup replay cancelled'), { name: 'AbortError' });
+      return bridge;
+    };
+    return this.enqueue(async () => {
+      await this.syncNow(requireRuntime, true, requireRuntime);
+      // A newer authored target can arrive while a genuine receipt is
+      // outstanding. Catch up before START, not on the first playing phrase.
+      while (this.targetSignatures.some((signature, lane) => signature !== this.applied[lane]?.signature)) {
+        await this.syncNow(requireRuntime, false, requireRuntime);
+      }
+      requireRuntime();
+    });
+  }
+
   private async syncNow(
     runtime: () => CoreProductSynthSequenceVariationRuntimeBridge | null,
     force = false,
+    assertStartupCurrent?: () => unknown,
   ): Promise<void> {
     const bridge = runtime();
     if (!bridge) return;
     for (let laneIndex = 0; laneIndex < this.laneCount; laneIndex += 1) {
+      assertStartupCurrent?.();
       const bank = this.targets[laneIndex] ?? null;
       const signature = this.targetSignatures[laneIndex] ?? null;
       const applied = this.applied[laneIndex]!;
       if ((!force && signature === applied.signature) ||
           (force && bank === null && applied.signature === null)) continue;
-      const accepted = await bridge.commitSynthSequenceVariationBank(laneIndex, bank, this.partIds[laneIndex]);
-      assertAccepted(accepted, laneIndex);
+      try {
+        const accepted = await bridge.commitSynthSequenceVariationBank(laneIndex, bank, this.partIds[laneIndex]);
+        assertAccepted(accepted, laneIndex);
+      } catch (error) {
+        applied.signature = undefined;
+        throw error;
+      }
       // The target can change while the bridge waits for an audio boundary.
       // Mark the bank that actually received the accepted receipt; a later
       // sync will submit the newer target.
       applied.signature = signature;
+      assertStartupCurrent?.();
     }
   }
 

@@ -10,8 +10,17 @@ export const SHARED_PRESET_TEST_MODE = true;
 // by one maintainer.
 export const PRESET_DELETE_ENABLED = true;
 
+/** The private creative-FX Preview intentionally runs its own local library.
+ * Treat the bare Preview URL like the familiar explicit localPresets route,
+ * without changing the normal production web/cloud selection. */
+export function shouldUseLocalPresetLibrary(search: string, creativePreview: boolean): boolean {
+  return creativePreview || new URLSearchParams(search).get('localPresets') === '1';
+}
+
 export function isLocalPresetStoreOverride(): boolean {
-  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('localPresets') === '1';
+  return typeof window !== 'undefined' && shouldUseLocalPresetLibrary(
+    window.location.search, import.meta.env?.VITE_KESSHO_CREATIVE_FX_PREVIEW === 'true',
+  );
 }
 
 export function canSharePresets(): boolean {

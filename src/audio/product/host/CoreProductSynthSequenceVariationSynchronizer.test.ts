@@ -222,3 +222,149 @@ test('a late Print receipt cannot transfer a bank to another part with an identi
   await sync.replay(() => runtime);
   assert.deepEqual(calls, [[5, true], [5, false]], 'restore the empty lane once and never replay the stale take');
 });
+
+test('stopped authored host commit accepts without runtime or a fake applied signature; next Play replays once', async () => {
+  const { CoreProductHostStateApplyCoordinator }=await import('./CoreProductHostStateApplyCoordinator');
+  let running=false, ready=false;
+  const calls:Array<SynthSequenceVariationBank|null>=[];
+  const runtime={get renderRunning(){return running},commitSynthSequenceVariationBank:async(_lane:number,next:SynthSequenceVariationBank|null)=>{calls.push(next);return true;}};
+  const host=new CoreProductHostStateApplyCoordinator({runtime,runtimeReady:()=>ready,running:()=>running} as unknown as ConstructorParameters<typeof CoreProductHostStateApplyCoordinator>[0]);
+  const before=bank();
+  host.setVariationTargetsFromState({synthSequenceVariationBanks:[before]});
+  assert.equal(await host.commitVariationBank(0,null),true);
+  assert.deepEqual(calls,[]);
+  // UI owns publication; this is its guarded state acknowledgement.
+  host.setVariationTargetsFromState({synthSequenceVariationBanks:[before]});
+  await host.syncVariations();
+  assert.deepEqual(calls,[]);
+  ready=true;running=true;
+  await host.syncVariations();await host.syncVariations();
+  assert.deepEqual(calls,[before]);
+  // Running commit is not optimistic; it must take the native receipt.
+  assert.equal(await host.commitVariationBank(0,null),true);
+  host.setVariationTargetsFromState({synthSequenceVariationBanks:[null]});
+  await host.syncVariations();
+  assert.deepEqual(calls,[before,null]);
+});
+
+test('verified Stop interrupts a pending real receipt without optimistic success; empty/current target is replayed exactly once', async()=>{
+  const { CoreProductHostStateApplyCoordinator }=await import('./CoreProductHostStateApplyCoordinator');
+  let running=true,ready=true;
+  let settle!:(reason:Error)=>void;
+  let entered! :()=>void;
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  let interrupt=true;
+  const calls:Array<SynthSequenceVariationBank|null>=[];
+  const runtime={get renderRunning(){return running},commitSynthSequenceVariationBank:async(_lane:number,next:SynthSequenceVariationBank|null)=>{
+    calls.push(next);
+    if(interrupt){
+      entered();
+      return new Promise<boolean>((_,reject)=>{settle=reject;});
+    }
+    return true;
+  }};
+  const host=new CoreProductHostStateApplyCoordinator({runtime,runtimeReady:()=>ready,running:()=>running} as unknown as ConstructorParameters<typeof CoreProductHostStateApplyCoordinator>[0]);
+  host.setVariationTargetsFromState({synthSequenceVariationBanks:[bank()]});
+  const pending=host.syncVariations();
+  const rejected=assert.rejects(pending,/interrupted by Stop/);
+  await started;
+  // Actual authored bank publication while stopped must not await the old
+  // render queue. In-flight native outcome is unknown, not counted accepted.
+  running=false;
+  assert.equal(await host.commitVariationBank(0,null),true);
+  host.setVariationTargetsFromState({synthSequenceVariationBanks:[null]});
+  settle(Object.assign(new Error('interrupted by Stop'),{name:'AbortError'}));
+  await rejected;
+  await host.syncVariations();
+  assert.equal(calls.length,1);
+  interrupt=false;running=true;
+  await host.syncVariations();await host.syncVariations();
+  assert.deepEqual(calls,[bank(),null]);
+});
+
+test('explicit in-flight Print interrupted by Stop is rejected and stale late data is overwritten from authored target on restart',async()=>{
+  const sync=new CoreProductSynthSequenceVariationSynchronizer(1);
+  const target=bank();
+  let reject!: (error:Error)=>void;
+  let interrupt=true;
+  let running=true;
+  const calls:Array<SynthSequenceVariationBank|null>=[];
+  const bridge={commitSynthSequenceVariationBank:async(_lane:number,next:SynthSequenceVariationBank|null)=>{
+    calls.push(next);
+    return interrupt?new Promise<boolean>((_,r)=>{reject=r;}):true;
+  }};
+  sync.setTargetsFromState([null]);
+  const pending=sync.commit(0,target,()=>running?bridge:null,()=>!running);
+  const rejected=assert.rejects(pending,{name:'AbortError'});
+  await Promise.resolve();
+  running=false;reject(Object.assign(new Error('Stop'),{name:'AbortError'}));
+  await rejected;
+  await sync.sync(()=>null);
+  interrupt=false;running=true;
+  await sync.sync(()=>bridge);await sync.sync(()=>bridge);
+  assert.deepEqual(calls,[target,null]);
+});
+
+test('startup-only renderer gate genuinely replays nonempty and unknown empty banks before running, ordinary stopped/preload gate unchanged',async()=>{
+  const {CoreProductHostStateApplyCoordinator}=await import('./CoreProductHostStateApplyCoordinator');
+  let running=false, ready=false, rendering=false, current=true, interrupt=false;
+  const calls:Array<[number,SynthSequenceVariationBank|null]>=[];
+  const runtime={get renderRunning(){return rendering;},commitSynthSequenceVariationBank:async(lane:number,next:SynthSequenceVariationBank|null)=>{
+    calls.push([lane,next]);
+    if(interrupt)throw Object.assign(new Error('Stop'),{name:'AbortError'});
+    return true;
+  }};
+  const host=new CoreProductHostStateApplyCoordinator({runtime,runtimeReady:()=>ready,running:()=>running} as unknown as ConstructorParameters<typeof CoreProductHostStateApplyCoordinator>[0]);
+  host.setVariationTargetsFromState({synthSequenceVariationBanks:[bank(),bank()]});
+  await host.syncVariations();await host.replayVariations();
+  assert.deepEqual(calls,[]);
+  await assert.rejects(host.syncVariationsBeforeStart(()=>current),{name:'AbortError'});
+  ready=true;rendering=true;
+  await host.syncVariations();await host.replayVariations();
+  assert.deepEqual(calls,[],'ordinary gate must not admit pre-start renderer');
+  await host.syncVariationsBeforeStart(()=>current);
+  assert.deepEqual(calls,[[0,bank()],[1,bank()]]);
+  running=true;await host.syncVariations();assert.equal(calls.length,2,'no post-START duplicate');
+  interrupt=true;await assert.rejects(host.commitVariationBank(1,null),{name:'AbortError'});
+  running=false;host.setVariationTargetsFromState({synthSequenceVariationBanks:[bank(),null]});interrupt=false;
+  await host.syncVariationsBeforeStart(()=>current);
+  assert.deepEqual(calls.slice(2),[[1,null],[0,bank()],[1,null]],'refresh known bank and explicitly clear unknown bank');
+  running=true;await host.syncVariations();assert.equal(calls.length,5);
+  running=false;current=false;
+  await assert.rejects(host.syncVariationsBeforeStart(()=>current),{name:'AbortError'});
+  assert.equal(calls.length,5);
+});
+
+test('superseded startup replay stops issuing banks and later startup converges to latest authored state, no stale success',async()=>{
+  const sync=new CoreProductSynthSequenceVariationSynchronizer(2);
+  const target=bank(),changed={...target,chainEnabled:true};
+  let current=true,release!:()=>void;
+  let entered!:()=>void;const firstSent=new Promise<void>(resolve=>{entered=resolve;});
+  let calls:Array<[number,SynthSequenceVariationBank|null]>=[];
+  const bridge={commitSynthSequenceVariationBank:async(lane:number,next:SynthSequenceVariationBank|null)=>{
+    calls.push([lane,next]);
+    if(calls.length===1){entered();await new Promise<void>(resolve=>{release=resolve;});}
+    return true;
+  }};
+  sync.setTargetsFromState([target,target]);
+  const stale=sync.replayBeforeStart(()=>current?bridge:null);
+  const rejected=assert.rejects(stale,{name:'AbortError'});
+  await firstSent;current=false;sync.setTargetsFromState([changed,null]);release();
+  await rejected;
+  assert.equal(calls.length,1,'cancelled startup did not submit lane 2');
+  await sync.replayBeforeStart(()=>bridge);
+  await sync.sync(()=>bridge);
+  assert.deepEqual(calls,[[0,target],[0,changed]]);
+
+  // A state edit during a valid startup receipt must converge BEFORE START.
+  const second=new CoreProductSynthSequenceVariationSynchronizer(1);
+  const sent:Array<SynthSequenceVariationBank|null>=[];
+  const active={commitSynthSequenceVariationBank:async(_lane:number,next:SynthSequenceVariationBank|null)=>{
+    sent.push(next);
+    if(sent.length===1)second.setTargetsFromState([changed]);
+    return true;
+  }};
+  second.setTargetsFromState([target]);
+  await second.replayBeforeStart(()=>active);await second.sync(()=>active);
+  assert.deepEqual(sent,[target,changed]);
+});
