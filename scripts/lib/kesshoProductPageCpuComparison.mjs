@@ -6,6 +6,7 @@ export const PAGE_CPU_HARNESS_READY_TIMEOUT_MS = 30_000;
 export const PAGE_CPU_HARNESS_READY_POLL_MS = 100;
 const HARNESS_READY_TIMEOUT = 'KESSHO_PAGE_CPU_HARNESS_READY_TIMEOUT';
 const HARNESS_STARTUP_FAILURE = 'KESSHO_PAGE_CPU_HARNESS_STARTUP_FAILURE';
+const HARNESS_LOOPBACK_NETWORK_CHANGE = 'KESSHO_PAGE_CPU_HARNESS_LOOPBACK_NETWORK_CHANGE';
 export const PAGE_CPU_DEFAULT_BROWSER_PROFILE = 'desktop';
 export const PAGE_CPU_COLLECTION_METHOD = 'scenario-local-two-replicates-capture-anchors-v2';
 export const PAGE_CPU_BENCHMARK_EPOCH = Date.UTC(2026, 11, 18, 12, 0, 0);
@@ -121,29 +122,36 @@ export function collectScenarioLocalPageCpuRuns(options, measure) {
   const { runCount, scenarioIds } = options;
   const runs = { baseline: Array(runCount).fill(null), current: Array(runCount).fill(null) };
   for (const planned of planScenarioLocalPageCpuRuns(options)) {
-    const sample = measure(planned);
-    if (!sample || !Array.isArray(sample.scenarios) || sample.scenarios.length !== 1 ||
-        sample.scenarios[0]?.id !== planned.scenarioId) {
-      throw new Error(`${planned.phase} pair ${planned.runIndex}: wrong scenario capture (${planned.scenarioId})`);
+    try {
+      const sample = measure(planned);
+      if (!sample || !Array.isArray(sample.scenarios) || sample.scenarios.length !== 1 ||
+          sample.scenarios[0]?.id !== planned.scenarioId) {
+        throw new Error(`${planned.phase} pair ${planned.runIndex}: wrong scenario capture (${planned.scenarioId})`);
+      }
+      const scenario = sample.scenarios[0];
+      if (sample.defaults?.benchmarkEpoch !== PAGE_CPU_BENCHMARK_EPOCH ||
+          scenario.productDiagnostics?.benchmarkEpoch !== PAGE_CPU_BENCHMARK_EPOCH ||
+          scenario.webDiagnostics?.benchmarkEpoch !== PAGE_CPU_BENCHMARK_EPOCH) {
+        throw new Error(`${planned.phase} pair ${planned.runIndex}: missing or mismatched benchmark epoch (${planned.scenarioId})`);
+      }
+      validatePageCpuReplicateSample(sample.defaults, scenario);
+      const index = planned.runIndex - 1;
+      const run = runs[planned.phase][index] ?? {
+        generatedAt: sample.generatedAt, metadata: sample.metadata, defaults: sample.defaults,
+        scenarios: [], scenarioRuns: [],
+      };
+      run.scenarios.push(sample.scenarios[0]);
+      run.scenarioRuns.push({
+        scenarioId: planned.scenarioId, port: planned.port, generatedAt: sample.generatedAt,
+        metadata: sample.metadata, defaults: sample.defaults,
+      });
+      runs[planned.phase][index] = run;
+    } catch (error) {
+      // These partial diagnostics can never be returned as accepted runs.
+      const failure = error && typeof error === 'object' ? error : new Error(String(error));
+      failure.incompleteCollection = { failedPlan: planned, completedBeforeFailure: runs };
+      throw failure;
     }
-    const scenario = sample.scenarios[0];
-    if (sample.defaults?.benchmarkEpoch !== PAGE_CPU_BENCHMARK_EPOCH ||
-        scenario.productDiagnostics?.benchmarkEpoch !== PAGE_CPU_BENCHMARK_EPOCH ||
-        scenario.webDiagnostics?.benchmarkEpoch !== PAGE_CPU_BENCHMARK_EPOCH) {
-      throw new Error(`${planned.phase} pair ${planned.runIndex}: missing or mismatched benchmark epoch (${planned.scenarioId})`);
-    }
-    validatePageCpuReplicateSample(sample.defaults, scenario);
-    const index = planned.runIndex - 1;
-    const run = runs[planned.phase][index] ?? {
-      generatedAt: sample.generatedAt, metadata: sample.metadata, defaults: sample.defaults,
-      scenarios: [], scenarioRuns: [],
-    };
-    run.scenarios.push(sample.scenarios[0]);
-    run.scenarioRuns.push({
-      scenarioId: planned.scenarioId, port: planned.port, generatedAt: sample.generatedAt,
-      metadata: sample.metadata, defaults: sample.defaults,
-    });
-    runs[planned.phase][index] = run;
   }
   for (const phase of ['baseline', 'current']) {
     if (runs[phase].length !== runCount || runs[phase].some(run =>
@@ -201,9 +209,16 @@ export function createPageCpuViteEnv(baseEnv, cacheDir) {
 
 /** Observe only startup failures of the app shell and parity harness, before any measurement. */
 export function createPageCpuStartupDiagnostics(page, expectedUrl) {
-  const origin = new URL(expectedUrl).origin;
+  const expected = new URL(expectedUrl);
+  const origin = expected.origin;
+  const isLoopback = ['127.0.0.1', 'localhost', '[::1]'].includes(expected.hostname);
   const failures = [];
-  const record = (kind, detail) => {
+  let networkChangeFailures = 0, hardFailures = 0;
+  const record = (kind, detail, isExactNetworkChange = false) => {
+    // All observations count toward classification even after the bounded
+    // diagnostic list fills. A later actual app/module error must stay hard.
+    if (isLoopback && isExactNetworkChange) networkChangeFailures += 1;
+    else hardFailures += 1;
     if (failures.length >= 8) return;
     failures.push({ kind, detail: String(detail ?? '').slice(0, 360) });
   };
@@ -225,7 +240,8 @@ export function createPageCpuStartupDiagnostics(page, expectedUrl) {
     },
     requestfailed: (request) => {
       const path = resource(request);
-      if (path) record('required-resource-failed', `${path}: ${request.failure()?.errorText ?? 'unknown failure'}`);
+      const errorText = request.failure()?.errorText ?? 'unknown failure';
+      if (path) record('required-resource-failed', `${path}: ${errorText}`, errorText === 'net::ERR_NETWORK_CHANGED');
     },
     response: (response) => {
       const path = resource(response.request());
@@ -235,6 +251,7 @@ export function createPageCpuStartupDiagnostics(page, expectedUrl) {
   for (const [event, handler] of Object.entries(handlers)) page.on(event, handler);
   return {
     failures: () => failures.map((entry) => ({ ...entry })),
+    failureCounts: () => ({ networkChangeFailures, hardFailures }),
     dispose: () => { for (const [event, handler] of Object.entries(handlers)) page.off(event, handler); },
   };
 }
@@ -243,8 +260,17 @@ export function createPageCpuStartupDiagnostics(page, expectedUrl) {
 export async function waitForPageCpuHarnessReady(page, diagnostics, url = null) {
   const startupError = (failures, cause, detail) => {
     const failure = new Error(`Parity capture harness startup failed (${detail})`, { cause });
-    failure.code = HARNESS_STARTUP_FAILURE;
+    const counts = diagnostics.failureCounts();
+    // Only the exact browser network-change error on the loopback Vite
+    // document/script before capture qualifies. Never forgive an app exception,
+    // a missing module, other network/error codes or a mixed startup failure.
+    const exactBrowserNetworkCause = /^(?:page\.goto: )?net::ERR_NETWORK_CHANGED(?: at [^\r\n]+)?(?:\r?\n|$)/.test(cause?.message ?? '');
+    const expectedReadinessTimeout = waitingForHarness && cause?.name === 'TimeoutError';
+    const compatibleCause = cause == null || exactBrowserNetworkCause || expectedReadinessTimeout;
+    failure.code = compatibleCause && counts.networkChangeFailures > 0 && counts.hardFailures === 0
+      ? HARNESS_LOOPBACK_NETWORK_CHANGE : HARNESS_STARTUP_FAILURE;
     failure.startupFailures = failures;
+    failure.startupFailureCounts = counts;
     return failure;
   };
   let waitingForHarness = false;
@@ -276,6 +302,13 @@ export function classifyPageCpuTransientError(error) {
   // Retry only the named pre-capture readiness timeout with no observed app/module failure.
   // A generic timeout, including one in a measured capture, remains a hard failure.
   if (error?.code === HARNESS_STARTUP_FAILURE) return null;
+  if (error?.code === HARNESS_LOOPBACK_NETWORK_CHANGE) {
+    return error.startupFailureCounts?.networkChangeFailures > 0 &&
+      error.startupFailureCounts.hardFailures === 0 &&
+      Array.isArray(error.startupFailures) && error.startupFailures.length > 0 &&
+      error.startupFailures.every(item => item.kind === 'required-resource-failed')
+      ? 'loopback-pre-capture-network-changed' : null;
+  }
   if (error?.code === HARNESS_READY_TIMEOUT) {
     return Array.isArray(error.startupFailures) && error.startupFailures.length === 0
       ? 'parity-harness-readiness-timeout' : null;
@@ -304,6 +337,7 @@ export function createPageCpuRetryEntry({ attempt, status, error, reason = null 
     reason,
     error: error instanceof Error ? error.message : error == null ? null : String(error),
     ...(Array.isArray(error?.startupFailures) ? { startupFailures: error.startupFailures } : {}),
+    ...(error?.startupFailureCounts ? { startupFailureCounts: error.startupFailureCounts } : {}),
   };
 }
 

@@ -553,3 +553,103 @@ test('both newly collected and reused samples require exact clock, raw replicate
   assert.throws(() => validatePageCpuReplicateSample(defaults, {...s, productBrowserProcessCpuPercent:1}), /aggregate does not match/);
   assert.throws(() => validatePageCpuReplicateSample(defaults, {...s, productDiagnostics:{...s.productDiagnostics, replicates:s.productDiagnostics.replicates.slice(0,1)}}), /Incomplete or invalid/);
 });
+
+
+test('exact loopback Chromium ERR_NETWORK_CHANGED startup failures get only the existing bounded pre-capture retry', async () => {
+  for (const outcome of ['navigation','readiness','ready']) {
+    const page = new EventEmitter();
+    const d = createPageCpuStartupDiagnostics(page,'http://127.0.0.1:4197/');
+    const failRequest = () => page.emit('requestfailed', {
+      resourceType: () => 'script', url: () => 'http://127.0.0.1:4197/src/module.ts',
+      failure: () => ({errorText:'net::ERR_NETWORK_CHANGED'}),
+    });
+    page.goto = async () => {
+      if (outcome === 'navigation') { failRequest(); throw new Error('page.goto: net::ERR_NETWORK_CHANGED at http://127.0.0.1:4197/'); }
+    };
+    page.waitForFunction = async () => {
+      for (let i=0;i<10;i++) failRequest();
+      if (outcome === 'readiness') throw Object.assign(new Error('readiness timed out'),{name:'TimeoutError'});
+    };
+    await assert.rejects(() => waitForPageCpuHarnessReady(page,d,'http://127.0.0.1:4197/'), error=>{
+      assert.equal(classifyPageCpuTransientError(error),'loopback-pre-capture-network-changed');
+      assert.equal(error.startupFailureCounts.networkChangeFailures,outcome==='navigation'?1:10);
+      assert.equal(error.startupFailureCounts.hardFailures,0);
+      const retry=createPageCpuRetryEntry({attempt:1,status:'fail',error,reason:classifyPageCpuTransientError(error)});
+      assert.deepEqual(retry.startupFailureCounts,error.startupFailureCounts);
+      assert.ok(shouldRetryPageCpuAttempt({attempt:1,reason:classifyPageCpuTransientError(error)}));
+      assert.equal(shouldRetryPageCpuAttempt({attempt:2,reason:classifyPageCpuTransientError(error)}),false);
+      return true;
+    });
+    d.dispose();
+  }
+});
+
+test('mixed or late hard startup errors remain hard even beyond bounded diagnostic storage; no external-host or generic network retry', async () => {
+  for (const kind of ['late-app-error','late-http-missing','other-network','nonloopback','generic-capture-error']) {
+    const origin=kind==='nonloopback'?'https://example.test/':'http://127.0.0.1:4197/';
+    const page=new EventEmitter();
+    const d=createPageCpuStartupDiagnostics(page,origin);
+    const req={resourceType:()=> 'script',url:()=>origin+'src/module.ts',failure:()=>({errorText:kind==='other-network'?'net::ERR_CONNECTION_RESET':'net::ERR_NETWORK_CHANGED'})};
+    if (kind==='generic-capture-error') {
+      assert.equal(classifyPageCpuTransientError(new Error('net::ERR_NETWORK_CHANGED')),null);
+      d.dispose();continue;
+    }
+    page.waitForFunction=async()=>{
+      for(let i=0;i<10;i++)page.emit('requestfailed',req);
+      if (kind==='late-app-error')page.emit('pageerror',new Error('actual application failure after bounded list'));
+      if (kind==='late-http-missing')page.emit('response',{request:()=>req,status:()=>404});
+    };
+    await assert.rejects(()=>waitForPageCpuHarnessReady(page,d),error=>{
+      assert.equal(classifyPageCpuTransientError(error),null);
+      assert.equal(error.startupFailures.length,8);
+      assert.ok(error.startupFailureCounts.hardFailures>0);
+      return true;
+    });
+    d.dispose();
+  }
+});
+
+test('a failed upcoming capture preserves completed pairs as incomplete diagnostics, never an accepted partial return', () => {
+  const options={basePort:4300,runCount:3,scenarioIds:['global','delay']};
+  const err=new Error('network failure after existing bounded retry');
+  err.failedChildMeasurement={status:'fail',scenarios:[{id:'delay'}]};
+  let count=0;
+  assert.throws(()=>collectScenarioLocalPageCpuRuns(options,planned=>{
+    if(++count===3)throw err;
+    return {
+      generatedAt:'test',metadata:{phase:planned.phase},defaults:{benchmarkEpoch:PAGE_CPU_BENCHMARK_EPOCH,
+        pairedReplicateCount:2,captureClockAnchor:PAGE_CPU_CAPTURE_CLOCK_ANCHOR},
+      scenarios:[validReplicateScenario(planned.scenarioId)],
+    };
+  }), actual=>{
+    assert.equal(actual,err);
+    assert.deepEqual(actual.incompleteCollection.failedPlan,{phase:'baseline',runIndex:1,scenarioId:'delay',port:4302});
+    const {baseline,current}=actual.incompleteCollection.completedBeforeFailure;
+    assert.equal(baseline[0].scenarios.length,1);assert.equal(current[0].scenarios.length,1);
+    assert.equal(baseline[1],null);assert.equal(current[1],null);
+    assert.equal(actual.failedChildMeasurement.status,'fail');
+    return true;
+  });
+});
+
+
+test('an unrelated thrown navigation or readiness error overrides a network-change event even without a separate hard event', async () => {
+  for (const stage of ['navigation','readiness']) {
+    const page=new EventEmitter();
+    const d=createPageCpuStartupDiagnostics(page,'http://127.0.0.1:4197/');
+    const req={resourceType:()=> 'script',url:()=> 'http://127.0.0.1:4197/src/module.ts',failure:()=>({errorText:'net::ERR_NETWORK_CHANGED'})};
+    const cause=stage==='navigation'
+      ? Object.assign(new Error('page.goto: Timeout 30000ms exceeded.'),{name:'TimeoutError'})
+      : new Error('Target page, context or browser has been closed');
+    page.goto=async()=>{if(stage==='navigation'){page.emit('requestfailed',req);throw cause;}};
+    page.waitForFunction=async()=>{page.emit('requestfailed',req);throw cause;};
+    await assert.rejects(()=>waitForPageCpuHarnessReady(page,d,'http://127.0.0.1:4197/'),error=>{
+      assert.equal(error.cause,cause);
+      assert.equal(error.startupFailureCounts.networkChangeFailures,1);
+      assert.equal(error.startupFailureCounts.hardFailures,0);
+      assert.equal(classifyPageCpuTransientError(error),null);
+      return true;
+    });
+    d.dispose();
+  }
+});

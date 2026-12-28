@@ -210,8 +210,17 @@ function runPageCpuComparison(cwd, phase, runIndex, args, port, scenarioId) {
     env: { ...process.env, BROWSER: 'none' },
     stdio: 'inherit',
   });
-  assert(result.status === 0, `${phase} page CPU run ${runIndex} exited with ${result.status ?? result.signal}`);
   const reportPath = join(cwd, pageCpuReportPath);
+  if (result.status !== 0) {
+    const error = new Error(`${phase} page CPU run ${runIndex} exited with ${result.status ?? result.signal}`);
+    // The failed baseline checkout is temporary. Preserve its actual failure
+    // report (including successful subcaptures) before the checkout is retired.
+    if (existsSync(reportPath)) {
+      try { error.failedChildMeasurement = readJson(reportPath); }
+      catch (readError) { error.failedChildMeasurement = {status:'unreadable',error:String(readError)}; }
+    }
+    throw error;
+  }
   assert(existsSync(reportPath), `${phase} page CPU run ${runIndex} did not write ${pageCpuReportPath}`);
   return summarizeRun(readJson(reportPath));
 }
@@ -609,6 +618,8 @@ try {
     );
   }
 } catch (error) {
+  if (error?.incompleteCollection) report.measurementQuality.incompleteDiagnostics = error.incompleteCollection;
+  if (error?.failedChildMeasurement) report.measurementQuality.failedChildMeasurement = error.failedChildMeasurement;
   if (error instanceof PageCpuInconclusiveError) {
     report.status = 'inconclusive';
     report.summary = { ...(report.summary ?? {}), inconclusive: true };
