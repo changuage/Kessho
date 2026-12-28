@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Kesshō · Steps &amp; Flux</title>
+    <style>
+      /*css*/
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand"><!--logo--><span>Kesshō</span><em>/</em> Drums</div>
+        <div class="transport">
+          <button id="restart" title="Return to bar one" aria-label="Restart">
+            <svg viewBox="0 0 24 24"><path d="M5 5v14M19 5 8 12l11 7Z" /></svg>
+          </button>
+          <button id="play" aria-label="Play" title="Play or stop (Space)"></button>
+          <label class="tempo"
+            ><input type="number" aria-label="Tempo" id="bpm" min="50" max="235" value="126" /> BPM</label
+          >
+          <span id="bar">01.1</span>
+        </div>
+        <div class="actions">
+          <button id="undo" aria-label="Undo" title="Undo (⌘Z)">
+            <svg viewBox="0 0 24 24"><path d="m8 4-5 5 5 5M3 9h11a6 6 0 0 1 0 12h-2" /></svg>
+          </button>
+          <button id="reset">Reset</button>
+          <label class="vol"
+            ><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8m3-11q7 7 0 14" /></svg
+            ><input aria-label="Volume" type="range" id="vol" value="72"
+          /></label>
+          <button id="save" aria-label="Export eight bars as WAV" title="Export eight bars from bar one">
+            <svg viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5" /></svg><span>WAV</span>
+          </button>
+          <button id="help" aria-label="How to play">?</button>
+        </div>
+      </header>
+      <div id="studio">
+        <aside id="sound"></aside>
+        <article>
+          <div class="heading seqhead">
+            <h2 id="seqTitle">Seq</h2>
+            <nav id="parts" aria-label="Drum sequence"></nav>
+            <button id="mobileSound" aria-controls="sound"></button>
+            <button id="view"></button>
+          </div>
+          <div id="tools"></div>
+          <div id="score"></div>
+          <div id="generator"></div>
+          <div id="lanes"></div>
+          <div id="bottom">
+            <button id="performance" aria-controls="cuts" aria-expanded="false">
+              Performance <span id="cutRate"></span>
+            </button>
+            <button id="freezeAll" hidden></button>
+            <div class="tabs" id="mix" role="group" aria-label="Listen to layers"></div>
+            <div id="swing"></div>
+            <div class="cuts" id="cuts" role="group" aria-label="Hold to repeat the live mix" hidden></div>
+          </div>
+        </article>
+      </div>
+    </main>
+    <div id="tip" hidden></div>
+    <div id="popup" role="dialog" aria-labelledby="popupTitle" hidden></div>
+    <div role="status" id="status" hidden></div>
+    <dialog id="manual">
+      <div class="heading">
+        <h2>Steps &amp; Flux</h2>
+        <button id="close">Done</button>
+      </div>
+      <p>
+        <b>Space</b> starts and stops. Select 01–06 or press 1–6 to edit a part and its sound together. Mute
+        and solo leave the other parts’ responses intact. In Overview, tap a sound name or a marker to focus
+        it. Tap the selected name again or choose Part to open its lanes. Use Listen below the score to hear
+        the layers separately.
+      </p>
+      <p>
+        <b>Sound</b> follows the sequence. Change the drum using its name and press Hit to hear it. Parts
+        using the same drum share its sound controls. Drag the two points on the envelope or type exact Attack
+        and Decay times in milliseconds. The two presets blend at each attack. The dot on the morph rail shows
+        the sounding value. Golden buds favour A, violet buds favour B. Tap Velocity to switch height to
+        pitch. Arcs show chance. Distance fades the ink.
+      </p>
+      <p>
+        <b>Field</b> moves the selected part. Select All or Group to move several together. Drag right for
+        fragmentation and up for change. In Overview or when editing several parts, tap a numbered marker to
+        focus it. Motion opens automation and MIDI CC settings. Presets set the field, density and timbre for
+        the chosen parts. Tap an axis label for precise values. A dashed marker shows a Steps part’s saved
+        position. Press Field to hide the map.
+      </p>
+      <p>
+        <b>Draw</b> vertically or across a lane to set values. Tap its name for length, advance and direction.
+        Choose Manual, Flux or Blend there to set its source. Drawing on Flux pins values. Use the lane menu
+        to clear pins. Tap any bud or lane cell for details and individual attacks.
+      </p>
+      <p>
+        <b>Freeze</b> keeps recent bars of that part. With insufficient history it holds the projected cycle.
+        <b>Print</b> takes the next whole bars or immediately copies the frozen loop to an empty Steps
+        variation. It captures the part before mute, solo and master cuts. One Undo brings it back. A–D store
+        independent Steps variations.
+      </p>
+      <p>
+        <b>Performance</b> reveals four pads. Hold a pad to repeat a slice of the live mix. Q W E R also work
+        with the strip closed. WAV renders eight bars from the beginning with the current settings. Keep the
+        tab visible. Reload clears this session.
+      </p>
+    </dialog>
+    <script>
+      /*js*/
+    </script>
+  </body>
+</html>

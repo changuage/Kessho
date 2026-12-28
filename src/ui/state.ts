@@ -1394,6 +1394,7 @@ export interface SliderState extends NatureSlotState, SynthRandomSlotState, Sequ
   drumEuclidTempo: number;                 // 0.25..4 tempo multiplier
   drumSequencerChain: SequencerChainState;
   drumKits: DrumKits;
+  drumFlux: string;
   drumEuclidSwing: number;                 // 0..100% swing
   drumEuclidDivision: number;              // 4, 8, 16, 32
   
@@ -2779,6 +2780,7 @@ const STATE_KEYS: (keyof SliderState)[] = [
   'drumEuclidTempo',
   'drumSequencerChain',
   'drumKits',
+  'drumFlux',
   'drumEuclidSwing',
   'drumEuclidDivision',
   'drumEuclid1Enabled',
@@ -3021,6 +3023,7 @@ const HARMONY_JSON_STATE_KEYS = new Set<keyof SliderState>([
   'synthSequenceVariationBanks',
   'drumSequencerChain',
   'drumKits',
+  'drumFlux',
 ]);
 
 /**
@@ -4012,6 +4015,7 @@ export const DEFAULT_STATE: SliderState = {
   drumEuclidTempo: 1,
   drumSequencerChain: createDefaultSequencerChainState(),
   drumKits: normalizeDrumKits(null),
+  drumFlux: '',
   drumEuclidSwing: 0,
   drumEuclidDivision: 8,
   
@@ -5884,6 +5888,10 @@ function decodeHarmonyJsonStateValue(state: SliderState, key: keyof SliderState,
     } catch {
       // Keep the staged state when a URL carries a malformed variation bank.
     }
+    return true;
+  }
+  if (key === 'drumFlux') {
+    state.drumFlux = typeof parsed === 'string' ? parsed : '';
     return true;
   }
   if (key === 'drumKits') {

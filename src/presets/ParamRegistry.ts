@@ -1174,6 +1174,7 @@ export const PARAM_REGISTRY: Record<string, { level: ParamLevel; scope: string }
   drumEuclidTempo:         { level: 1, scope: 'drumEuclidean' },
   drumEuclidSwing:         { level: 1, scope: 'drumEuclidean' },
   drumEuclidDivision:      { level: 1, scope: 'drumEuclidean' },
+  drumFlux:                { level: 1, scope: 'drumEuclidean' },
   drumKits:                { level: 1, scope: 'drumEuclidean' },
   drumSequencerChain:      { level: 1, scope: 'drumEuclidean' },
   // Lane 1 (17)
@@ -1752,7 +1753,7 @@ export const PARAM_MODULATION_CAPABILITIES: Readonly<Record<string, ParamModulat
 // Runtime assertion — catches accidental registry drift.
 if (typeof globalThis !== 'undefined') {
   const count = Object.keys(PARAM_REGISTRY).length;
-  if (count !== 1469) {
-    console.error(`PARAM_REGISTRY has ${count} entries, expected 1469`);
+  if (count !== 1470) {
+    console.error(`PARAM_REGISTRY has ${count} entries, expected 1470`);
   }
 }

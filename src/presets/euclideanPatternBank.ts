@@ -265,7 +265,7 @@ export function extractEuclideanPatternLaneDataFromSynthState(
 function hasSpecificEuclideanData(data: Record<string, unknown>, prefix: 'drum' | 'synth'): boolean {
   const masterKey = prefix === 'drum' ? 'drumEuclidMasterEnabled' : 'synthEuclideanMasterEnabled';
   const structuredKeys = prefix === 'drum'
-    ? new Set(['drumSequencerChain', 'drumKits'])
+    ? new Set(['drumSequencerChain', 'drumKits', 'drumFlux'])
     : new Set(['synthSequencerFaces', 'synthSequencerChain', 'synthSequenceVariationBanks']);
   return masterKey in data
     || Object.keys(data).some((key) => (
@@ -281,6 +281,7 @@ function pickSpecificEuclideanData(data: Record<string, unknown>, prefix: 'drum'
       key.startsWith('drumEuclid')
       || key === 'drumSequencerChain'
       || key === 'drumKits'
+      || key === 'drumFlux'
     );
     const isSynthKey = prefix === 'synth' && (
       key.startsWith('synthEuclid')

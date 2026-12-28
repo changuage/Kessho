@@ -269,7 +269,9 @@ export interface DrumPageProps {
 
 }
 
+const FluxStudio = React.lazy(() => import('./FluxStudio'));
 const DrumPage: React.FC<DrumPageProps> = (props) => {
+  const [fluxOpen, setFluxOpen] = useState(false);
   const Slider = props.SliderComponent;
   const {
     state,
@@ -1243,6 +1245,12 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     onBlur: handleKeyboardBlur,
   });
 
+  if (fluxOpen && onStateChange) return (
+    <React.Suspense fallback={<div>Loading Flux…</div>}>
+      <FluxStudio value={state.drumFlux} onStateChange={onStateChange} onClose={() => setFluxOpen(false)} />
+    </React.Suspense>
+  );
+
   return (
     <div className="drum-root">
       <div className="container">
@@ -1252,6 +1260,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
           <div className="drums-source-preset-bar fx-page-header fx-page-header--identity">
             <span className="drums-source-preset-label fx-page-title">⋮⋮ Drums</span>
             <div className="fx-page-actions fx-page-actions--identity">
+              {onStateChange && <button className="drum-enable-btn" type="button" onClick={() => setFluxOpen(true)}>Flux</button>}
               <button
                 className={`drum-enable-btn${state.drumEnabled ? ' on' : ''}`}
                 onClick={() => onSelectChange('drumEnabled', !state.drumEnabled)}

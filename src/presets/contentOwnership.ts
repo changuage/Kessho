@@ -54,6 +54,7 @@ const SEQUENCER_ARRANGEMENT_KEYS = new Set([
   'synthSequencerChain',
   'drumSequencerChain',
   'drumKits',
+  'drumFlux',
   'synthEuclideanMasterEnabled',
   'synthEuclidBaseBPM',
   'synthEuclideanTempo',
