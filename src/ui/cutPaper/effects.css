@@ -1,0 +1,679 @@
+/* Same paper, ink, shared sliders and studio gutter as the source pages. */
+.cp-fx-bar,
+.cp-fx-row,
+.cp-fx-tabs,
+.cp-rack-nav,
+.cp-rack-routes,
+.cp-fx-legend,
+.cp-fx-global,
+.cp-fx-columns header,
+.cp-rack-edit > div,
+.cp-sat-mode,
+.cp-fx-meters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cp-fx-bar,
+.cp-fx-row,
+.cp-fx-columns header,
+.cp-sat-mode {
+  justify-content: space-between;
+}
+.cp-fx-bar {
+  margin: 0 0 17px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cp-fx-tabs {
+  margin-left: auto;
+}
+#root .cp-fx-bar .fx-alt-variant-bar {
+  justify-content: flex-start;
+  width: auto;
+  margin: 0;
+  font: inherit;
+  gap: 12px;
+  color: var(--cp-soft);
+}
+#root .cp-fx-bar .fx-alt-variant-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+#root .cp-fx-bar button,
+#root .cp-fx button,
+#root .cp-fx select {
+  appearance: auto;
+  position: relative;
+  background: transparent;
+  color: var(--cp-soft);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  min-height: 32px;
+  padding: 3px 4px;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+}
+#root .cp-fx button:disabled,
+#root .cp-fx-bar button:disabled:not(.active) {
+  opacity: 0.36;
+  cursor: default;
+}
+#root .cp-fx-bar button[aria-pressed='true'],
+#root .cp-fx button.cp-fx-choice:is([aria-pressed='true'], [aria-expanded='true']) {
+  color: var(--cp-ink);
+  font-weight: 650;
+}
+#root .cp-fx-bar button[aria-pressed='true']:after,
+#root .cp-fx button.cp-fx-choice:is([aria-pressed='true'], [aria-expanded='true']):after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 3px;
+  right: 3px;
+  height: 3px;
+  clip-path: var(--cp-stroke);
+  background: var(--voice, var(--cp-rust));
+}
+#root .cp-fx-bar button:hover,
+#root .cp-fx button:enabled:hover {
+  color: var(--cp-ink);
+}
+#root .cp-fx .sl-slider button {
+  padding: 0;
+  min-height: 0;
+}
+#root .cp-fx .sl-slider .sl-slider-mode {
+  width: 24px;
+  min-height: 25px;
+}
+.cp-fx {
+  min-width: 0;
+  color: var(--cp-ink);
+  font-size: 15px;
+  line-height: 1.35;
+  --voice: var(--k-violet);
+  padding-bottom: 18px;
+}
+.cp-fx-split {
+  display: grid;
+  grid-template-columns: minmax(265px, 29%) minmax(0, 1fr);
+  gap: clamp(20px, 3vw, 48px);
+}
+.cp-fx-split > aside {
+  min-width: 0;
+  padding: 0 clamp(20px, 3vw, 48px) 0 0;
+  border-right: 1px solid var(--cp-line);
+}
+.cp-fx-split > aside .cp-fx-row + .cp-fx-row {
+  margin: 12px 0;
+}
+#root .cp-fx h2,
+#root .cp-fx button.cp-fx-switch {
+  color: var(--cp-ink);
+  font: inherit;
+  font-size: clamp(21px, 1.8vw, 26px);
+  font-weight: 600;
+  letter-spacing: -0.7px;
+  line-height: 1.3;
+  margin: 0;
+  padding: 0;
+}
+#root .cp-fx button.cp-fx-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.cp-fx-switch i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 19px;
+  height: 19px;
+  border: 1.6px solid var(--voice);
+  border-radius: 50%;
+}
+.cp-fx-switch[aria-pressed='true'] i:before {
+  content: '';
+  background: var(--voice);
+  border-radius: 65% 42% 52% 47%;
+  width: 11px;
+  height: 11px;
+}
+#root .cp-fx .cp-fx-switch[aria-pressed='false'] {
+  color: var(--cp-soft);
+}
+.cp-fx-rails {
+  display: grid;
+  gap: clamp(4px, 1vh, 12px);
+  align-items: start;
+  min-width: 0;
+}
+#root .cp-fx .app-slider-group {
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0;
+}
+#root .cp-fx .sl-slider {
+  padding: 0;
+  min-width: 0;
+}
+#root .cp-fx .sl-slider-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--cp-ink);
+}
+#root .cp-fx .sl-slider-value {
+  font:
+    500 13px/1.1 'Avenir Next',
+    'Helvetica Neue',
+    sans-serif;
+  letter-spacing: 0;
+}
+#root .cp-fx .sl-slider-rail {
+  height: 28px;
+}
+.cp-fx-art {
+  display: block;
+  width: 100%;
+  margin-top: 20px;
+  overflow: visible;
+}
+.cp-fx-art text {
+  fill: var(--cp-ink);
+  font:
+    600 14px 'Avenir Next',
+    'Helvetica Neue',
+    sans-serif;
+  pointer-events: none;
+}
+.cp-fx-art path {
+  vector-effect: non-scaling-stroke;
+}
+.cp-fx-handle {
+  touch-action: none;
+  outline: none;
+}
+.cp-fx-handle:is(:hover, :focus-visible) .cp-fx-ring {
+  stroke: currentColor;
+  stroke-width: 3;
+}
+.cp-fx-diagram {
+  min-width: 0;
+}
+.cp-fx-legend,
+.cp-fx-readers,
+.cp-fx-global {
+  padding: 16px 0 0;
+  border-top: 1px solid var(--cp-line);
+  margin-top: 18px;
+  gap: 22px;
+}
+.cp-fx-legend {
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.cp-fx-legend span:before {
+  content: '';
+  display: inline-block;
+  width: 17px;
+  height: 3px;
+  background: currentColor;
+  clip-path: var(--cp-stroke);
+  margin: 0 6px 3px 0;
+}
+.cp-fx-readers {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+#root .cp-fx .cp-fx-readers button {
+  text-align: left;
+  padding: 7px 10px;
+}
+#root .cp-fx .cp-fx-readers button[aria-pressed='true'] {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.cp-fx-readers button strong {
+  font-size: 16px;
+}
+.cp-fx-readers button small:last-child {
+  display: block;
+  color: var(--cp-ink);
+}
+.cp-fx small,
+.cp-fx-bar small {
+  font-size: 13px;
+  color: var(--cp-soft);
+}
+.cp-fx-global {
+  gap: 4%;
+  --voice: var(--cp-rust);
+}
+.cp-fx-global > .app-slider-group,
+.cp-fx-global > .sl-slider {
+  flex: 1;
+}
+.cp-fx-form,
+.cp-fx-character {
+  max-width: 820px;
+  margin: 12px auto;
+}
+.cp-fx-curve {
+  margin: 15px 0;
+  color: var(--voice);
+  text-align: center;
+}
+.cp-fx-curve svg {
+  width: 100%;
+  height: clamp(82px, 13.4vh, 146px);
+  touch-action: none;
+  cursor: crosshair;
+  display: block;
+}
+.cp-fx-curve figcaption {
+  font-size: 12px;
+  color: var(--cp-soft);
+  margin-top: 4px;
+}
+.cp-fx-curve figcaption span + span,
+.cp-fx-curve:hover figcaption span:first-child {
+  display: none;
+}
+.cp-fx-curve:hover figcaption span + span {
+  display: inline;
+}
+.cp-fx-texture {
+  --voice: var(--cp-rust);
+  position: relative;
+}
+.cp-fx-columns {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  align-items: stretch;
+  padding: 0 0 10px;
+  container-type: inline-size;
+}
+.cp-fx-columns article {
+  position: relative;
+  box-sizing: border-box;
+  flex: 1 0 var(--column, 230px);
+  min-width: 0;
+  padding: 0 clamp(14px, 1.42vw, 25px);
+  scroll-snap-align: start;
+}
+.cp-fx-columns article + article {
+  border-left: 1px solid var(--cp-line);
+}
+.cp-fx-columns article.is-folded {
+  flex: 0 0 52px;
+  padding: 0;
+}
+.cp-fx-columns article.is-folded header,
+.cp-fx-columns article.is-folded .cp-fx-switch {
+  flex-direction: column;
+}
+.cp-fx-columns article.is-folded .cp-fx-switch {
+  writing-mode: vertical-rl;
+}
+.cp-fx-columns article.is-folded .cp-rack-body {
+  display: none;
+}
+.cp-fx-columns header {
+  min-height: 36px;
+  gap: 4px;
+}
+#root .cp-fx-columns button.cp-fx-switch {
+  font-size: 19px;
+  gap: 8px;
+  letter-spacing: -0.5px;
+}
+#root .cp-fx-columns article.is-folded .cp-fx-switch {
+  font-size: 16px;
+  flex-direction: row;
+  padding-top: 8px;
+}
+#root .cp-fx-columns button.cp-fx-fold,
+#root .cp-rack-nav button {
+  font-size: 21px;
+  width: 30px;
+}
+.cp-rack-tools {
+  justify-content: flex-start;
+  gap: 18px;
+}
+.cp-rack-nav {
+  margin-left: auto;
+  gap: 2px;
+}
+.cp-rack-routes {
+  padding: 8px 0;
+  margin: 9px 0 16px;
+  border-block: 1px solid var(--cp-line);
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--cp-soft);
+  gap: 10px 24px;
+}
+#root .cp-rack-routes button {
+  font-weight: 600;
+  color: var(--cp-sage);
+}
+.cp-route-muted {
+  text-decoration: line-through;
+}
+.cp-fx-columns .cp-fx-rails > *:nth-child(4),
+.cp-fx-columns details {
+  border-top: 1px solid var(--cp-line);
+  padding-top: 10px !important;
+  margin-top: 8px !important;
+}
+.cp-fx-columns details summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--cp-soft);
+  min-height: 32px;
+}
+.cp-fx-columns .cp-sat-mode {
+  height: 62px;
+  font-weight: 600;
+}
+.cp-rack-edit {
+  position: absolute;
+  z-index: 6;
+  right: 0;
+  top: 44px;
+  background: var(--cp-sheet);
+  border: 1px solid var(--cp-rail);
+  padding: 16px;
+  width: min(330px, 100%);
+  box-sizing: border-box;
+  box-shadow: 0 8px 18px #24170918;
+}
+.cp-rack-edit > div {
+  border-bottom: 1px solid var(--cp-line);
+  padding-block: 3px;
+}
+.cp-rack-edit strong {
+  margin-right: auto;
+}
+.cp-fx-meters {
+  gap: 12px 3%;
+  padding: 0 0 14px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.cp-fx-meters meter {
+  margin: 0 6px;
+  width: 6vw;
+}
+@media (min-width: 1000px) {
+  #root .cp-fx-split > aside .sl-slider {
+    display: grid;
+    grid-template-columns: 24px minmax(65px, 26%) 1fr minmax(54px, auto);
+    align-items: center;
+    min-height: 42px;
+  }
+  #root .cp-fx-split > aside .sl-slider-head {
+    display: contents;
+  }
+  #root .cp-fx-split > aside .sl-slider-head > :first-child {
+    grid-area: 1/1;
+  }
+  #root .cp-fx-split > aside .sl-slider-label {
+    grid-area: 1/2;
+    line-height: 1.1;
+    white-space: normal;
+  }
+  #root .cp-fx-split > aside .sl-slider-value {
+    grid-area: 1/4;
+    text-align: right;
+    justify-self: end;
+    max-width: none;
+    padding-left: 9px;
+  }
+  #root .cp-fx-split > aside .sl-slider-rail {
+    grid-area: 1/3;
+    width: 100%;
+  }
+}
+@media (max-width: 850px) {
+  .cp-fx-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cp-fx-split > aside {
+    padding: 0;
+    border: 0;
+  }
+  .cp-fx-split > aside .cp-fx-rails {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px 20px;
+  }
+  .cp-fx-diagram {
+    grid-row: 1;
+  }
+  .cp-fx-global {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 18px;
+  }
+  .cp-fx-global > strong {
+    grid-column: 1/-1;
+  }
+
+  .cp-fx-legend {
+    gap: 12px;
+  }
+  .cp-fx-readers {
+    gap: 1px;
+  }
+  #root .cp-fx .cp-fx-readers button {
+    padding: 6px 3px;
+  }
+  .cp-fx-readers button small {
+    font-size: 11px;
+  }
+  .cp-fx-bar .fx-alt-variant-label {
+    display: none;
+  }
+  .cp-fx-bar {
+    margin-bottom: 13px;
+  }
+  .cp-fx-tabs,
+  #root .cp-fx-bar .fx-alt-variant-bar {
+    gap: 5px;
+  }
+  #root .cp-fx-bar button,
+  #root .cp-fx button.cp-fx-choice {
+    font-size: 13px;
+  }
+  .cp-fx-columns article {
+    padding: 0 12px;
+  }
+  .cp-rack-tools {
+    gap: 6px;
+  }
+  .cp-fx-art {
+    margin-top: 12px;
+  }
+  .cp-fx-art text {
+    font-size: 13px;
+  }
+}
+@container (max-width:459px) {
+  .cp-fx-columns article.is-folded {
+    flex-basis: 100%;
+  }
+  .cp-fx-columns article.is-folded header {
+    flex-direction: row;
+    padding: 0 12px;
+  }
+  #root .cp-fx-columns article.is-folded .cp-fx-switch {
+    writing-mode: horizontal-tb;
+  }
+  .cp-fx-columns article:not(.is-folded) .cp-fx-fold {
+    display: none;
+  }
+  .cp-fx-columns article + article {
+    border: none;
+  }
+}
+@media (max-width: 380px) {
+  .cp-fx-split > aside .cp-fx-rails {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cp-fx-readers button small:last-child {
+    font-size: 10px;
+  }
+  .cp-fx-legend {
+    font-size: 11px;
+  }
+  .cp-fx-legend span:before {
+    width: 8px;
+  }
+}
+
+#root .cp-fx .sl-slider {
+  margin: 0 !important;
+}
+#root .cp-fx-rails .sl-slider-rail {
+  margin: 0 6px;
+}
+#root .cp-fx-split > aside .sl-slider-rail {
+  width: auto;
+}
+#root .cp-fx .sl-slider-mode {
+  grid-area: 1/1;
+}
+#root .cp-fx-bar .fx-alt-variant-bar button {
+  border: 0 !important;
+  background: none !important;
+}
+#root .variant-studio .creative-fx-page {
+  padding: 0;
+}
+#root .variant-studio .creative-fx-header .fx-page-title {
+  font-size: 21px;
+  letter-spacing: -0.4px;
+}
+.cp-fx-composition {
+  display: contents;
+}
+@media (min-width: 970px) {
+  .cp-fx-composition.studio {
+    display: grid;
+    grid-template-columns: minmax(320px, 34%) minmax(0, 1fr);
+    align-items: start;
+    gap: 3%;
+    margin-block: 20px;
+  }
+  .cp-fx-composition.studio > div:first-child {
+    grid-area: 1/2;
+    min-width: 0;
+    margin: 0;
+  }
+  .cp-fx-composition.studio > div:last-child {
+    grid-area: 1/1;
+    min-width: 0;
+    border-right: 1px solid var(--cp-line);
+    padding-right: 7%;
+  }
+  #root .cp-fx-composition.studio .creative-fx-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 18px;
+  }
+  .cp-fx-composition.studio .app-slider-group {
+    margin-bottom: 3px !important;
+  }
+  .cp-fx-composition.studio .creative-fx-landmarks {
+    margin-top: 0;
+  }
+}
+@media (max-width: 620px) {
+  .cp-fx-legend {
+    gap: 8px;
+    font-size: 12px;
+  }
+  #root .cp-fx .sl-slider-label,
+  #root .cp-fx .sl-slider-value {
+    font-size: 12px;
+  }
+  #root .cp-fx .sl-slider-mode {
+    min-width: 17px;
+    width: 17px;
+  }
+  .cp-fx-columns .cp-fx-rails {
+    gap: 6px;
+  }
+}
+.cp-fx-composition:not(.studio) > div {
+  display: contents;
+}
+.cp-fx-preset {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.cp-fx-preset > div {
+  flex: 1;
+  min-width: 0;
+}
+.cp-fx-split .cp-fx-preset {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--cp-line);
+}
+.cp-fx-global .cp-fx-preset {
+  flex: 1.75;
+}
+#root .cp-fx .cp-fx-preset select {
+  min-width: 0 !important;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+#root .cp-fx-composition.studio .creative-fx-value input {
+  width: 3.3em;
+  padding: 0;
+}
+#root .cp-fx-composition.studio .creative-fx-value {
+  gap: 2px;
+}
+#root .cp-fx-composition.studio .sl-slider-label {
+  white-space: normal;
+  line-height: 1.15;
+  overflow: visible;
+}
+#root .cp-fx-composition.studio .creative-fx-value .creative-fx-pin {
+  width: 22px;
+  padding: 2px;
+}
+#root .cp-fx-composition.studio .sl-slider-head {
+  min-height: 32px;
+}
+@media (min-width: 970px) and (max-width: 1180px) {
+  #root .cp-fx-composition.studio .creative-fx-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 850px) {
+  .cp-fx-global .cp-fx-preset {
+    grid-column: 1/-1;
+  }
+}
+@media (min-width: 1000px) {
+  #root .cp-fx-split > aside .sl-slider:has(.sl-slider-context) {
+    grid-template-columns: 24px minmax(65px, 26%) 1fr auto 22px;
+  }
+  #root .cp-fx-split > aside .sl-slider-context {
+    grid-area: 1/5;
+  }
+}

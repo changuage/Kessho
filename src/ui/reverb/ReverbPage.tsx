@@ -17,6 +17,7 @@ import type { SelectRenderer } from '../../app/AppControls';
 import { PresetDropdown } from '../../presets/PresetDropdown';
 import type { PresetEntry } from '../../presets/types';
 import ReverbEnvelopeCanvas from './ReverbEnvelopeCanvas';
+import { PaperReverb } from '../cutPaper/PaperReverb';
 import SpectralFreezeCard from './SpectralFreezeCard';
 import { nextSpectralFreezeCaptureSerial } from '../spectralFreezeGesture';
 import './reverb.css';
@@ -466,6 +467,7 @@ export const REVERB_CHARACTER_PRESETS: Record<string, {
 // ═══ Props ═══
 
 export interface ReverbPageProps {
+  studio?: boolean;
   creativeRendererSwitch?: {busy:boolean;disabled:boolean;error?:string;onChange:(enabled:boolean)=>void};
   creativePresetBehavior?:CreativePresetBehavior;
   state: SliderState;
@@ -481,6 +483,7 @@ export interface ReverbPageProps {
 // ═══ Component ═══
 
 export default function ReverbPage({
+  studio,
   state,
   isMobile,
   onParamChange,
@@ -517,7 +520,29 @@ export default function ReverbPage({
     return sliderProps(key);
   }
 
-  if (state.reverbCharacterV1) return <CreativeReverbPanel spectralActive={!!(state.spectralFreezeEnabled&&state.spectralFreezeActive)} onSpectralToggle={()=>{if(state.spectralFreezeEnabled&&state.spectralFreezeActive){onSelectChange('spectralFreezeActive',false);return;}onSelectChange('spectralFreezeEnabled',true);onParamChange('spectralFreezeCaptureSerial',nextSpectralFreezeCaptureSerial(state.spectralFreezeCaptureSerial));onSelectChange('spectralFreezeActive',true)}} spectralDetails={<SpectralFreezeCard state={state} onParamChange={onParamChange} onSelectChange={onSelectChange} sliderProps={sliderProps} SliderComponent={SliderComponent} SelectComponent={SelectComponent}/>} presetBehavior={creativePresetBehavior} state={state} isMobile={isMobile} onParamChange={onParamChange} onStateChange={onStateChange} sliderProps={sliderProps} SliderComponent={SliderComponent}/>;
+  const freeze = () => {
+    if (state.spectralFreezeEnabled && state.spectralFreezeActive) {
+      onSelectChange('spectralFreezeActive', false);
+      return;
+    }
+    onSelectChange('spectralFreezeEnabled', true);
+    onParamChange('spectralFreezeCaptureSerial', nextSpectralFreezeCaptureSerial(state.spectralFreezeCaptureSerial));
+    onSelectChange('spectralFreezeActive', true);
+  };
+  const studioPreset = (
+    <PresetDropdown
+      className="reverb-preset-toolbar"
+      level="source"
+      scope="reverb"
+      state={state}
+      currentName={setupPresetName}
+      onLoad={handleSetupPresetLoad}
+      onStateChange={onStateChange}
+      compact
+    />
+  );
+  if (studio && !state.reverbCharacterV1) return <PaperReverb preset={studioPreset} {...{state,isMobile,onSelectChange,onParamChange,sliderProps,SliderComponent,freeze}} />;
+  if (state.reverbCharacterV1) return <CreativeReverbPanel studio={studio} spectralActive={!!(state.spectralFreezeEnabled&&state.spectralFreezeActive)} onSpectralToggle={freeze} spectralDetails={<SpectralFreezeCard state={state} onParamChange={onParamChange} onSelectChange={onSelectChange} sliderProps={sliderProps} SliderComponent={SliderComponent} SelectComponent={SelectComponent}/>} presetBehavior={creativePresetBehavior} state={state} isMobile={isMobile} onParamChange={onParamChange} onStateChange={onStateChange} sliderProps={sliderProps} SliderComponent={SliderComponent}/>;
 
   return (
     <div className="reverb-root">
@@ -541,15 +566,7 @@ export default function ReverbPage({
               <button
                 className={`reverb-freeze-btn${(state.spectralFreezeEnabled && state.spectralFreezeActive) ? ' frozen' : ''}`}
                 aria-pressed={Boolean(state.spectralFreezeEnabled && state.spectralFreezeActive)}
-                onClick={() => {
-                  if (state.spectralFreezeEnabled && state.spectralFreezeActive) {
-                    onSelectChange('spectralFreezeActive', false);
-                    return;
-                  }
-                  onSelectChange('spectralFreezeEnabled', true);
-                  onParamChange('spectralFreezeCaptureSerial', nextSpectralFreezeCaptureSerial(state.spectralFreezeCaptureSerial));
-                  onSelectChange('spectralFreezeActive', true);
-                }}
+                onClick={freeze}
               >
                 {(state.spectralFreezeEnabled && state.spectralFreezeActive) ? '❄ FROZEN' : '❄ Freeze'}
               </button>
@@ -563,16 +580,7 @@ export default function ReverbPage({
               <span className="reverb-section-note">Save or recall the full reverb setup</span>
             </div>
             <div className="reverb-preset-body">
-              <PresetDropdown
-                className="reverb-preset-toolbar"
-                level="source"
-                scope="reverb"
-                state={state}
-                currentName={setupPresetName}
-                onLoad={handleSetupPresetLoad}
-                onStateChange={onStateChange}
-                compact
-              />
+              {studioPreset}
 
               <div className="reverb-preset-meta">
                 <div className="reverb-preset-description">

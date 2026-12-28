@@ -34,6 +34,8 @@ import {
 } from '../../audio/coreProductCreativeFx';
 import { reverbTargetTrace } from './characterTrace';
 import { automaticSpeeds, characterVoiceId, characterVoices } from './creativeControlValues';
+import { TailDiagram } from '../cutPaper/PaperReverb';
+import { Readers, type BufferData } from '../cutPaper/PaperGranular';
 import './creativeFxLayout.css';
 
 export type CreativePresetBehavior = Pick<
@@ -273,6 +275,7 @@ function CharacterShape({
   );
 }
 export function CreativeReverbPanel({
+  studio,
   presetBehavior,
   state,
   isMobile,
@@ -284,6 +287,7 @@ export function CreativeReverbPanel({
   onSpectralToggle,
   spectralDetails,
 }: CommonProps & {
+  studio?: boolean;
   spectralActive?: boolean;
   onSpectralToggle?: () => void;
   spectralDetails?: React.ReactNode;
@@ -465,7 +469,8 @@ export function CreativeReverbPanel({
       />
     );
   };
-  const inverseOpen = resolveCharacter(effective, bpm).blend > 0;
+  const resolved = resolveCharacter(effective,bpm);
+  const inverseOpen = resolved.blend > 0;
   const adv = (j: number) => {
     if (j === 4 && !inverseOpen)
       return <small key="trail">Use negative Bloom or raise Inverse blend to hear inverse feedback.</small>;
@@ -584,14 +589,25 @@ export function CreativeReverbPanel({
           />
         </div>
       </div>
-      <CharacterShape
+      <div className={studio ? 'cp-fx-composition studio' : 'cp-fx-composition'}>
+      <div className="cp-fx-composition-plot">
+      {studio ? <div className="cp-fx cp-fx-character">
+        <TailDiagram character compact={isMobile} pre={resolved.macro[6]!/100} size={resolved.macro[0]!/100}
+          sizeLabel={Math.round(resolved.macro[0]!)+'%'} decayLabel={resolved.macro[1]!.toFixed(2)+' s'}
+          decay={Math.log(resolved.macro[1]!/.4)/Math.log(300)} early={1-resolved.macro[2]!/100}
+          width={resolved.advanced[2]!/100} diffusion={resolved.advanced[0]!/100} shimmer={0} damping={1-resolved.advanced[5]!}
+          onEdit={(field,v)=>edit(s=>field==='decay'?holdCharacter(s,'decay',Math.min(120,.4*300**v)):
+            field==='early'?holdCharacter(s,'distance',Math.round((1-v)*100)):holdCharacter(s,field,Math.round(v*100)))}/>
+      </div> : <CharacterShape
         state={effective}
         bpm={bpm}
         modulated={liveValues.some((v) => v !== null)}
         compact={isMobile}
         focus={traceFocus}
         returnLevel={state.reverbLevel}
-      />
+      />}
+      </div>
+      <div className="cp-fx-composition-controls">
       <div className="creative-fx-landmarks">
         {(['Plate', 'Hall', 'Orbit', 'Nebula'] as const).map((label, i) => (
           <button type="button" onClick={() => edit((s) => ({ ...s, character: 50 * i }))} key={label}>
@@ -641,6 +657,8 @@ export function CreativeReverbPanel({
             {...sliderProps('reverbLevel')}
           />
         </div>
+      </div>
+      </div>
       </div>
       <div className="creative-fx-rule">
         <div className="creative-fx-inline">
@@ -851,9 +869,10 @@ export function CreativeGranularPanel({
   onStateChange,
   sliderProps,
   SliderComponent: Slider,
+  studioBuffer, monitor,
   bufferView,
   liveCount,
-}: CommonProps & { bufferView: React.ReactNode; liveCount: number }) {
+}: CommonProps & { studioBuffer?:BufferData; monitor?:React.ReactNode; bufferView: React.ReactNode; liveCount: number }) {
   const shared = (spec: CreativeRangeSpec) => {
     const key = spec.key as keyof SliderState;
     return { key, runtime: sliderProps(key), Component: Slider };
@@ -1035,10 +1054,26 @@ export function CreativeGranularPanel({
           />
         </div>
       </div>
+      <div className={studioBuffer ? 'cp-fx-composition studio' : 'cp-fx-composition'}>
+      <div className="cp-fx-composition-plot">
       <div className="creative-fx-buffer">
-        {bufferView}
+        {studioBuffer ? <div className="cp-fx cp-fx-form">
+          <Readers form data={studioBuffer} selected={layer} select={i=>{setLayer(i);setSection('voices')}}
+            anchor={(i,v)=>edit(s=>holdFormLayer(s,i,'position',1-v))}
+            windowEdit={(i,v)=>edit(s=>holdFormLayer(s,i,'lengthMs',Math.round(20+3980*v)))}
+            voices={[0,1,2,3].map(i=>{
+              const length=physicalLayer(i,'lengthMs'), rate=physicalLayer(i,'renewalMs');
+              const dir=direction(i)||autoDirection(i);
+              return {enabled:!!state[key(i,'Enabled')], anchor:1-physicalLayer(i,'position'), window:(length-20)/3980,
+                reverse:dir===2,alternate:dir===3,spray:physicalLayer(i,'scatter'),density:Math.min(64,1000/rate),length,
+                summary:Math.round(length)+' ms · '+Math.round(rate)+' ms'};
+            })}/>
+          {monitor}
+        </div> : bufferView}
         <small>{liveCount} active readers</small>
       </div>
+      </div>
+      <div className="cp-fx-composition-controls">
       <div className="creative-fx-landmarks">
         {['Mosaic', 'Cloud', 'Forest'].map((x, i) => (
           <button type="button" key={x} onClick={() => set('form', i * 0.5)}>
@@ -1084,6 +1119,8 @@ export function CreativeGranularPanel({
           onChange={onParamChange}
           {...sliderProps('granularLevel')}
         />
+      </div>
+      </div>
       </div>
       <div className="creative-fx-rule">
         <div className="creative-fx-inline">

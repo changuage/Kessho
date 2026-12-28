@@ -23,8 +23,9 @@ import {
 } from '../state';
 import { delayNoteToSeconds } from '../../audio/delayBuses';
 import './fxAlt.css';
+import '../cutPaper/effects.css';
 
-type Variant = 'original' | 'alt';
+type Variant = 'original' | 'alt' | 'studio';
 type HeroView = 'viz' | 'slider';
 type FxAltPageId = 'granular' | 'delay' | 'reverb' | 'texture';
 
@@ -35,7 +36,10 @@ function readInitialVariant(page: FxAltPageId): Variant {
   const query = new URLSearchParams(window.location.search).get('fxAlt');
   if (query === '1' || query === 'alt') return 'alt';
   if (query === '0' || query === 'original') return 'original';
-  return window.localStorage.getItem(`kessho.fxAlt.${page}`) === 'alt' ? 'alt' : 'original';
+  if (query === 'studio' && page !== 'delay') return 'studio';
+  const saved = window.localStorage.getItem(`kessho.fxAlt.${page}`);
+  if (saved === 'alt' || saved === 'original') return saved;
+  return page === 'delay' ? 'original' : 'studio';
 }
 
 function useVariant(page: FxAltPageId): [Variant, (next: Variant) => void] {
@@ -660,14 +664,28 @@ const CreativeRendererBar:React.FC<{active:boolean;name:string;state:NonNullable
     {state.busy?<small>Preparing…</small>:state.error?<small role="status">{state.error}</small>:state.disabled?<small>Stop to change</small>:null}
   </div>
 );
+function LayoutBar({variant, onChange, children, creative}: {
+  variant: Variant; onChange: (v: Variant) => void; children?: React.ReactNode; creative?: boolean;
+}) {
+  const layouts: Variant[] = creative ? ['studio','original'] : ['studio','original','alt'];
+  return <div className="cp-fx-bar">{children}
+    <div role="group" aria-label="Page layout" className="cp-fx-tabs">
+      {layouts.map(id => <button key={id} type="button" aria-pressed={variant===id || (!!creative && variant==='alt' && id==='original')} onClick={()=>onChange(id)}>
+        {id==='studio'?'Studio':id==='original'?'Original':'Alt HERO'}
+      </button>)}
+    </div>
+  </div>;
+}
+
 export const GranularVariantPage: React.FC<GranularPageProps> = (props) => {
   const [variant, setVariant] = useVariant('granular');
   const rootRef = useRef<HTMLDivElement>(null);
   return (
     <div ref={rootRef} className={`fx-alt-page fx-alt-page--granular variant-${variant}`}>
-      {props.creativeRendererSwitch&&<CreativeRendererBar active={!!props.state.granularFormV1} name="Form" state={props.creativeRendererSwitch}/>}
-      {!props.state.granularFormV1&&<VariantBar page="granular" variant={variant} onChange={setVariant} />}
-      <GranularPage {...props} />
+      <LayoutBar variant={variant} onChange={setVariant} creative={!!props.state.granularFormV1}>
+        {props.creativeRendererSwitch&&<CreativeRendererBar active={!!props.state.granularFormV1} name="Form" state={props.creativeRendererSwitch}/>}
+      </LayoutBar>
+      <GranularPage {...props} studio={variant === 'studio'} />
       {!props.state.granularFormV1 && variant === 'alt' && (
         <HeroPortal root={rootRef} targetSelector=".granular-voices-panel" hostClassName="fx-alt-hero-host--granular">
           <GranularHero {...props} />
@@ -698,9 +716,10 @@ export const ReverbVariantPage: React.FC<ReverbPageProps> = (props) => {
   const rootRef = useRef<HTMLDivElement>(null);
   return (
     <div ref={rootRef} className={`fx-alt-page fx-alt-page--reverb variant-${variant}`}>
-      {props.creativeRendererSwitch&&<CreativeRendererBar active={!!props.state.reverbCharacterV1} name="Character" state={props.creativeRendererSwitch}/>}
-      {!props.state.reverbCharacterV1&&<VariantBar page="reverb" variant={variant} onChange={setVariant} />}
-      <ReverbPage {...props} />
+      <LayoutBar variant={variant} onChange={setVariant} creative={!!props.state.reverbCharacterV1}>
+        {props.creativeRendererSwitch&&<CreativeRendererBar active={!!props.state.reverbCharacterV1} name="Character" state={props.creativeRendererSwitch}/>}
+      </LayoutBar>
+      <ReverbPage {...props} studio={variant === 'studio'} />
       {!props.state.reverbCharacterV1 && variant === 'alt' && (
         <HeroPortal root={rootRef} targetSelector=".reverb-right-grid" hideSelector=".reverb-visualizer-card" hostClassName="fx-alt-hero-host--reverb">
           <ReverbHero {...props} />
@@ -715,8 +734,8 @@ export const TextureVariantPage: React.FC<DynamicsPageProps> = (props) => {
   const rootRef = useRef<HTMLDivElement>(null);
   return (
     <div ref={rootRef} className={`fx-alt-page fx-alt-page--dynamics variant-${variant}`}>
-      <VariantBar page="texture" variant={variant} onChange={setVariant} />
-      <DynamicsPage {...props} />
+      <LayoutBar variant={variant} onChange={setVariant} />
+      <DynamicsPage {...props} studio={variant === 'studio'} />
       {variant === 'alt' && (
         <HeroPortal root={rootRef} targetSelector=".dynamics-container" hostClassName="fx-alt-hero-host--dynamics">
           <DynamicsHero {...props} />

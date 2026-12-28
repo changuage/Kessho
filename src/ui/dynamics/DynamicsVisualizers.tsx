@@ -242,7 +242,7 @@ function fromLogNorm(unit: number, min: number, max: number): number {
   return Math.exp(Math.log(safeMin) + clamp01(unit) * (Math.log(max) - Math.log(safeMin)));
 }
 
-function compressionReductionDb(inputDb: number, thresholdDb: number, kneeDb: number, ratio: number): number {
+export function compressionReductionDb(inputDb: number, thresholdDb: number, kneeDb: number, ratio: number): number {
   const safeRatio = Math.max(1, ratio);
   const knee = Math.max(0, kneeDb);
   const overDb = inputDb - thresholdDb;
@@ -672,7 +672,7 @@ export function DynamicsCompressorVisualizer({ state, getDynamicsAnalyser, getDy
   );
 }
 
-function saturateSample(input: number, mode: SliderState['dynamicsSaturationMode'], drive: number, tone: number, bias: number): number {
+export function saturateSample(input: number, mode: SliderState['dynamicsSaturationMode'], drive: number, tone: number, bias: number): number {
   const driven = input * (1 + drive * 5.5) + (bias - 0.5) * 0.55;
   let output = driven;
   if (mode === 'tape') {
@@ -1416,7 +1416,7 @@ function readEqBandType(state: SliderState, key: keyof SliderState | undefined):
   return value === 'bell' || value === 'highpass' || value === 'lowpass' ? value : 'shelf';
 }
 
-function getEqBandStates(
+export function getEqBandStates(
   state: SliderState,
   eqId: DynamicsEqId,
   sliderProps: DynamicsEqSliderProps,
@@ -1489,7 +1489,7 @@ function shelfResponseDb(freq: number, center: number, gain: number, slope: numb
   return gain / (1 + Math.pow(ratio, steepness));
 }
 
-function eqBandResponseDb(freq: number, band: DynamicsEqBandState): number {
+export function eqBandResponseDb(freq: number, band: DynamicsEqBandState): number {
   if (band.type === 'highpass' || band.type === 'lowpass') {
     const ratio = Math.max(0.000001, freq / Math.max(1, band.freq));
     const denominator = (1 - ratio * ratio) ** 2 + (ratio / Math.max(EQ_Q_MIN, band.q)) ** 2;
@@ -1502,7 +1502,7 @@ function eqBandResponseDb(freq: number, band: DynamicsEqBandState): number {
   return bellResponseDb(freq, band.freq, band.gain, band.q);
 }
 
-function getEqTrimDb(state: SliderState, eqId: DynamicsEqId, sliderProps: DynamicsEqSliderProps): number {
+export function getEqTrimDb(state: SliderState, eqId: DynamicsEqId, sliderProps: DynamicsEqSliderProps): number {
   const prefix = eqId === 'eq1' ? 'dynamicsEq1' : 'dynamicsEq2';
   return readEqNumber(state, `${prefix}InputGain` as keyof SliderState, 0, sliderProps) +
     readEqNumber(state, `${prefix}OutputGain` as keyof SliderState, 0, sliderProps);

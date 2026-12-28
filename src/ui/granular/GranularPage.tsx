@@ -19,6 +19,7 @@ import type { DynamicsAnalyserKey, DynamicsVisualTelemetrySnapshot } from '../..
 import { computeGranularMacroModel } from '../../audio/granularMacroModel';
 import { resolveEffectiveSliderValue } from '../sliderSystem/effectiveValue';
 import type { SliderRendererProps, SliderRuntimeRendererProps } from '../sliderSystem';
+import { PaperGranular } from '../cutPaper/PaperGranular';
 import GranularBufferCanvas from './GranularBufferCanvas';
 import type { CanvasVoiceVisual } from './GranularBufferCanvas';
 import { useSliderHelp } from '../SliderHelpOverlay';
@@ -158,6 +159,8 @@ const VOICE_KEYS: VoicePrefix[] = [1, 2, 3, 4].map(n => ({
 // ═══════════════ Props ═══════════════
 
 export interface GranularPageProps {
+  studio?: boolean;
+  onVisualTelemetryActiveChange?: (active: boolean) => void;
   creativeRendererSwitch?: {busy:boolean;disabled:boolean;error?:string;onChange:(enabled:boolean)=>void};
   creativePresetBehavior?:CreativePresetBehavior;
   state: SliderState;
@@ -265,6 +268,8 @@ function positionsEqual(left: readonly number[], right: readonly number[], epsil
 // ═══════════════ Component ═══════════════
 
 const GranularPage: React.FC<GranularPageProps> = ({
+  studio,
+  onVisualTelemetryActiveChange,
   state,
   isMobile,
   isRunning,
@@ -313,7 +318,7 @@ const GranularPage: React.FC<GranularPageProps> = ({
     setWriteHeadPosition(prev => (Math.abs(prev - nextWriteHead) > 0.002 ? nextWriteHead : prev));
     setVoicePositions(prev => (positionsEqual(prev, nextVoicePositions) ? prev : [...nextVoicePositions]));
     const nextGrainEvents = getVisualEvents();
-    if (nextGrainEvents.length > 0 && nextGrainEvents !== lastGrainEventsRef.current) {
+    if (nextGrainEvents !== lastGrainEventsRef.current && (nextGrainEvents.length || lastGrainEventsRef.current?.length)) {
       lastGrainEventsRef.current = nextGrainEvents;
       setGrainEvents([...nextGrainEvents]);
     }
@@ -340,19 +345,23 @@ const GranularPage: React.FC<GranularPageProps> = ({
     return 220;
   }, [activeGrainCount, state.granularEnabled, state.granularFreeze]);
 
+  const monitorBuffer = isRunning && documentVisible && visualizerEnabled && state.granularEnabled;
+  useEffect(() => {
+    onVisualTelemetryActiveChange?.(monitorBuffer);
+    return () => onVisualTelemetryActiveChange?.(false);
+  }, [monitorBuffer, onVisualTelemetryActiveChange]);
+
   useVisibleInterval(syncGranularUi, granularUiPollMs, {
-    enabled: isRunning && documentVisible && (visualizerEnabled || !liveBufferTelemetryAvailable),
+    enabled: monitorBuffer || (isRunning && documentVisible && !liveBufferTelemetryAvailable),
   });
 
   useEffect(() => {
-    setGranularUiActive(isRunning && documentVisible && visualizerEnabled && liveBufferTelemetryAvailable);
+    setGranularUiActive(monitorBuffer);
 
-    if (!isRunning || !documentVisible || !visualizerEnabled || !liveBufferTelemetryAvailable) {
+    if (!monitorBuffer) {
       setWriteHeadPosition(prev => (prev === 0 ? prev : 0));
       setVoicePositions(prev => (positionsEqual(prev, [0, 0, 0, 0]) ? prev : [0, 0, 0, 0]));
-      if (!isRunning) {
-        setActiveGrainCount(prev => (prev === 0 ? prev : 0));
-      }
+      setActiveGrainCount(prev => (prev === 0 ? prev : 0));
       setBufferWaveform(prev => (prev === null ? prev : null));
       setGrainEvents(prev => (prev.length === 0 ? prev : []));
       lastGrainEventsRef.current = null;
@@ -363,7 +372,7 @@ const GranularPage: React.FC<GranularPageProps> = ({
     return () => {
       setGranularUiActive(false);
     };
-  }, [documentVisible, isRunning, liveBufferTelemetryAvailable, setGranularUiActive, visualizerEnabled]);
+  }, [monitorBuffer, setGranularUiActive]);
 
   const delayBExternallyDriven =
     (state.delayAToBSend ?? 0) > 0.001 ||
@@ -540,6 +549,7 @@ const GranularPage: React.FC<GranularPageProps> = ({
   ]);
 
   const bufferVoiceVisuals = useMemo<BufferVoiceVisual[]>(() => {
+    if (studio) return [];
     const bufferSeconds = Math.max(1, Number(state.granularBufferSeconds) || 16);
     const sliceLengthNorm = 1 / NUM_SLICES;
     const smearAmount = clamp01(resolveCurrentSliderValue('granularDiffusion'));
@@ -698,11 +708,30 @@ const GranularPage: React.FC<GranularPageProps> = ({
     granularMacroModel,
     resolveCurrentSliderValue,
     state,
+    studio,
     voicePositions,
     writeHeadPosition,
   ]);
 
-  if (state.granularFormV1) return <CreativeGranularPanel presetBehavior={creativePresetBehavior} state={state} isMobile={isMobile} onParamChange={onParamChange} onStateChange={onStateChange} sliderProps={sliderProps} SliderComponent={SliderComponent} liveCount={activeGrainCount} bufferView={liveBufferTelemetryAvailable && visualizerEnabled ? (
+  const data = { waveform: bufferWaveform, events:grainEvents, head:writeHeadPosition, positions:voicePositions,
+    live: monitorBuffer, compact:isMobile };
+  const monitor = liveBufferTelemetryAvailable && <button type="button" className="cp-fx-choice" aria-pressed={visualizerEnabled}
+    onClick={()=>liveBufferVisualizerToggle.setEnabled(!visualizerEnabled)}>Live buffer</button>;
+  const studioPreset = (
+    <PresetDropdown
+      className="granular-preset-toolbar"
+      level="source"
+      scope="granular"
+      state={state}
+      currentName={scenePresetName}
+      onLoad={handleScenePresetLoad}
+      onStateChange={onStateChange}
+      presetOptions={granularSceneExtract}
+      compact
+    />
+  );
+  if (studio && !state.granularFormV1) return <PaperGranular preset={studioPreset} {...{data,monitor,state,onSelectChange,onParamChange,SliderComponent}} sliderProps={sliderWithGhost}/>;
+  if (state.granularFormV1) return <CreativeGranularPanel studioBuffer={studio?data:undefined} monitor={monitor} presetBehavior={creativePresetBehavior} state={state} isMobile={isMobile} onParamChange={onParamChange} onStateChange={onStateChange} sliderProps={sliderProps} SliderComponent={SliderComponent} liveCount={activeGrainCount} bufferView={liveBufferTelemetryAvailable && visualizerEnabled ? (
     <GranularBufferCanvas height={128} isRunning={isRunning} voices={bufferVoiceVisuals as CanvasVoiceVisual[]} writeHeadPosition={writeHeadPosition} activeGrainCount={activeGrainCount} grainEvents={grainEvents} bufferWaveform={bufferWaveform} bufferSeconds={(state.granularBufferSeconds as number)||16} isFrozen={Boolean(state.granularFreeze)} activeSlices={activeSlices} numSlices={NUM_SLICES} visualDetail={state.granularVisualDetail??'basic'}/>
   ) : liveBufferTelemetryAvailable ? <button type="button" onClick={liveBufferVisualizerToggle.show}>Enable live buffer visualizer</button> : <small>Live buffer telemetry unavailable</small>}/>;
 
@@ -738,17 +767,7 @@ const GranularPage: React.FC<GranularPageProps> = ({
               <span className="granular-section-note">Save or recall the full granular scene</span>
             </div>
             <div className="granular-preset-body">
-              <PresetDropdown
-                className="granular-preset-toolbar"
-                level="source"
-                scope="granular"
-                state={state}
-                currentName={scenePresetName}
-                onLoad={handleScenePresetLoad}
-                onStateChange={onStateChange}
-                presetOptions={granularSceneExtract}
-                compact
-              />
+              {studioPreset}
 
               <div className="granular-preset-meta">
                 <div className="granular-preset-description">

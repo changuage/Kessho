@@ -710,11 +710,13 @@ const App: React.FC = () => {
   const closeSynthPresetPoolFromPatch = useCallback(() => {
     setSynthPresetPoolRequest(null);
   }, []);
+  const [granularVisualTelemetryActive, setGranularVisualTelemetryActive] = useState(false);
   const [textureVisualTelemetryActive, setTextureVisualTelemetryActive] = useState(false);
   const [synthVisualTelemetryActive, setSynthVisualTelemetryActive] = useState(false);
   const productVisualTelemetryActive = uiMode === 'advanced' && (
     (activeTab === 'visualizer' && reactiveVisualizerToggle.enabled) ||
     (activeTab === 'texture' && textureVisualTelemetryActive) ||
+    (activeTab === 'granular' && granularVisualTelemetryActive) ||
     (activeTab === 'synth' && synthVisualTelemetryActive)
   );
   useEffect(() => {
@@ -2928,6 +2930,7 @@ const App: React.FC = () => {
             {/* === GRANULAR TAB (was Looper tab) === */}
             {activeTab === 'granular' && (
               <GranularPage
+                onVisualTelemetryActiveChange={setGranularVisualTelemetryActive}
                 creativePresetBehavior={{sliderModes,dualSliderRanges:dualSliderRanges as Record<string,{min:number;max:number}>,dualSliderConfigs:dualConfigs,onDualStateChange:applyScopedDualRangesFromPreset}}
                 creativeRendererSwitch={productRuntimeCore?{busy:creativeRendererBusy,disabled:playbackIsRunning,error:creativeRendererError,onChange:enabled=>{void changeCreativeRenderer('granular',enabled)}}:undefined}
                 state={state}
@@ -2963,6 +2966,8 @@ const App: React.FC = () => {
             {/* Texture page controls persisted dynamics* keys until the schema migration. */}
             {activeTab === 'texture' && (
               <TexturePage
+                openPatch={() => setActiveTab('routing')}
+                isRunning={playbackIsRunning}
                 state={state}
                 isMobile={isMobile}
                 onParamChange={handleFxParameterChange}

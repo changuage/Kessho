@@ -35,7 +35,11 @@ export function useAdvancedEditorNavigation({
   setSnowflakeActivated,
   preloadAdvancedEditorRuntime,
 }: UseAdvancedEditorNavigationOptions) {
-  const [activeTab, setActiveTab] = useState<AdvancedTab>('routing');
+  const [activeTab, setActiveTab] = useState<AdvancedTab>(() => {
+    if (typeof window === 'undefined') return 'routing';
+    const page = new URLSearchParams(window.location.search).get('fx');
+    return page === 'texture' || page === 'reverb' || page === 'granular' ? page : 'routing';
+  });
   const activePageAccent = ADVANCED_TAB_COLORS[activeTab];
   const activeTabStyle = useMemo(() => getAdvancedTabActiveStyle(activePageAccent), [activePageAccent]);
   const activeTabRef = useRef(activeTab);

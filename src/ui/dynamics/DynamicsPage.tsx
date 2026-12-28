@@ -50,6 +50,7 @@ import {
 } from './dynamicsControlSchema';
 import { getProductSliderValue } from '../controls/productControlSchema';
 import { useVisualFeatureToggle } from '../hooks/useVisualFeatureToggle';
+import { PaperTexture } from '../cutPaper/PaperTexture';
 import './dynamics.css';
 
 const DRUM_KEY_OPTIONS: Array<{ value: SliderState['sidechainKeyA']; label: string }> = [
@@ -115,7 +116,7 @@ const EQ_HIGH_TYPE_OPTIONS: Array<{ value: SliderState['dynamicsEq1HighType']; l
   { value: 'lowpass', label: 'Low-pass' },
 ];
 
-type ToggleableDynamicsModule =
+export type ToggleableDynamicsModule =
   | 'dynamicsBusEnabled'
   | 'dynamicsEq1Enabled'
   | 'dynamicsEq2Enabled'
@@ -283,6 +284,9 @@ function makeSaturatorPresetOptions(target: 'dynamics' | 'master'): UsePresetsOp
 }
 
 export interface DynamicsPageProps {
+  studio?: boolean;
+  isRunning?: boolean;
+  openPatch?: () => void;
   state: SliderState;
   isMobile: boolean;
   onParamChange: (key: keyof SliderState, value: number) => void;
@@ -296,6 +300,7 @@ export interface DynamicsPageProps {
 }
 
 const DynamicsPage: React.FC<DynamicsPageProps> = ({
+  studio, isRunning, openPatch,
   state,
   isMobile,
   onParamChange,
@@ -351,11 +356,12 @@ const DynamicsPage: React.FC<DynamicsPageProps> = ({
   );
 
   useEffect(() => {
+    if (studio) return;
     onVisualTelemetryActiveChange?.(visualTelemetryConsumerVisible);
     return () => {
       onVisualTelemetryActiveChange?.(false);
     };
-  }, [onVisualTelemetryActiveChange, visualTelemetryConsumerVisible]);
+  }, [studio, onVisualTelemetryActiveChange, visualTelemetryConsumerVisible]);
 
   const activeDrift = DRIFT_MODE_OPTIONS.find((mode) => mode.value === state.driftMode)?.label ?? 'Clean';
   const eq1PresetOptions = useMemo(() => makeEqualizerPresetOptions(0), []);
@@ -626,6 +632,22 @@ const DynamicsPage: React.FC<DynamicsPageProps> = ({
     );
   };
 
+  const studioPreset = (
+    <PresetDropdown
+      className="dynamics-preset-toolbar"
+      level="source"
+      scope="degrade"
+      state={state}
+      currentName={degradePresetName}
+      onLoad={handleDegradePresetLoad}
+      onStateChange={onStateChange}
+      compact
+    />
+  );
+  if (studio) return <PaperTexture preset={studioPreset} {...{state, isRunning, openPatch, onParamChange, onSelectChange,
+    sliderProps, SliderComponent, getDynamicsTelemetry, onVisualTelemetryActiveChange}}
+    enable={setModuleEnabled} render={renderDynamicsSlider} />;
+
   return (
     <div className={`dynamics-root${isMobile ? ' mobile' : ''}`}>
       <div className="dynamics-container">
@@ -653,16 +675,7 @@ const DynamicsPage: React.FC<DynamicsPageProps> = ({
               <span className="dynamics-section-note">Save or recall Drift and Erosion together</span>
             </div>
             <div className="dynamics-preset-body">
-              <PresetDropdown
-                className="dynamics-preset-toolbar"
-                level="source"
-                scope="degrade"
-                state={state}
-                currentName={degradePresetName}
-                onLoad={handleDegradePresetLoad}
-                onStateChange={onStateChange}
-                compact
-              />
+              {studioPreset}
               <div className="dynamics-preset-meta">
                 <div className="dynamics-preset-description">
                   {degradePresetDescription || (degradePresetName ? 'No description saved for this preset.' : 'Load a Degrade preset to view its description.')}
