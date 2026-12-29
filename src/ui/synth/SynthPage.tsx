@@ -1733,7 +1733,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     pad2FilterFreq: 1000,
     pad2LfoValue: 0,
   });
-  const { playheads, hitCounts, candidateCounts, arpUiPlayheads, attackSteps } =
+  const { playheads, hitCounts, candidateCounts, arpUiPlayheads } =
     useSequencerPlaybackPositions('synth', setStepPositionCallback, isRunning && state.synthEuclideanMasterEnabled);
   const [orbitVisualStates, setOrbitVisualStates] = useState<Array<ProductSynthOrbitVisualLaneState | null>>(emptySynthVisualStates);
   const [walkerVisualStates, setWalkerVisualStates] = useState<Array<ProductSynthAnchorWalkerVisualLaneState | null>>(emptySynthVisualStates);
@@ -3926,11 +3926,11 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   const paperPage = paperPageGeometry(paperGridLength,paperGridAnchor,compactPaperGrid);
   const {count:paperColumns,pages:paperPageCount}=paperPage;
   useEffect(()=>setPaperGridAnchor(0),[seq.activeTab,selectedVariationId]);
-  const lastAttack = attackSteps[seq.activeTab] ?? -1;
   const inactiveSteps = useMemo(() => inactiveNoteSteps(selectedVariation), [selectedVariation]);
-  const lastPlayedCell = selectedVariation && selectedVariationPlayhead >= 0 && lastAttack >= 0
-    ? notesLaneCellIndex(shownNotesLane, shownNotesLane.advance === 'hits' ? hitCounts[seq.activeTab]! - 1 : lastAttack)
-    : -1;
+  const patternAttackScope = isRunning && seq.viewMode === 'part' && selectedVariation && activeVariationBank &&
+    selectedVariationId === audibleVariation && activeSequencerSlot?.partId && activeVariationIndex != null
+    ? { lane: seq.activeTab, partId: activeSequencerSlot.partId, variation: activeVariationIndex, bank: activeVariationBank }
+    : undefined;
   const shownNotesCells = useMemo(
     () => selectedVariation?.cells ?? Array.from({ length: SYNTH_NOTES_CELL_COUNT }, () => createRestNotesCell()),
     [selectedVariation],
@@ -7789,7 +7789,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                 {/* ── TRIGGER LANE ── */}
                 <PaperPhrase source={sequenceSourceForPaper(String(activeLaneSourceDisplay))} paperPage={paperPage} pattern={selectedVariation ? variationTriggerPattern(selectedVariation) : activeSeq.trigger.pattern.slice(0, activeSeq.trigger.steps)}
                   labels={notesCellLabels} cells={shownNotesCells} selectedCells={notesSelection}
-                  playhead={isRunning ? selectedVariationPlayhead : -1} lastAttack={lastAttack} lastPlayedCell={lastPlayedCell} keyRoot={arpHarmonyContext.rootMidi}
+                  playhead={isRunning ? selectedVariationPlayhead : -1} patternAttackScope={patternAttackScope} keyRoot={arpHarmonyContext.rootMidi}
                   probability={selectedVariation?.lane.overrides.probability?.[0] ?? activeSeq.trigger.probability}
                   ratchet={activeSeq.trigger.ratchet}
                   legacyRatchetSteps={seq.subLaneStates[seq.activeTab]?.ratchet?.steps}
@@ -7926,7 +7926,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   gridSteps={selectedVariation?.steps ?? activeSeq.trigger.steps}
                   paperPage={paperPage}
                   cells={shownNotesCells}
-                  lastPlayedCell={lastPlayedCell}
+                  patternAttackScope={patternAttackScope}
                   inactiveSteps={inactiveSteps}
                   onEnableSteps={enableNoteSteps}
                   selected={notesSelection}

@@ -75,7 +75,11 @@ typedef enum KesshoProductInteractionEventType {
   KESSHO_PRODUCT_INTERACTION_EVENT_EFFECT_RELEASED = 14,
   KESSHO_PRODUCT_INTERACTION_EVENT_EFFECT_REJECTED = 15,
   KESSHO_PRODUCT_INTERACTION_EVENT_MORPH_STARTED = 16,
-  KESSHO_PRODUCT_INTERACTION_EVENT_MORPH_COMPLETED = 17
+  KESSHO_PRODUCT_INTERACTION_EVENT_MORPH_COMPLETED = 17,
+  // Allocated Pattern voice only. child = stable uint32 synth part ID;
+  // flags: lane+1 [0:7], step [8:12], Notes cell [13:17], variation [18:19],
+  // revision high [20:24]; exact low/mid 24-bit revision chunks in value/strength.
+  KESSHO_PRODUCT_INTERACTION_EVENT_PATTERN_ATTACK = 18
 } KesshoProductInteractionEventType;
 
 typedef enum KesshoProductInteractionSignalType {
@@ -114,7 +118,8 @@ typedef enum KesshoProductInteractionDemand {
   KESSHO_PRODUCT_INTERACTION_DEMAND_ONSET = 1u << 4u,
   KESSHO_PRODUCT_INTERACTION_DEMAND_TRANSPORT = 1u << 5u,
   KESSHO_PRODUCT_INTERACTION_DEMAND_MODULATION = 1u << 6u,
-  KESSHO_PRODUCT_INTERACTION_DEMAND_ALL = (1u << 7u) - 1u
+  KESSHO_PRODUCT_INTERACTION_DEMAND_ALL = (1u << 7u) - 1u,
+  KESSHO_PRODUCT_INTERACTION_DEMAND_PATTERN_ATTACKS = 1u << 7u
 } KesshoProductInteractionDemand;
 
 typedef struct KesshoProductInteractionEvent {

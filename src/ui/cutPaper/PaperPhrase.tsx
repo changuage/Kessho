@@ -4,6 +4,7 @@ import { formatMidiNoteName } from '../synth/synthNoteNames';
 import { clampSequencerRatchet, ratchetSubLaneStepIndex } from '../../audio/seqEvolveCore';
 import { paperChordLabel } from './PaperChordLabel';
 import { PaperMark } from '../global/PaperMark';
+import { usePatternAttackPulses, type PatternAttackScope } from '../sequencer/usePatternAttackPulses';
 const sourceMarks:Record<string,[number,string]>={pad1:[1,'#bf5d3d'],lead1:[3,'#cb8c26'],pad2:[0,'#b38548'],lead2:[4,'#936685'],sample1:[5,'#507a90'],sample2:[2,'#7a8964']};
 
 /** The score is a projection of the existing authored trigger/Notes mapping.
@@ -20,8 +21,7 @@ export interface PaperPhraseProps {
   legacyProbabilityEnabled?: boolean;
   variation?: SynthSequenceVariation | null;
   playhead: number;
-  lastAttack: number;
-  lastPlayedCell?: number;
+  patternAttackScope?: PatternAttackScope;
   keyRoot: number;
   scaleId: number;
   onSelectCell: (cell: number) => void;
@@ -103,7 +103,8 @@ export function paperScoreGeometry(count: number, chartHeight: number, columnWid
 }
 
 export default function PaperPhrase(props: PaperPhraseProps) {
-  const { pattern, selectedCells, playhead, lastAttack, onSelectCell, disabled, printed } = props;
+  const { pattern, selectedCells, playhead, onSelectCell, disabled, printed } = props;
+  const actualAttacks = usePatternAttackPulses(props.patternAttackScope);
   const [markIndex,sourceColor]=sourceMarks[props.source??'pad1']??sourceMarks.pad1!;
   const marks = projectPaperPhrase(pattern, props.labels, props.cells, props.keyRoot, props.scaleId);
   const start = props.paperPage?.start??0;
@@ -147,7 +148,9 @@ export default function PaperPhrase(props: PaperPhraseProps) {
       <svg viewBox={`0 0 ${width} ${chartHeight}`} width="100%" role="group" aria-label="Phrase score, projected notes and trigger steps">
         <line x1="0" x2={width} y1={baseline} y2={baseline} className="cp-phrase-base" />
         {Array.from({length:count},(_,i)=>start+i).map(step => <g key={step} aria-hidden="true">
-          <text x={x(step)} y={numberY} style={{fontSize:numberSize}} className={playhead === step ? 'playing cp-phrase-number' : 'cp-phrase-number'} textAnchor="middle">{step<pattern.length?step + 1:''}</text>
+          <text x={x(step)} y={numberY} style={{fontSize:numberSize}}
+            className={(playhead === step ? 'playing cp-phrase-number' : 'cp-phrase-number') + (actualAttacks.some(attack => attack.step === step) ? ' actual-attack' : '')}
+            textAnchor="middle">{step<pattern.length?step + 1:''}</text>
           <line x1={x(step)} x2={x(step)} y1={baseline - 2} y2={baseline + 3} className="cp-phrase-tick" />
           
         </g>)}
@@ -155,7 +158,11 @@ export default function PaperPhrase(props: PaperPhraseProps) {
         {marks.map((m,hitOrdinal) => {
           if(m.step<start||m.step>=start+count)return null;
           const px = x(m.step), py = y(m.pitch), selected = m.cellIndex != null && selectedCells.includes(m.cellIndex);
-          const live = playhead === m.step && lastAttack === m.step && m.cellIndex===props.lastPlayedCell;
+          let attack: typeof actualAttacks[number] | undefined;
+          for (const pulse of actualAttacks) if (pulse.step === m.step) attack = pulse;
+          // First-loop projection can disagree with an actual Hits-mode cell.
+          // Light the trigger, not a different authored pitch in that case.
+          const live = !!attack && m.kind !== 'rest' && attack.cell === m.cellIndex;
           const controls=paperAuthoredTriggerControls(props,m.step,hitOrdinal);
           const probability=controls.probability, repeats=controls.ratchet??1;
           const chanceLabel=probability==null?'chance follows engine':`authored chance ${Math.round(probability*100)}%`;
@@ -170,10 +177,12 @@ export default function PaperPhrase(props: PaperPhraseProps) {
           const budScale=visuals.expression==null?1:.55+visuals.expression*.72;
           const budStyle=visuals.morph==null?{'--cp-bud-fill':sourceColor} as CSSProperties:{'--cp-bud-fill':`color-mix(in srgb,#bd8d49 ${(1-visuals.morph)*100}%,#9475a5)`} as CSSProperties;
           const extra=Object.entries(visuals).filter(([,v])=>v!=null).map(([k,v])=>`, authored ${k} ${Math.round(v!*100)}%`).join('');
-          return <g key={m.step} className={`cp-phrase-bud${selected ? ' selected' : ''}${live ? ' sounded' : ''}`}
+          return <g key={m.step} className={`cp-phrase-bud${selected ? ' selected' : ''}${live ? ' sounded' : ''}${attack && !live ? ' actual-trigger' : ''}`}
+            data-actual-cell={attack ? attack.cell : undefined}
+            data-actual-frame={attack ? attack.sampleFrame : undefined}
             style={budStyle}
             role={selectable ? 'button' : undefined} tabIndex={selectable ? 0 : undefined}
-            aria-label={`Step ${m.step + 1}${m.cellIndex == null ? '' : ', Notes cell ' + (m.cellIndex + 1)}${m.mark ? ', ' + m.mark : ''}, ${chanceLabel}, ${ratchetLabel}${extra}`}
+            aria-label={`Step ${m.step + 1}${m.cellIndex == null ? '' : ', Notes cell ' + (m.cellIndex + 1)}${m.mark ? ', ' + m.mark : ''}, ${chanceLabel}, ${ratchetLabel}${extra}${attack ? ', played Notes cell ' + (attack.cell + 1) : ''}`}
             onClick={selectable ? () => onSelectCell(m.cellIndex!) : undefined}
             onKeyDown={selectable ? event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelectCell(m.cellIndex!); } } : undefined}>
             <line x1={px} x2={px} y1={baseline} y2={py + 4} className="cp-phrase-stem" opacity={visuals.distance==null?1:1-.72*visuals.distance}/>

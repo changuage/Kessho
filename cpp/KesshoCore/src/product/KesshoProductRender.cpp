@@ -38,12 +38,11 @@ void KesshoProductEngine::resetInteractionSignals() {
 }
 
 void KesshoProductEngine::setInteractionDemand(uint32_t demand_mask, uint32_t source_mask) {
-  const uint32_t next_demand = demand_mask & KESSHO_PRODUCT_INTERACTION_DEMAND_ALL;
+  const uint32_t next_demand = demand_mask & (KESSHO_PRODUCT_INTERACTION_DEMAND_ALL | KESSHO_PRODUCT_INTERACTION_DEMAND_PATTERN_ATTACKS);
   const uint32_t next_sources = source_mask & KESSHO_PRODUCT_INTERACTION_SOURCE_MASK_ALL;
   if (interaction_demand_mask == next_demand && interaction_source_mask == next_sources) return;
-  const bool event_demand_changed =
-      (interaction_demand_mask & KESSHO_PRODUCT_INTERACTION_DEMAND_EVENTS) !=
-      (next_demand & KESSHO_PRODUCT_INTERACTION_DEMAND_EVENTS);
+  constexpr uint32_t event_demand = KESSHO_PRODUCT_INTERACTION_DEMAND_EVENTS | KESSHO_PRODUCT_INTERACTION_DEMAND_PATTERN_ATTACKS;
+  const bool event_demand_changed = (interaction_demand_mask & event_demand) != (next_demand & event_demand);
   const uint32_t revision = interaction_signals.revision;
   resetInteractionSignals();
   interaction_signals.revision = revision;
@@ -113,6 +112,7 @@ void KesshoProductEngine::resetInteractionEvents() {
   interaction_event_write_index = 0u;
   interaction_event_count = 0u;
   interaction_event_overflow_count = 0u;
+  for (auto& dedupe : pattern_attack_dedupe) dedupe = {};
   interaction_clock_initialized = false;
   interaction_last_beat_index = 0u;
   interaction_last_bar_index = 0u;
@@ -197,8 +197,12 @@ void KesshoProductEngine::emitInteractionEvent(
     uint64_t sample_frame,
     float value,
     float strength,
-    uint32_t part_number) {
-  if ((interaction_demand_mask & KESSHO_PRODUCT_INTERACTION_DEMAND_EVENTS) == 0u) return;
+    uint32_t part_number,
+    uint32_t extra_flags) {
+  const uint32_t demand = type == KESSHO_PRODUCT_INTERACTION_EVENT_PATTERN_ATTACK
+      ? KESSHO_PRODUCT_INTERACTION_DEMAND_PATTERN_ATTACKS
+      : KESSHO_PRODUCT_INTERACTION_DEMAND_EVENTS;
+  if ((interaction_demand_mask & demand) == 0u) return;
   if (interaction_event_count >= KESSHO_PRODUCT_INTERACTION_EVENT_CAPACITY) {
     if (interaction_event_overflow_count != 0xffffffffu) ++interaction_event_overflow_count;
     return;
@@ -210,7 +214,7 @@ void KesshoProductEngine::emitInteractionEvent(
   event.origin = origin;
   event.tap = tap;
   // The low byte identifies the 1-based synth part. Zero means no part.
-  event.flags = part_number & 0xffu;
+  event.flags = (part_number & 0xffu) | (extra_flags & ~0xffu);
   event.sample_frame = sample_frame;
   event.value = std::isfinite(value) ? value : 0.0f;
   event.strength = std::isfinite(strength) ? strength : 0.0f;
@@ -1040,7 +1044,7 @@ void KesshoProductEngine::render(float* out_l, float* out_r, uint32_t frames) {
       while (
           sequencer_index < sequencer_events.count &&
           sequencer_events.events[sequencer_index].sample_offset == local_cursor) {
-        triggerSequencerEvent(sequencer_events.events[sequencer_index]);
+        triggerSequencerEvent(sequencer_events.events[sequencer_index], sequencer_events.pattern_attacks[sequencer_index]);
         ++sequencer_index;
       }
 

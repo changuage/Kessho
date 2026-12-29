@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ProductArpRuntimeState.h"
+#include "ProductPatternAttackMetadata.h"
 
 namespace kessho::product::internal {
 
@@ -15,6 +16,7 @@ struct PendingRatchetEvent {
   uint32_t ratchet_index = 0;
   uint32_t ratchet_count = 1;
   KesshoSequencerEvent event{};
+  PatternAttackMetadata pattern_attack{};
 };
 
 } // namespace kessho::product::internal

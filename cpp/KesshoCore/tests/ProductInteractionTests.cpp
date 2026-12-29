@@ -7,6 +7,8 @@
 
 #include "KesshoCore/KesshoProductCore.h"
 #include "ProductSnapshotTestHelpers.h"
+#include "../src/product/ProductState.h"
+#include <vector>
 
 namespace {
 
@@ -135,7 +137,7 @@ int main() {
 
   require(kessho_product_set_interaction_demand(analyzed, UINT32_MAX, UINT32_MAX) == KESSHO_PRODUCT_OK, "mask sanitization failed");
   require(kessho_product_copy_interaction_signals(analyzed, &signals) == KESSHO_PRODUCT_OK, "sanitized signal copy failed");
-  require(signals.demand_mask == KESSHO_PRODUCT_INTERACTION_DEMAND_ALL, "demand mask was not sanitized");
+  require(signals.demand_mask == (KESSHO_PRODUCT_INTERACTION_DEMAND_ALL | KESSHO_PRODUCT_INTERACTION_DEMAND_PATTERN_ATTACKS), "demand mask was not sanitized");
   require(signals.source_mask == KESSHO_PRODUCT_INTERACTION_SOURCE_MASK_ALL, "source mask was not sanitized");
 
   KesshoProductEngine* events = kessho_product_create(48000.0, kFrames, 0u);
@@ -207,6 +209,104 @@ int main() {
   require(kessho_product_drain_interaction_events(events, captured_events.data(), 1u, &overflow) == 0u && overflow == 0u,
       "event demand disable did not clear the ring");
   kessho_product_destroy(events);
+
+  // Actual successful allocations, including late grid-cell offsets and a
+  // reverse three-cell Notes lane. No guessed pitch/clock reconstruction.
+  auto* dry_pattern = kessho_product_create(48000.0, kFrames, 0u);
+  auto* pulse_pattern = kessho_product_create(48000.0, kFrames, 0u);
+  require(dry_pattern && pulse_pattern, "pattern test engine creation failed");
+  auto pattern_snapshot = makeSnapshot();
+  constexpr uint32_t stable_part = 0xffee7788u;
+  pattern_snapshot.synth_euclid.mode_states[0].random.part_id = stable_part;
+  constexpr uint64_t bank_revision = (1ull << 48u) | (0xffaabbull << 24u) | 0x123456ull;
+  KesshoProductSequencerVariationBank pattern_bank{};
+  pattern_bank.schema_version = KESSHO_PRODUCT_SEQUENCER_VARIATION_SCHEMA_VERSION;
+  pattern_bank.enabled = 1u;
+  pattern_bank.chain_length = 1u;
+  pattern_bank.chain[0] = 0u;
+  pattern_bank.part_id = stable_part;
+  pattern_bank.revision = bank_revision;
+  auto& shape = pattern_bank.variations[0];
+  shape.step_count = 4u;
+  shape.clock_division = 16u;
+  shape.trigger_mask = 0x0fu;
+  constexpr uint32_t notes_lane = KESSHO_PRODUCT_SEQUENCER_VARIATION_NOTES_SUBLANE;
+  shape.sublane_steps[notes_lane] = 3u;
+  shape.sublane_directions[notes_lane] = KESSHO_PRODUCT_SUBLANE_DIRECTION_REVERSE;
+  shape.probability_mask = 0x0fu;
+  for (uint32_t step = 0u; step < 4u; ++step) shape.probability[step] = step == 2u ? 0.0f : 1.0f;
+  shape.nudge_mask = 0x0fu;
+  shape.nudge_values[0] = 0.485f;
+  shape.nudge_values[3] = 0.485f;
+  for (uint32_t cell : {0u, 2u}) {
+    shape.cells[cell].kind = KESSHO_PRODUCT_SEQUENCER_NOTES_CELL_FIXED;
+    shape.cells[cell].note_count = 2u;
+    shape.cells[cell].gate_beats = 0.12f;
+    shape.cells[cell].notes[0].midi = 60.0f;
+    shape.cells[cell].notes[0].velocity = 1.0f;
+    shape.cells[cell].notes[1].midi = 64.0f;
+    shape.cells[cell].notes[1].velocity = 1.0f;
+  }
+  for (auto* engine : {dry_pattern, pulse_pattern}) {
+    require(kessho_product_load_snapshot_v2(engine, &pattern_snapshot, sizeof(pattern_snapshot)) == KESSHO_PRODUCT_OK,
+        "pattern metadata snapshot failed");
+    require(engine->synth_lanes[0].random.part_id == stable_part, "snapshot lost stable part owner");
+    const int32_t bank_result = kessho_product_set_sequencer_variation_bank(engine, KESSHO_PRODUCT_SEQUENCER_SYNTH, 0u, &pattern_bank);
+    if (bank_result != KESSHO_PRODUCT_OK) std::cerr << "pattern bank result " << bank_result << " lane_count " << engine->synth_lane_count << " owner " << engine->synth_lanes[0].random.part_id << "\n";
+    require(bank_result == KESSHO_PRODUCT_OK, "pattern metadata bank failed");
+  }
+  require(kessho_product_set_interaction_demand(pulse_pattern,
+      KESSHO_PRODUCT_INTERACTION_DEMAND_EVENTS | KESSHO_PRODUCT_INTERACTION_DEMAND_PATTERN_ATTACKS, 0u) == KESSHO_PRODUCT_OK,
+      "pattern metadata demand failed");
+  std::vector<uint64_t> voices, pattern_attacks;
+  for (uint32_t block = 0u; block < 375u; ++block) {
+    kessho_product_render(dry_pattern, left_a.data(), right_a.data(), kFrames);
+    kessho_product_render(pulse_pattern, left_b.data(), right_b.data(), kFrames);
+    require(std::memcmp(left_a.data(), left_b.data(), sizeof(left_a)) == 0 &&
+        std::memcmp(right_a.data(), right_b.data(), sizeof(right_a)) == 0, "pattern event demand changed PCM");
+    const auto event_count = kessho_product_drain_interaction_events(pulse_pattern, captured_events.data(),
+        static_cast<uint32_t>(captured_events.size()), &overflow);
+    require(overflow == 0u, "pattern event ring overflow");
+    for (uint32_t i = 0u; i < event_count; ++i) {
+      const auto& event = captured_events[i];
+      if (event.type == KESSHO_PRODUCT_INTERACTION_EVENT_VOICE_TRIGGERED) {
+        voices.push_back(event.sample_frame);
+        require((event.flags & 0xffu) == 1u, "ordinary voice flags changed");
+      } else if (event.type == KESSHO_PRODUCT_INTERACTION_EVENT_PATTERN_ATTACK) {
+        const uint64_t revision = static_cast<uint64_t>(event.value) |
+            (static_cast<uint64_t>(event.strength) << 24u) | (static_cast<uint64_t>(event.flags >> 20u) << 48u);
+        const uint32_t step = (event.flags >> 8u) & 31u;
+        const uint32_t cell = (event.flags >> 13u) & 31u;
+        require(event.child == stable_part && revision == bank_revision && (event.flags & 0xffu) == 1u &&
+            ((event.flags >> 18u) & 3u) == 0u, "pattern allocated event identity mismatch");
+        require((step == 0u || step == 3u) && cell == 2u, "rest, rejected chance or wrong polymetric cell was lit");
+        require(event.sample_frame % 24000u == (step * 6000u + 2910u), "late pattern sample offset changed");
+        pattern_attacks.push_back(event.sample_frame);
+      }
+    }
+  }
+  require(voices.size() == 8u, "expected exactly eight actual allocated chord voices");
+  voices.erase(std::unique(voices.begin(), voices.end()), voices.end());
+  require(voices == pattern_attacks && pattern_attacks.size() == 4u,
+      "one pattern pulse per actual allocated owning-cell onset, not per chord voice");
+  require(kessho_product_get_telemetry(dry_pattern).sequencer_event_count ==
+      kessho_product_get_telemetry(pulse_pattern).sequencer_event_count, "pattern event demand changed scheduling");
+  require(kessho_product_set_interaction_demand(pulse_pattern, KESSHO_PRODUCT_INTERACTION_DEMAND_PATTERN_ATTACKS, 0u) == KESSHO_PRODUCT_OK,
+      "pattern-only demand failed");
+  bool only_pattern_received = false;
+  for (uint32_t block = 0u; block < 75u; ++block) {
+    kessho_product_render(pulse_pattern, left_b.data(), right_b.data(), kFrames);
+    const auto event_count = kessho_product_drain_interaction_events(pulse_pattern, captured_events.data(),
+        static_cast<uint32_t>(captured_events.size()), &overflow);
+    for (uint32_t i = 0u; i < event_count; ++i) {
+      require(captured_events[i].type == KESSHO_PRODUCT_INTERACTION_EVENT_PATTERN_ATTACK,
+          "compact pattern-only mode enabled unrelated interaction events");
+      only_pattern_received = true;
+    }
+  }
+  require(only_pattern_received, "pattern-only demand received no genuine allocated event");
+  kessho_product_destroy(dry_pattern);
+  kessho_product_destroy(pulse_pattern);
 
   kessho_product_destroy(baseline);
   kessho_product_destroy(analyzed);

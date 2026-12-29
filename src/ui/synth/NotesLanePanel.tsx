@@ -19,6 +19,7 @@ import { formatMidiNoteName } from './synthNoteNames';
 import { paperChordLabel } from '../cutPaper/PaperChordLabel';
 import './notesLane.css';
 import { useNotesCellDrag, type NotesDrag } from './useNotesCellDrag';
+import { usePatternAttackPulses, type PatternAttackScope } from '../sequencer/usePatternAttackPulses';
 
 const EMPTY_ENTRY = createFixedChord([]);
 const DIRECTIONS: readonly LaneDirection[] = ['forward', 'reverse', 'pingpong'];
@@ -28,7 +29,7 @@ export interface NotesLanePanelProps {
   gridSteps?: number;
   paperPage?: {start:number;count:number};
   cells: readonly NotesCell[];
-  lastPlayedCell?: number;
+  patternAttackScope?: PatternAttackScope;
   inactiveSteps: ReadonlyMap<number, number>;
   onEnableSteps: (indices: readonly number[]) => void;
   /** Selected cell indices; the last is the one the editor shows. Empty closes the editor. */
@@ -116,9 +117,11 @@ const HarmonyIntervals: React.FC<{
  * every change to the selected variation.
  */
 export const NotesLanePanel: React.FC<NotesLanePanelProps> = ({
-  lane, gridSteps = 16, paperPage, cells, selected, lastPlayedCell, inactiveSteps, onEnableSteps, onDragCells, hasClipboard, canUndo, keyRoot, scaleId, gateMax, disabled = false,
+  lane, gridSteps = 16, paperPage, cells, selected, patternAttackScope, inactiveSteps, onEnableSteps, onDragCells, hasClipboard, canUndo, keyRoot, scaleId, gateMax, disabled = false,
   onSelect, onClose, onLaneChange, onKind, onArticulation, onChord, onIntervals, onGate, onCopy, onPlace, onUndo, palette, onSaveChord, onPlacePalette, onPlayPalette, liveDestination, onReturnToEngine, onRemovePalette, arpEditor,
 }) => {
+  const actualAttacks = usePatternAttackPulses(patternAttackScope);
+  const lastPlayedCell = actualAttacks[actualAttacks.length - 1]?.cell;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [multiple, setMultiple] = useState(false);
   const [entryMode, setEntryMode] = useState<'note'|'chord'|null>(null);

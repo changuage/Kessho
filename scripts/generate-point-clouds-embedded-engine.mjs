@@ -176,6 +176,20 @@ await build({
   legalComments: 'none',
   treeShaking: true,
   loader: { '.css': 'empty', '.svg': 'dataurl' },
+  // Match Vite's ?raw imports, including the Delay Studio HTML, CSS and
+  // audition source. Keep ordinary JS/CSS loader behavior unchanged.
+  plugins: [{
+    name: 'vite-raw-text',
+    setup(build) {
+      build.onResolve({ filter: /\?raw$/ }, args => ({
+        path: resolve(args.resolveDir, args.path.slice(0, -4)),
+        namespace: 'vite-raw-text',
+      }));
+      build.onLoad({ filter: /.*/, namespace: 'vite-raw-text' }, async args => ({
+        contents: await readFile(args.path, 'utf8'), loader: 'text',
+      }));
+    },
+  }],
   define: {
     'import.meta.env': JSON.stringify(embeddedBuildEnv),
     'process.env.NODE_ENV': '"production"',

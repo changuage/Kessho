@@ -195,16 +195,6 @@ function nativeRuntimeCoversNotes(
     runtime.noteAngles.length >= config.notes.length;
 }
 
-function noteScreenPoint(
-  note: OrbitNoteConfig,
-  index: number,
-  config: OrbitSequencerConfig,
-  runtime: RuntimeNote | undefined,
-  size: number,
-) {
-  return polarToCartesian(note.radiusNorm, finalVisualAngleForNote(note, index, config, runtime), size);
-}
-
 function normalizedFromCanvas(x: number, y: number, size: number): OrbitPoint {
   const radius = canvasRadius(size);
   return {
@@ -247,31 +237,43 @@ function splineWithRuntimeBaseAngle(
     : spline;
 }
 
-function nearestHandleIndex(spline: OrbitSplineConfig, x: number, y: number, size: number): 0 | 1 | 2 | null {
-  const handles = rotatedHandlePoints(spline);
-  for (let index = 0; index < handles.length; index += 1) {
-    const point = normalizedToCanvas(handles[index]!, size);
-    if (Math.hypot(point.x - x, point.y - y) <= HANDLE_HIT_RADIUS) {
-      return index as 0 | 1 | 2;
-    }
-  }
-  return null;
+type OrbitHandleHit = { index: 0 | 1 | 2; distance: number };
+type OrbitNoteHit = { id: string; distance: number };
+type OrbitDrawHitGeometry = {
+  size: number;
+  handles: Array<{ index: 0 | 1 | 2; point: OrbitPoint }>;
+  notes: Array<{ id: string; point: OrbitPoint }>;
+};
+
+/** Both candidates use the actual drawn centres, not the order of hit tests.
+ * Notes are drawn last, so an exact tie belongs to the visible node. */
+export function chooseOrbitDragTarget(note: OrbitNoteHit | null, handle: OrbitHandleHit | null): DragState {
+  if (note && (!handle || note.distance <= handle.distance)) return { type: 'note', id: note.id };
+  return handle ? { type: 'handle', index: handle.index } : null;
 }
 
-function nearestNoteId(config: OrbitSequencerConfig, runtimes: Map<string, RuntimeNote>, x: number, y: number, size: number): string | null {
-  let bestId: string | null = null;
-  let bestDistance = NOTE_HIT_RADIUS;
-  for (let index = 0; index < config.notes.length; index += 1) {
-    const note = config.notes[index];
-    if (!note) continue;
-    const point = noteScreenPoint(note, index, config, runtimes.get(note.id), size);
-    const distance = Math.hypot(point.x - x, point.y - y);
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      bestId = note.id;
+function nearestHandleHit(geometry: OrbitDrawHitGeometry, x: number, y: number): OrbitHandleHit | null {
+  let nearest: OrbitHandleHit | null = null;
+  for (const handle of geometry.handles) {
+    const distance = Math.hypot(handle.point.x - x, handle.point.y - y);
+    if (distance <= HANDLE_HIT_RADIUS && (!nearest || distance < nearest.distance)) {
+      nearest = { index: handle.index, distance };
     }
   }
-  return bestId;
+  return nearest;
+}
+
+function nearestNoteHit(geometry: OrbitDrawHitGeometry, x: number, y: number, selectedId: string | null, validIds: ReadonlySet<string>): OrbitNoteHit | null {
+  let nearest: OrbitNoteHit | null = null;
+  for (const note of geometry.notes) {
+    if (!validIds.has(note.id)) continue;
+    const distance = Math.hypot(note.point.x - x, note.point.y - y);
+    if (distance <= NOTE_HIT_RADIUS && (!nearest || distance < nearest.distance ||
+        (distance === nearest.distance && note.id === selectedId))) {
+      nearest = { id: note.id, distance };
+    }
+  }
+  return nearest;
 }
 
 function snapPolarForConfig(radiusNorm: number, angle: number, config: OrbitSequencerConfig) {
@@ -290,6 +292,7 @@ function syncRuntimeToAuthoredNotes(
     if (runtime) {
       runtime.angle = note.phase;
       runtime.nativeAngle = undefined;
+      runtime.flash = 0;
     } else {
       runtimes.set(note.id, { id: note.id, angle: note.phase, flash: 0 });
     }
@@ -336,14 +339,23 @@ function drawOrbit(ctx: CanvasRenderingContext2D, args: {
   height: number;
   runtimeBaseAngle?: number;
   paper?: boolean;
+  paperDark?: boolean;
+  playbackActive?: boolean;
 }) {
-  const { config, color:sourceColor, selectedNoteId, runtimes, width, height, runtimeBaseAngle,paper=false } = args;
+  const { config, color:sourceColor, selectedNoteId, runtimes, width, height, runtimeBaseAngle,paper=false,paperDark=false,playbackActive=false } = args;
   const color=paper?'#416452':sourceColor;
   const size = Math.min(width, height);
   const cx = width * 0.5;
   const cy = height * 0.5;
   const radius = canvasRadius(size);
   const spline = splineWithRuntimeBaseAngle(config.spline, runtimeBaseAngle);
+  const hits: OrbitDrawHitGeometry = {
+    size,
+    handles: rotatedHandlePoints(spline).map((point, index) => ({
+      index: index as 0 | 1 | 2, point: normalizedToCanvas(point, size),
+    })),
+    notes: [],
+  };
   ctx.clearRect(0, 0, width, height);
 
   ctx.save();
@@ -383,11 +395,12 @@ function drawOrbit(ctx: CanvasRenderingContext2D, args: {
     const runtime = runtimes.get(note.id);
     const angle = finalVisualAngleForNote(note, noteIndex, config, runtime);
     const point = polarToCartesian(note.radiusNorm, angle, size);
+    hits.notes.push({ id: note.id, point });
     const x = point.x - size * 0.5;
     const y = point.y - size * 0.5;
     const lineAngle = splineAngleAtRadius(note.radiusNorm, baseSamples);
     const radial = radius * note.radiusNorm;
-    const flash = runtime?.flash ?? 0;
+    const flash = playbackActive && note.enabled ? Math.max(0, Math.min(1, runtime?.flash ?? 0)) : 0;
 
     ctx.strokeStyle = paper?(note.enabled?'#77664e70':'#77664e25'):(note.enabled ? 'rgba(232,220,196,0.16)' : 'rgba(232,220,196,0.06)');
     ctx.beginPath();
@@ -405,6 +418,19 @@ function drawOrbit(ctx: CanvasRenderingContext2D, args: {
     ctx.stroke();
     ctx.shadowBlur = 0;
 
+    // Trigger feedback is not the selected-node colour. The native flash
+    // envelope alone drives this small expanding pigment ring on both themes.
+    if (paper && flash > 0.05) {
+      ctx.save();
+      ctx.strokeStyle = paperDark ? '#e5c080' : '#a84b2a';
+      ctx.globalAlpha = 0.2 + flash * 0.8;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(x, y, (note.id === selectedNoteId ? 7 : 5.8) + 2.5 + (1 - flash) * 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.fillStyle = paper?'#77664e80':'rgba(232,220,196,0.25)';
     ctx.beginPath();
     ctx.arc(Math.cos(lineAngle) * radial, Math.sin(lineAngle) * radial, 1.8, 0, Math.PI * 2);
@@ -412,6 +438,7 @@ function drawOrbit(ctx: CanvasRenderingContext2D, args: {
   }
 
   ctx.restore();
+  return hits;
 }
 
 export function OrbitSequencerCanvas({
@@ -438,6 +465,7 @@ export function OrbitSequencerCanvas({
   const phaseRef = useRef<Map<string, number>>(new Map());
   const speedOffsetRef = useRef(config.speedOffset);
   const dragStateRef = useRef<DragState>(null);
+  const lastDrawnHitGeometryRef = useRef<OrbitDrawHitGeometry | null>(null);
   const sizeRef = useRef({ width: 0, height: 0, dpr: 1 });
   const splineVisualSignatureRef = useRef<string | null>(null);
   const noteVisualSignatureRef = useRef<Map<string, string>>(new Map());
@@ -530,13 +558,16 @@ export function OrbitSequencerCanvas({
 
   useEffect(() => {
     runtimeVisualStateRef.current = runtimeVisualState;
-    if (!runtimeVisualState) return;
+    if (!runtimeVisualState) {
+      for (const runtime of runtimeRef.current.values()) { runtime.nativeAngle = undefined; runtime.flash = 0; }
+      return;
+    }
     if (!activeRef.current) return;
     const configNow = configRef.current;
     if (!nativeRuntimeCoversNotes(runtimeVisualState, configNow)) {
       for (const note of configNow.notes) {
         const runtime = runtimeRef.current.get(note.id);
-        if (runtime) runtime.nativeAngle = undefined;
+        if (runtime) { runtime.nativeAngle = undefined; runtime.flash = 0; }
       }
       return;
     }
@@ -550,11 +581,11 @@ export function OrbitSequencerCanvas({
     for (let index = 0; index < configNow.notes.length; index += 1) {
       const note = configNow.notes[index];
       if (!note) continue;
-      if (note.id === draggingNoteId) continue;
+      if (note.id === draggingNoteId) { const runtime = runtimes.get(note.id); if (runtime) runtime.flash = 0; continue; }
       const noteGuardUntil = ignoreAuthoredGuards ? 0 : noteGuards.get(note.id) ?? 0;
       if (noteGuardUntil > now) {
         const runtime = runtimes.get(note.id);
-        if (runtime) runtime.nativeAngle = undefined;
+        if (runtime) { runtime.nativeAngle = undefined; runtime.flash = 0; }
         continue;
       }
       if (!ignoreAuthoredGuards && noteGuardUntil > 0) noteGuards.delete(note.id);
@@ -582,9 +613,10 @@ export function OrbitSequencerCanvas({
     // Backing pixels are rounded independently; use the actual render-to-CSS ratio
     // so the visual and pointer coordinates share exactly the same logical box.
     ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
-    drawOrbit(ctx, {
+    lastDrawnHitGeometryRef.current = drawOrbit(ctx, {
       config: configNow,
       color,paper:canvas.closest('.cp-surface')!==null,
+      paperDark:document.documentElement.dataset.kesshoTheme==='dark',playbackActive:activeRef.current,
       selectedNoteId: selectedNoteIdRef.current,
       runtimes: runtimeRef.current,
       width,
@@ -673,25 +705,17 @@ export function OrbitSequencerCanvas({
           if (!activeRef.current) {
             syncRuntimeToAuthoredNotes(runtimeRef.current, configNow.notes);
           }
-          const nativeRuntime = runtimeVisualStateRef.current;
-          const runtimeBaseAngle = activeRef.current && nativeRuntimeCoversNotes(nativeRuntime, configNow)
-            ? nativeRuntime.baseAngle
-            : undefined;
-          const visualSpline = splineWithRuntimeBaseAngle(
-            configNow.spline,
-            runtimeBaseAngle,
+          // Target precisely the geometry just rendered, not a newer native
+          // telemetry packet that may be between React's effect and repaint.
+          const geometry = lastDrawnHitGeometryRef.current;
+          if (!geometry || Math.abs(geometry.size - point.size) > 2) return;
+          const target = chooseOrbitDragTarget(
+            nearestNoteHit(geometry, point.x, point.y, selectedNoteIdRef.current, new Set(configNow.notes.map(note => note.id))),
+            nearestHandleHit(geometry, point.x, point.y),
           );
-          const handleIndex = nearestHandleIndex(visualSpline, point.x, point.y, point.size);
-          if (handleIndex !== null) {
-            dragStateRef.current = { type: 'handle', index: handleIndex };
-            onSelectNote(null);
-            drawStaticOrbit();
-            return;
-          }
-          const hitId = nearestNoteId(configNow, runtimeRef.current, point.x, point.y, point.size);
-          if (hitId) {
-            dragStateRef.current = { type: 'note', id: hitId };
-            onSelectNote(hitId);
+          if (target) {
+            dragStateRef.current = target;
+            onSelectNote(target.type === 'note' ? target.id : null);
             drawStaticOrbit();
             return;
           }
@@ -755,6 +779,7 @@ export function OrbitSequencerCanvas({
           if (runtime) {
             runtime.angle = authoredPhase;
             runtime.nativeAngle = undefined;
+            runtime.flash = 0;
           } else {
             runtimeRef.current.set(dragState.id, { id: dragState.id, angle: authoredPhase, flash: 0 });
           }

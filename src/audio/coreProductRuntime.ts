@@ -1,3 +1,4 @@
+import { patternAttackBankSignature } from './product/patternAttackBankSignature';
 import { getEffectiveSequencerBpm } from './transport';
 import { controlFrame, readDelay } from './delayStudio.js';
 import { receiveGrooveCapture } from './grooveCapture';
@@ -30,7 +31,8 @@ import {
   isFileOrOpaqueOrigin,
   selectEmbeddedProductCoreAssetUrl,
 } from './embeddedProductCoreAssets';
-import { PRODUCT_INTERACTION_DEMAND, PRODUCT_INTERACTION_SOURCE_COUNT } from './productInteractionVocabulary';
+import { PRODUCT_INTERACTION_DEMAND, PRODUCT_INTERACTION_SOURCE_COUNT, type ProductInteractionEvent } from './productInteractionVocabulary';
+import { clearPatternAttackBankReceipts, hasPatternAttackDemand, publishProductInteractionEvents, recordPatternAttackBankReceipt, subscribePatternAttackDemand } from './productInteractionEventStore';
 export { isFileOrOpaqueOrigin } from './embeddedProductCoreAssets';
 
 export type AssetTransferOwnership = 'retain-host-copy' | 'transfer';
@@ -60,6 +62,8 @@ type RuntimeMessage =
   | { type: 'perf'; cpuPercent: number; peakPercent: number; sequencerEventCount?: number; controlQueueDepth?: number }
   | { type: 'telemetry'; telemetry: CoreProductTelemetrySnapshot }
   | { type: 'visual-telemetry'; telemetry: CoreProductVisualTelemetrySnapshot }
+  | { type: 'pattern-attacks'; events: ProductInteractionEvent[] }
+  | { type: 'pattern-attack-unavailable'; message: string }
   | {
       type: 'sequencer-variation-receipt';
       requestId: number;
@@ -108,6 +112,7 @@ type PendingSnapshotReceipt = {
 type PendingSequencerVariationCommit = {
   sequencerId: 1 | 2;
   laneIndex: number;
+  patternBank?: { partId?: number; signature: string | null };
   resolve: (accepted: boolean) => void;
   reject: (error: Error) => void;
 };
@@ -276,6 +281,7 @@ export class CoreProductRuntime {
   private nativeRecordedCaptureUnsubscribe: (() => void) | null = null;
   private recordedCaptureClock: RecordedCaptureClock | null = null;
   private readonly graphTapCaptureSessions = new Map<number, GraphTapCaptureSession>();
+  private patternAttackDemandUnsubscribe: (() => void) | null = null;
   private readonly handleVisibilityChange = (): void => {
     const hidden = !this.isDocumentVisible();
     this.node?.port.postMessage({ type: 'host-visibility', hidden });
@@ -493,6 +499,7 @@ export class CoreProductRuntime {
             pending.reject(new Error(message.error ?? `Variation bank transaction failed: ${message.result}`));
             return;
           }
+          if (pending.patternBank) recordPatternAttackBankReceipt(pending.patternBank.partId, message.revision, pending.patternBank.signature);
           pending.resolve(true);
           return;
         }
@@ -520,6 +527,14 @@ export class CoreProductRuntime {
         if (message.type === 'telemetry') {
           if (!this.isDocumentVisible()) return;
           this.telemetryCallback?.(message.telemetry);
+          return;
+        }
+        if (message.type === 'pattern-attack-unavailable') {
+          console.warn('Pattern attack feedback unavailable:', message.message);
+          return;
+        }
+        if (message.type === 'pattern-attacks') {
+          if (this.isDocumentVisible() && this.transportRunningForTelemetry && hasPatternAttackDemand()) publishProductInteractionEvents(message.events);
           return;
         }
         if (message.type === 'visual-telemetry') {
@@ -692,6 +707,7 @@ export class CoreProductRuntime {
     const variationError = new Error('Core Product runtime disposed before pending synth variation banks were applied');
     for (const pending of this.pendingSequencerVariationCommits.values()) pending.reject(variationError);
     this.pendingSequencerVariationCommits.clear();
+    clearPatternAttackBankReceipts();
     const registrationError = new Error('Core Product runtime disposed before pending asset registrations completed');
     for (const pending of this.pendingAssetRegistrations.values()) pending.reject(registrationError);
     this.pendingAssetRegistrations.clear();
@@ -730,6 +746,7 @@ export class CoreProductRuntime {
     if (this.transportRunningForTelemetry === running) return;
     this.transportRunningForTelemetry = running;
     this.syncTelemetryLoop();
+    this.syncInteractionDemand();
   }
 
   setVisualTelemetryCallback(callback: ((telemetry: CoreProductVisualTelemetrySnapshot) => void) | null): void {
@@ -835,7 +852,8 @@ export class CoreProductRuntime {
     if (this.nativeRuntime) {
       return this.nativeRuntime.commitSynthSequenceVariationBank(laneIndex, bank, partId);
     }
-    return this.submitVariationBank(1, laneIndex, encodeSynthSequenceVariationBank(bank, partId));
+    return this.submitVariationBank(1, laneIndex, encodeSynthSequenceVariationBank(bank, partId),
+      { partId, signature: patternAttackBankSignature(bank) });
   }
 
   async commitDrumPrint(laneIndex: number, destination: number, program: Uint8Array): Promise<boolean> {
@@ -847,11 +865,12 @@ export class CoreProductRuntime {
     return this.submitVariationBank(2, laneIndex, payload);
   }
 
-  private submitVariationBank(sequencerId: 1 | 2, laneIndex: number, payload: ArrayBuffer): Promise<boolean> {
+  private submitVariationBank(sequencerId: 1 | 2, laneIndex: number, payload: ArrayBuffer,
+    patternBank?: PendingSequencerVariationCommit['patternBank']): Promise<boolean> {
     const requestId = ++this.sequencerVariationRequestId;
     const node = this.requireNode('submitVariationBank');
     const receipt = new Promise<boolean>((resolve, reject) => {
-      this.pendingSequencerVariationCommits.set(requestId, { sequencerId, laneIndex, resolve, reject });
+      this.pendingSequencerVariationCommits.set(requestId, { sequencerId, laneIndex, resolve, reject, patternBank });
     });
     try {
       node.port.postMessage(
@@ -1402,13 +1421,14 @@ export class CoreProductRuntime {
 
   private syncInteractionDemand(): void {
     const enabled = this.isDocumentVisible() && this.visualTelemetryActive;
-    const demandMask = enabled
+    const patternEnabled = this.isDocumentVisible() && this.transportRunningForTelemetry && hasPatternAttackDemand();
+    const demandMask = (enabled
       ? PRODUCT_INTERACTION_DEMAND.envelope |
         PRODUCT_INTERACTION_DEMAND.events |
         PRODUCT_INTERACTION_DEMAND.peak |
         PRODUCT_INTERACTION_DEMAND.rms |
         PRODUCT_INTERACTION_DEMAND.onset
-      : 0;
+      : 0) | (patternEnabled ? PRODUCT_INTERACTION_DEMAND.patternAttacks : 0);
     const sourceMask = enabled ? (1 << PRODUCT_INTERACTION_SOURCE_COUNT) - 1 : 0;
     if (this.nativeRuntime) this.nativeRuntime.setInteractionDemand(demandMask, sourceMask);
     else this.node?.port.postMessage({ type: 'interaction-demand', demandMask, sourceMask });
@@ -1439,11 +1459,14 @@ export class CoreProductRuntime {
   }
 
   private bindVisibilityTelemetrySync(): void {
+    this.patternAttackDemandUnsubscribe ??= subscribePatternAttackDemand(() => this.syncInteractionDemand());
     if (typeof document === 'undefined') return;
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
 
   private unbindVisibilityTelemetrySync(): void {
+    this.patternAttackDemandUnsubscribe?.();
+    this.patternAttackDemandUnsubscribe = null;
     if (typeof document === 'undefined') return;
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
   }

@@ -1,4 +1,4 @@
-import type { OrbitDirection, OrbitSplineConfig } from './orbitSequencerTypes';
+import type { OrbitDirection, OrbitSpeedMode, OrbitSplineConfig } from './orbitSequencerTypes';
 import { sequencerClockDivisionToNumericValue } from '../../audio/sequencerClockDivisions';
 
 export const TAU = Math.PI * 2;
@@ -321,3 +321,18 @@ export function lineAngles(baseAngle: number, count: number): number[] {
   const safeCount = Math.max(1, Math.min(MAX_ORBIT_TRIGGER_LINES, Math.round(count)));
   return Array.from({ length: safeCount }, (_, index) => wrapRadians(baseAngle + lineAngleOffset(index, safeCount)));
 }
+
+/** Match the native nominal speed units, maintaining the same angular rate
+ * where the destination mode can represent it. Existing imported values are
+ * retained until the user actually switches mode or edits the value. */
+export function equivalentOrbitSpeedValue(from: OrbitSpeedMode, value: number, to: OrbitSpeedMode): number {
+  if (from === to) return value;
+  const old = from === 'syncDivisor'
+    ? Math.max(0.125, Math.min(64, value))
+    : Math.max(1, Math.min(800, value));
+  const equivalent = 100 / old;
+  return to === 'syncDivisor'
+    ? Math.max(0.125, Math.min(64, equivalent))
+    : Math.max(1, Math.min(800, equivalent));
+}
+

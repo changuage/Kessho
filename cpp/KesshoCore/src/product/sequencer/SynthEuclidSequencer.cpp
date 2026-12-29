@@ -699,7 +699,7 @@ bool drainPendingRatchets(
       continue;
     }
     pending.event.sample_offset = static_cast<uint32_t>(pending.absolute_sample - block_start);
-    if (!out.push(pending.event)) {
+    if (!out.push(pending.event, pending.pattern_attack)) {
       telemetry.last_error_code = KESSHO_PRODUCT_ERROR_EVENT_QUEUE_FULL;
       lane.pending_ratchets[write_index++] = pending;
       for (uint32_t keep_index = read_index + 1u; keep_index < lane.pending_ratchet_count; ++keep_index) {
@@ -2615,6 +2615,14 @@ void KesshoProductEngine::generateLaneEvents(
         pending.ratchet_index = ratchet_index;
         pending.ratchet_count = ratchet_count;
         pending.event = event;
+        if (lanes == synth_lanes && variation_step != nullptr && lane.random.part_id != 0u) {
+          const uint32_t cell = static_cast<uint32_t>(variation_step - variation->cells);
+          pending.pattern_attack = {
+              lane.random.part_id,
+              ((step_id & 31u) << 8u) | ((cell & 31u) << 13u) |
+                  ((lane.variation_runtime.active_variation & 3u) << 18u),
+              lane.variation_runtime.active->revision};
+        }
         pushPendingRatchet(lane, pending);
       };
       auto enqueueSequencerNote = [&](float midi_note, float velocity_scale, float offset_ms, uint32_t voice_ordinal, uint32_t ratchet_index, float note_gate_beats = 0.0f, uint32_t destination_source_id = 0u) {
@@ -2812,7 +2820,7 @@ void KesshoProductEngine::generateSequencerEvents(uint32_t frames) {
   sequencer_events.sortByOffset();
 }
 
-void KesshoProductEngine::triggerSequencerEvent(const KesshoSequencerEvent& event) {
+void KesshoProductEngine::triggerSequencerEvent(const KesshoSequencerEvent& event, const PatternAttackMetadata& pattern_attack) {
   const bool transient_audition = (event.flags & kSequencerEventTransientAuditionFlag) != 0u;
   if (!transient_audition && !sequencerTargetSourceEnabled(*this, event.source_id)) {
     return;
@@ -2889,5 +2897,42 @@ void KesshoProductEngine::triggerSequencerEvent(const KesshoSequencerEvent& even
     emitVoiceInteractionEvent(event.source_id, KESSHO_PRODUCT_INTERACTION_ORIGIN_SEQUENCER,
         transport.sample_frame, sounding_midi, event.velocity,
         event.source_id == KESSHO_PRODUCT_SOURCE_DRUM ? 0u : event.lane_id + 1u);
+    // Only successful allocations, and only the still-current authored owner.
+    // Pending old banks may still finish audio; never attribute them to new UI.
+    if ((interaction_demand_mask & KESSHO_PRODUCT_INTERACTION_DEMAND_PATTERN_ATTACKS) != 0u &&
+        pattern_attack.part_id != 0u && pattern_attack.revision <= 0x1fffffffffffffull &&
+        event.lane_id < synth_lane_count) {
+      const auto& lane = synth_lanes[event.lane_id];
+      const auto& runtime = lane.variation_runtime;
+      // active_revision is a per-port receipt counter across swaps;
+      // active->revision belongs to the actual bank and moves with the part.
+      if (lane.random.part_id == pattern_attack.part_id &&
+          runtime.active_valid && runtime.active != nullptr &&
+          runtime.active->revision == pattern_attack.revision &&
+          runtime.active_variation == ((pattern_attack.step_cell_variation >> 18u) & 3u)) {
+        auto& seen = pattern_attack_dedupe[event.lane_id];
+        if (seen.sample_frame != transport.sample_frame ||
+            seen.part_id != pattern_attack.part_id || seen.revision != pattern_attack.revision ||
+            seen.variation != runtime.active_variation) {
+          seen = {};
+          seen.sample_frame = transport.sample_frame;
+          seen.part_id = pattern_attack.part_id;
+          seen.revision = pattern_attack.revision;
+          seen.variation = runtime.active_variation;
+        }
+        const uint32_t step = (pattern_attack.step_cell_variation >> 8u) & 31u;
+        const uint32_t cell_bit = 1u << ((pattern_attack.step_cell_variation >> 13u) & 31u);
+        if ((seen.cells_by_step[step] & cell_bit) == 0u) {
+          seen.cells_by_step[step] |= cell_bit;
+          emitInteractionEvent(KESSHO_PRODUCT_INTERACTION_EVENT_PATTERN_ATTACK,
+              KESSHO_PRODUCT_INTERACTION_PARENT_SYNTHS, pattern_attack.part_id,
+              KESSHO_PRODUCT_INTERACTION_ORIGIN_SEQUENCER, KESSHO_PRODUCT_INTERACTION_TAP_POST_SOURCE,
+              transport.sample_frame, static_cast<float>(pattern_attack.revision & 0xffffffu),
+              static_cast<float>((pattern_attack.revision >> 24u) & 0xffffffu),
+              event.lane_id + 1u, pattern_attack.step_cell_variation |
+                  static_cast<uint32_t>((pattern_attack.revision >> 48u) << 20u));
+        }
+      }
+    }
   }
 }

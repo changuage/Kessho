@@ -31,7 +31,7 @@ export const PRODUCT_INTERACTION_EVENT = {
   transportBar: 4, transportPhrase: 5, voiceTriggered: 6, drumTriggered: 7,
   sampleTriggered: 8, textureStarted: 9, textureEnded: 10,
   sampleHoldTriggered: 11, analysisOnset: 12, effectStarted: 13,
-  effectReleased: 14, effectRejected: 15, morphStarted: 16, morphCompleted: 17,
+  effectReleased: 14, effectRejected: 15, morphStarted: 16, morphCompleted: 17, patternAttack: 18,
 } as const;
 
 export const PRODUCT_INTERACTION_SIGNAL = {
@@ -56,6 +56,7 @@ export const PRODUCT_INTERACTION_DEMAND = {
   transport: 1 << 5,
   modulation: 1 << 6,
   all: (1 << 7) - 1,
+  patternAttacks: 1 << 7,
 } as const;
 
 type ValueOf<T> = T[keyof T];
@@ -70,7 +71,8 @@ export type ProductInteractionCommandType = ValueOf<typeof PRODUCT_INTERACTION_C
 export interface ProductInteractionEvent {
   type: ProductInteractionEventType;
   parent: ProductInteractionParentId;
-  child: ProductInteractionChildId;
+  /** Pattern-attack records use the full stable uint32 part ID; other types use source child IDs. */
+  child: number;
   origin: ProductInteractionOriginId;
   tap: ProductInteractionTapId;
   flags: number;

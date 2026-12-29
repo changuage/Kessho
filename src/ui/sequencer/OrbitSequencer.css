@@ -223,3 +223,25 @@
     min-height: 260px;
   }
 }
+
+/* Node selection is part of the editor, not decorative canvas ink. */
+#root .cp-surface .orbit-node-chip {
+  color: var(--cp-ink);
+  background: var(--cp-sheet);
+  border-color: var(--cp-line);
+}
+#root .cp-surface .orbit-node-chip.active {
+  color: var(--cp-paper);
+  background: var(--cp-ink);
+  border-color: var(--cp-ink);
+  font-weight: 650;
+}
+#root .cp-surface .orbit-node-chip.off {
+  opacity: 1;
+  border-style: dashed;
+  text-decoration: line-through;
+}
+#root .cp-surface .orbit-node-chip:focus-visible {
+  outline: 2px solid var(--cp-ink);
+  outline-offset: 2px;
+}

@@ -11,7 +11,8 @@
       uint64_t sample_frame,
       float value,
       float strength,
-      uint32_t part_number = 0u);
+      uint32_t part_number = 0u,
+      uint32_t extra_flags = 0u);
   void emitVoiceInteractionEvent(
       uint32_t source_id,
       uint32_t origin,

@@ -1,3 +1,5 @@
+import { patternAttackBankSignature } from '../patternAttackBankSignature';
+import { recordPatternAttackBankReceipt } from '../../productInteractionEventStore';
 import { CREATIVE_RANGE_TARGET,creativeRangeSpecs } from '../../creativeFxRangeTargets';
 import { compatibleCreativeFxWidth } from '../../coreProductCreativeFx';
 import { grooveCapturePending } from '../../grooveCapture';
@@ -472,10 +474,12 @@ export class MacNativeProductRuntime {
     if (!Number.isInteger(laneIndex) || laneIndex < 0 || laneIndex >= SYNTH_EUCLIDEAN_LANE_COUNT) {
       throw new RangeError(`Invalid synth variation lane: ${laneIndex}`);
     }
-    return this.commitVariationPayload(laneIndex, encodeSynthSequenceVariationBank(bank, partId), 1);
+    return this.commitVariationPayload(laneIndex, encodeSynthSequenceVariationBank(bank, partId), 1,
+      revision => recordPatternAttackBankReceipt(partId, revision, patternAttackBankSignature(bank)));
   }
 
-  async commitVariationPayload(laneIndex: number, payload: ArrayBuffer, sequencerId: 1 | 2): Promise<boolean> {
+  async commitVariationPayload(laneIndex: number, payload: ArrayBuffer, sequencerId: 1 | 2,
+    onAccepted?: (revision: number) => void): Promise<boolean> {
     if (!this.running) {
       throw new Error('Native variation bank transaction requires a running audio runtime');
     }
@@ -505,7 +509,7 @@ export class MacNativeProductRuntime {
         const runtime = decodeMacNativeSynthSequenceVariationRuntime(
           (await this.enqueue(() => this.plugin.getNativeSynthSequenceVariationRuntime({ laneIndex, sequencerId }))).runtimeBase64,
         );
-        if (runtime.revision === expectedNativeRevision) return true;
+        if (runtime.revision === expectedNativeRevision) { onAccepted?.(runtime.revision); return true; }
         if (runtime.revision > expectedNativeRevision) {
           throw new Error(
             `Native variation bank transaction superseded by revision ${runtime.revision}`,

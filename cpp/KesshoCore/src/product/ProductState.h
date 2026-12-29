@@ -551,7 +551,7 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   void recordSourceGraphTaps(uint32_t source_id, uint32_t frame, const SourceState& source,
                             float dry_l, float dry_r, float send_l, float send_r,
                             float granular_send, bool sends_active);
-  void triggerSequencerEvent(const KesshoSequencerEvent& event);
+  void triggerSequencerEvent(const KesshoSequencerEvent& event, const PatternAttackMetadata& pattern_attack = {});
   uint32_t sampleFadeFrames(double seconds, uint32_t limit_frames) const;
   uint32_t loopCrossfadeFrames(const AssetSlot& asset) const;
   uint32_t findSampleAssetSlot(

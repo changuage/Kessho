@@ -100,6 +100,10 @@
 #root .cp-surface .cp-phrase-bud[role=button] {cursor:pointer}
 #root .cp-surface .cp-phrase-bud.selected .cp-phrase-leaf {fill:var(--cp-sage)}
 #root .cp-surface .cp-phrase-bud.sounded .cp-phrase-leaf {fill:var(--cp-rust)}
+#root .cp-surface .cp-phrase-bud.sounded {--cp-bud-fill:var(--cp-rust)!important}
+#root .cp-surface .cp-phrase-bud.sounded .cp-phrase-stem,
+#root .cp-surface .cp-phrase-bud.actual-trigger .cp-phrase-stem {stroke:var(--cp-rust);stroke-width:2}
+#root .cp-surface .cp-phrase-number.actual-attack {fill:var(--cp-rust);font-weight:bold;text-decoration:underline}
 #root .cp-surface .cp-phrase-bud:focus-visible .cp-phrase-stem {stroke:var(--cp-rust);stroke-width:3}
 #root .cp-surface .global-root .global-container {gap:clamp(18px,2vw,36px)}
 #root .cp-surface .global-summary-panel {border-right:1px solid var(--cp-line);padding-right:clamp(10px,2vw,26px)}

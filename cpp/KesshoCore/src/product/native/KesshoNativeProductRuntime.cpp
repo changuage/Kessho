@@ -318,7 +318,7 @@ int32_t NativeProductRuntime::setInteractionDemand(uint32_t demand_mask, uint32_
     return KESSHO_PRODUCT_ERROR_INVALID_ENGINE;
   }
   pending_interaction_demand_mask_.store(
-      demand_mask & KESSHO_PRODUCT_INTERACTION_DEMAND_ALL,
+      demand_mask & (KESSHO_PRODUCT_INTERACTION_DEMAND_ALL | KESSHO_PRODUCT_INTERACTION_DEMAND_PATTERN_ATTACKS),
       std::memory_order_release);
   pending_interaction_source_mask_.store(
       source_mask & KESSHO_PRODUCT_INTERACTION_SOURCE_MASK_ALL,

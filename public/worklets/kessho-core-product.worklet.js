@@ -25,6 +25,8 @@ const TELEMETRY_SYNTH_VARIATION_ATTACK_STEPS_OFFSET = 14972;
 const INTERACTION_SIGNAL_SNAPSHOT_BYTES = 192;
 const INTERACTION_SIGNAL_SOURCE_COUNT = 10;
 const INTERACTION_SIGNAL_DEMAND_ALL = 127;
+const PATTERN_ATTACK_DEMAND = 128;
+const PATTERN_ATTACK_EVENT = 18;
 const INTERACTION_SIGNAL_SOURCE_MASK_ALL = (1 << INTERACTION_SIGNAL_SOURCE_COUNT) - 1;
 const INTERACTION_SIGNAL_REVISION_OFFSET = 4;
 const INTERACTION_SIGNAL_DEMAND_OFFSET = 8;
@@ -272,6 +274,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     this.hostStemDemand = false;
     this.coreStemsEnabled = null;
     this.hostInteractionDemandMask = 0;
+    this.nextPatternAttackDrainFrame = 0;
     this.hostInteractionSourceMask = 0;
     this.coreInteractionDemandMask = null;
     this.coreInteractionSourceMask = null;
@@ -808,7 +811,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         const demand = Number(rawDemand);
         const sourceMask = Number(rawSourceMask);
         this.hostInteractionDemandMask = Number.isFinite(demand)
-          ? (Math.trunc(demand) >>> 0) & INTERACTION_SIGNAL_DEMAND_ALL
+          ? (Math.trunc(demand) >>> 0) & (INTERACTION_SIGNAL_DEMAND_ALL | PATTERN_ATTACK_DEMAND)
           : 0;
         this.hostInteractionSourceMask = Number.isFinite(sourceMask)
           ? (Math.trunc(sourceMask) >>> 0) & INTERACTION_SIGNAL_SOURCE_MASK_ALL
@@ -1297,6 +1300,9 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     const result = this.api.setInteractionDemand(this.engine, demandMask, sourceMask);
     if (result !== 1) {
       throw new Error(`Kessho Product Core interaction demand update failed: ${result}`);
+    }
+    if ((this.coreInteractionDemandMask & PATTERN_ATTACK_DEMAND) !== (demandMask & PATTERN_ATTACK_DEMAND)) {
+      this.nextPatternAttackDrainFrame = this.renderedFrameCount;
     }
     this.coreInteractionDemandMask = demandMask;
     this.coreInteractionSourceMask = sourceMask;
@@ -3148,6 +3154,42 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     return { events, overflowCount };
   }
 
+  filterCurrentPatternAttacks(events) {
+    if (!events.some(event => event.type === PATTERN_ATTACK_EVENT)) return events;
+    // Bank revisions in the metadata belong to the stable part, not
+    // the positional receipt counter exposed by copySequencerVariationRuntime
+    // after a swap. Native allocation validates the actual bank; the host
+    // matches its exact accepted receipt before showing a pulse.
+    const activeVariations = this.api.synthVariationIndices(this.engine);
+    return events.filter(event => {
+      if (event.type !== PATTERN_ATTACK_EVENT) return true;
+      const lane = (event.flags & 255) - 1;
+      return lane >= 0 && lane < SYNTH_EUCLIDEAN_LANE_COUNT &&
+        ((event.flags >>> 18) & 3) === ((activeVariations >>> (2 * lane)) & 3);
+    });
+  }
+
+  postCompactPatternAttacks(frames) {
+    // Full visual demand already owns the same ring. Pattern-only mode drains
+    // a bounded existing buffer, never a full telemetry/meter/stem payload.
+    if (this.hostHidden || (this.hostInteractionDemandMask & PATTERN_ATTACK_DEMAND) === 0 ||
+        (this.hostInteractionDemandMask & 1) !== 0 || this.renderedFrameCount + frames < this.nextPatternAttackDrainFrame) return;
+    this.nextPatternAttackDrainFrame = this.renderedFrameCount + frames + Math.max(1, Math.round(sampleRate * 0.016));
+    try {
+      const batch = this.readInteractionEvents();
+      if (!batch?.events.length) return;
+      const events = this.filterCurrentPatternAttacks(batch.events);
+      if (!events.length) return;
+      this.postSequencerVariationRuntime();
+      this.port.postMessage({ type: 'pattern-attacks', events, overflowCount: batch.overflowCount });
+    } catch (error) {
+      // A presentation-only failure must not stop the renderer. Retry only
+      // after a fresh demand transition, never flood the callback or the UI.
+      this.nextPatternAttackDrainFrame = Infinity;
+      this.port.postMessage({ type: 'pattern-attack-unavailable', message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   postTelemetry() {
     // Variation selection is audio-authoritative and remains useful to the
     // host even when ordinary visual telemetry is throttled in a hidden tab.
@@ -3174,7 +3216,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         if (interactionSignals) telemetry.interactionSignals = interactionSignals;
         const interactionEvents = this.readInteractionEvents();
         if (interactionEvents) {
-          telemetry.interactionEvents = interactionEvents.events;
+          telemetry.interactionEvents = this.filterCurrentPatternAttacks(interactionEvents.events);
           telemetry.interactionEventOverflowCount = interactionEvents.overflowCount;
         }
         const transfer = telemetry.granularBufferWaveform
@@ -3233,6 +3275,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
     this.processActiveGraphTapCaptures(frames);
     this.renderDawOutputChannels(output, frames);
     this.maintainGraphTapMode();
+    this.postCompactPatternAttacks(frames);
     this.recordPerfBlock(perfStartMs, frames);
     this.renderedFrameCount += frames;
     if (this.visualTelemetryAfterRenderRequested) {

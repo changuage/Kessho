@@ -3,8 +3,9 @@ import type { HarmonyState } from '../../audio/harmony';
 import { TEXT_SYMBOLS } from '../../designSystem/textSymbols';
 import { formatMidiNoteName } from './anchorWalkerMath';
 import { SequencerSlider } from './SequencerSlider';
+import { useKeyboardScope } from '../keyboard/useKeyboardScope';
 import { OrbitSequencerCanvas } from './OrbitSequencerCanvas';
-import { orbitClockedLoopBeats } from './orbitSequencerMath';
+import { equivalentOrbitSpeedValue, orbitClockedLoopBeats } from './orbitSequencerMath';
 import type { OrbitConstellationMode, OrbitDirection, OrbitNoteConfig, OrbitPitchMode, OrbitRuntimeVisualState, OrbitSequencerConfig, OrbitSpeedMode, OrbitTriggerLineCount } from './orbitSequencerTypes';
 import {
   ORBIT_BLOOM_NOTE_OPTIONS,
@@ -74,7 +75,29 @@ export function OrbitSequencerBody({
   onChange,
 }: OrbitSequencerBodyProps) {
   const orbit = useOrbitSequencer({ config, onChange });
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  // Synth transport shortcuts dispatch in window capture. A focused Orbit
+  // node owns only its activation keys before the general sequencer scope.
+  useKeyboardScope({
+    priority: 61,
+    onKeyDown: (event) => {
+      if (event.defaultPrevented || (event.code !== 'Space' && event.key !== 'Enter')) return;
+      if (!(event.target instanceof Element)) return;
+      const chip = event.target.closest<HTMLButtonElement>('button[data-orbit-note-id]');
+      if (!chip || !rootRef.current?.contains(chip) || document.activeElement !== chip) return;
+      const id = chip.dataset.orbitNoteId;
+      if (!id || !orbit.config.notes.some(note => note.id === id)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) orbit.setSelectedNoteId(id);
+    },
+  });
   const selected = orbit.selectedNote;
+  // Match native pitch bounds, including an imported disjoint range.
+  const effectivePitchBounds = selected ? [
+    Math.max(orbit.config.pitchRangeMin, selected.pitchRangeMin),
+    Math.min(orbit.config.pitchRangeMax, selected.pitchRangeMax),
+  ].sort((a,b)=>a-b) : null;
   const [invertTarget, setInvertTarget] = React.useState<OrbitInvertTarget>('all');
   const scaleLabel = harmonyState?.scaleFamily.name ?? 'Harmony';
   const freeLoopBeats = loopBeatsFromBpmPercent(orbit.config.bpmPercent);
@@ -107,6 +130,7 @@ export function OrbitSequencerBody({
 
   return (
     <div
+      ref={rootRef}
       className="orbit-sequencer-root"
       style={{ '--lane-color': color } as React.CSSProperties}
       data-lane={laneIndex + 1}
@@ -185,6 +209,16 @@ export function OrbitSequencerBody({
           Pitch Snap
         </button>
         <button type="button" className="orbit-action" onClick={orbit.resetPhase}>Reset Phase</button>
+        <label className="orbit-field compact">
+          Orbit Pitch Min
+          <input type="number" min={0} max={orbit.config.pitchRangeMax} step={1} value={orbit.config.pitchRangeMin}
+            onChange={(event) => orbit.updateConfig({ pitchRangeMin: Math.max(0, Math.min(orbit.config.pitchRangeMax, Math.round(updateNumeric(event.target.value, orbit.config.pitchRangeMin)))) })}/>
+        </label>
+        <label className="orbit-field compact">
+          Orbit Pitch Max
+          <input type="number" min={orbit.config.pitchRangeMin} max={127} step={1} value={orbit.config.pitchRangeMax}
+            onChange={(event) => orbit.updateConfig({ pitchRangeMax: Math.max(orbit.config.pitchRangeMin, Math.min(127, Math.round(updateNumeric(event.target.value, orbit.config.pitchRangeMax)))) })}/>
+        </label>
       </div>
 
       <div className="orbit-bloom-tools">
@@ -330,7 +364,10 @@ export function OrbitSequencerBody({
                   Speed
                   <select
                     value={selected.speedMode}
-                    onChange={(event) => orbit.updateNote(selected.id, { speedMode: event.target.value as OrbitSpeedMode })}
+                    onChange={(event) => {
+                      const speedMode = event.target.value as OrbitSpeedMode;
+                      orbit.updateNote(selected.id, { speedMode, speedValue: equivalentOrbitSpeedValue(selected.speedMode, selected.speedValue, speedMode) });
+                    }}
                   >
                     <option value="syncDivisor">Divisor</option>
                     <option value="bpmPercent">BPM %</option>
@@ -341,10 +378,14 @@ export function OrbitSequencerBody({
                   <input
                     type="number"
                     min={selected.speedMode === 'syncDivisor' ? 0.125 : 1}
-                    max={selected.speedMode === 'syncDivisor' ? 16 : 800}
+                    max={selected.speedMode === 'syncDivisor' ? 64 : 800}
                     step={selected.speedMode === 'syncDivisor' ? 0.125 : 1}
                     value={selected.speedValue}
-                    onChange={(event) => orbit.updateNote(selected.id, { speedValue: updateNumeric(event.target.value, selected.speedValue) })}
+                    onChange={(event) => {
+                      const value = updateNumeric(event.target.value, selected.speedValue);
+                      orbit.updateNote(selected.id, { speedValue: selected.speedMode === 'syncDivisor'
+                        ? Math.max(0.125, Math.min(64, value)) : Math.max(1, Math.min(800, value)) });
+                    }}
                   />
                 </label>
                 <label className="orbit-field">
@@ -359,12 +400,24 @@ export function OrbitSequencerBody({
                     <option value="rangeSnap">Range</option>
                   </select>
                 </label>
-                <label className="orbit-field">
+                {selected.pitchMode === 'rangeSnap' ? <>
+                  <label className="orbit-field">
+                    Pitch Min
+                    <input type="number" min={0} max={selected.pitchRangeMax} step={1} value={selected.pitchRangeMin}
+                      onChange={(event) => orbit.updateNote(selected.id, { pitchRangeMin: Math.max(0, Math.min(selected.pitchRangeMax, Math.round(updateNumeric(event.target.value, selected.pitchRangeMin)))) })}/>
+                  </label>
+                  <label className="orbit-field">
+                    Pitch Max
+                    <input type="number" min={selected.pitchRangeMin} max={127} step={1} value={selected.pitchRangeMax}
+                      onChange={(event) => orbit.updateNote(selected.id, { pitchRangeMax: Math.max(selected.pitchRangeMin, Math.min(127, Math.round(updateNumeric(event.target.value, selected.pitchRangeMax)))) })}/>
+                  </label>
+                  <small className="orbit-field">Effective {formatMidiNoteName(effectivePitchBounds![0]!)}–{formatMidiNoteName(effectivePitchBounds![1]!)}</small>
+                </> : <label className="orbit-field">
                   {selected.pitchMode === 'harmonyBloom' ? 'Scale Pos' : selected.pitchMode === 'harmonyDegree' ? 'Degree' : 'Note'}
                   <input
                     type="number"
-                    min={0}
-                    max={selected.pitchMode === 'harmonyBloom' ? 100 : 127}
+                    min={selected.pitchMode === 'harmonyBloom' ? 8 : selected.pitchMode === 'harmonyDegree' ? 1 : 0}
+                    max={selected.pitchMode === 'harmonyBloom' ? 100 : selected.pitchMode === 'harmonyDegree' ? 7 : 127}
                     value={selected.pitchMode === 'harmonyBloom' ? Math.round(selected.radiusNorm * 100) : selected.pitchMode === 'harmonyDegree' ? selected.harmonyDegree + 1 : Math.round(selected.midiNote)}
                     onChange={(event) => {
                       const fallback = selected.pitchMode === 'harmonyBloom'
@@ -374,14 +427,32 @@ export function OrbitSequencerBody({
                           : selected.midiNote;
                       const value = updateNumeric(event.target.value, fallback);
                       orbit.updateNote(selected.id, selected.pitchMode === 'harmonyBloom'
-                        ? { radiusNorm: Math.max(0.06, Math.min(1, value / 100)) }
+                        ? { radiusNorm: Math.max(0.08, Math.min(1, value / 100)) }
                         : selected.pitchMode === 'harmonyDegree'
                           ? { harmonyDegree: Math.max(0, Math.min(6, Math.round(value - 1))) }
                           : { midiNote: Math.max(0, Math.min(127, Math.round(value))) });
                     }}
                   />
+                </label>}
+                <label className="orbit-field">
+                  Velocity Range
+                  <select value={selected.velocityRangeEnabled ? 'range' : 'fixed'}
+                    onChange={(event) => orbit.updateNote(selected.id, { velocityRangeEnabled: event.target.value === 'range' })}>
+                    <option value="fixed">Fixed</option><option value="range">Range</option>
+                  </select>
                 </label>
-                <div className="orbit-field">
+                {selected.velocityRangeEnabled ? <>
+                  <label className="orbit-field">
+                    Velocity Min
+                    <input type="number" min={0} max={selected.velocityMax} step={0.01} value={selected.velocityMin}
+                      onChange={(event) => orbit.updateNote(selected.id, { velocityMin: Math.max(0, Math.min(selected.velocityMax, updateNumeric(event.target.value, selected.velocityMin))) })}/>
+                  </label>
+                  <label className="orbit-field">
+                    Velocity Max
+                    <input type="number" min={selected.velocityMin} max={1} step={0.01} value={selected.velocityMax}
+                      onChange={(event) => orbit.updateNote(selected.id, { velocityMax: Math.max(selected.velocityMin, Math.min(1, updateNumeric(event.target.value, selected.velocityMax))) })}/>
+                  </label>
+                </> : <div className="orbit-field">
                   <SequencerSlider hero={color}
                     label="Velocity"
                     min={0}
@@ -390,8 +461,26 @@ export function OrbitSequencerBody({
                     value={selected.velocity}
                     onChange={(value) => orbit.updateNote(selected.id, { velocity: value })}
                   />
-                </div>
+                </div>}
                 <label className="orbit-field">
+                  Gate Range
+                  <select value={selected.gateRangeEnabled ? 'range' : 'fixed'}
+                    onChange={(event) => orbit.updateNote(selected.id, { gateRangeEnabled: event.target.value === 'range' })}>
+                    <option value="fixed">Fixed</option><option value="range">Range</option>
+                  </select>
+                </label>
+                {selected.gateRangeEnabled ? <>
+                  <label className="orbit-field">
+                    Gate Min
+                    <input type="number" min={0.05} max={selected.gateMaxBeats} step={0.05} value={selected.gateMinBeats}
+                      onChange={(event) => orbit.updateNote(selected.id, { gateMinBeats: Math.max(0.05, Math.min(selected.gateMaxBeats, updateNumeric(event.target.value, selected.gateMinBeats))) })}/>
+                  </label>
+                  <label className="orbit-field">
+                    Gate Max
+                    <input type="number" min={selected.gateMinBeats} max={8} step={0.05} value={selected.gateMaxBeats}
+                      onChange={(event) => orbit.updateNote(selected.id, { gateMaxBeats: Math.max(selected.gateMinBeats, Math.min(8, updateNumeric(event.target.value, selected.gateMaxBeats))) })}/>
+                  </label>
+                </> : <label className="orbit-field">
                   Gate
                   <input
                     type="number"
@@ -401,7 +490,7 @@ export function OrbitSequencerBody({
                     value={selected.gateBeats}
                     onChange={(event) => orbit.updateNote(selected.id, { gateBeats: updateNumeric(event.target.value, selected.gateBeats) })}
                   />
-                </label>
+                </label>}
                 <div className="orbit-field">
                   <SequencerSlider hero={color}
                     label="Prob"
@@ -415,7 +504,7 @@ export function OrbitSequencerBody({
                 <div className="orbit-field">
                   <SequencerSlider hero={color}
                     label="Radius"
-                    min={0.06}
+                    min={0.08}
                     max={1}
                     step={0.01}
                     value={selected.radiusNorm}
@@ -444,6 +533,8 @@ export function OrbitSequencerBody({
               note.id === orbit.selectedNoteId ? 'active' : '',
               note.enabled ? '' : 'off',
             ].filter(Boolean).join(' ')}
+            data-orbit-note-id={note.id}
+            aria-pressed={note.id === orbit.selectedNoteId}
             onClick={() => orbit.setSelectedNoteId(note.id)}
           >
             {index + 1} {noteLabel(note)}
