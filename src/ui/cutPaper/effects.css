@@ -332,15 +332,14 @@ html[data-kessho-theme='dark'] .cp-print [data-cut] {
   opacity: 0.82;
   --cut: url('./collage/C01_tea_leaf.svg');
 }
-.cp-print [data-cut='dome'] {
-  --cut: url('./collage/A07_semicircle.svg');
+.cp-print [data-cut='boat'] {
+  --cut: url('./collage/E07_boat_form.svg');
 }
-.cp-print [data-cut='bloom'] {
-  --cut: url('./collage/C08_soft_floral_mass.svg');
+.cp-print [data-cut='drop'] {
+  --cut: url('./collage/E05_teardrop.svg');
 }
-.cp-print [data-cut='ring'] {
-  --cut: url('./collage/D06_donut_ring.svg');
-  opacity: 0.76;
+.cp-print [data-cut='ribbon'] {
+  --cut: url('./collage/B06_tapered_ribbon.svg');
 }
 .cp-print [data-half='left'] {
   clip-path: polygon(0 0, 58% 0, 49% 43%, 52% 47%, 48% 54%, 50% 56%, 40% 100%, 0 100%);
