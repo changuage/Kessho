@@ -116,10 +116,10 @@ test('each engine print uses one to three cuts and is stable across power change
       ['wave', 'wave'],
       ['leaf', 'leaf', 'leaf'],
       ['leaf', 'leaf', 'leaf'],
-      ['dome', 'dome'],
-      ['dome', 'dome'],
-      ['bloom'],
-      ['bloom', 'ring'],
+      ['boat', 'drop', 'boat'],
+      ['drop', 'wave'],
+      ['ribbon'],
+      ['ribbon', 'ribbon'],
     ],
   );
 });
