@@ -1,5 +1,5 @@
 import { creativeRangeSpec } from '../audio/creativeFxRangeTargets';
-import { normalizeDrumKits, type DrumKits } from './drums/drumKits';
+import { normalizeDrumKits, restoreDrumKits, type DrumKits } from './drums/drumKits';
 ﻿/**
  * UI State Management
  * 
@@ -5896,7 +5896,7 @@ function decodeHarmonyJsonStateValue(state: SliderState, key: keyof SliderState,
     return true;
   }
   if (key === 'drumKits') {
-    state.drumKits = normalizeDrumKits(parsed);
+    state.drumKits = restoreDrumKits(parsed);
     return true;
   }
   if (key === 'drumSequencerChain') {
@@ -6470,7 +6470,7 @@ export function migratePreset(preset: any): SavedPreset {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const state: Record<string, any> = { ...preset.state };
   delete state.drumScatterState;
-  state.drumKits = normalizeDrumKits(state.drumKits);
+  state.drumKits = restoreDrumKits(state.drumKits);
   const dualRanges: Record<string, { min: number; max: number }> = { ...(preset.dualRanges || {}) };
   const sliderModes: Record<string, SliderMode> = { ...(preset.sliderModes || {}) };
   const dualSliderConfigs: DualSliderConfigMap<string> = {

@@ -9,6 +9,7 @@ const paths = {
   Rupture: [100, 100, 66, 100],
 };
 export function FluxPanel({
+  assigned,
   kits,
   index,
   select,
@@ -16,6 +17,7 @@ export function FluxPanel({
   print,
   children,
 }: {
+  assigned: number;
   kits: DrumKits;
   index: number;
   select: (index: number) => void;
@@ -53,7 +55,7 @@ export function FluxPanel({
         >
           {kits.map(
             (k, i) =>
-              k.mode === 'flux' &&
+              Boolean(assigned & (1 << i)) && k.mode === 'flux' &&
               k.flux && (
                 <button
                   type="button"

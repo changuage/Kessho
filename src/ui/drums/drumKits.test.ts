@@ -5,7 +5,7 @@ import { DEFAULT_STATE, decodeStateFromUrl, encodeStateToUrl, migratePreset } fr
 import { createCoreProductSnapshot } from '../../audio/coreProductSnapshot';
 import { buildCoreProductSnapshotDiff } from '../../audio/CoreProductRuntimeAdapter';
 import { KESSHO_PRODUCT_EVENT_IDS } from '../../audio/generated/kesshoProductEvents';
-import { kitAt, kitStep, normalizeDrumKits, selectKitVariation, setKitStep, updateKit } from './drumKits';
+import { kitAt, kitStep, normalizeDrumKits, restoreDrumKits, selectKitVariation, setKitStep, updateKit } from './drumKits';
 
 test('six legacy drum targets still alternate until an explicit voice chord or rest is authored', () => {
   const kits = normalizeDrumKits(null);
@@ -78,4 +78,17 @@ test('two lanes can share Kick across an empty slot and detach independently', (
   const changed = createCoreProductSnapshot({ ...saved, drumEuclid1TargetKick: false }).drumLanes;
   assert.equal(changed[0]!.enabled, false);
   assert.deepEqual(changed[2], lanes[2]);
+});
+
+test('the drum workspace opens older generators in Steps without overwriting authored variations', () => {
+  const prior = { mode: 'groove', groove: {}, selected: 'A', variations: { A: { 0: 2 } } };
+  const restored = restoreDrumKits([prior])[0]!;
+  assert.equal(restored.mode, undefined);
+  assert.equal(restored.selected, 'B');
+  assert.ok(restored.prints?.B?.cells.length);
+  assert.deepEqual(restored.variations.A, prior.variations.A);
+  const variations = { ...prior.variations, B: {}, C: {}, D: {} };
+  const full = restoreDrumKits([{ ...prior, variations }])[0]!;
+  assert.deepEqual(full.variations, variations);
+  assert.equal(full.mode, undefined);
 });

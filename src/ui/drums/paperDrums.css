@@ -74,7 +74,7 @@
   gap: 5px;
   flex-wrap: wrap;
 }
-#root .paper-drums :is(.paper-row, .paper-voices, .flux-tools, .kit-players) > button {
+#root .paper-drums :is(.paper-row, .paper-voices, .flux-tools) > button {
   font-size: 14px;
   font-family: inherit;
   font-weight: 600;
@@ -86,7 +86,7 @@
   min-height: 32px;
   padding: 3px 6px;
 }
-#root .paper-drums :is(.paper-voices, .flux-tools, .kit-players) > button[aria-pressed='true'],
+#root .paper-drums :is(.paper-voices, .flux-tools) > button[aria-pressed='true'],
 #root .paper-drums .flux-print,
 #root .paper-drums .paper-row > button[aria-pressed='true']:not(.row-name) {
   color: var(--cp-paper) !important;
@@ -100,7 +100,7 @@
 .paper-row {
   display: grid;
   align-items: center;
-  grid-template-columns: 126px 60px minmax(0, 1fr) 32px 32px;
+  grid-template-columns: 126px 104px minmax(0, 1fr) 32px 32px;
   gap: 5px;
   border-bottom: 1px solid var(--cp-line);
   min-height: 48px;
@@ -127,10 +127,6 @@
 .row-name b {
   color: var(--row-ink);
   font-variant-numeric: tabular-nums;
-}
-.paper-row .row-mode {
-  font-size: 12px;
-  opacity: 0.76;
 }
 .flower-strip {
   display: flex;
@@ -238,12 +234,10 @@
 }
 @container (max-width:620px) {
   .paper-row {
-    grid-template-columns: 95px minmax(0, 1fr) 28px 28px;
+    grid-template-columns: minmax(90px,1fr) 100px 28px 28px;
     gap: 2px;
   }
-  .row-mode {
-    display: none;
-  }
+  .paper-row .flower-strip { grid-row: 2; grid-column: 1/-1; }
   .paper-row .row-name {
     font-size: 12px;
     gap: 4px;
@@ -310,12 +304,6 @@
   border-radius: 60% 40% 55% 40%;
   transform: rotate(14deg);
 }
-#root .paper-drums .groove-summary {
-  padding: 4px 8px;
-  color: var(--cp-ink);
-  background: none;
-  border: none;
-}
 #root .paper-drums .drum-live-viz-row {
   margin: 0;
 }
@@ -323,9 +311,6 @@
   min-height: 20px;
   font-size: 12px;
   border: 0;
-}
-#root .paper-drums .kit-players {
-  padding: 5px 0;
 }
 #root .paper-drums .paper-row {
   min-height: 42px;
@@ -438,3 +423,58 @@
   opacity: 0;
   cursor: pointer;
 }
+
+.row-player, .paper-part-tools {
+  display: flex;
+  align-items: center;
+}
+#root .cp-surface .paper-drums .row-player button {
+  flex: 1;
+  background: none !important;
+  border: none !important;
+  border-radius: 0;
+  color: var(--cp-soft) !important;
+  font-family: inherit;
+  font-size: 13px;
+  min-height: 32px;
+  padding: 3px 4px;
+  cursor: pointer;
+}
+#root .cp-surface .paper-drums .row-player button[aria-pressed=true] {
+  color: var(--cp-ink) !important;
+  background: color-mix(in srgb, var(--row-ink) 15%, transparent) !important;
+  clip-path: var(--cp-cut);
+  font-weight: 700;
+}
+#root .cp-surface .paper-drums .row-player button:hover { color: var(--cp-rust) !important; }
+.paper-part-tools {
+  gap: 5px 16px;
+  flex-wrap: wrap;
+  padding-bottom: 6px;
+  font-size: 14px;
+}
+.paper-part-tools .seq-part-timing {margin-left:auto}
+.paper-part-tools .paper-routing[open] {flex-basis:100%}
+#root .cp-surface .paper-drums .cp-paper-lane-summary {--cp-score-label:110px}
+#root .cp-surface .paper-drums .cp-paper-lane-cells {
+  overflow-x:auto;
+  grid-template-columns:repeat(var(--cp-grid-length,16),minmax(21px,1fr))!important;
+  scrollbar-width:thin;
+}
+#root .cp-surface .paper-drums .seq-lane-add {
+  padding:8px 0;
+  border-top:1px solid var(--cp-line);
+  margin:0;
+  font-size:14px;
+}
+.paper-library {border-top:1px solid var(--cp-line)}
+@container (max-width:480px) {
+  #root .cp-surface .paper-drums .cp-paper-lane-summary {--cp-score-label:86px}
+  .paper-part-tools {gap:4px 8px}
+}
+#root .cp-surface .paper-drums .cp-paper-lane-summary[data-lane-kind="pitch"] {--lane-color:#9c652c!important}
+#root .cp-surface .paper-drums .cp-paper-lane-summary[data-lane-kind="nudge"] {--lane-color:#357b6a!important}
+#root .cp-surface .paper-drums .cp-paper-lane-summary[data-lane-kind="morph"] {--lane-color:#995b66!important}
+#root .cp-surface .paper-drums .cp-paper-lane-title {color:var(--cp-ink)!important}
+#root .cp-surface .paper-drums .cp-paper-lane-title[aria-expanded=true] {text-decoration:underline;text-underline-offset:3px}
+#root .cp-surface .paper-drums .seq-lane-panel :is(.pitch-val,.seq-pitch-note-name,.morph-val) {color:var(--cp-ink)!important}

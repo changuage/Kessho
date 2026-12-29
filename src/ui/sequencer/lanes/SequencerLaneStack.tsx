@@ -69,6 +69,7 @@ export const SequencerLaneStack: React.FC<SequencerLaneStackProps> = ({
   const paperOrder:SequencerStackLaneKind[]=['pitch','probability','expression','morph','distance','ratchet','nudge','trigCondition'];
   const active = lanes.filter((lane) => lane.enabled);
   if(paperGridSteps)active.sort((a,b)=>paperOrder.indexOf(a.kind)-paperOrder.indexOf(b.kind));
+  const showChoices = !!paperGridSteps && !active.length && !paperPage;
   const inactive = lanes.filter((lane) => !lane.enabled);
   const open = active.find((lane) => lane.kind === openLane) ?? null;
 
@@ -86,9 +87,10 @@ export const SequencerLaneStack: React.FC<SequencerLaneStackProps> = ({
                 if (i>=lane.length) return <span key={i} className="cp-paper-lane-placeholder">·</span>;
                 const raw=lane.sparkline.values[i], known=typeof raw==='number'&&Number.isFinite(raw), value=known?Math.max(0,Math.min(1,raw)):0;
                 const current=lanePlayhead(lane.length,lane.direction,lane.sparkline.playheadMode??'hit',lane.sparkline.playhead??-1,lane.sparkline.hitCount??0)===i;
+                const signed = lane.sparkline.mode === 'signed' && known ? Math.max(-1, Math.min(1, raw)) : null;
                 const display=lane.kind==='ratchet' && known?Math.round(raw*4)+'×':lane.paperRange?'Range':known?(lane.kind==='pitch'||lane.kind==='nudge'||lane.kind==='trigCondition'?'Authored value':Math.round(value*100)+'%'):'Unspecified';
                 return <button key={i} type="button" className={'cp-paper-lane-cell'+(current?' current':'')} aria-current={current?'step':undefined} aria-label={labelOf(lane.kind)+' cell '+(i+1)+', '+display} title={display} onClick={()=>{onSelectPreviewStep?.(lane.kind,i);onOpenLane(lane.kind);}}>
-                 {lane.kind==='ratchet' ? <strong>{display}</strong> : lane.paperRange?<span className="cp-paper-lane-band" style={{bottom:lane.paperRange[0]*100+'%',height:(lane.paperRange[1]-lane.paperRange[0])*100+'%'}}/> : known?<i style={{height:Math.max(3, value*100)+'%',...(lane.kind==='morph'?{background:`color-mix(in srgb,#bd8d49 ${(1-value)*100}%,#9475a5)`}:{})}}/>:null}
+                 {lane.kind==='ratchet' ? <strong>{display}</strong> : signed !== null ? <i style={{position:'absolute', bottom:(50+Math.min(signed,0)*50)+'%', height:Math.max(3,Math.abs(signed)*50)+'%'}}/> : lane.paperRange?<span className="cp-paper-lane-band" style={{bottom:lane.paperRange[0]*100+'%',height:(lane.paperRange[1]-lane.paperRange[0])*100+'%'}}/> : known?<i style={{height:Math.max(3, value*100)+'%',...(lane.kind==='morph'?{background:`color-mix(in srgb,#bd8d49 ${(1-value)*100}%,#9475a5)`}:{})}}/>:null}
                 </button>;
               })}</div>
             </div> : <SeqSparkline
@@ -137,7 +139,7 @@ export const SequencerLaneStack: React.FC<SequencerLaneStackProps> = ({
       ) : null}
       {inactive.length > 0 ? (
         <div className="seq-lane-add">
-          <button
+          {showChoices ? <strong>Subsequences</strong> : <button
             type="button"
             className="seq-lane-panel-btn"
             aria-expanded={addOpen}
@@ -145,8 +147,8 @@ export const SequencerLaneStack: React.FC<SequencerLaneStackProps> = ({
             onClick={() => setAddOpen((value) => !value)}
           >
             Add lane
-          </button>
-          {addOpen ? (
+          </button>}
+          {showChoices || addOpen ? (
             <div className="seq-lane-add-list" id="seq-lane-add-list" role="group" aria-label="Add or turn on a lane">
               {inactive.map((lane) => (
                 <button

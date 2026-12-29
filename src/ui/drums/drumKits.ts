@@ -1,6 +1,6 @@
 import { normalizeFlux, type Flux } from './flux';
 import type { GrooveAxisKey } from '../../native/midi/midiMappableParams';
-import { DEFAULT_GROOVE, moveStyle, normalizeGroove, normalizePrint, type DrumPrint, type KitHit, type Groove } from '../../audio/groove';
+import { DEFAULT_GROOVE, patternPrint, moveStyle, normalizeGroove, normalizePrint, type DrumPrint, type KitHit, type Groove } from '../../audio/groove';
 import { DRUM_EUCLIDEAN_LANE_COUNT } from '../../audio/sequencerLaneCounts';
 import type { SequencerVariationId } from '../sequencer/SequencerVariationRail';
 
@@ -50,6 +50,16 @@ export function normalizeDrumKits(value: unknown): DrumKits {
       if (print) (kit.prints ??= {})[id] = print;
     }
     return kit;
+  });
+}
+
+// The two-player workspace imports older generators as Step variations.
+// Never overwrite an authored variation when all four slots are in use.
+export function restoreDrumKits(value: unknown): DrumKits {
+  return normalizeDrumKits(value).map(kit => {
+    if (kit.mode !== 'groove' || !kit.groove) return kit;
+    const target = KIT_VARIATIONS.find(id => !kit.variations[id] && !kit.prints?.[id]);
+    return target ? commitDrumPrint(kit, target, patternPrint(kit.groove)) : { ...kit, mode: undefined };
   });
 }
 

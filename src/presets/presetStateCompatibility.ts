@@ -1,6 +1,6 @@
 import { migrateLegacyWavesPreset } from '../audio/natureSlots';
 import { migrateLegacySampleDynamicsRoutes } from '../audio/sampleLibraries/sampleSlotState';
-import { normalizeDrumKits } from '../ui/drums/drumKits';
+import { restoreDrumKits } from '../ui/drums/drumKits';
 import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
 import { deriveMissingWaterLayerEnabledFlags } from '../audio/waterLayerActivation';
 import { DEFAULT_STATE, type SliderState } from '../ui/state';
@@ -73,7 +73,7 @@ export function completeCanonicalPresetState(
       completed.synthSequenceVariationBanks = DEFAULT_STATE.synthSequenceVariationBanks;
     }
   }
-  completed.drumKits = normalizeDrumKits(completed.drumKits);
+  completed.drumKits = restoreDrumKits(completed.drumKits);
   for (const key of TRANSIENT_PRESET_STATE_KEYS) completed[key] = DEFAULT_STATE[key];
   return completed as unknown as SliderState;
 }
