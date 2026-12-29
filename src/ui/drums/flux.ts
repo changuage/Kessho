@@ -96,12 +96,18 @@ export function projectFlux(
   pitch: PitchSettings[],
   cycles: readonly number[] = [],
   only?: number,
+  assigned?: number,
 ) {
   let out = overrides,
     sub = lanes,
     settings = pitch;
   state.drumKits?.forEach((kit, i) => {
     if (kit.mode !== 'flux' || !kit.flux || (only !== undefined && only !== i)) return;
+    const routed = assigned !== undefined ? assigned & (1 << i)
+      : ['Sub', 'Kick', 'Click', 'BeepHi', 'BeepLo', 'Noise', 'Membrane'].some(
+        suffix => state['drumEuclid' + (i + 1) + 'Target' + suffix as keyof SliderState],
+      );
+    if (!routed) return;
     const cells = phrase(state, i, cycles[i]);
     const steps = cells.length;
     const replace = <T>(row: T[], value: T) => row.map((prev, j) => (i === j ? value : prev));

@@ -14,6 +14,7 @@ import { stepOverridesForEngineSubLaneState } from '../sequencer/engineStepOverr
 
 const state = {
   ...DEFAULT_STATE,
+  drumEuclid6TargetMembrane: true,
   drumKits: updateKit(DEFAULT_STATE.drumKits, 5, (kit) => ({
     ...kit,
     mode: 'flux',
@@ -50,6 +51,8 @@ test('native drum projection and printed Step sequence match without touching ot
     root: 48,
     scale: 'Chromatic',
   }));
+  const empty = projectFlux({ ...state, drumEuclid6TargetMembrane: false }, raw, lanes, settings);
+  assert.equal(empty.overrides, raw);
   const live = projectFlux(state, raw, lanes, settings, [0, 0, 0, 0, 0, 5]);
   assert.equal(raw.triggerClips?.[5], null);
   assert.equal(live.overrides.pitch[0], raw.pitch[0]);

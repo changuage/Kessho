@@ -122,7 +122,7 @@ const VoiceCard: React.FC<VoiceCardProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [getAnalyserNode, isEditing, isTriggered, liveCaptureEnabled, preloadAudioEngine, voice]);
+  }, [getAnalyserNode, isEditing, liveCaptureEnabled, preloadAudioEngine, voice]);
 
   return (
     <div

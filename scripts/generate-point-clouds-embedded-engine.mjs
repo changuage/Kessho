@@ -175,7 +175,7 @@ await build({
   sourcemap: false,
   legalComments: 'none',
   treeShaking: true,
-  loader: { '.css': 'empty' },
+  loader: { '.css': 'empty', '.svg': 'dataurl' },
   define: {
     'import.meta.env': JSON.stringify(embeddedBuildEnv),
     'process.env.NODE_ENV': '"production"',

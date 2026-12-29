@@ -626,7 +626,7 @@ function drumTargetVoiceIndices(state: Record<string, unknown> | undefined, pref
   const selected = DRUM_TARGETS
     .filter((target) => booleanFromState(state, `${prefix}Target${target.suffix}`, target.suffix === defaultDrumTargetSuffix(laneNumber)))
     .map((target) => target.voiceIndex);
-  return selected.length > 0 ? selected : [1];
+  return selected;
 }
 
 function encodedDrumLaneSeed(baseSeed: number, voiceIndices: readonly number[]): number {
@@ -644,6 +644,12 @@ function drumLaneBaseFromState(
   const prefix = `drumEuclid${laneNumber}`;
   const voiceIndex = voiceIndices[0] ?? 1;
   const lane = laneDefaults(CORE_PRODUCT_SOURCE_IDS.drum, drumVoiceBaseMidiFromIndex(voiceIndex));
+  // Keep the native slot index stable for overrides and chain references.
+  if (!voiceIndices.length) {
+    lane.enabled = false;
+    lane.muted = true;
+    return lane;
+  }
   const macroDefaults = coreProductDrumLaneMacroDefaultsFromState(state, voiceIndices);
   lane.morph = macroDefaults.morph;
   lane.distance = macroDefaults.distance;

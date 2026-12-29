@@ -345,14 +345,24 @@ try {
       granularClickPresets.some((preset) => preset.name === 'Wood Dex Tick'),
     'Granular click preset regression must include Seed Pod and Wood Dex Tick',
   );
-  for (const preset of granularClickPresets) {
-    const samples = renderDrumVoice(2, drumPresetOverrideEvents(preset));
+  const clickSet = new Set(granularClickPresets);
+  const started = performance.now();
+  for (const preset of KESSHO_PRODUCT_DRUM_VOICE_PRESETS) {
+    const voice = drumVoices.find(v => v.name === preset.voice);
+    assert.ok(voice, 'Missing voice for ' + preset.name);
+    const samples = renderDrumVoice(voice.index, drumPresetOverrideEvents(preset));
     const stats = analyze(samples);
+    assert.ok(stats.rms > MIN_RENDER_RMS && stats.peak < 1,
+      preset.voice + ' / ' + preset.name + ' outside output bounds: ' + statsSummary(stats));
+    if (!clickSet.has(preset)) continue;
     assert.ok(
       stats.rms > MIN_CLICK_PRESET_RMS && stats.peak > MIN_CLICK_PRESET_PEAK,
       `${preset.name} granular click preset rendered too quiet: ${statsSummary(stats)}`,
     );
   }
+
+  console.log('Validated', KESSHO_PRODUCT_DRUM_VOICE_PRESETS.length, 'drum presets in',
+    Math.round(performance.now()-started), 'ms including setup, stereo checks and analysis');
 
   const metalPreset = KESSHO_PRODUCT_DRUM_VOICE_PRESETS.find((preset) => (
     preset.voice === 'beepHi' && preset.name === 'Metallic'

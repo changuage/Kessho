@@ -472,6 +472,16 @@ function drawArm(
 }
 
 const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanced, onShowJourney, onShowVisualizer, onTogglePlay, onLoadPreset, journeyPresets = [], onLoadJourneyPreset, presets, isPlaying, isRecording, recordingDuration, onStopRecording, journeyState, journeyConfig, isJourneyPlaying, activeJourneyName, journeyValidation, sliderModes, dualSliderRanges, onDualRangeChange, forceFullArmOpacity = false, presetName, theme = 'dark', onToggleTheme }) => {
+  const [loadingStatePreset, setLoadingStatePreset] = useState(false);
+  const loadStatePreset = async (preset: SavedPreset) => {
+    if (loadingStatePreset) return false;
+    setLoadingStatePreset(true);
+    try {
+      return await onLoadPreset(preset);
+    } finally {
+      setLoadingStatePreset(false);
+    }
+  };
   const light=theme==='light';
   const snowInk='var(--cp-ink,'+(light?'#17283c':'#faefdf')+')';
   const snowPaper='var(--cp-paper,'+(light?'#faefdf':'#111c2a')+')';
@@ -1322,7 +1332,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
           <SnowflakePresetLoader
             presets={presets}
             journeyPresets={journeyPresets}
-            onLoadPreset={onLoadPreset}
+            onLoadPreset={loadStatePreset}
             onLoadJourneyPreset={onLoadJourneyPreset}
             buttonLabel={presetName || 'Presets'}
             buttonStyle={{ ...styles.advancedButton, color: snowInk, width: 'auto', fontSize: '1rem', fontWeight: 500 }}
@@ -2338,6 +2348,8 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
         )}
         <button
           style={{ ...styles.advancedButton, ...styles.advancedModeButton }}
+          disabled={loadingStatePreset}
+          aria-busy={loadingStatePreset}
           onClick={onShowAdvanced}
           title="Advanced Mode"
           aria-label="Advanced Mode"

@@ -35,7 +35,7 @@ test('A–D recall, reload and malformed kit input preserve independent voices',
 
 test('one packed kit edit, no timing reset or other part updates, inherited steps restore cleanly', () => {
   const state = { ...DEFAULT_STATE, drumEnabled: true, drumEuclidMasterEnabled: true,
-    drumEuclid6Enabled: true, drumEuclid6Solo: true, drumEuclid2Enabled: true };
+    drumEuclid6TargetMembrane: true, drumEuclid6Enabled: true, drumEuclid6Solo: true, drumEuclid2Enabled: true };
   const initial = createCoreProductSnapshot(state);
   const drumKits = updateKit(state.drumKits, 5, kit => setKitStep(setKitStep(kit, 0, 34), 1, 0));
   const edited = createCoreProductSnapshot({ ...state, drumKits });
@@ -60,4 +60,22 @@ test('legacy Scatter data is dropped without losing authored kit edits or routin
   assert.equal(migrated.state.drumEuclid2TargetClick, true);
   assert.deepEqual(migrated.state.drumKits, old.drumKits);
   assert.ok(old.drumScatterState.active);
+});
+
+test('two lanes can share Kick across an empty slot and detach independently', () => {
+  const state = { ...DEFAULT_STATE, drumEnabled: true, drumEuclidMasterEnabled: true,
+    drumEuclid1Enabled: true, drumEuclid2TargetBeepHi: false, drumEuclid2Enabled: true,
+    drumEuclid3Enabled: true, drumEuclid3TargetKick: true, drumEuclid3Steps: 13 };
+  const saved = decodeStateFromUrl(encodeStateToUrl(state))!;
+  const lanes = createCoreProductSnapshot({ ...saved }).drumLanes;
+  assert.equal(lanes[1]!.enabled, false);
+  assert.equal(lanes[1]!.muted, true);
+  for (const index of [0, 2]) {
+    assert.equal(lanes[index]!.enabled, true);
+    assert.equal(lanes[index]!.muted, false);
+    assert.equal((lanes[index]!.seed >>> 24) & 127, 2);
+  }
+  const changed = createCoreProductSnapshot({ ...saved, drumEuclid1TargetKick: false }).drumLanes;
+  assert.equal(changed[0]!.enabled, false);
+  assert.deepEqual(changed[2], lanes[2]);
 });

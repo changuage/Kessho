@@ -18,7 +18,7 @@ interface DrumPanelProps {
   onStateChange?: React.Dispatch<React.SetStateAction<SliderState>>;
   SliderComponent: React.ComponentType<SliderRendererProps<keyof SliderState>>;
   editingVoice: DrumVoiceType;
-  triggeredVoices?: Record<string, boolean>;
+  setTriggerCallback: (callback: ((voice: string, velocity: number) => void) | null) => void;
   getAnalyserNode?: (voice: DrumVoiceType) => AnalyserNode | undefined;
   preloadAudioEngine?: () => Promise<unknown>;
   liveCaptureEnabled?: boolean;
@@ -44,7 +44,7 @@ const DrumPanel: React.FC<DrumPanelProps> = ({
   onStateChange,
   SliderComponent,
   editingVoice: voice,
-  triggeredVoices,
+  setTriggerCallback,
   getAnalyserNode,
   preloadAudioEngine,
   liveCaptureEnabled = true,
@@ -52,6 +52,24 @@ const DrumPanel: React.FC<DrumPanelProps> = ({
   dualSliderRanges,
   onDualStateChange,
 }) => {
+  const [triggered, setTriggered] = React.useState(false);
+  React.useEffect(() => {
+    let timer: number | undefined;
+    setTriggered(false);
+    setTriggerCallback((hit) => {
+      if (hit !== voice || timer !== undefined || document.visibilityState !== 'visible') return;
+      setTriggered(true);
+      timer = window.setTimeout(() => {
+        setTriggered(false);
+        timer = undefined;
+      }, 90);
+    });
+    return () => {
+      setTriggerCallback(null);
+      window.clearTimeout(timer);
+    };
+  }, [setTriggerCallback, voice]);
+
   return (
     <VoiceCard
       key={voice}
@@ -70,7 +88,7 @@ const DrumPanel: React.FC<DrumPanelProps> = ({
       onStateChange={onStateChange}
       SliderComponent={SliderComponent}
       editingVoice={voice}
-      isTriggered={triggeredVoices?.[voice] ?? false}
+      isTriggered={triggered}
       getAnalyserNode={getAnalyserNode}
       preloadAudioEngine={preloadAudioEngine}
       liveCaptureEnabled={liveCaptureEnabled}
@@ -81,4 +99,4 @@ const DrumPanel: React.FC<DrumPanelProps> = ({
   );
 };
 
-export default DrumPanel;
+export default React.memo(DrumPanel);

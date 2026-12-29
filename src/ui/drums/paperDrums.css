@@ -333,3 +333,108 @@
 #root .paper-drums .flux-panel {
   padding-top: 10px;
 }
+
+/* Carry the studio's paper rails, ink and cut edges through the original engine controls. */
+#root .cp-surface .paper-drums {
+  --k-radius-control: 0;
+  --k-ring-color: var(--cp-rust);
+}
+#root .cp-surface .paper-drums :is(.drums-source-preset-bar,.seq-sources,.seq-lane-panel,.seq-lane,.seq-lane-header,.seq-spark-container,.seq-lane-controls,.seq-transport,.seq-sequence-preset-row) {
+  border-radius:0!important;
+  border-color:var(--cp-line)!important;
+  background:transparent!important;
+  box-shadow:none!important;
+}
+#root .cp-surface .paper-drums .drums-source-preset-bar {
+  padding:0!important;min-height:40px;border:0!important;border-bottom:1px solid var(--cp-line)!important;
+}
+#root .cp-surface .paper-drums .drums-source-preset-label {font-size:22px;letter-spacing:-.6px}
+#root .cp-surface .paper-drums .sound-panel {container-type:inline-size}
+#root .cp-surface .paper-drums .voice-card-advanced>div:first-child {margin:8px 0!important;padding:0!important;background:none!important;border:none!important}
+#root .cp-surface .paper-drums .voice-card-advanced>div:first-child button {
+  min-width:28px; min-height:28px; color:var(--cp-ink)!important;
+  background:var(--cp-cell)!important;border:0!important;border-radius:0!important;clip-path:var(--cp-cut);
+}
+#root .cp-surface .paper-drums .voice-card-advanced>div:first-child button:hover {color:var(--cp-rust)!important}
+#root .cp-surface .paper-drums select {border:0!important;border-bottom:1px solid var(--cp-line)!important;border-radius:0!important;box-shadow:none!important;font-size:13px;font-weight:500;font-family:inherit;min-height:30px}
+#root .cp-surface .paper-drums .voice-card-advanced .section-header {font-size:15px;letter-spacing:0;text-transform:none;padding:9px 0 4px;cursor:default}
+#root .cp-surface .paper-drums .voice-card-advanced .section-header::after {display:none}
+#root .cp-surface .paper-drums .voice-card-advanced .section-body {grid-template-columns:1fr;gap:0}
+#root .cp-surface .paper-drums .voice-card-advanced .param-row--slider {margin:0;min-height:30px;padding:0}
+#root .cp-surface .paper-drums .voice-card-advanced .sl-slider {
+  display:grid!important;grid-template-columns:minmax(105px,34%) minmax(0,1fr);
+  align-items:center;min-height:32px;position:relative;
+  gap:9px;padding:0 62px 0 0!important;margin:0!important;width:100%;overflow:visible;
+}
+#root .cp-surface .paper-drums .voice-card-advanced .sl-slider-head {display:flex;align-items:center;gap:4px;min-width:0;font-size:13px;color:var(--cp-ink)!important}
+#root .cp-surface .paper-drums .voice-card-advanced .sl-slider-value {position:absolute;right:0;top:50%;transform:translateY(-50%);white-space:nowrap;max-width:62px;font:500 12px/1.2 Menlo,monospace}
+#root .cp-surface .paper-drums .voice-card-advanced .sl-slider-label {overflow:visible;white-space:normal;line-height:1.1}
+#root .cp-surface .paper-drums .sl-slider-rail {height:24px;width:100%}
+#root .cp-surface .paper-drums .sl-slider-track {height:2px!important;background:var(--cp-rail)!important}
+#root .cp-surface .paper-drums .sl-slider-fill {height:2px!important;clip-path:var(--cp-stroke)}
+#root .cp-surface .paper-drums .sl-slider-thumb {width:11px;height:16px;margin-left:-5.5px;border-radius:60% 40% 55% 40%;transform:translateY(-50%) rotate(14deg)}
+#root .cp-surface .paper-drums .vc-morph-slider .sl-slider-thumb {background:var(--cp-rust)!important}
+#root .cp-surface .paper-drums .sl-slider-band {height:5px!important;background:var(--cp-sage)!important;opacity:.65!important}
+#root .cp-surface .paper-drums .sl-slider-edge {width:10px;height:16px;margin-left:-5px;border-radius:60% 40% 55% 40%;border:2px solid var(--cp-sage);opacity:1!important;transform:translateY(-50%) rotate(14deg)}
+#root .cp-surface .paper-drums .sl-slider-edge--max {background:var(--cp-paper)!important}
+#root .cp-surface .paper-drums .sl-slider-edge--min::before,#root .cp-surface .paper-drums .sl-slider-edge--max::after {display:none}
+#root .cp-surface .paper-drums .sl-slider:has(.sl-slider-edge) .sl-slider-thumb {width:5px;height:7px;margin-left:-2.5px;background:var(--cp-rust)!important}
+#root .cp-surface .paper-drums :is(.seq-drag-num,.seq-lane-panel-btn,.seq-source-mode-button,.seq-ov-readonly-hits,.seq-rotation-control button,.seq-trigger-clip-btn,.seq-lane-enable-btn,.seq-link-btn,.seq-evolve-btn,.seq-play-btn,.live-overdub-btn,.vc-trigger-sm,.master-anim-btn,.seq-source-toggle) {
+  clip-path:var(--cp-cut);background:var(--cp-cell)!important;border:none!important;border-radius:0!important;
+  color:var(--cp-ink)!important;box-shadow:none!important;min-height:28px;font-size:13px;
+}
+#root .cp-surface .paper-drums :is(.seq-link-btn,.seq-evolve-btn,.seq-lane-enable-btn,.seq-play-btn,.live-overdub-btn,.vc-trigger-sm,.master-anim-btn,.seq-source-toggle):is(.on,.active,.playing,.triggered) {
+  background:var(--cp-rust)!important;color:var(--cp-paper)!important
+}
+#root .cp-surface .paper-drums .seq-transport .seq-play-btn {width:32px;height:30px;min-height:30px}
+#root .cp-surface .paper-drums :is(.seq-step-cell,.seq-pitch-bar-wrap,.seq-vel-bar-wrap,.seq-morph-bar-wrap) {background:var(--cp-cell)!important;border-radius:0;border:0;clip-path:var(--cp-cut)}
+#root .cp-surface .paper-drums :is(.seq-step-cell.active,.seq-vel-bar,.morph-bar,.pitch-bar) {background:var(--cp-sage)!important;clip-path:var(--cp-cut)}
+#root .cp-surface .paper-drums .seq-step-cell.playing {background:var(--cp-rust)!important}
+#root .cp-surface .paper-drums :is(.seq-spark-expand,.seq-drag-num-label,.seq-step-num,.seq-lane-title) {color:var(--cp-soft)!important}
+#root .cp-surface .paper-drums .paper-row>button[aria-label^="Mute"][aria-pressed=true]{color:var(--cp-soft)!important;background:none!important;text-decoration:line-through}
+#root .cp-surface .paper-drums .seq-spark-strip{cursor:pointer}
+#root .cp-surface .paper-drums .seq-spark-strip:hover{background:var(--cp-cell)}
+@container(max-width:350px){
+  #root .cp-surface .paper-drums .voice-card-advanced .sl-slider {grid-template-columns:1fr;gap:0;padding:0 4px!important}
+  #root .cp-surface .paper-drums .voice-card-advanced .sl-slider-value{top:9px;max-width:45%}
+}
+
+.row-assignment, .route-picker {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+#root .paper-drums .row-assignment button.row-name {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 5px 0 5px 6px;
+  cursor: pointer;
+}
+.route-picker {
+  position: relative;
+  justify-content: center;
+  min-width: 26px;
+  min-height: 34px;
+  color: var(--row-ink, var(--cp-ink));
+}
+.route-picker.add-route {
+  width: fit-content;
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.route-picker:hover, .route-picker:focus-within {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+#root .paper-drums .route-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  opacity: 0;
+  cursor: pointer;
+}
