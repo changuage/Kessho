@@ -154,10 +154,19 @@ $('tap').onclick=()=>{
  taps.push(now);if(taps.length>5)taps.shift();
  if(taps.length>1)tempo(60000*(taps.length-1)/(now-taps[0]));
 };
+let savedNames=[],loadSaved;
+const requests=[0,0];
 function syncSlot(i){
  const el=$('slot'+i);
  el.innerHTML=options(presetNames,pair[i].name);
  if(!Object.hasOwn(bank,original[i].name))el.add(new Option(original[i].name,original[i].name,true,pair[i].name===original[i].name),0);
+ if(savedNames.length){
+  const group=document.createElement('optgroup');group.label='Saved endpoints';
+  savedNames.forEach((name,index)=>{
+   for(let side=0;side<2;side++)group.append(new Option(name+' · '+(side+1),'saved/'+index+'/'+side));
+  });
+  el.append(group);
+ }
  el.value=pair[i].name;
 }
 function labels(){
@@ -171,7 +180,22 @@ function edit(i){which=i;editor()}
 function more(k){focusKey=k;editor()}
 for(let i=0;i<2;i++){
  syncSlot(i);
- $('slot'+i).onchange=e=>{pair[i]=Object.hasOwn(bank,e.target.value)?makeSlot(e.target.value):copy(original[i]);edit(i);draw();publish()};
+ $('slot'+i).onchange=async e=>{
+  const selected=e.target.value,id=++requests[i];
+  $('error').textContent='';
+  if(selected.startsWith('saved/')){
+   const [,index,side]=selected.split('/'),name=savedNames[index];
+   e.target.value=pair[i].name;
+   let doc;
+   try{doc=await loadSaved(name)}catch{doc=null}
+   if(closed||requests[i]!==id)return;
+   if(!doc){$('error').textContent='Could not read that delay preset.';return}
+   const slot=copy(doc.pair[+side]);
+   slot.name=name.slice(0,89)+' · '+(+side+1);slot.dirty=false;
+   original[i]=copy(slot);pair[i]=slot;syncSlot(i);
+  }else pair[i]=Object.hasOwn(bank,selected)?makeSlot(selected):copy(original[i]);
+  edit(i);draw();publish();
+ };
  $('edit'+i).onclick=()=>edit(i);
 }
 $('reset').onclick=()=>{pair[which]=Object.hasOwn(bank,pair[which].name)?makeSlot(pair[which].name):copy(original[which]);syncSlot(which);editor();draw();publish()};
@@ -330,6 +354,10 @@ $('stop').onclick=()=>{
 };
 
 return {
+ library(names,load){
+  savedNames=names;loadSaved=load;
+  syncSlot(0);syncSlot(1);
+ },
  sync(doc,tempoBpm,legacy){
   $('legacy').hidden=!legacy;
   if(bpm!==tempoBpm){bpm=tempoBpm;$('tempo').value=+bpm.toFixed(2);draw()}
@@ -337,7 +365,7 @@ return {
   if(JSON.stringify(doc)===JSON.stringify(current))return;
   journey(false);
   const changed=JSON.stringify(doc.pair)!==JSON.stringify(current.pair);
-  if(changed){pair.splice(0,2,...copy(doc.pair));original.splice(0,2,...copy(doc.pair));syncSlot(0);syncSlot(1);editor()}
+  if(changed){requests[0]++;requests[1]++;pair.splice(0,2,...copy(doc.pair));original.splice(0,2,...copy(doc.pair));syncSlot(0);syncSlot(1);editor()}
   pos=doc.pos;dir=doc.dir;$('policy').value=doc.policy;$('duration').value=String(doc.duration);arrow();draw();
  },
  dispose(){

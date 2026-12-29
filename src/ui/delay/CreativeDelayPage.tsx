@@ -1,9 +1,10 @@
 import { getEffectiveSequencerBpm } from '../../audio/transport';
-import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { applyDelay, fromState, readDelay } from '../../audio/delayStudio.js';
 import { PresetDropdown } from '../../presets/PresetDropdown';
 import type { UsePresetsOptions } from '../../presets/usePresets';
-import { applyCascade } from '../../presets/codec';
+import { getPresetStore } from '../../presets/PresetStore';
+import { applyCascade, getVersionData } from '../../presets/codec';
 import type { SliderState } from '../state';
 import { mountDelay } from './studio/studio.js';
 
@@ -31,6 +32,15 @@ export function CreativeDelayPage({ state, theme, onStateChange, beforeEdit }: P
   const element = useRef<HTMLDivElement>(null);
   const surface = useRef<ReturnType<typeof mountDelay>>();
   const current = useRef({ state, onStateChange, beforeEdit });
+  const showNames = useCallback((names: string[]) => {
+    surface.current?.library(names, async name => {
+      const entry = await getPresetStore().load('source', name, 'delay');
+      const data = entry && getVersionData(entry);
+      if (!data) return null;
+      if (data.delayStudioV1 != null) return readDelay(data.delayStudioV1);
+      return fromState(applyCascade(current.current.state, data, 3, 'delay'));
+    });
+  }, []);
   const [error,setError] = useState('');
   useLayoutEffect(() => { current.current = { state, onStateChange, beforeEdit }; });
   useLayoutEffect(() => {
@@ -56,7 +66,7 @@ export function CreativeDelayPage({ state, theme, onStateChange, beforeEdit }: P
     <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',padding:'2px 12px 10px'}}>
       <strong>Delay</strong>
       <div style={{flex:'1 1 270px',maxWidth:510,minWidth:0}}>
-        <PresetDropdown level="source" scope="delay" state={state} presetOptions={options}
+        <PresetDropdown level="source" scope="delay" state={state} presetOptions={options} onPresetNames={showNames}
           saveButtonLabel="Save" saveDialogTitle="Save delay preset" defaultSaveName="My delay"
           onStateChange={onStateChange} onLoad={(_entry,data) => {
             if (data.delayStudioV1 != null && !readDelay(data.delayStudioV1)) {

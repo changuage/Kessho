@@ -44,8 +44,15 @@ try {
    assert.equal(await delay.locator('#slot0').inputValue(),'After rain');
    await delay.locator('#edit1').click();await delay.locator('#moreB').click();
    assert.equal(await delay.locator('.heads .stack').first().getByRole('button',{name:'Reverse'}).getAttribute('aria-pressed'),reverse);
+   await delay.locator('#slot0').selectOption({label:name+' · 2'});
+   await delay.locator('#edit0').filter({hasText:name+' · 2'}).waitFor();
+   assert.equal(await delay.locator('#slot1').inputValue(),'Thin ice');
+   assert.equal(await delay.locator('#position').inputValue(),'50');
+   assert.equal(await delay.locator('#policy').inputValue(),'Handoff');
+   await delay.locator('#slot0').selectOption({label:'After rain'});
    await delay.locator('#journey').click();await page.waitForTimeout(700);
    assert.notEqual(await delay.locator('#position').inputValue(),'50');
+   assert.equal(await delay.locator('#journey').getAttribute('aria-pressed'),'true');
    await delay.locator('#position').press('Home');
    assert.equal(await delay.locator('#journey').getAttribute('aria-pressed'),'false');
    assert.equal(await delay.locator('#position').inputValue(),'0');
