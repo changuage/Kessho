@@ -36,8 +36,13 @@ export function reverbSaturationModeId(value: unknown): number {
   return mappedModeId(value, { tape: 1, tube: 2 }, 0);
 }
 
-export function dynamicsDriftModeId(value: unknown): number {
-  return mappedModeId(value, { abyssWater: 1, shallowWater: 2 }, 0);
+// Preserve 0..2 exactly for all legacy presets. The existing native integer
+// carries an explicit opt-in stereo medium and independent Drift profile.
+export const TEXTURE_MODELS = ['uncolored', 'reel', 'cassette', 'vhs', 'copies', 'digital'] as const;
+export function dynamicsDriftModeId(value: unknown, model?: unknown): number {
+  const profile = value === 'abyssWater' ? 1 : value === 'shallowWater' ? 2 : 0;
+  const medium = TEXTURE_MODELS.findIndex((entry) => entry === model);
+  return medium < 0 ? profile : 3 + medium * 3 + profile;
 }
 
 export function dynamicsDriftQualityId(value: unknown): number {

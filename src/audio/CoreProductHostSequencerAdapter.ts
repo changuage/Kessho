@@ -11,7 +11,7 @@ import {
 import { sequencerClockDivisionToNumericValue } from './sequencerClockDivisions';
 export type SequencerKind = 'synth' | 'drum';
 export type SequencerStepToggleOverride = { step: number; value: boolean };
-export type SequencerStepValueOverride = { step: number; field: CoreProductStepValueField; value: number; value2?: number; value3?: number; value4?: number; range?: boolean };
+export type SequencerStepValueOverride = { step: number; field: CoreProductStepValueField; value: number; value2?: number; value3?: number; value4?: number; range?: boolean; authoredDrumPitchOffset?: number };
 export type SequencerStepValueConfig = SequencerStepValueConfigBase;
 export type SequencerSubLaneConfigState = SequencerSubLaneConfigStateBase;
 export function normalizedUnitValue(value: unknown, fallback: number): number {

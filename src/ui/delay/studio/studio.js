@@ -85,10 +85,10 @@ root.innerHTML='<style>'+styles+'</style>'+markup;
 let closed=false;
 const $=id=>root.getElementById(id),C=pigments.map(ink);
 const pair=copy(initial.pair),original=copy(initial.pair),coords={};
-let pos=initial.pos,which=initial.pos>.5?1:0,focusKey='a',bpm=tempoBpm,plan,dir=initial.dir,running=false,stamp=0,frameId=0;
+let pos=initial.pos,which=initial.pos>.5?1:0,focusKey='a',bpm=tempoBpm,plan,dir=initial.dir,running=false,stamp=0,frameId=0,mixer=initial.mixer?copy(initial.mixer):undefined,graphPowerInGraph=initial.graphPowerInGraph===true;
 $('duration').value=String(initial.duration);$('policy').value=initial.policy;
  $('tempo').value=+bpm.toFixed(2);
- const value=()=>({version:1,pair:copy(pair),pos:Math.round(pos*1000)/1000,policy:$('policy').value,duration:+$('duration').value,dir});
+ const value=()=>({version:1,pair:copy(pair),pos:Math.round(pos*1000)/1000,policy:$('policy').value,duration:+$('duration').value,dir,...(mixer&&Object.keys(mixer).length?{mixer:copy(mixer)}:{}),...(graphPowerInGraph?{graphPowerInGraph:true}:{})});
  function publish(){if(!closed){$('legacy').hidden=true;onEdit(value())}}
  const pressed=(button,v)=>button.setAttribute('aria-pressed',String(!!v));
 const fill=el=>el.style.setProperty('--at',100*(el.value-el.min)/(el.max-el.min)+'%');
@@ -96,7 +96,7 @@ const options=(list,v)=>list.map(x=>'<option'+(x===v?' selected':'')+'>'+x+'</op
 const percent=n=>Math.round(n)+'%';
 const clockText=notes=>notes[0]===notes[1]?notes[0]:'L '+notes[0]+'　R '+notes[1];
 function draw(){
- plan=resolve(pair,Math.round(pos*1000)/1000,bpm,$('policy').value);
+ plan=resolve(pair,Math.round(pos*1000)/1000,bpm,$('policy').value,mixer);
  const {a,b}=plan;
  const ms=d=>Math.round(divs[d]*plan.beat*1000)+' ms';
  const target=pair[which].data;
@@ -113,11 +113,11 @@ function draw(){
   const {art,left,right}=score(plan,key,W,H);coords[key]={left,right};
   el.setAttribute('viewBox','0 0 '+W+' '+H);
   el.innerHTML=art;
-  $(key+'Level').textContent='Feedback '+percent(s.feedback)+'　Return '+percent(s.level);
+  $(key+'Level').textContent='Feedback '+percent(s.feedback)+'　Return '+percent(s.returnLevel);
   el.setAttribute('aria-label',$(key+'State').textContent+' '+$(key+'Read').textContent+' '+$(key+'Level').textContent);
  }
 }
-function go(value){pos=clamp(value);draw();publish()}
+function go(value){if(Math.abs(pos-clamp(value))>1e-6)mixer=undefined;pos=clamp(value);draw();publish()}
 function advance(t,d,elapsed,seconds){
  const x=((d>0?t:2-t)+elapsed/seconds)%2;
  return x<1?[x,1]:[2-x,-1];
@@ -126,7 +126,7 @@ function arrow(){$('direction').textContent=dir>0?'→':'←'}
 function tick(now){
  if(!running)return;
  if(now>stamp){
-  [pos,dir]=advance(pos,dir,(now-stamp)/1000,+$('duration').value);
+  mixer=undefined;[pos,dir]=advance(pos,dir,(now-stamp)/1000,+$('duration').value);
   stamp=now;arrow();draw();publish();
  }
 
@@ -176,6 +176,7 @@ function labels(){
  $('reset').disabled=!pair[which].dirty;
 }
 function change(){pair[which].dirty=true;labels();draw();publish()}
+function clearMixer(s,k){if(k!=='level'&&k!=='on')return;const side=s===pair[which].data.a?'a':s===pair[which].data.b?'b':null;if(!side||!mixer)return;delete mixer[side];if(!Object.keys(mixer).length)mixer=undefined;}
 function edit(i){which=i;editor()}
 function more(k){focusKey=k;editor()}
 for(let i=0;i<2;i++){
@@ -210,7 +211,7 @@ function editor(){
  const bind=fn=>{links.push(fn);return 'ctl'+links.length};
  const toggle=(s,k,name,fn)=> {
   const id=bind(el=>el.onclick=()=>{
-   s[k]=!s[k];if(fn)fn(s[k]);change();editor();
+   s[k]=!s[k];clearMixer(s,k);if(fn)fn(s[k]);change();editor();
    $(id).focus({preventScroll:true});
   });
   return '<button class="toggle" aria-pressed="'+s[k]+'" id="'+id+'">'+(name||(s[k]?'On':'Off'))+'</button>';
@@ -225,7 +226,7 @@ function editor(){
  const slider=(s,k,title,lo=0,hi=100,format=String,step=1,fn=null,wide=false)=>{
   const id=bind(el=>{
    fill(el);el.oninput=()=>{
-    s[k]=+el.value;fill(el);
+    s[k]=+el.value;clearMixer(s,k);fill(el);
     if(fn)fn();$(id+'out').textContent=format(s[k]);el.setAttribute('aria-valuetext',format(s[k]));change();
    };
   });
@@ -366,7 +367,7 @@ return {
   journey(false);
   const changed=JSON.stringify(doc.pair)!==JSON.stringify(current.pair);
   if(changed){requests[0]++;requests[1]++;pair.splice(0,2,...copy(doc.pair));original.splice(0,2,...copy(doc.pair));syncSlot(0);syncSlot(1);editor()}
-  pos=doc.pos;dir=doc.dir;$('policy').value=doc.policy;$('duration').value=String(doc.duration);arrow();draw();
+  mixer=doc.mixer?copy(doc.mixer):undefined;graphPowerInGraph=doc.graphPowerInGraph===true;pos=doc.pos;dir=doc.dir;$('policy').value=doc.policy;$('duration').value=String(doc.duration);arrow();draw();
  },
  dispose(){
   closed=true;journey(false);observer.disconnect();clearTimeout(timer);

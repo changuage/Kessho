@@ -1,3 +1,4 @@
+import { transfer } from '../cutPaper/textureResponse';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { MutableRefObject, PointerEvent as ReactPointerEvent } from 'react';
 import type { DynamicsAnalyserKey, DynamicsVisualTelemetrySnapshot } from '../../audio/engineSharedTypes';
@@ -318,12 +319,6 @@ function endCompModeLabel(mode: SliderState['endCompMode']): string {
   if (mode === 'punch') return 'PUNCH';
   if (mode === 'twoBand') return '2-BAND';
   return 'STUDIO';
-}
-
-function saturationQualityLabel(quality: SliderState['dynamicsSaturationQuality']): string {
-  if (quality === 'eco') return 'ECO';
-  if (quality === 'hq') return 'HQ';
-  return 'SMOOTH';
 }
 
 interface DynamicsCanvasSurfaceProps {
@@ -672,28 +667,10 @@ export function DynamicsCompressorVisualizer({ state, getDynamicsAnalyser, getDy
   );
 }
 
+// The same versioned static shape as Studio; dynamic tone is represented
+// by its high-band limit rather than a fictitious scalar drive.
 export function saturateSample(input: number, mode: SliderState['dynamicsSaturationMode'], drive: number, tone: number, bias: number): number {
-  const driven = input * (1 + drive * 5.5) + (bias - 0.5) * 0.55;
-  let output = driven;
-  if (mode === 'tape') {
-    output = Math.tanh(driven * (1.1 + drive * 1.5)) / Math.tanh(1.1 + drive * 1.5);
-  } else if (mode === 'tube') {
-    const curved = driven + driven * driven * (0.18 + drive * 0.22);
-    output = Math.tanh(curved * (1.15 + drive * 2.2));
-  } else if (mode === 'diode') {
-    const positive = Math.tanh(Math.max(0, driven) * (1.4 + drive * 3.6));
-    const negative = Math.tanh(Math.max(0, -driven) * (0.85 + drive * 2.6)) * (0.74 + tone * 0.2);
-    output = positive - negative;
-  } else if (mode === 'fold') {
-    let folded = driven * (1.05 + drive * 1.8);
-    for (let i = 0; i < 3; i += 1) {
-      if (folded > 1) folded = 2 - folded;
-      if (folded < -1) folded = -2 - folded;
-    }
-    output = Math.tanh(folded * (1.2 + drive * 0.9));
-  }
-  const air = lerp(0.82, 1.1, tone);
-  return clamp(output * air, -1.08, 1.08);
+  return transfer(mode,drive,tone,bias,'high')(input);
 }
 
 type SaturationVisualizerProps = VisualizerProps & { variant?: 'modular' | 'master' };
@@ -716,9 +693,6 @@ export function DynamicsSaturationVisualizer({
     const mode = variant === 'master' ? state.masterSaturationMode : state.dynamicsSaturationMode;
     const preSample = sampleAnalyser(getDynamicsAnalyser?.('preSaturation'), preDataRef);
     const postSample = sampleAnalyser(getDynamicsAnalyser?.('postSaturation'), postDataRef);
-    const telemetry = getLiveTelemetry(getDynamicsTelemetry);
-    const quality = variant === 'master' ? state.masterSaturationQuality : state.dynamicsSaturationQuality;
-    const oversamplingFactor = Math.max(1, telemetry.worklet?.masterSatOversamplingFactor ?? 1);
 
     const pad = 11;
     const split = width * 0.58;
@@ -747,11 +721,15 @@ export function DynamicsSaturationVisualizer({
     ctx.stroke();
 
     const shapedPoints: Point[] = [];
+    const lowPoints: Point[] = [];
     const dryPoints: Point[] = [];
+    const highShape = transfer(mode,drive,tone,bias,'high');
+    const lowShape = transfer(mode,drive,tone,bias,'low');
     for (let i = 0; i <= 120; i += 1) {
       const unit = i / 120;
       const x = -1 + unit * 2;
-      shapedPoints.push({ x: curveX(x), y: curveY(saturateSample(x, mode, drive, tone, bias)) });
+      shapedPoints.push({ x: curveX(x), y: curveY(highShape(x)) });
+      lowPoints.push({ x: curveX(x), y: curveY(lowShape(x)) });
       dryPoints.push({ x: curveX(x), y: curveY(x) });
     }
 
@@ -763,6 +741,9 @@ export function DynamicsSaturationVisualizer({
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.lineWidth = 1;
     ctx.stroke();
+    drawLinePath(ctx, lowPoints);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.50)';
+    ctx.setLineDash([3,3]);ctx.lineWidth=1;ctx.stroke();ctx.setLineDash([]);
     drawLinePath(ctx, shapedPoints);
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.95)';
     ctx.lineWidth = 2;
@@ -788,15 +769,23 @@ export function DynamicsSaturationVisualizer({
     ctx.stroke();
     ctx.restore();
 
-    const asymmetry = Math.abs(
-      saturateSample(0.72, mode, drive, tone, bias) + saturateSample(-0.72, mode, drive, tone, bias),
-    );
-    const harmonicValues = [
-      { label: 'H2', value: clamp01(asymmetry * 0.85 + drive * (mode === 'diode' ? 0.35 : 0.16)), color: ROSE },
-      { label: 'H3', value: clamp01(drive * (mode === 'tube' ? 0.9 : mode === 'tape' ? 0.62 : 0.46) + tone * 0.08), color: YELLOW },
-      { label: 'H5', value: clamp01(drive * (mode === 'fold' ? 0.96 : mode === 'diode' ? 0.52 : 0.28)), color: AMBER },
-      { label: 'H7', value: clamp01(drive * (mode === 'fold' ? 0.78 : 0.2) + Math.max(0, tone - 0.55) * 0.25), color: CYAN },
-    ];
+    const asymmetry = Math.abs(highShape(0.72) + highShape(-0.72));
+    // A real Fourier probe of the static nonlinear curve, not made-up
+    // "harmonic energy". Apply the modeled complementary tone response
+    // at each harmonic of a 400 Hz test sine. Oversampled AA/transients
+    // are intentionally not represented by this static preview.
+    const nonlinear=transfer(mode,drive,.5,bias);
+    const probe=Array.from({length:128},(_,i)=>nonlinear(.7*Math.sin(2*Math.PI*i/128)));
+    const harmonicValues=[2,3,5,7].map((n,i)=>{
+      let re=0,im=0;
+      for(let j=0;j<probe.length;j++){const phase=2*Math.PI*n*j/probe.length;re+=probe[j]!*Math.cos(phase);im+=probe[j]!*Math.sin(phase);}
+      const alpha=1-Math.exp(-2*Math.PI*1200/48000), w=2*Math.PI*n*400/48000;
+      const denRe=1-(1-alpha)*Math.cos(w),denIm=(1-alpha)*Math.sin(w);
+      const Hre=alpha*denRe/(denRe*denRe+denIm*denIm),Him=-alpha*denIm/(denRe*denRe+denIm*denIm);
+      const amount=(tone-.5)*2*drive,low=1-.35*amount,high=1+.5*amount;
+      const tilt=Math.hypot(high+(low-high)*Hre,(low-high)*Him);
+      return {label:'H'+n,value:clamp01(2*Math.hypot(re,im)/probe.length*tilt),color:[ROSE,YELLOW,AMBER,CYAN][i]!};
+    });
     const barGap = 5;
     const barW = (harmonic.w - 18 - barGap * (harmonicValues.length - 1)) / harmonicValues.length;
     const barTop = harmonic.y + 26;
@@ -815,7 +804,7 @@ export function DynamicsSaturationVisualizer({
     const centerX = meter.x + meter.w / 2;
     const offset = clamp(asymmetry * 0.5 + Math.abs(bias - 0.5) * 0.9, 0, 0.48) * meter.w;
     fillRoundedRect(ctx, { x: centerX - offset, y: meter.y, w: offset * 2, h: meter.h }, 3, 'rgba(251, 191, 36, 0.62)');
-    drawBadge(ctx, `${saturationQualityLabel(quality)} ${Math.round(oversamplingFactor)}x`, harmonic.x + harmonic.w - 8, harmonic.y + harmonic.h - 22, YELLOW, 'right');
+    drawBadge(ctx, 'Static harmonic model', harmonic.x + harmonic.w - 8, harmonic.y + harmonic.h - 22, YELLOW, 'right');
   }, [
     getDynamicsAnalyser,
     getDynamicsTelemetry,

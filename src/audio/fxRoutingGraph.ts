@@ -376,6 +376,8 @@ export interface FxRoutingGraphState {
   version: 1;
   edges: FxRoutingConnection[];
   dynamicsBuses?: Partial<Record<FxRoutingNodeId, 0 | 1 | 2 | 3>>;
+  /** Explicit migration provenance for the old restricted bilateral Delay feedback pair. */
+  legacyDelayBilateral?: true;
 }
 
 export const DEFAULT_FX_ROUTING_GRAPH_STATE: FxRoutingGraphState = {
@@ -417,6 +419,20 @@ export function fxNodeCanReach(
   return false;
 }
 
+/** Resolve direct-return insert dependencies in the same canonical-first
+ * node order as the native renderer. Illegal/cyclic legacy inserts bypass;
+ * independent explicit graph edges are never reinterpreted as inserts. */
+export function effectiveFxTerminalBuses(graph:FxRoutingGraphState): NonNullable<FxRoutingGraphState['dynamicsBuses']> {
+  const execution:FxRoutingEdge[]=[...graph.edges];
+  const result:NonNullable<FxRoutingGraphState['dynamicsBuses']>={};
+  for(const from of FX_ROUTING_NODE_IDS){
+    const bus=graph.dynamicsBuses?.[from];if(bus===undefined)continue;
+    const to=bus===1?'eq1':bus===2?'eq2':bus===3?'sidechain':null;
+    if(!to||fxNodeCanReach(execution,to,from)){result[from]=0;continue;}
+    result[from]=bus;execution.push({from,to});
+  }
+  return result;
+}
 export function canEnableFxRoute(
   edges: readonly FxRoutingEdge[],
   from: FxRoutingNodeId,
@@ -490,7 +506,10 @@ export function deriveLegacyFxRoutingGraphState(state: Record<string, unknown>):
   } else {
     add('freeze', 'reverb', finiteAmount(state, 'spectralFreezeReverbCrossfade'));
   }
-  return { version: 1, edges };
+  const dynamicsBuses=Object.fromEntries(([
+    ['delayA','dynamicsDelayABus'],['delayB','dynamicsDelayBBus'],['granular','dynamicsGranularBus'],['degrade','dynamicsDegradeBus'],['reverb','dynamicsReverbBus']
+  ] as const).flatMap(([node,key])=>typeof state[key]==='number'&&Number.isInteger(state[key])&&Number(state[key])>0&&Number(state[key])<=3?[[node,state[key]]]:[])) as FxRoutingGraphState['dynamicsBuses'];
+  return { version: 1, edges, ...(Object.keys(dynamicsBuses??{}).length?{dynamicsBuses}:{}), ...(finiteAmount(state, 'delayAToBSend')>0.0001 && finiteAmount(state, 'delayBToASend')>0.0001 ? {legacyDelayBilateral:true as const} : {}) };
 }
 
 export function normalizeFxRoutingGraphState(
@@ -536,7 +555,8 @@ export function normalizeFxRoutingGraphState(
         return Number.isInteger(bus) && (bus ?? -1) >= 0 && (bus ?? 4) <= 3 ? [[node, bus]] : [];
       })) as FxRoutingGraphState['dynamicsBuses']
     : undefined;
-  return { version: 1, edges, ...(dynamicsBuses ? { dynamicsBuses } : {}) };
+  const graph:FxRoutingGraphState={ version: 1, edges, ...(dynamicsBuses ? { dynamicsBuses } : {}), ...(raw.legacyDelayBilateral===true ? {legacyDelayBilateral:true as const} : {}) };
+  return dynamicsBuses?{...graph,dynamicsBuses:effectiveFxTerminalBuses(graph)}:graph;
 }
 
 const LEGACY_ROUTE_KEYS: Partial<Record<string, readonly [FxRoutingNodeId, FxRoutingNodeId]>> = {
@@ -557,25 +577,64 @@ const LEGACY_ROUTE_KEYS: Partial<Record<string, readonly [FxRoutingNodeId, FxRou
   spectralFreezeReverbCrossfade: ['freeze', 'reverb'],
 };
 
-export const isLegacyFxRoutingKey = (key: string): boolean => key in LEGACY_ROUTE_KEYS;
+const LEGACY_TERMINAL_KEYS: Partial<Record<string,FxRoutingNodeId>> = {
+  dynamicsDelayABus: 'delayA', dynamicsDelayBBus: 'delayB', dynamicsGranularBus: 'granular',
+  dynamicsDegradeBus: 'degrade', dynamicsReverbBus: 'reverb',
+};
+export const isLegacyFxRoutingKey = (key: string): boolean => key in LEGACY_ROUTE_KEYS || key in LEGACY_TERMINAL_KEYS;
+export const fxTerminalBusSliderKey = (node:FxRoutingNodeId):string|undefined =>
+  Object.keys(LEGACY_TERMINAL_KEYS).find(key=>LEGACY_TERMINAL_KEYS[key]===node);
+export function applyFxTerminalBusMirrors(state:Record<string,unknown>,graph:FxRoutingGraphState):void {
+  const actual=effectiveFxTerminalBuses(graph);
+  for(const [key,node] of Object.entries(LEGACY_TERMINAL_KEYS))if(node)state[key]=actual[node]??0;
+}
+
+export function delayCrossGraphEdited(previous: FxRoutingGraphState, next: FxRoutingGraphState): boolean {
+  const pair=(graph:FxRoutingGraphState)=>graph.edges.filter(e=>(e.from==='delayA'&&e.to==='delayB')||(e.from==='delayB'&&e.to==='delayA'));
+  return JSON.stringify(pair(previous))!==JSON.stringify(pair(next));
+}
+
+/** Old documents without an authored graph used positive scalar routes to
+ * infer FX power. Resolve that intent once before canonical defaults arrive;
+ * after migration explicit current power switches own the graph. */
+export function materializeLegacyFxPower(state: Record<string,unknown>): void {
+  if (state.fxRoutingGraph && typeof state.fxRoutingGraph==='object' && (state.fxRoutingGraph as Partial<FxRoutingGraphState>).version===1 && Array.isArray((state.fxRoutingGraph as Partial<FxRoutingGraphState>).edges)) return;
+  if(finiteAmount(state,'granularDegradeSend')>0.0001)state.granularEnabled=true;
+  const sends=['degradePad1Send','degradePad2Send','degradeLead1Send','degradeLead2Send','degradeSample1Send','degradeSample2Send','degradeDrumSend','degradeWavesSend','degradeWaterSend','degradeInsectsSend','degradeNatureSend','delayADegradeSend','delayBDegradeSend','granularDegradeSend','reverbDegradeSend'];
+  const output=typeof state.degradeLevel==='number'?finiteAmount(state,'degradeLevel'):1;
+  if(!sends.some(key=>finiteAmount(state,key)>0.0001)||(output<=0.0001&&finiteAmount(state,'degradeReverbSend')<=0.0001))return;
+  state.degradeEnabled=true;state.dynamicsEnabled=true;
+  let drift=finiteAmount(state,'driftMix'),erosion=finiteAmount(state,'erosionMix');
+  if(drift<=0.0001&&erosion<=0.0001){if(state.erosionEnabled===true&&state.driftEnabled!==true){state.erosionMix=erosion=1;}else{state.driftMix=drift=1;}}
+  if(drift>0.0001)state.driftEnabled=true;if(erosion>0.0001)state.erosionEnabled=true;
+}
 
 export function updateFxRoutingGraphFromLegacyParam(
   graph: FxRoutingGraphState,
   key: string,
   value: unknown,
 ): FxRoutingGraphState {
+  const terminal = LEGACY_TERMINAL_KEYS[key];
+  if (terminal && typeof value==='number' && Number.isFinite(value)) {
+    const bus=Math.max(0,Math.min(3,Math.round(value))) as 0|1|2|3;
+    const next={...graph,dynamicsBuses:{...graph.dynamicsBuses,[terminal]:bus}};
+    const old=effectiveFxTerminalBuses(graph),actual=effectiveFxTerminalBuses(next);
+    if((actual[terminal]??0)!==bus||Object.entries(old).some(([node,value])=>node!==terminal&&value>0&&actual[node as FxRoutingNodeId]!==value))return graph;
+    return {...next,dynamicsBuses:actual};
+  }
   const route = LEGACY_ROUTE_KEYS[key];
   if (!route || typeof value !== 'number' || !Number.isFinite(value)) return graph;
   const [from, to] = route;
   const amount = Math.max(0, Math.min(4, value));
   const nextEdges = setFxRoutePresence(graph.edges, from, to, amount > 0.0001);
   if (nextEdges === null) return graph;
-  return {
+  const next={
     ...graph,
     edges: nextEdges.map((edge) => edge.from === from && edge.to === to
       ? { ...edge, amount }
       : edge as FxRoutingConnection),
   };
+  return next.dynamicsBuses?{...next,dynamicsBuses:effectiveFxTerminalBuses(next)}:next;
 }
 
 export function updateFxRoutingGraphFromLegacyPatch(

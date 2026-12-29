@@ -34,11 +34,10 @@ export function assignSampleSlotSourceSnapshot(
   source.sampleDynamicsBus = Number.isFinite(route) ? Math.min(3, Math.max(0, Math.round(route))) + 1 : 0;
   source.granularSend = numberFromState(state, `granular${slotTitle}Send`, source.granularSend);
   source.degradeSend = numberFromState(state, `degrade${slotTitle}Send`, source.degradeSend);
-  source.spectralFreezeSend = numberFromState(
-    state,
-    slot.libraryKey === 'piano' ? 'spectralFreezePianoSend' : `spectralFreeze${slotTitle}Send`,
-    source.spectralFreezeSend,
-  );
+  source.spectralFreezeSend = numberFromState(state, `spectralFreeze${slotTitle}Send`,
+    slot.libraryKey === 'piano' && slotId === 'sample1'
+      ? numberFromState(state, 'spectralFreezePianoSend', source.spectralFreezeSend)
+      : source.spectralFreezeSend);
   source.diffuseSend = numberFromSampleState('DiffuseSend', source.diffuseSend);
   source.postLpfHz = numberFromSampleState('PostLPF', source.postLpfHz);
   source.stereoWidth = numberFromSampleState('StereoWidth', source.stereoWidth);

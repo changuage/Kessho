@@ -18,7 +18,7 @@ const options: UsePresetsOptions = {
       return doc ? applyDelay(state, doc) : state;
     }
     const previous = applyCascade(state, data, 3, 'delay');
-    return applyDelay(state, fromState(previous));
+    return applyDelay(state, fromState({ ...previous, delayStudioV1: undefined }));
   },
 };
 
@@ -38,7 +38,7 @@ export function CreativeDelayPage({ state, theme, onStateChange, beforeEdit }: P
       const data = entry && getVersionData(entry);
       if (!data) return null;
       if (data.delayStudioV1 != null) return readDelay(data.delayStudioV1);
-      return fromState(applyCascade(current.current.state, data, 3, 'delay'));
+      return fromState({ ...applyCascade(current.current.state, data, 3, 'delay'), delayStudioV1: undefined });
     });
   }, []);
   const [error,setError] = useState('');

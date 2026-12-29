@@ -732,11 +732,22 @@ export const ReverbVariantPage: React.FC<ReverbPageProps> = (props) => {
 export const TextureVariantPage: React.FC<DynamicsPageProps> = (props) => {
   const [variant, setVariant] = useVariant('texture');
   const rootRef = useRef<HTMLDivElement>(null);
+  // Original and HERO use the old mono processor model. Keep those
+  // views for legacy comparison, but do not show false V2 visualizers.
+  const stereo = props.state.textureModel && props.state.textureModel !== 'legacy';
+  const displayVariant = stereo ? 'studio' : variant;
   return (
-    <div ref={rootRef} className={`fx-alt-page fx-alt-page--dynamics variant-${variant}`}>
-      <LayoutBar variant={variant} onChange={setVariant} />
-      <DynamicsPage {...props} studio={variant === 'studio'} />
-      {variant === 'alt' && (
+    <div ref={rootRef} className={`fx-alt-page fx-alt-page--dynamics variant-${displayVariant}`}>
+      {stereo ? <div className="cp-fx-bar">
+        <small>Studio · stereo renderer</small>
+        <div className="cp-fx-tabs" role="group" aria-label="Page layout">
+          <button type="button" aria-pressed="true">Studio</button>
+          <button type="button" disabled title="Original visualizer describes the legacy renderer">Original</button>
+          <button type="button" disabled title="HERO visualizer describes the legacy renderer">Alt HERO</button>
+        </div>
+      </div> : <LayoutBar variant={variant} onChange={setVariant} />}
+      <DynamicsPage {...props} studio={displayVariant === 'studio'} />
+      {!stereo && displayVariant === 'alt' && (
         <HeroPortal root={rootRef} targetSelector=".dynamics-container" hostClassName="fx-alt-hero-host--dynamics">
           <DynamicsHero {...props} />
         </HeroPortal>

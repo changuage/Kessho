@@ -1,5 +1,5 @@
 import { migrateLegacyWavesPreset } from '../audio/natureSlots';
-import { migrateLegacySampleDynamicsRoutes } from '../audio/sampleLibraries/sampleSlotState';
+import { migrateLegacySampleDynamicsRoutes, migrateLegacySampleFreezeRoute } from '../audio/sampleLibraries/sampleSlotState';
 import { restoreDrumKits } from '../ui/drums/drumKits';
 import { SYNTH_EUCLIDEAN_LANE_COUNT } from '../audio/sequencerLaneCounts';
 import { deriveMissingWaterLayerEnabledFlags } from '../audio/waterLayerActivation';
@@ -9,7 +9,7 @@ import {
   normalizeModulationSourceConfig,
 } from '../ui/sliderSystem/dualConfigReducer';
 import { PARAM_REGISTRY } from './ParamRegistry';
-import { normalizeFxRoutingGraphState } from '../ui/routing/fxRoutingGraph';
+import { normalizeFxRoutingGraphState, materializeLegacyFxPower, applyFxTerminalBusMirrors, type FxRoutingGraphState } from '../ui/routing/fxRoutingGraph';
 import { normalizeSynthSequenceVariationBanks } from '../ui/sequencer/synthSequenceVariations';
 import { migrateSynthRandomSlots } from './synthRandomMigration';
 
@@ -31,10 +31,12 @@ export function completeCanonicalPresetState(
   state: Partial<SliderState> | Record<string, unknown>,
 ): SliderState {
   const completed = { ...state } as Record<string, unknown>;
+  if (!['legacy','uncolored','reel','cassette','vhs','copies','digital'].includes(String(completed.textureModel))) completed.textureModel='legacy';
   // Presets from before the Random slots carry the singleton generator keys.
   migrateSynthRandomSlots({ state: completed });
   migrateLegacyWavesPreset({ state: completed });
   migrateLegacySampleDynamicsRoutes(completed);
+  migrateLegacySampleFreezeRoute(completed);
   completed.modulationSourceA = normalizeModulationSourceConfig(
     completed.modulationSourceA as never,
     {
@@ -52,7 +54,9 @@ export function completeCanonicalPresetState(
     DEFAULT_MODULATION_SOURCE_B,
   );
   deriveMissingWaterLayerEnabledFlags(completed);
+  materializeLegacyFxPower(completed);
   completed.fxRoutingGraph = normalizeFxRoutingGraphState(completed.fxRoutingGraph, completed);
+  applyFxTerminalBusMirrors(completed, completed.fxRoutingGraph as FxRoutingGraphState);
   for (const [sharedKey, lead1Key, lead2Key] of SHARED_LEAD_ADDITIVE_KEYS) {
     const sharedValue = completed[sharedKey];
     if (typeof sharedValue !== 'number' || !Number.isFinite(sharedValue)) continue;

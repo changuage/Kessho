@@ -7,6 +7,7 @@ import {
   prepareMorphPair,
   type MorphInterpolationPreset,
 } from './morphInterpolation';
+import { applyDelay, fromState, readDelay } from '../audio/delayStudio.js';
 import { alignSynthParts } from '../ui/sequencer/synthPartOrder';
 import { autoPrintSynthSequenceVariation } from '../ui/sequencer/synthSequenceVariations';
 import { DEFAULT_STATE, migratePreset, type SliderState } from '../ui/state';
@@ -265,4 +266,212 @@ test('partial matches reserve shared parts once and keep unrelated presets posit
     [8, 9, 3, 10, 11, 12]);
   const unrelated = makePreset({ synthSequencerFaces: makeFaces([7, 8, 9, 10, 11, 12]) });
   assert.equal(alignSynthParts(reference, unrelated), unrelated);
+});
+
+
+test('power-aware canonical FX morph fades retained active edges and ranges independently of Return', () => {
+  const cases = [
+    ['reverb','delayA',{ reverbEnabled:true },{ reverbEnabled:false }, 'reverbLevel'],
+    ['granular','reverb',{ granularEnabled:true,reverbEnabled:true },{ granularEnabled:false,reverbEnabled:true }, 'granularLevel'],
+    ['freeze','reverb',{ spectralFreezeEnabled:true,spectralFreezeActive:true,reverbEnabled:true },{ spectralFreezeEnabled:false,spectralFreezeActive:false,reverbEnabled:true }, 'spectralFreezeMix'],
+    ['degrade','delayA',{ degradeEnabled:true,driftEnabled:true,dynamicsEnabled:true },{ degradeEnabled:false,driftEnabled:false,dynamicsEnabled:false }, 'degradeLevel'],
+    ['eq1','delayA',{ dynamicsEq1Enabled:true },{ dynamicsEq1Enabled:false }, 'dynamicsEq1Mix'],
+    ['eq2','delayA',{ dynamicsEq2Enabled:true },{ dynamicsEq2Enabled:false }, 'dynamicsEq2Mix'],
+  ] as const;
+  for (const [from,to,on,off,returnKey] of cases) {
+    const graph = {version:1 as const,edges:[{from,to,amount:.8,mode:'walk' as const,min:.2,max:1}]};
+    const a=makePreset({...on,delayAEnabled:true,[returnKey]:0,fxRoutingGraph:graph});
+    const b=makePreset({...off,delayAEnabled:true,[returnKey]:0,fxRoutingGraph:graph});
+    const pair=prepareMorphPair(a,b);
+    const edge=evaluatePreparedMorphPair(pair,50).state.fxRoutingGraph.edges[0]!;
+    assert.equal(edge.amount,.4,from);
+    assert.ok(Math.abs(edge.min!-.1)<1e-12,from);
+    assert.ok(Math.abs(edge.max!-.5)<1e-12,from);
+    const near=evaluatePreparedMorphPair(pair,99).state.fxRoutingGraph.edges[0]!;
+    assert.ok(Math.abs(near.amount-.8*.004375)<1e-12,from);
+    assert.deepEqual(evaluatePreparedMorphPair(pair,0).state,pair.stateA,from);
+    assert.deepEqual(evaluatePreparedMorphPair(pair,100).state,pair.stateB,from);
+    const allOn=prepareMorphPair(a,makePreset({...on,delayAEnabled:true,[returnKey]:.7,fxRoutingGraph:graph}));
+    assert.equal(evaluatePreparedMorphPair(allOn,50).state.fxRoutingGraph.edges[0]!.amount,.8,from);
+  }
+});
+
+test('inactive retained authored graph is preserved when a node stays off, but crossed powers cannot create a path', () => {
+  const route= {version:1 as const,edges:[{from:'granular' as const,to:'reverb' as const,amount:.8}]};
+  const dormant=prepareMorphPair(
+    makePreset({granularEnabled:false,reverbEnabled:true,fxRoutingGraph:route}),
+    makePreset({granularEnabled:false,reverbEnabled:true,fxRoutingGraph:route}),
+  );
+  assert.equal(evaluatePreparedMorphPair(dormant,50).state.fxRoutingGraph.edges[0]!.amount,.8);
+  const crossed=prepareMorphPair(
+    makePreset({granularEnabled:false,reverbEnabled:true,fxRoutingGraph:route}),
+    makePreset({granularEnabled:true,reverbEnabled:false,fxRoutingGraph:route}),
+  );
+  const mid=evaluatePreparedMorphPair(crossed,50).state;
+  assert.equal(mid.granularEnabled,true);
+  assert.equal(mid.reverbEnabled,true);
+  assert.equal(mid.fxRoutingGraph.edges[0]!.amount,0);
+  assert.deepEqual(evaluatePreparedMorphPair(crossed,100).state.fxRoutingGraph,crossed.stateB.fxRoutingGraph);
+});
+
+test('current Sample slots own continuous levels and all sends, independent power, and exact endpoints', () => {
+  const keys=(slot:1|2) => [
+    `sample${slot}Level`,`sample${slot}ReverbSend`,`sample${slot}DelayASend`,`sample${slot}DelayBSend`,
+    `sample${slot}DiffuseSend`,`granularSample${slot}Send`,`degradeSample${slot}Send`,`spectralFreezeSample${slot}Send`,
+  ] as (keyof SliderState)[];
+  const a=makePreset({sample1Enabled:true,sample2Enabled:true,...Object.fromEntries([...keys(1),...keys(2)].map(k=>[k,.2]))});
+  const b=makePreset({sample1Enabled:true,sample2Enabled:true,...Object.fromEntries([...keys(1),...keys(2)].map(k=>[k,.8]))});
+  const pair=prepareMorphPair(a,b);
+  for (const k of [...keys(1),...keys(2)]) assert.equal(evaluatePreparedMorphPair(pair,50).state[k],.5,k);
+  const off=prepareMorphPair(a,{...b,state:{...b.state,sample1Enabled:false}});
+  const mid=evaluatePreparedMorphPair(off,50).state;
+  assert.equal(mid.sample1Enabled,true);
+  for(const k of keys(1))assert.equal(mid[k],.1,k);
+  for(const k of keys(2))assert.equal(mid[k],.5,k);
+  assert.equal(evaluatePreparedMorphPair(off,100).state.sample1Enabled,false);
+  assert.deepEqual(evaluatePreparedMorphPair(off,100).state,off.stateB);
+});
+
+test('Lead1 power does not own shared Delay A parameters and Insects master controls child fades', () => {
+ const a=makePreset({leadEnabled:true,padEnabled:true,pad1DelayASend:1,delayAEnabled:true,delayAMix:.8,delayAReverbSend:.8,
+  delayAFeedback:.2,insectsMasterEnabled:true,insectsEnabled:true,insectsSharedLevel:.8,insectsLevel:.8,insDelayASend:.8});
+ const b=makePreset({...a.state,leadEnabled:false,delayAMix:.6,delayAReverbSend:.4,delayAFeedback:.8,insectsMasterEnabled:false});
+ const pair=prepareMorphPair(a,b),mid=evaluatePreparedMorphPair(pair,50).state;
+ assert.ok(Math.abs(mid.delayAMix-.7)<1e-12);
+ assert.ok(Math.abs(mid.delayAReverbSend-.6)<1e-12);
+ assert.equal(mid.delayAFeedback,.5);
+ assert.equal(mid.pad1DelayASend,1);
+ assert.equal(mid.insectsMasterEnabled,true);
+ assert.equal(mid.insectsSharedLevel,.4);
+ assert.equal(mid.insectsLevel,.4);
+ assert.equal(mid.insDelayASend,.4);
+ assert.equal(evaluatePreparedMorphPair(pair,100).state.insectsMasterEnabled,false);
+});
+
+test('EQ morphs numeric controls and discrete filter types; source Dynamics destinations remain integers', () => {
+  const a=makePreset({dynamicsEq1Enabled:true,dynamicsEq2Enabled:true,dynamicsEq1MidGain:-6,dynamicsEq2MidFreq:100,
+    dynamicsEq1LowType:'shelf',dynamicsPad1Bus:0,dynamicsSample1Bus:1,dynamicsWaterBus:0} as Partial<SliderState>);
+  const b=makePreset({dynamicsEq1Enabled:true,dynamicsEq2Enabled:false,dynamicsEq1MidGain:12,dynamicsEq2MidFreq:500,
+    dynamicsEq1LowType:'highpass',dynamicsPad1Bus:3,dynamicsSample1Bus:2,dynamicsWaterBus:2} as Partial<SliderState>);
+  const pair=prepareMorphPair(a,b),before=evaluatePreparedMorphPair(pair,49).state,mid=evaluatePreparedMorphPair(pair,50).state;
+  assert.equal(mid.dynamicsEq1MidGain,3);
+  assert.equal(mid.dynamicsEq2MidFreq,300);
+  assert.equal(mid.dynamicsEq2Enabled,true);
+  assert.equal(before.dynamicsEq1LowType,pair.stateA.dynamicsEq1LowType);
+  assert.equal(mid.dynamicsEq1LowType,pair.stateB.dynamicsEq1LowType);
+  assert.equal(before.dynamicsPad1Bus,0);
+  assert.equal(mid.dynamicsPad1Bus,3);
+  assert.equal(mid.dynamicsSample1Bus,2);
+  assert.equal(mid.dynamicsWaterBus,2);
+  assert.equal(evaluatePreparedMorphPair(pair,100).state.dynamicsEq2Enabled,false);
+});
+
+
+test('explicit graph dynamics power does not snap midpoint when legacy master is off', () => {
+  for (const [node,key,extra] of [
+    ['sidechain','sidechainEnabled',{}], ['creativeSaturation','dynamicsSaturationEnabled',{}],
+    ['degrade','driftEnabled',{degradeEnabled:true}],
+  ] as const) {
+    const graph={version:1 as const,edges:[{from:node,to:'delayA' as const,amount:1}]};
+    const a=makePreset({dynamicsEnabled:false,delayAEnabled:true,[key]:true,...extra,fxRoutingGraph:graph});
+    const b=makePreset({dynamicsEnabled:false,delayAEnabled:true,[key]:false,degradeEnabled:false,fxRoutingGraph:graph});
+    const pair=prepareMorphPair(a,b);
+    const near=evaluatePreparedMorphPair(pair,99).state;
+    assert.equal(near[key],true,key);
+    assert.ok(Math.abs(near.fxRoutingGraph.edges[0]!.amount-.004375)<1e-12,key);
+    assert.equal(evaluatePreparedMorphPair(pair,100).state[key],false,key);
+  }
+});
+
+test('Freeze capture release fades only outgoing held route while armed capture feed remains', () => {
+  const graph={version:1 as const,edges:[{from:'delayA' as const,to:'freeze' as const,amount:.8},
+    {from:'freeze' as const,to:'reverb' as const,amount:.7,mode:'range' as const,min:.3,max:.9}]};
+  const a=makePreset({spectralFreezeEnabled:true,spectralFreezeActive:true,delayAEnabled:true,reverbEnabled:true,fxRoutingGraph:graph});
+  const b=makePreset({...a.state,spectralFreezeActive:false});
+  const pair=prepareMorphPair(a,b),mid=evaluatePreparedMorphPair(pair,50).state;
+  assert.equal(mid.fxRoutingGraph.edges[0]!.amount,.8);
+  assert.equal(mid.fxRoutingGraph.edges[1]!.amount,.35);
+  assert.ok(Math.abs(mid.fxRoutingGraph.edges[1]!.min!-.15)<1e-12);
+  assert.equal(mid.spectralFreezeActive,true);
+  assert.deepEqual(evaluatePreparedMorphPair(pair,100).state,pair.stateB);
+});
+
+
+test('opposite source and Granular destination power cannot generate a phantom send or modulation', () => {
+  const a=makePreset({leadEnabled:true,sample1Enabled:true,granularEnabled:false,
+    granularLead1Send:.8,granularSample1Send:.8},{
+    dualRanges:{granularLead1Send:{min:.2,max:1},granularSample1Send:{min:.2,max:1}},
+    sliderModes:{granularLead1Send:'walk',granularSample1Send:'walk'},
+  });
+  const b=makePreset({leadEnabled:false,sample1Enabled:false,granularEnabled:true,
+    granularLead1Send:.7,granularSample1Send:.7},{
+    dualRanges:{granularLead1Send:{min:.1,max:.9},granularSample1Send:{min:.1,max:.9}},
+    sliderModes:{granularLead1Send:'walk',granularSample1Send:'walk'},
+  });
+  const pair=prepareMorphPair(a,b);
+  for (const pos of [1,25,50,75,99]) {
+    const m=evaluatePreparedMorphPair(pair,pos);
+    assert.equal(m.state.granularLead1Send,0,pos.toString());
+    assert.equal(m.state.granularSample1Send,0,pos.toString());
+    assert.equal(m.dualRanges.granularLead1Send,undefined);
+    assert.equal(m.dualRanges.granularSample1Send,undefined);
+  }
+  assert.deepEqual(evaluatePreparedMorphPair(pair,0).state,pair.stateA);
+  assert.deepEqual(evaluatePreparedMorphPair(pair,100).state,pair.stateB);
+});
+
+
+test('Delay Studio fractional activation is baked once into global graph, not direct Return', () => {
+  const start=makePreset({delayAEnabled:true,reverbEnabled:true,delayAMix:0,
+    fxRoutingGraph:{version:1,edges:[{from:'delayA',to:'reverb',amount:.8,mode:'range',min:.2,max:1}]}});
+  const doc=fromState(start.state);
+  doc.pair[0]!.data.a.on=true;doc.pair[1]!.data.a.on=false;
+  doc.pair[0]!.data.a.level=0;doc.pair[1]!.data.a.level=0;
+  const half=applyDelay(start.state,{...doc,pos:.5});
+  const full=applyDelay(start.state,{...doc,pos:0});
+  const pair=prepareMorphPair({state:half},{state:full});
+  const mid=evaluatePreparedMorphPair(pair,50).state;
+  assert.ok(Math.abs(mid.fxRoutingGraph.edges[0]!.amount-.6)<1e-12);
+  assert.ok(Math.abs(mid.fxRoutingGraph.edges[0]!.min!-.15)<1e-12);
+  assert.equal(mid.delayAMix,0);
+  assert.equal(readDelay(mid.delayStudioV1)?.graphPowerInGraph,true);
+  const resumed=prepareMorphPair({state:mid},{state:full});
+  assert.ok(Math.abs(evaluatePreparedMorphPair(resumed,50).state.fxRoutingGraph.edges[0]!.amount-.7)<1e-12);
+});
+
+
+test('explicit legacy bilateral Delay intent is preserved only through like-to-like Journey', () => {
+  const graph={version:1 as const,edges:[],legacyDelayBilateral:true as const};
+  const a=makePreset({delayAEnabled:true,granularDelayEnabled:true,delayAToBSend:.2,delayBToASend:.3,fxRoutingGraph:graph});
+  const b=makePreset({delayAEnabled:true,granularDelayEnabled:true,delayAToBSend:.3,delayBToASend:.2,fxRoutingGraph:graph});
+  const pair=prepareMorphPair(a,b),mid=evaluatePreparedMorphPair(pair,50).state;
+  assert.equal(mid.fxRoutingGraph.legacyDelayBilateral,true);
+  assert.equal(mid.delayAToBSend,.25);
+  assert.equal(mid.delayBToASend,.25);
+  assert.deepEqual(evaluatePreparedMorphPair(pair,100).state,pair.stateB);
+  assert.throws(()=>prepareMorphPair(a,makePreset({delayAEnabled:true,granularDelayEnabled:true,fxRoutingGraph:{version:1,edges:[]}})),/stopped handoff/);
+});
+
+test('Texture renderer class cannot change during Journey; V2 character remains discrete', () => {
+  const withModel=(model:string)=>makePreset({textureModel:model} as unknown as Partial<SliderState>);
+  assert.throws(()=>prepareMorphPair(withModel('legacy'),withModel('reel')),/Texture renderer changes require a stopped handoff/);
+  const pair=prepareMorphPair(withModel('reel'),withModel('vhs'));
+  assert.equal((evaluatePreparedMorphPair(pair,49).state as unknown as Record<string,unknown>).textureModel,'reel');
+  assert.equal((evaluatePreparedMorphPair(pair,50).state as unknown as Record<string,unknown>).textureModel,'vhs');
+  assert.deepEqual(evaluatePreparedMorphPair(pair,100).state,pair.stateB);
+});
+
+
+test('same fractional Delay Studio document still marks the globally weighted graph', () => {
+  const start=makePreset({delayAEnabled:true,reverbEnabled:true,delayAMix:.3,
+    fxRoutingGraph:{version:1,edges:[{from:'delayA',to:'reverb',amount:.8}]}});
+  const doc=fromState(start.state);
+  doc.pair[0]!.data.a.on=true;doc.pair[1]!.data.a.on=false;
+  const half=applyDelay(start.state,{...doc,pos:.5});
+  const pair=prepareMorphPair({state:half},{state:{...half,reverbLevel:.9}});
+  const mid=evaluatePreparedMorphPair(pair,50).state;
+  assert.ok(Math.abs(mid.fxRoutingGraph.edges[0]!.amount-.4)<1e-12);
+  assert.equal(readDelay(mid.delayStudioV1)?.graphPowerInGraph,true);
+  assert.deepEqual(evaluatePreparedMorphPair(pair,0).state,pair.stateA);
+  assert.deepEqual(evaluatePreparedMorphPair(pair,100).state,pair.stateB);
 });

@@ -253,7 +253,6 @@ struct DynamicsDriftState {
     int params_initialized = 0;
 
     float main_delay[kDelayMaxSamples] = {0.0f};
-    float spread_delay[kDelayMaxSamples] = {0.0f};
 
     Biquad hp_l, hp_r;
     Biquad ap_a_l, ap_a_r;
@@ -369,7 +368,7 @@ float read_delay(const float* delay, float delay_samples) {
     while (read < 0.0f) read += static_cast<float>(g.delay_size);
     while (read >= static_cast<float>(g.delay_size)) read -= static_cast<float>(g.delay_size);
     const int i0 = static_cast<int>(read);
-    const int i1 = (i0 + 1) % g.delay_size;
+    const int i1 = i0 + 1 == g.delay_size ? 0 : i0 + 1;
     const float frac = read - static_cast<float>(i0);
     return delay[i0] + (delay[i1] - delay[i0]) * frac;
 }
@@ -381,9 +380,9 @@ float read_delay_cubic(const float* delay, float delay_samples) {
 
     const int i1 = static_cast<int>(read);
     const float t = read - static_cast<float>(i1);
-    const int i0 = (i1 - 1 + g.delay_size) % g.delay_size;
-    const int i2 = (i1 + 1) % g.delay_size;
-    const int i3 = (i1 + 2) % g.delay_size;
+    const int i0 = i1 == 0 ? g.delay_size - 1 : i1 - 1;
+    const int i2 = i1 + 1 == g.delay_size ? 0 : i1 + 1;
+    const int i3 = i1 + 2 >= g.delay_size ? i1 + 2 - g.delay_size : i1 + 2;
 
     const float y0 = delay[i0];
     const float y1 = delay[i1];
@@ -653,18 +652,13 @@ void process_two_band_clarity_comp(
     g.telemetry[T_END_HIGH_GR_DB] = std::fmax(g.telemetry[T_END_HIGH_GR_DB], -high_gr_db);
 }
 
-float erosion_sample(
-    float dry,
-    int channel,
-    float mix,
-    float alias,
-    float generation,
-    float corrosion,
-    float wear,
-    float dither_noise,
-    float dither_amount
-) {
-    if (mix <= 0.0001f) return dry;
+struct ErosionPrepared {
+    float mix, wear, alpha, rate_ratio, quant_steps, fold, inv_fold_tanh, shaper_trim, dither_amt, wet_lift;
+    bool clean_media_path;
+};
+ErosionPrepared prepare_erosion(float mix, float alias, float generation, float corrosion, float wear, float dither_amount) {
+    ErosionPrepared e{}; e.mix=mix; e.wear=wear;
+    if (mix <= 0.0001f) return e;
     const float alias_focus = std::pow(clamp01(alias), 1.35f);
     const float destructive = clamp01(alias_focus * (0.6f + corrosion * 0.55f));
     const float damage = clamp01(alias_focus * 0.34f + generation * 0.2f + corrosion * 0.14f);
@@ -672,7 +666,28 @@ float erosion_sample(
     const float cutoff = std::fmax(1500.0f, g.sample_rate * 0.45f * (1.0f - wear * 0.46f - generation * 0.24f - corrosion * 0.1f));
     const float alpha = std::fmin(1.0f, 1.0f - std::exp((-2.0f * static_cast<float>(M_PI) * cutoff) / g.sample_rate));
 
-    if (clean_media_path) {
+    e.clean_media_path=clean_media_path; e.alpha=alpha;
+    if (clean_media_path) return e;
+    const float rate_ratio = std::fmax(0.2f, 1.0f / (1.0f + alias_focus * 3.2f + generation * 0.7f + corrosion * 0.55f));
+    const float bit_depth = std::fmax(9.0f, 16.0f - alias_focus * 3.2f - generation * 1.1f - corrosion * 1.1f);
+    const float quant_steps = std::fmax(8.0f, std::pow(2.0f, bit_depth));
+    const float fold = 1.0f + corrosion * 0.58f + generation * 0.2f + destructive * 0.34f;
+    const float inv_fold_tanh = 1.0f / std::fmax(1.0e-6f, std::tanh(fold));
+    const float shaper_trim = 1.0f / (1.0f + (fold - 1.0f) * (0.52f + mix * 0.22f) + destructive * 0.18f + damage * 0.12f);
+
+    const float lsb = 1.0f / quant_steps;
+    const float dither_amt =
+        lsb *
+        clamp01(dither_amount) *
+        (0.18f + generation * 0.42f + corrosion * 0.20f) *
+        (1.0f - destructive * 0.35f);
+    e.rate_ratio=rate_ratio; e.quant_steps=quant_steps; e.fold=fold; e.inv_fold_tanh=inv_fold_tanh; e.shaper_trim=shaper_trim; e.dither_amt=dither_amt;
+    e.wet_lift=0.08f + damage * 0.18f + destructive * 0.18f; return e;
+}
+float erosion_sample(float dry, int channel, float dither_noise, const ErosionPrepared& e) {
+    const float mix=e.mix, wear=e.wear, alpha=e.alpha;
+    if (mix <= 0.0001f) return dry;
+    if (e.clean_media_path) {
         if (wear <= 0.0001f) {
             g.erosion_held[channel] = dry;
             g.erosion_lp[channel] = dry;
@@ -684,29 +699,16 @@ float erosion_sample(
         return dry + (lp - dry) * mix;
     }
 
-    const float rate_ratio = std::fmax(0.2f, 1.0f / (1.0f + alias_focus * 3.2f + generation * 0.7f + corrosion * 0.55f));
-    const float bit_depth = std::fmax(9.0f, 16.0f - alias_focus * 3.2f - generation * 1.1f - corrosion * 1.1f);
-    const float quant_steps = std::fmax(8.0f, std::pow(2.0f, bit_depth));
-    const float fold = 1.0f + corrosion * 0.58f + generation * 0.2f + destructive * 0.34f;
-    const float inv_fold_tanh = 1.0f / std::fmax(1.0e-6f, std::tanh(fold));
-    const float shaper_trim = 1.0f / (1.0f + (fold - 1.0f) * (0.52f + mix * 0.22f) + destructive * 0.18f + damage * 0.12f);
-
     float held = g.erosion_held[channel];
-    float phase = g.erosion_phase[channel] + rate_ratio;
+    float phase = g.erosion_phase[channel] + e.rate_ratio;
     if (phase >= 1.0f) {
         phase -= std::floor(phase);
         held = dry;
     }
-    const float lsb = 1.0f / quant_steps;
-    const float dither_amt =
-        lsb *
-        clamp01(dither_amount) *
-        (0.18f + generation * 0.42f + corrosion * 0.20f) *
-        (1.0f - destructive * 0.35f);
-    float wet = std::round((held + dither_noise * dither_amt) * quant_steps) / quant_steps;
-    wet = std::tanh(wet * fold) * inv_fold_tanh * shaper_trim;
+    float wet = std::round((held + dither_noise * e.dither_amt) * e.quant_steps) / e.quant_steps;
+    wet = std::tanh(wet * e.fold) * e.inv_fold_tanh * e.shaper_trim;
     float lp = g.erosion_lp[channel] + (wet - g.erosion_lp[channel]) * alpha;
-    wet = lp + (wet - lp) * (0.08f + damage * 0.18f + destructive * 0.18f);
+    wet = lp + (wet - lp) * e.wet_lift;
 
     g.erosion_held[channel] = held;
     g.erosion_phase[channel] = phase;
@@ -1101,11 +1103,16 @@ void dynamics_drift_process_block(int block_size) {
     const float comp_release_coeff = smooth_coeff(p[P_COMP_RELEASE], g.sample_rate);
     update_static_filters(p);
     g.telemetry[T_DRIFT_MIN_DELAY_MS] = kDriftFullWetMinDelayS * 1000.0f;
+    const float dither_amount = use_dither ? p[P_EROSION_DITHER_AMOUNT] : 0.0f;
+    const ErosionPrepared erosion = prepare_erosion(
+        p[P_EROSION_MIX], p[P_EROSION_ALIAS] * degrade_failure,
+        p[P_EROSION_GENERATION] * degrade_color, p[P_EROSION_CORROSION] * degrade_failure,
+        p[P_EROSION_WEAR] * degrade_color, dither_amount);
+    if (use_profile_eq) update_media_profile_filters(p);
 
     for (int i = 0; i < block_size; ++i) {
         if ((i & 15) == 0) {
             update_modulated_filters(p);
-            if (use_profile_eq) update_media_profile_filters(p);
         }
 
         const float in_l = std::isfinite(g.input[i * 2]) ? g.input[i * 2] : 0.0f;
@@ -1208,13 +1215,12 @@ void dynamics_drift_process_block(int block_size) {
         g.telemetry[T_DRIFT_MIN_DELAY_MS] = std::fmax(g.telemetry[T_DRIFT_MIN_DELAY_MS], min_delay_s * 1000.0f);
 
         g.main_delay[g.write_pos] = mono;
-        g.spread_delay[g.write_pos] = mono;
         const float main = use_cubic_delay
             ? read_delay_cubic(g.main_delay, main_delay_s * g.sample_rate)
             : read_delay(g.main_delay, main_delay_s * g.sample_rate);
         const float spread = use_cubic_delay
-            ? read_delay_cubic(g.spread_delay, spread_delay_s * g.sample_rate)
-            : read_delay(g.spread_delay, spread_delay_s * g.sample_rate);
+            ? read_delay_cubic(g.main_delay, spread_delay_s * g.sample_rate)
+            : read_delay(g.main_delay, spread_delay_s * g.sample_rate);
         float main_read = main;
         float spread_read = spread;
         const float decor_amount = use_microtap
@@ -1227,12 +1233,12 @@ void dynamics_drift_process_block(int block_size) {
                 g.main_delay,
                 clampf(main_delay_s + main_offset_s, min_delay_s, kDriftMaxDelayS) * g.sample_rate);
             const float spread_b = read_delay_cubic(
-                g.spread_delay,
+                g.main_delay,
                 clampf(spread_delay_s + spread_offset_s, min_delay_s, kDriftMaxDelayS) * g.sample_rate);
             main_read = main_read + (main_b - main_read) * decor_amount;
             spread_read = spread_read + (spread_b - spread_read) * decor_amount;
         }
-        g.write_pos = (g.write_pos + 1) % g.delay_size;
+        if (++g.write_pos == g.delay_size) g.write_pos = 0;
 
         float main_l = 0.0f, main_r = 0.0f, spread_l = 0.0f, spread_r = 0.0f;
         const float water_spread_motion = g.water_cv_spread * p[P_STEREO] * (p[P_SHALLOW] * 0.24f + p[P_ABYSS] * 0.34f);
@@ -1252,27 +1258,8 @@ void dynamics_drift_process_block(int block_size) {
         float wet_r = main_r + spread_r;
         g.telemetry[T_WET_PEAK] = std::fmax(g.telemetry[T_WET_PEAK], std::fmax(std::fabs(wet_l), std::fabs(wet_r)));
 
-        const float dither_amount = use_dither ? p[P_EROSION_DITHER_AMOUNT] : 0.0f;
-        wet_l = erosion_sample(
-            wet_l,
-            0,
-            p[P_EROSION_MIX],
-            p[P_EROSION_ALIAS] * degrade_failure,
-            p[P_EROSION_GENERATION] * degrade_color,
-            p[P_EROSION_CORROSION] * degrade_failure,
-            p[P_EROSION_WEAR] * degrade_color,
-            white_l,
-            dither_amount);
-        wet_r = erosion_sample(
-            wet_r,
-            1,
-            p[P_EROSION_MIX],
-            p[P_EROSION_ALIAS] * degrade_failure,
-            p[P_EROSION_GENERATION] * degrade_color,
-            p[P_EROSION_CORROSION] * degrade_failure,
-            p[P_EROSION_WEAR] * degrade_color,
-            white_r,
-            dither_amount);
+        wet_l = erosion_sample(wet_l, 0, white_l, erosion);
+        wet_r = erosion_sample(wet_r, 1, white_r, erosion);
 
         process_media_event(wet_l, wet_r, p);
         if (use_profile_eq) {

@@ -156,9 +156,11 @@ bool loadFxGraphSnapshot(
     }
     next.fx_dynamics_bus[kFxNodeDelayA] = clampU32(snapshot.dynamics_delay_a_bus, kDynamicsBusSkip, kDynamicsBusSidechain);
     next.fx_dynamics_bus[kFxNodeDelayB] = clampU32(snapshot.dynamics_delay_b_bus, kDynamicsBusSkip, kDynamicsBusSidechain);
+    next.fx_dynamics_bus[kFxNodeGranular] = clampU32(snapshot.dynamics_granular_bus, kDynamicsBusSkip, kDynamicsBusSidechain);
     next.fx_dynamics_bus[kFxNodeDegrade] = clampU32(snapshot.dynamics_degrade_bus, kDynamicsBusSkip, kDynamicsBusSidechain);
     next.fx_dynamics_bus[kFxNodeReverb] = clampU32(snapshot.dynamics_reverb_bus, kDynamicsBusSkip, kDynamicsBusSidechain);
     load_restricted_delay_feedback();
+    if (!next.rebuildFxRenderOrder()) return false;
     return commit();
   }
   if (snapshot.fx_graph_version != KESSHO_PRODUCT_FX_GRAPH_VERSION) return false;
@@ -171,6 +173,7 @@ bool loadFxGraphSnapshot(
     same_topology = same_topology && mask == routing.fx_edge_mask[from];
     next.fx_edge_mask[from] = static_cast<uint16_t>(mask);
     next.fx_dynamics_bus[from] = clampU32(snapshot.fx_dynamics_bus[from], kDynamicsBusSkip, kDynamicsBusSidechain);
+    same_topology = same_topology && next.fx_dynamics_bus[from] == routing.fx_dynamics_bus[from];
     for (uint8_t to = 0u; to < kFxNodeCount; ++to) {
       const uint32_t edge = from * kFxNodeCount + to;
       const float amount = snapshot.fx_route_amount[edge];
@@ -938,7 +941,7 @@ int32_t KesshoProductEngine::loadSnapshot(const KesshoProductSnapshotV2& incomin
   fx.dynamics_master_saturation_bias = clampFloat(snapshot.fx.dynamics_master_saturation_bias, 0.0f, 1.0f);
   fx.dynamics_enabled = snapshot.fx.dynamics_enabled != 0u;
   fx.dynamics_drift_enabled = snapshot.fx.dynamics_drift_enabled != 0u;
-  fx.dynamics_drift_mode = clampU32(snapshot.fx.dynamics_drift_mode, 0u, 2u);
+  fx.dynamics_drift_mode = kessho::core::validatedTextureMode(snapshot.fx.dynamics_drift_mode);
   fx.dynamics_drift_quality = clampU32(snapshot.fx.dynamics_drift_quality, 0u, 2u);
   fx.dynamics_drift_anti_comb = clampFloat(snapshot.fx.dynamics_drift_anti_comb, 0.0f, 1.0f);
   fx.dynamics_drift_diffusion = clampFloat(snapshot.fx.dynamics_drift_diffusion, 0.0f, 1.0f);

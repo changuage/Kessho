@@ -157,6 +157,29 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   float fx_node_output_l[kFxNodeCount][kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES]{};
   float fx_node_output_r[kFxNodeCount][kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES]{};
   uint32_t fx_node_tail_frames[kFxNodeCount]{};
+  // Return is independent of the graph's pre-return send taps. A short,
+  // sample-counted ramp belongs to the audio owner, never the saved snapshot.
+  struct FxReturnRamp {
+    float current = 0.0f, target = 0.0f, step = 0.0f;
+    uint32_t remaining = 0u;
+    bool initialized = false;
+    void retarget(float level, uint32_t length) {
+      if (!initialized) { current = target = level; initialized = true; return; }
+      if (target == level) return;
+      target = level;
+      remaining = std::max(1u, length);
+      step = (target - current) / static_cast<float>(remaining);
+    }
+    float advance() {
+      if (remaining > 0u) {
+        --remaining;
+        current = remaining == 0u ? target : current + step;
+      }
+      return current;
+    }
+    void finishSilent() { current = target; remaining = 0u; }
+  } fx_return_ramps[kFxNodeCount]{};
+  bool degrade_rendered_active = false;
   bool fx_mute_gains_prepared = false;
   uint64_t fx_graph_transport_frame = 0u;
   float fx_mute_gains[kFxNodeCount][kessho::product::generated::KESSHO_PRODUCT_MAX_STEM_FRAMES]{};
@@ -199,6 +222,7 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   float master_gain = kessho::product::generated::KESSHO_PRODUCT_DEFAULT_MASTER_GAIN;
   float master_limiter_ceiling_db = kessho::product::generated::KESSHO_PRODUCT_DEFAULT_MASTER_LIMITER_CEILING_DB;
   float master_limiter_ceiling_gain = dbToGain(kessho::product::generated::KESSHO_PRODUCT_DEFAULT_MASTER_LIMITER_CEILING_DB);
+  double master_limiter_gain = 1.0;
   float master_true_peak_prev_l = 0.0f;
   float master_true_peak_prev_r = 0.0f;
   double master_integrated_loudness_energy = 0.0;

@@ -57,7 +57,7 @@ const ORDERED_RENDER_MESSAGES = new Set([
   'select-sequencer-variation', 'reset', 'reset-parity-fx',
 ]);
 const EXPECTED_PRODUCT_ABI_VERSION = 9;
-const EXPECTED_PRODUCT_SCHEMA_HASH = 0xcfdee628;
+const EXPECTED_PRODUCT_SCHEMA_HASH = 0x0a4cfc10;
 const PRODUCT_ERROR_ASSET_IN_USE = -16;
 const SEQUENCER_UI_STATE_LANES = 16;
 const SEQUENCER_UI_STATE_STEPS = 64;

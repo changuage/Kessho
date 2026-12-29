@@ -201,7 +201,7 @@ export class CoreProductRuntime {
   configureCreativeFx(flags: number): void {
     if (![0, 0x10000, 0x20000, 0x30000].includes(flags)) throw new Error('Invalid prepared Creative FX renderer flags');
     if (flags === this.creativeFxFlags) return;
-    if (this.readyPromise || this.node || this.context || this.nativeRuntime?.renderRunning) {
+    if (this.readyPromise || this.node || this.nativeRuntime?.renderRunning) {
       throw new Error('Changing Creative FX renderer requires a fresh stopped engine');
     }
     this.creativeFxFlags = flags;
@@ -212,7 +212,7 @@ export class CoreProductRuntime {
     if (![0, 0x10000, 0x20000, 0x30000].includes(flags)) throw new Error('Invalid prepared Creative FX renderer flags');
     if (flags === this.creativeFxFlags) return false;
     if (this.renderRunning || this.playbackRequested) throw new Error('Stop audio before changing the Creative FX renderer');
-    const hadRenderer=!!(this.context||this.node||this.readyPromise);
+    const hadRenderer=!!(this.node||this.readyPromise);
     const listeners=[...this.recordedCaptureListeners];
     if(hadRenderer){
       // Native replacement is authorized separately and serializes behind
@@ -298,7 +298,7 @@ export class CoreProductRuntime {
   // The decoder AudioContext is deliberately suspended when the native
   // AVAudioEngine owns rendering. It is not the native playback authority.
   get renderRunning(): boolean {
-    return this.nativeRuntime?.renderRunning ?? this.context?.state === 'running';
+    return this.nativeRuntime?.renderRunning ?? Boolean(this.node && this.context?.state === 'running');
   }
 
   // The existing native plugin exposes telemetry revision but not the full
@@ -354,7 +354,7 @@ export class CoreProductRuntime {
   }
 
   private async initializeRuntime(): Promise<void> {
-    const context = createProductAudioContext();
+    const context = this.context ?? createProductAudioContext();
     this.context = context;
     const assertCurrentContext = () => {
       if (this.context !== context) throw new Error('Core Product runtime disposed during initialization');
@@ -593,8 +593,22 @@ export class CoreProductRuntime {
     document.documentElement.dataset.coreProductRuntimePhase = phase;
   }
 
+  /** Consume browser user activation without choosing or allocating a DSP renderer.
+   * Start will select flags from the actual prepared authored state and reuse
+   * this clock/carrier, including when preset loading takes an async turn. */
+  async primeForUserGesture(): Promise<void> {
+    if (this.nativeRuntime) return; // Native engine resumes in the actual lifecycle Start.
+    const context = this.context ?? createProductAudioContext();
+    this.context = context;
+    this.prepareMediaSessionPlayback(context);
+    const resumed = context.resume();
+    const carrierPlayed = this.connectMediaSessionPlayback();
+    await Promise.all([resumed, carrierPlayed]);
+    if (this.context === context) this.publishParityAudioContextState();
+  }
+
   resumeFromUserGesture(): Promise<void> {
-    return this.requestResume();
+    return this.primeForUserGesture();
   }
 
   async resume(): Promise<void> {

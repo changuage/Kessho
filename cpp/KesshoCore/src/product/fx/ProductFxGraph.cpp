@@ -18,7 +18,8 @@ float busPeak(const StereoBus& bus, uint32_t start, uint32_t frames) {
 uint32_t tailFramesFor(const KesshoProductEngine& engine, uint8_t node) {
   const float seconds = node == kFxNodeDelayA || node == kFxNodeDelayB || node == kFxNodeReverb
       ? 30.0f
-      : node == kFxNodeGranular || node == kFxNodeFreeze ? 4.0f : 0.0f;
+      : node == kFxNodeGranular || node == kFxNodeFreeze ? 4.0f
+      : node == kFxNodeDegrade ? 1.0f : 0.0f;
   return static_cast<uint32_t>(seconds * static_cast<float>(engine.sample_rate));
 }
 
@@ -87,7 +88,28 @@ void KesshoProductEngine::renderFxGraph(
     const uint8_t node = routing.fx_render_order[order_index];
     if (node >= kFxNodeCount) continue;
     const StereoBus input = fxInputBus(*this, node);
+    auto& return_ramp = fx_return_ramps[node];
+    const float return_target = returnGain(*this, node);
+    return_ramp.retarget(return_target, static_cast<uint32_t>(sample_rate * 0.006));
     float input_peak = busPeak(input, start, frames);
+    // Drain a modulated wet history while it is actually enabled. On explicit
+    // bypass, retire the old history once; a later reactivation cannot replay
+    // stale sound. Legacy reset clears params, so immediately restore config.
+    if (node == kFxNodeDegrade) {
+      const bool active = fx.dynamics_enabled &&
+          ((fx.dynamics_drift_enabled && fx.dynamics_drift_mix > 0.0001f) ||
+           (fx.dynamics_erosion_enabled && fx.dynamics_erosion_mix > 0.0001f));
+      if (!active) {
+        if (degrade_rendered_active && dynamics_degrade_send_module) {
+          dynamics_degrade_send_module->reset();
+          configureFxModules(kFxConfigurationWetDynamics);
+        }
+        degrade_rendered_active = false;
+        fx_node_tail_frames[node] = 0u;
+        return_ramp.finishSilent();
+        continue;
+      }
+    }
     // Persisted source sends are not a processing demand on a disabled
     // Reverb. A real send-only route or explicit monitor still is.
     const bool reverb_demand = node != kFxNodeReverb || fx.reverb_mix > 0.0f ||
@@ -104,7 +126,7 @@ void KesshoProductEngine::renderFxGraph(
     const bool explicit_tail = exact_reverb_tail || explicit_granular_tail;
     if (explicit_tail) fx_node_tail_frames[node] = 0u;
     if (!reverb_demand) {
-      if (fx_node_tail_frames[node] == 0u && !pending_reverb) continue;
+      if (fx_node_tail_frames[node] == 0u && !pending_reverb) { return_ramp.finishSilent(); continue; }
       std::fill(input.left + start, input.left + start + frames, 0.0f);
       std::fill(input.right + start, input.right + start + frames, 0.0f);
       input_peak = 0.0f;
@@ -114,7 +136,7 @@ void KesshoProductEngine::renderFxGraph(
     const bool held = pending_reverb || (node == kFxNodeFreeze && fx.spectral_freeze_enabled && fx.spectral_freeze_active) ||
         (node == kFxNodeGranular && fx.granular_enabled &&
          (fx.granular_freeze || (granular_module && granular_module->granularHasPendingActivity())));
-    if (!input_active && fx_node_tail_frames[node] == 0u && !held) continue;
+    if (!input_active && fx_node_tail_frames[node] == 0u && !held) { return_ramp.finishSilent(); continue; }
 
     switch (node) {
       case kFxNodeDelayA:
@@ -134,6 +156,7 @@ void KesshoProductEngine::renderFxGraph(
         break;
       case kFxNodeDegrade:
         renderDegradeSend(start, frames);
+        degrade_rendered_active = true;
         break;
       case kFxNodeFreeze:
         if (fx.spectral_freeze_enabled) renderSpectralFreeze(start, frames);
@@ -161,7 +184,9 @@ void KesshoProductEngine::renderFxGraph(
     // Inactivity is a silence grace period, not an absolute tail cutoff.
     // A held buffer or a real continuing tail always stays alive.
     if (!held && !explicit_tail) {
-      if (reverb_demand && busPeak({fx_node_output_l[node], fx_node_output_r[node]}, start, frames) > 1.0e-6f) {
+      // Self-generated degradation noise is not evidence that an input
+      // history remains. Use its bounded grace stopwatch instead.
+      if (node != kFxNodeDegrade && reverb_demand && busPeak({fx_node_output_l[node], fx_node_output_r[node]}, start, frames) > 1.0e-6f) {
         fx_node_tail_frames[node] = tailFramesFor(*this, node);
       } else if (fx_node_tail_frames[node] > frames) fx_node_tail_frames[node] -= frames;
       else fx_node_tail_frames[node] = 0u;
@@ -169,20 +194,21 @@ void KesshoProductEngine::renderFxGraph(
 
     kessho::product::internal::routeFxGraphNode(*this, node, start, frames);
 
-    const float level = returnGain(*this, node);
-    if (level <= 0.0f) continue;
+    const bool ramping = return_ramp.remaining > 0u;
+    if (return_ramp.current <= 0.0f && return_target <= 0.0f && !ramping) continue;
     const StereoBus graph_output = graph_taps_enabled ? outputTap(*this, node) : StereoBus{nullptr, nullptr};
+    const uint32_t terminal_bus = routing.fx_dynamics_bus[node];
     for (uint32_t i = 0; i < frames; ++i) {
       const uint32_t frame = start + i;
+      const float level = ramping ? return_ramp.advance() : return_ramp.current;
       const float left = fx_node_output_l[node][frame] * level;
       const float right = fx_node_output_r[node][frame] * level;
-      out_l[frame] += left;
-      out_r[frame] += right;
+      routeTerminalSample(terminal_bus, out_l, out_r, frame, left, right);
       if (graph_output.left != nullptr) {
         graph_output.left[frame] = left;
         graph_output.right[frame] = right;
       }
-      if (captureStems()) {
+      if (captureStems() && terminal_bus == kDynamicsBusSkip) {
         stem_l[KESSHO_PRODUCT_STEM_FX][frame] += left;
         stem_r[KESSHO_PRODUCT_STEM_FX][frame] += right;
       }

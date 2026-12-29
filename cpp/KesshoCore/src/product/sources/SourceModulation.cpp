@@ -71,9 +71,28 @@ uint32_t modulationSyncDivisionFromFlags(uint32_t flags) {
     telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_PARAM;
     return;
   }
+  // The first texture slots are the four soundscape families' six independent
+  // send coefficients. A UI modulation range carries the same semantic send
+  // parameter as a normal source; its tagged target selects the physical slot.
+  // Preserve the established SourceLevel ABI for generic texture parameters.
+  bool soundscape_layer_route_param = false;
+  if (soundscape_texture_param_target &&
+      target_id - kSoundscapeTextureParamTargetBase < kSoundscapeLayerRouteParamCount) {
+    constexpr uint32_t route_params[] = {
+        KESSHO_PRODUCT_PARAM_SOURCE_REVERB_SEND_ID,
+        KESSHO_PRODUCT_PARAM_SOURCE_DELAY_ASEND_ID,
+        KESSHO_PRODUCT_PARAM_SOURCE_DELAY_BSEND_ID,
+        KESSHO_PRODUCT_PARAM_SOURCE_GRANULAR_SEND_ID,
+        KESSHO_PRODUCT_PARAM_SOURCE_DEGRADE_SEND_ID,
+        KESSHO_PRODUCT_PARAM_SOURCE_SPECTRAL_FREEZE_SEND_ID,
+    };
+    static_assert(sizeof(route_params) / sizeof(route_params[0]) == kSoundscapeLayerRouteStride);
+    soundscape_layer_route_param = param_id == route_params[
+        (target_id - kSoundscapeTextureParamTargetBase) % kSoundscapeLayerRouteStride];
+  }
   if ((soundscape_asset_level_target || soundscape_texture_level_target || soundscape_texture_param_target ||
        soundscape_module_param_target) &&
-      param_id != KESSHO_PRODUCT_PARAM_SOURCE_LEVEL_ID) {
+      param_id != KESSHO_PRODUCT_PARAM_SOURCE_LEVEL_ID && !soundscape_layer_route_param) {
     telemetry.last_error_code = KESSHO_PRODUCT_ERROR_INVALID_PARAM;
     return;
   }

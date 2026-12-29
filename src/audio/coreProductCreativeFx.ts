@@ -178,9 +178,9 @@ export function calibratedCharacter(id:number):CharacterState {
   if(id>=7){s.macroPins|=8;s.heldMacro[3]=id===7?-10:id===8?-50:id===10?-100:-80;}if(id===11)s.macroAnchors[2]![0]=60;if(id===12)s.advAnchors[2]![4]=40;return s;
 }
 /** Local compare/morph does not own Return, sends, routing, or the renderer flag. */
-export function morphCharacter(a:CharacterState,b:CharacterState,t:number):CharacterState {
+export function morphCharacter(a:CharacterState,b:CharacterState,t:number,bpmA=120,bpmB=bpmA):CharacterState {
   if(!validCharacter(a)||!validCharacter(b)||!Number.isFinite(t)||t<0||t>1||a.freeze!==b.freeze)throw new Error('Invalid Character morph or Freeze latch differs');if(t===0)return cloneCharacter(a);if(t===1)return cloneCharacter(b);
-  const av=resolveCharacter(a),bv=resolveCharacter(b);let s=createCharacter();s.character=lerp(a.character,b.character,t);if(a.freeze)s.freeze=true;
+  const av=resolveCharacter(a,bpmA),bv=resolveCharacter(b,bpmB);let s=createCharacter();s.character=lerp(a.character,b.character,t);if(a.freeze)s.freeze=true;
   if(a.contour||b.contour)s.contour=true;
   if(a.warp!==undefined||b.warp!==undefined)s.warp=lerp(av.warp,bv.warp,t);
   if(a.blend!==undefined||b.blend!==undefined||a.contour!==b.contour)s.blend=lerp(av.blend,bv.blend,t);

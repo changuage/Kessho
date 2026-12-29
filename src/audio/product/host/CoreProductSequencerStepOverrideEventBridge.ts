@@ -34,10 +34,15 @@ export function applyCoreProductDrumSequencerStepOverrideEvent(options: {
     return { handled: true, committed: true, ...(laneMask ? { laneMask } : {}) };
   }
 
-  const cacheEvent = isDrumPitchOffsetValueEvent(event)
+  const isOffset = isDrumPitchOffsetValueEvent(event);
+  const cacheEvent = isOffset
     ? drumPitchOffsetEventToMidiEvent(event, options.drumBaseMidi(laneIndex))
     : stripOverrideStateFlags(event);
   applyCoreProductSequencerStepEventToCache({ event: cacheEvent, sequencer, laneIndex, cache: options.cache });
+  if (isOffset) {
+    const entry = options.cache.drum.values[laneIndex]?.find(value => value.step === event.paramId && value.field === CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote);
+    if (entry) entry.authoredDrumPitchOffset = boundedDrumPitchOffset(event.value);
+  }
   return { handled: true, committed: false };
 }
 
@@ -47,9 +52,26 @@ function isDrumPitchOffsetValueEvent(event: CoreProductEvent): boolean {
     (flags & DRUM_STEP_OVERRIDE_FIELD_MASK) === CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote;
 }
 
+function boundedDrumPitchOffset(value: number | undefined): number {
+  return Math.max(-24, Math.min(24, typeof value === 'number' && Number.isFinite(value) ? value : 0));
+}
+
+/** Retain authored offsets through cold/cache-only edits and materialize them
+ * against the real selected lane base before snapshot replay or live emit. */
+export function rebaseAuthoredDrumPitchOffsets(cache: CoreProductSequencerCacheState, baseMidi: (lane: number) => number): number {
+  let changedMask = 0;
+  cache.drum.values.forEach((lane, index) => {
+    for (const entry of lane) {
+      if (entry.field !== CORE_PRODUCT_STEP_VALUE_FIELDS.midiNote || entry.authoredDrumPitchOffset == null) continue;
+      const value = baseMidi(index) + entry.authoredDrumPitchOffset;
+      if (entry.value !== value) { entry.value = value; changedMask |= 1 << index; }
+    }
+  });
+  return changedMask;
+}
+
 function drumPitchOffsetEventToMidiEvent(event: CoreProductEvent, baseMidi: number): CoreProductEvent {
-  const rawOffset = typeof event.value === 'number' && Number.isFinite(event.value) ? event.value : 0;
-  const offset = Math.max(-24, Math.min(24, rawOffset));
+  const offset = boundedDrumPitchOffset(event.value);
   return {
     ...stripOverrideStateFlags(event),
     value: baseMidi + offset,

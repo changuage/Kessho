@@ -1,3 +1,4 @@
+import { syncDelayMixerState } from './audio/delayStudio.js';
 import { CreativeDelayPage } from './ui/delay/CreativeDelayPage';
 import { creativeRangeSpec,setAuthoredCreativeRangeValue } from './audio/creativeFxRangeTargets';
 import { productEngine } from './audio/product/ProductEngineProxy';
@@ -137,6 +138,9 @@ import {
   normalizeRoutingMuteGroupsState,
   isLegacyFxRoutingKey,
   updateFxRoutingGraphFromLegacyParam,
+  delayCrossGraphEdited,
+  effectiveFxTerminalBuses,
+  applyFxTerminalBusMirrors,
   type RoutingMuteGroupsState,
 } from './ui/routing';
 import type { SynthKeyboardUiState, SynthPresetPoolSource } from './ui/synth/SynthPage';
@@ -1116,6 +1120,7 @@ const App: React.FC = () => {
           newState[key] = prev[key] as never;
         } else {
           newState.fxRoutingGraph = nextFxRoutingGraph;
+          if(nextFxRoutingGraph!==prev.fxRoutingGraph) applyFxTerminalBusMirrors(newState as unknown as Record<string,unknown>,nextFxRoutingGraph);
         }
         newState = preserveRunningDrumSequencerSource(prev, newState as SliderState);
         newState = normalizeRoutingRuntimeEnabledFlags(newState as SliderState);
@@ -1189,6 +1194,7 @@ const App: React.FC = () => {
           newState = preserveRunningDrumSequencerSource(prev, newState as SliderState);
         }
 
+        if (key==='delayAMix'||key==='granularDelayMix') newState=syncDelayMixerState(newState);
         applyMorphEndpointStatePatch(prev, newState);
         if (
           drumVoice
@@ -1387,10 +1393,11 @@ const App: React.FC = () => {
       hasUserInteractedRef.current = true;
       setState((prev) => {
         if (prev[key] === value) return prev;
-        const nextState = {
+        let nextState = {
           ...prev,
           [key]: value,
         } as SliderState;
+        if (key==='delayAEnabled'||key==='granularDelayEnabled')nextState=syncDelayMixerState(nextState);
         applyMorphEndpointStatePatch(prev, nextState);
         return nextState;
       });
@@ -1660,6 +1667,7 @@ const App: React.FC = () => {
           pendingImmediateLeadPresetSyncRef.current = true;
         }
         nextState = preserveRunningDrumSequencerSource(prev, nextState);
+        if(nextState.delayStudioV1===prev.delayStudioV1&&(nextState.delayAMix!==prev.delayAMix||nextState.granularDelayMix!==prev.granularDelayMix||nextState.delayAEnabled!==prev.delayAEnabled||nextState.granularDelayEnabled!==prev.granularDelayEnabled))nextState=syncDelayMixerState(nextState);
         rememberChangedPadMorphEndpointStates(padMorphEndpointOverridesRef.current, prev, nextState);
         applyMorphEndpointStatePatch(prev, nextState);
         return nextState;
@@ -2986,7 +2994,14 @@ const App: React.FC = () => {
                 onDawOutputRoutingChange={setDawOutputRouting}
                 onDawOutputDeviceSelectionChange={setDawOutputDevice}
                 sliderProps={sliderProps}
-                onFxRoutingGraphChange={(fxRoutingGraph) => handleStateChange((prev) => ({ ...prev, fxRoutingGraph }))}
+                onFxRoutingGraphChange={(fxRoutingGraph) => handleStateChange((prev) => {
+                  if(fxRoutingGraph.dynamicsBuses)fxRoutingGraph={...fxRoutingGraph,dynamicsBuses:effectiveFxTerminalBuses(fxRoutingGraph)};
+                  const next={...prev,fxRoutingGraph};
+                  applyFxTerminalBusMirrors(next as unknown as Record<string,unknown>,fxRoutingGraph);
+                  if (!delayCrossGraphEdited(prev.fxRoutingGraph, fxRoutingGraph)) return next;
+                  const {legacyDelayBilateral: _oldPair,...canonicalGraph}=fxRoutingGraph;
+                  return { ...next, fxRoutingGraph:canonicalGraph, delayAToBSend:0, delayBToASend:0 };
+                })}
                 onOpenSynthPresetPool={openSynthPresetPoolFromPatch}
               />
             )}

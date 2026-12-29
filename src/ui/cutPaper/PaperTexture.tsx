@@ -1,9 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  FX_ROUTING_NODE_LABELS,
-  isFxRoutingNodeActive,
-  type FxRoutingNodeId,
-} from '../../audio/fxRoutingGraph';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { FxRoutingNodeId } from '../../audio/fxRoutingGraph';
+import { TexturePrint } from './TexturePrint';
 import type { DynamicsPageProps, ToggleableDynamicsModule } from '../dynamics/DynamicsPage';
 import {
   DYNAMICS_DRIFT_CONTROLS as drift,
@@ -19,31 +16,15 @@ import {
   DYNAMICS_END_CHAIN_QUALITY_CONTROLS,
   type DynamicsSliderControlDefinition as Control,
 } from '../dynamics/dynamicsControlSchema';
-import {
-  compressionReductionDb,
-  eqBandResponseDb,
-  getEqBandStates,
-  getEqTrimDb,
-  saturateSample,
-} from '../dynamics/DynamicsVisualizers';
+import { getEqBandStates, getEqTrimDb } from '../dynamics/DynamicsVisualizers';
+import { compressor, duck, frequencyResponse, media, motion, rate, transfer, stereoMotion, stereoMedia } from './textureResponse';
 import { useVisibleInterval } from '../hooks/useVisibleInterval';
-import { getParamInfo } from '../state';
-import {
-  path,
-  percent,
-  clamp,
-  Switch,
-  rail,
-  setValue,
-  useValues,
-  type Controls,
-  type Key,
-} from './EffectControls';
+import { path, clamp, rail, setValue, useValues, type Controls, type Key } from './EffectControls';
 
 type Processor = {
   name: string;
   bus: string;
-  enabled: ToggleableDynamicsModule;
+  enabled: Exclude<ToggleableDynamicsModule, 'dynamicsBusEnabled'>;
   node?: FxRoutingNodeId;
   color: string;
   main: Key[];
@@ -58,7 +39,7 @@ function eq(n: 1 | 2): Processor {
     bus: 'Dynamics',
     node: def.id,
     enabled: def.enabledKey,
-    color: '--cp-blue',
+    color: n === 1 ? '--print-gold' : '--cp-blue',
     caption: 'Frequency response',
     main: [lowControls[1]!.key, midControls[1]!.key, highControls[1]!.key, trimControls[2]!.key],
     controls: [...trimControls, ...lowControls, ...midControls, ...highControls],
@@ -70,7 +51,7 @@ const processors: Processor[] = [
     bus: 'Degrade',
     node: 'degrade',
     enabled: 'driftEnabled',
-    color: '--cp-sage',
+    color: '--cp-blue',
     caption: 'Delay motion',
     main: ['driftDepth', 'driftRate', 'driftStereo', 'driftMix'],
     controls: [...drift, ...driftAdvanced],
@@ -80,32 +61,22 @@ const processors: Processor[] = [
     bus: 'Degrade',
     node: 'degrade',
     enabled: 'erosionEnabled',
-    color: '--k-violet',
+    color: '--cp-blue',
     caption: 'Quantization',
     main: ['erosionAge', 'erosionWow', 'erosionTone', 'erosionMix'],
     controls: [...erosion, ...erosionAdvanced],
   },
-  {
-    name: 'Saturator',
-    bus: 'Patch',
-    node: 'creativeSaturation',
-    enabled: 'dynamicsSaturationEnabled',
-    color: '--cp-rust',
-    caption: 'Transfer curve',
-    main: DYNAMICS_SATURATION_CONTROLS.map((c) => c.key),
-    controls: DYNAMICS_SATURATION_CONTROLS,
-  },
   eq(1),
+  eq(2),
   {
     name: 'Compressor',
     bus: 'Master',
     enabled: 'endCompEnabled',
-    color: '--k-gold',
+    color: '--print-plum',
     caption: 'Gain curve',
     main: ['endCompThreshold', 'endCompRatio', 'endCompReleaseMs', 'endCompMix'],
     controls: [...DYNAMICS_END_CHAIN_CONTROLS, ...DYNAMICS_END_CHAIN_QUALITY_CONTROLS],
   },
-  eq(2),
   {
     name: 'Sidechain',
     bus: 'Dynamics',
@@ -117,6 +88,16 @@ const processors: Processor[] = [
     controls: [...DYNAMICS_SIDECHAIN_SHAPE_CONTROLS, ...DYNAMICS_SIDECHAIN_MIX_CONTROLS],
   },
   {
+    name: 'Saturator',
+    bus: 'Patch',
+    node: 'creativeSaturation',
+    enabled: 'dynamicsSaturationEnabled',
+    color: '--cp-rust',
+    caption: 'Transfer curve',
+    main: DYNAMICS_SATURATION_CONTROLS.map((c) => c.key),
+    controls: DYNAMICS_SATURATION_CONTROLS,
+  },
+  {
     name: 'Master sat',
     bus: 'Master',
     enabled: 'masterSaturationEnabled',
@@ -126,133 +107,428 @@ const processors: Processor[] = [
     controls: MASTER_SATURATION_CONTROLS,
   },
 ];
-const columnsKey = 'kessho.texture.columns';
-function loadColumns() {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(columnsKey) ?? 'null');
-    if (Array.isArray(saved)) {
-      const ids = [...new Set(saved.filter((i): i is number => Number.isInteger(i) && !!processors[i]))];
-      if (ids.length) return ids;
-    }
-  } catch {
-    /* Storage is optional. */
-  }
-  return [0, 1, 2, 3, 4];
-}
+const eqX = (hz: number) => Math.log(hz / 20) / Math.log(1000);
+const X = (t: number) => 34 + 366 * clamp(t);
+const Y = (t: number) => 94 - 84 * clamp(t);
+const hz = (v: number) => (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v) + '');
+const trace = (fn: (u: number) => number, n = 192) => path(n, (t) => [X(t), Y(fn(t))]);
+const ink = 'var(--cp-ink)';
+const accent = 'currentColor';
+const guide = 'var(--cp-rail)';
+const fromDb = (v: number) => (v + 60) / 72;
+const gainY = (v: number) => 0.5 + v / 48;
 
-function Curve({ p, fx }: { p: Processor; fx: Controls }) {
-  const s = fx.state;
-  const read = useValues(fx, p.main);
-  let ref = (t: number) => t,
-    fn = ref;
-  let vertical = p.main[0]!,
-    horizontal = p.main[1]!;
-  switch (p.enabled) {
-    case 'driftEnabled': {
-      const rate = read('driftRate'),
-        depth = read('driftDepth'),
-        stereo = read('driftStereo');
-      const wave = (t: number) => Math.sin(t * Math.PI * (1.2 + 6 * rate));
-      ref = (t) => 0.5 + 0.09 * wave(t);
-      fn = (t) => 0.5 + (0.09 + 0.33 * depth) * wave(t) + 0.05 * stereo * Math.sin(t * 12);
-      break;
-    }
-    case 'erosionEnabled': {
-      ref = (t) => 0.5 + 0.38 * Math.sin(t * 3 * Math.PI);
-      const steps = 2 ** (7 - 4.8 * read('erosionAge')),
-        wow = read('erosionWow');
-      fn = (t) => Math.round(ref(t + 0.04 * wow * Math.sin(t * 22)) * steps) / steps;
-      break;
-    }
-    case 'dynamicsSaturationEnabled':
-    case 'masterSaturationEnabled': {
-      const prefix = p.enabled === 'masterSaturationEnabled' ? 'masterSaturation' : 'dynamicsSaturation';
-      horizontal = p.main[2]!;
-      const drive = read(`${prefix}Drive`),
-        tone = read(`${prefix}Tone`),
-        bias = read(`${prefix}Bias`);
-      fn = (t) => 0.5 + 0.45 * saturateSample(2 * t - 1, s[`${prefix}Mode`], drive, tone, bias);
-      break;
-    }
-    case 'dynamicsEq1Enabled':
-    case 'dynamicsEq2Enabled': {
-      const id = p.enabled === 'dynamicsEq1Enabled' ? 'eq1' : 'eq2';
-      const bands = getEqBandStates(s, id, fx.sliderProps),
-        trim = getEqTrimDb(s, id, fx.sliderProps);
-      vertical = bands[1]!.gainKey;
-      horizontal = bands[1]!.freqKey;
-      ref = () => 0.5;
-      fn = (t) => 0.5 + bands.reduce((gain, b) => gain + eqBandResponseDb(20 * 1000 ** t, b), trim) / 48;
-      break;
-    }
-    default: {
-      const prefix = p.enabled === 'endCompEnabled' ? 'endComp' : 'sidechain';
-      const threshold = read(`${prefix}Threshold`),
-        ratio = read(`${prefix}Ratio`);
-      fn = (t) => t - compressionReductionDb(60 * t - 60, threshold, s[`${prefix}Knee`], ratio) / 60;
-    }
-  }
-  const trace = (f: typeof ref, back = false) =>
-    path(100, (t) => {
-      const u = back ? 1 - t : t;
-      return [4 + 252 * u, 111 - 102 * clamp(f(u))];
+function Curve({ p, fx, inspecting }: { p: Processor; fx: Controls; inspecting?: Key }) {
+  const eqId = p.node === 'eq1' || p.node === 'eq2' ? p.node : null;
+  const id = p.enabled;
+  const comp = id === 'endCompEnabled';
+  const keys = useMemo(
+    () =>
+      (p.bus === 'Degrade' ? [...drift, ...erosion, ...driftAdvanced, ...erosionAdvanced] : p.controls).map(
+        (c) => c.key,
+      ),
+    [p],
+  );
+  const read = useValues(fx, keys);
+  const s = { ...fx.state, ...Object.fromEntries(keys.map((k) => [k, read(k)])) };
+  const bands = eqId ? getEqBandStates(s, eqId, fx.sliderProps) : [];
+  const grab = useRef<{ x: number; y: number; at: number; value: number; band: number }>();
+  let horizontal = p.main[1]!,
+    vertical = p.main[0]!;
+  let legend = 'Dashed · dry input';
+  let title = p.caption,
+    info = '',
+    baseline = 0.5;
+  let ticks = ['0', '¼', '½', '¾', '1'],
+    labels = ['1', '0', '−1'];
+  let curve: string, ref: string | undefined, extra: React.ReactNode, markers: React.ReactNode;
+  const dot = (u: number, v: number, name: string) => (
+    <ellipse
+      key={name}
+      cx={X(u)}
+      cy={Y(v)}
+      rx="4.3"
+      ry="4.3"
+      fill="var(--cp-paper)"
+      stroke="currentColor"
+      strokeWidth="2"
+    >
+      <title>{name}</title>
+    </ellipse>
+  );
+  const rule = (u: number) => (
+    <path d={`M${X(u)} 10V94`} stroke="currentColor" strokeDasharray="3 3" opacity=".65" />
+  );
+  if (eqId) {
+    const mix = read(p.main[3]!);
+    legend = 'Shading · separate bands　Line · mixed output';
+    const response = frequencyResponse(bands, mix, getEqTrimDb(s, eqId, fx.sliderProps));
+    curve = trace((t) => gainY(response(20 * 1000 ** t)), 366);
+    labels = ['+24', '0 dB', '−24'];
+    ticks = ['20', '100', '1k', '5k', '20k Hz'];
+    info = bands.map((b) => hz(b.freq)).join('  /  ') + ' Hz';
+    extra = bands.map((b, i) => {
+      const solo = frequencyResponse([b], 1, 0);
+      return (
+        <path
+          key={i}
+          d={trace((t) => gainY(solo(20 * 1000 ** t))) + 'L400 52H34Z'}
+          fill={['var(--cp-sage)', 'var(--cp-blue)', 'var(--cp-rust)'][i]}
+          opacity=".19"
+        />
+      );
     });
-  const result = trace(fn),
-    reference = trace(ref);
-  const drag = (e: React.PointerEvent<SVGSVGElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const update = (k: Key, f: number) => {
-      const a = getParamInfo(k);
-      if (a)
-        setValue(
-          fx,
-          k,
-          k === horizontal && String(k).endsWith('Freq')
-            ? 20 * 1000 ** clamp(f)
-            : a.min + clamp(f) * (a.max - a.min),
-        );
+    markers = bands.map((b) =>
+      dot(eqX(b.freq), gainY(b.gain), b.label + ' · ' + hz(b.freq) + ' Hz · ' + b.gain.toFixed(1) + ' dB'),
+    );
+  } else if (comp) {
+    horizontal = 'endCompThreshold';
+    vertical = 'endCompRatio';
+    const { output, recovery } = compressor(s);
+    legend = 'Dashed · unity　Inset · 120 ms pulse at −6 dB';
+    const u = 1 + s.endCompThreshold / 60;
+    if (inspecting === 'endCompDetectorHp' || inspecting === 'endCompDetectorTilt')
+      legend =
+        'Detector · ' +
+        Math.round(20 * 18 ** s.endCompDetectorHp) +
+        ' Hz high-pass · ' +
+        Math.round(100 * s.endCompDetectorTilt) +
+        '% filtered';
+    if (inspecting === 'endCompPeakBlend')
+      legend =
+        'Detector · ' +
+        Math.round(100 * s.endCompPeakBlend) +
+        '% peak / ' +
+        Math.round(100 * (1 - s.endCompPeakBlend)) +
+        '% RMS';
+    if (inspecting === 'endCompClarity')
+      legend = 'Clarity · up to ' + (5 * s.endCompClarity).toFixed(1) + ' dB above 2.8 kHz';
+    if (inspecting === 'endCompBandSplit' || inspecting === 'endCompTwoBandAmount')
+      legend =
+        'Crossover · ' +
+        Math.round(90 * (320 / 90) ** s.endCompBandSplit) +
+        ' Hz · ' +
+        Math.round(100 * s.endCompTwoBandAmount) +
+        '% blend';
+    title = 'Input → output · static';
+    legend = 'Solid highs · low-frequency limit dashed · 1.2 kHz pivot';
+    labels = ['+12', '−24', '−60'];
+    ticks = ['−60', '−45', '−30', '−15', '0 dB'];
+    baseline = 0;
+    ref = trace((t) => fromDb(60 * t - 60));
+    curve = trace((t) => fromDb(output(60 * t - 60)));
+    const change = output(-6) + 6;
+    info = '−6 dB in · ' + (change > 0 ? '+' : '') + change.toFixed(1) + ' dB gain';
+    extra = (
+      <>
+        {rule(u)}
+        <path d="M37 18H160" stroke={guide} />
+        <path
+          d={path(120, (t, i) => [37 + t * 123, 18 + Math.min(22, Math.max(-7, -recovery[i * 5]!))])}
+          stroke={ink}
+          strokeWidth="1.25"
+          fill="none"
+        />
+        <text x="37" y="52">
+          600 ms · recovery
+        </text>
+      </>
+    );
+    markers = dot(u, fromDb(output(s.endCompThreshold)), 'Threshold · ' + s.endCompThreshold + ' dB');
+  } else if (id === 'sidechainEnabled') {
+    horizontal = 'sidechainReleaseMs';
+    vertical = 'sidechainAmount';
+    const first = duck(s, 'A'),
+      second = duck(s, 'B');
+    const end = s.sidechainAttackMs + s.sidechainHoldMs,
+      duration = Math.max(300, Math.ceil((end + s.sidechainReleaseMs * 1.25) / 100) * 100);
+    const level = (d: number) => 1 + d / 36;
+    const a = s.sidechainKeyA !== 'off';
+    baseline = 1;
+    labels = ['0 dB', '−18', '−36'];
+    ticks = [0, 1, 2, 3, 4].map((i) => String((duration * i) / 4) + (i === 4 ? ' ms' : ''));
+    title = 'Event-keyed ducking · 80% hit';
+    legend =
+      (a && s.sidechainKeyB !== 'off' ? 'Solid A · dashed B　' : '') +
+      'Attack ' +
+      s.sidechainAttackMs +
+      ' · Hold ' +
+      s.sidechainHoldMs +
+      ' · Release ' +
+      s.sidechainReleaseMs +
+      ' ms';
+    const keyLoss = (['A', 'B'] as const).map((key, i) => {
+      const type = s[key === 'A' ? 'sidechainKeyA' : 'sidechainKeyB'];
+      return type === 'off' ? null : type + ' ' + (i ? second : first)(end).toFixed(1) + ' dB';
+    });
+    info = keyLoss.filter(Boolean).join(' · ') || 'Keys off';
+    curve = trace((t) => level((a ? first : second)(t * duration)), 366);
+    if (a && s.sidechainKeyB !== 'off') ref = trace((t) => level(second(t * duration)), 366);
+    extra = (
+      <>
+        {rule(s.sidechainAttackMs / duration)}
+        {rule(end / duration)}
+      </>
+    );
+    markers = dot(end / duration, level((a ? first : second)(end)), 'End of hold');
+  } else if (id === 'driftEnabled' && s.textureModel !== 'legacy') {
+    const m = stereoMotion(s);
+    const top = Math.max(2, Math.ceil(m.center + m.span + 1));
+    curve = trace((u) => m.delay(u * 4) / top);
+    ref = trace((u) => m.delay(u * 4, true) / top);
+    const lo = (m.center - m.span) / top, hi = (m.center + m.span) / top;
+    extra = <rect x={34} y={Y(hi)} width={366} height={Y(lo)-Y(hi)} fill="currentColor" opacity=".14" />;
+    title = 'Stereo delay · ms';
+    labels = [String(top), String(top/2), '0'];
+    ticks = ['0', '1', '2', '3', '4 s'];
+    info = m.hz.toFixed(2) + ' Hz mean · ±' + m.span.toFixed(2) + ' ms';
+    legend = 'Solid · left   Dashed · right · modeled 4 s';
+    if (inspecting === 'driftDamp') legend = 'Target smoothing · ' + Math.round(m.lag*1000) + ' ms';
+    if (inspecting === 'driftLpgAmount') legend = 'Linked envelope shapes the two independent histories';
+  } else if (id === 'driftEnabled') {
+    const { delay, t } = motion(s);
+    const peak = Math.max(
+      2,
+      Math.ceil(
+        1000 * (t.wowDepth + t.flutterDepth + t.randomDelayDepth + t.randomDriftDepth + t.jitterDepth) + 1,
+      ),
+    );
+    const center = Math.max(3, 1000 * t.baseDelay);
+    const floor = Math.max(0, Math.floor(Math.min(center, t.spreadBaseDelay * 1000) - peak));
+    const top = Math.max(
+      floor + 2,
+      Math.min(75, Math.ceil(Math.max(center, t.spreadBaseDelay * 1000, delay(0)) + peak)),
+    );
+    const toUnit = (ms: number) => (ms - floor) / (top - floor);
+    legend =
+      (t.spreadDelayGain > 0.001 ? 'Dashed · spread　' : '') +
+      'Filter ' +
+      hz(t.highpassHz) +
+      '–' +
+      hz(t.lowpassHz) +
+      ' Hz · Q ' +
+      t.lowpassQ.toFixed(2);
+    if (inspecting === 'driftAge')
+      legend = 'Drift drive · ' + (t.saturation * 100).toFixed(2) + '% combined saturation';
+    if (inspecting === 'driftDamp')
+      legend = 'Random hold lag · ' + Math.round(t.randomHoldLag * 1000) + ' ms';
+    if (inspecting === 'driftLpgAmount' || inspecting === 'driftEnvFollow')
+      legend = 'Envelope · up to +' + t.envToLowpassGain.toFixed(1) + ' Hz at the low-pass';
+    if (inspecting === 'driftStereo')
+      legend =
+        'Spread · ' +
+        (100 * t.spreadDelayGain).toFixed(1) +
+        '% gain · ' +
+        (1000 * t.spreadBaseDelay).toFixed(2) +
+        ' ms base';
+    if (inspecting === 'driftDiffusion')
+      legend = t.modeActive
+        ? 'Diffusion · ' + Math.round(t.driftDiffusion * 100) + '%'
+        : 'Diffusion needs a water mode';
+    const span = (spread: boolean, limit: number) => trace((u) => toUnit(delay(u * 4, spread, limit)), 366);
+    curve = span(false, 0);
+    if (t.spreadDelayGain > 0.001) ref = span(true, 0);
+    const band =
+      span(false, 1) +
+      path(366, (u) => [X(1 - u), Y(toUnit(delay((1 - u) * 4, false, -1)))]).replace('M', 'L') +
+      'Z';
+    extra = <path d={band} fill="currentColor" opacity=".14" />;
+    labels = [String(top), String((top + floor) / 2), String(floor)];
+    ticks = ['0', '1', '2', '3', '4 s'];
+    title = 'Delay range · ms';
+    info = t.wowFrequency.toFixed(2) + ' Hz wow · ' + (t.wowDepth * 1000).toFixed(2) + ' ms depth';
+  } else if (id === 'erosionEnabled' && s.textureModel !== 'legacy') {
+    const m = stereoMedia(s);
+    horizontal = 'erosionAge'; vertical = 'erosionWow';
+    title = '3 kHz media probe';
+    ticks = ['0','¼','½','¾','1 ms']; labels = ['+1','0','−1'];
+    curve = trace((u)=>.5+.5*m.samples[Math.round(u*48)]!);
+    ref = trace((u)=>.5+.5*m.source(u*48));
+    info = hz(m.hp)+'–'+hz(m.cutoff)+' Hz · '+(m.quantize? (rate*m.ratio/1000).toFixed(1)+' kHz · '+m.bits.toFixed(1)+' bit':s.textureModel==='digital'?'Digital · no crush':'analog path · no crush');
+    legend = 'Modeled colour · dry dashed · stochastic effects excluded';
+    if (inspecting==='erosionWow'||inspecting==='erosionFlutter'||inspecting==='erosionDrift'||inspecting==='erosionWobbleSpeed') {
+      title='Motion · ms'; ticks=['0','1','2','3','4 s'];
+      const span=m.wowMs+m.flutterMs+m.slowMs;
+      const top=Math.max(2,Math.ceil(span*2+1));
+      const tri=(p:number)=>{const a=1-Math.abs(2*(p%1)-1);return 2*a*a*(3-2*a)-1;};
+      curve=trace(u=>(span+m.wowMs*tri(u*4*m.wowHz)+m.flutterMs*tri(u*4*m.flutterHz))/top);
+      ref=trace(()=>span/top);labels=[String(top),String(top/2),'0'];
+      legend='Wow '+m.wowHz.toFixed(2)+' Hz · Flutter '+m.flutterHz.toFixed(1)+' Hz';
+    }
+    if(inspecting==='erosionCorrosion'||inspecting==='erosionEventAmount')
+      legend='Random failure · '+(m.failure*.85).toFixed(2)+' events/s · ≤'+Math.round(m.failure*88)+'% attenuation';
+    if(inspecting==='erosionNoise')legend='Keyed noise · '+(m.noise*100).toFixed(2)+'% full-scale maximum';
+  } else if (id === 'erosionEnabled') {
+    const { samples, source, cutoff, ratio, bits, clean, t } = media(s);
+    horizontal = 'erosionAlias';
+    vertical = 'erosionAge';
+    title = '3 kHz test tone';
+    legend =
+      'Dashed · dry　Wow ' +
+      (t.wowDepth * 1000).toFixed(2) +
+      ' ms · Flutter ' +
+      t.flutterFrequency.toFixed(1) +
+      ' Hz';
+    ticks = ['0', '¼', '½', '¾', '1 ms'];
+    labels = ['+1', '0', '−1'];
+    if (inspecting === 'erosionProfileAmount')
+      legend =
+        'Media notch · ' +
+        Math.round(2600 + t.rawErosionGeneration * 1400 + t.rawCorrosion * 900) +
+        ' Hz · ' +
+        (t.erosionColorInfluence * t.erosionProfileAmount * 100).toFixed(1) +
+        '% profile';
+    if (inspecting === 'erosionEventAmount') {
+      const amount =
+        t.erosionFailureInfluence *
+        t.erosionEventAmount *
+        (0.35 + 0.35 * t.rawCorrosion + 0.2 * t.rawErosionGeneration + 0.1 * t.rawMediaWear);
+      legend =
+        amount > 0.0001
+          ? 'Event rate · ' + (0.015 + Math.min(1, amount) * 1.15).toFixed(3) + ' Hz'
+          : 'Events need mix above 25% and a nonzero amount';
+    }
+    if (inspecting === 'erosionSaturation')
+      legend = 'Combined saturation · ' + (100 * t.saturation).toFixed(2) + '%';
+    if (inspecting === 'erosionTone') legend = 'Low-pass · ' + Math.round(t.lowpassHz) + ' Hz';
+    if (inspecting === 'erosionNoise') legend = 'Noise gain · ' + (100 * t.noiseGain).toFixed(3) + '%';
+    if (inspecting === 'erosionDitherAmount')
+      legend = clean
+        ? 'Dither needs quantization'
+        : 'Dither scale · ' + (100 * t.erosionDitherAmount).toFixed(1) + '%';
+    if (
+      t.erosionQuality === 0 &&
+      ['erosionProfileAmount', 'erosionEventAmount', 'erosionDitherAmount'].includes(inspecting ?? '')
+    )
+      legend = 'Inactive in Classic quality';
+    const sample = (n: number) => samples[n]!;
+    curve = path(96, (_, i) => [X(Math.ceil(i / 2) / 48), Y(0.5 + 0.5 * sample(Math.floor(i / 2)))]);
+    ref = trace((u) => 0.5 + 0.5 * source(u * 48));
+    info =
+      hz(cutoff) +
+      ' Hz LP · ' +
+      (clean ? 'No crush' : ((rate * ratio) / 1000).toFixed(1) + ' kHz · ' + bits.toFixed(1) + ' bit');
+    extra = <path d={curve + 'L400 52H34Z'} fill={accent} opacity={0.08 + 0.18 * t.erosionMix} />;
+  } else {
+    const prefix = id === 'masterSaturationEnabled' ? 'masterSaturation' : 'dynamicsSaturation';
+    const mode = s[`${prefix}Mode`],
+      drive = s[`${prefix}Drive`];
+    const fn = transfer(mode, drive, s[`${prefix}Tone`], s[`${prefix}Bias`], 'high');
+    const low = transfer(mode, drive, s[`${prefix}Tone`], s[`${prefix}Bias`], 'low');
+    horizontal = p.main[2]!;
+    const factor = drive > 0.66 ? 4 : drive > (s[`${prefix}Quality`] === 'hq' ? 0.12 : 0.18) ? 2 : 1;
+    title = 'Input → output · static';
+    legend = 'Solid highs · low-frequency limit dashed · 1.2 kHz pivot';
+    ticks = ['−1', '−0.5', '0', '+0.5', '+1'];
+    labels = ['+1', '0', '−1'];
+    info = 'Out at −1 / +1 · ' + fn(-1).toFixed(2) + ' / ' + fn(1).toFixed(2) + ' · ' + factor + '×';
+    ref = trace((t) => .5 + low(2*t-1)/2);
+    extra=<path d={trace(t=>t)} stroke="currentColor" opacity=".22" fill="none" />;
+    curve = trace((t) => 0.5 + fn(2 * t - 1) / 2);
+    markers = dot(0.5, 0.5 + fn(0) / 2, 'Zero input · ' + fn(0).toFixed(3));
+  }
+  const begin = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const u = ((e.clientX - rect.left) * 420) / rect.width;
+    const v = ((e.clientY - rect.top) * 118) / rect.height;
+    const dist = (b: (typeof bands)[number]) => Math.hypot(u - X(eqX(b.freq)), v - Y(gainY(b.gain)));
+    const band = bands.reduce((best, b, i) => (dist(b) < dist(bands[best]!) ? i : best), 0);
+    const b = bands[band];
+    grab.current = {
+      x: e.clientX,
+      y: e.clientY,
+      band,
+      at: b ? eqX(b.freq) : read(horizontal),
+      value: b ? b.gain : read(vertical),
     };
-    update(horizontal, (e.clientX - r.left) / r.width);
-    update(vertical, (r.bottom - e.clientY) / r.height);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const drag = (e: React.PointerEvent<SVGSVGElement>) => {
+    const start = grab.current;
+    if (!start || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const dx = ((e.clientX - start.x) * 420) / (r.width * 366),
+      dy = ((start.y - e.clientY) * 118) / (r.height * 84);
+    const b = bands[start.band];
+    if (b) {
+      setValue(fx, b.freqKey, 20 * 1000 ** clamp(start.at + dx));
+      if (b.type !== 'lowpass' && b.type !== 'highpass')
+        setValue(fx, b.gainKey, Math.max(-18, Math.min(18, start.value + dy * 48)));
+    } else if (comp) {
+      setValue(fx, horizontal, Math.max(-60, Math.min(0, start.at + dx * 60)));
+      setValue(fx, vertical, Math.max(1, Math.min(20, start.value * 20 ** dy)));
+    } else if (id === 'sidechainEnabled') {
+      setValue(fx, horizontal, Math.max(20, Math.min(1500, start.at * 10 ** dx)));
+      setValue(fx, vertical, clamp(start.value - dy));
+    } else {
+      setValue(fx, horizontal, clamp(start.at + dx));
+      setValue(fx, vertical, clamp(start.value + dy));
+    }
   };
   const label = (k: Key) => p.controls.find((c) => c.key === k)?.label;
+  const hint = eqId
+    ? 'Drag a band to change frequency and gain'
+    : '↔ ' + label(horizontal) + ' · ↕ ' + label(vertical);
   return (
     <figure className="cp-fx-curve">
+      <figcaption>
+        <strong>{title}</strong>
+        <span>{info}</span>
+      </figcaption>
       <svg
-        viewBox="0 0 260 120"
-        preserveAspectRatio="none"
-        aria-label={p.name + ' ' + p.caption}
+        viewBox="0 0 420 118"
         role="img"
-        onPointerDown={(e) => {
-          if (e.button === 0) {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            drag(e);
-          }
-        }}
-        onPointerMove={(e) => {
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) drag(e);
+        aria-label={p.name + ' preview · ' + title + ' · ' + info + '. ' + hint}
+        onPointerDown={begin}
+        onPointerMove={drag}
+        onLostPointerCapture={() => {
+          grab.current = undefined;
         }}
       >
-        <path
-          d="M4 60H256M130 4V116M35 56v8M67 56v8M99 56v8M161 56v8M193 56v8M225 56v8"
-          stroke="var(--cp-line)"
-        />
-        <path d={result + trace(ref, true).replace('M', 'L') + 'Z'} fill="currentColor" opacity=".14" />
-        <path d={reference} fill="none" stroke="var(--cp-soft)" strokeDasharray="3 4" opacity=".58" />
-        <path
-          d={result}
-          stroke="currentColor"
-          fill="none"
-          strokeWidth="2"
-          vectorEffect="non-scaling-stroke"
-        />
+        {labels.map((v, i) => (
+          <g key={i}>
+            <text x="28" y={Y(1 - i * 0.5) + 3.6} textAnchor="end">
+              {v}
+            </text>
+            <path
+              d={`M34 ${Y(1 - i * 0.5)}H400`}
+              stroke={1 - i * 0.5 === baseline ? guide : 'var(--cp-line)'}
+              strokeWidth=".8"
+            />
+          </g>
+        ))}
+        {ticks.map((v, i) => {
+          const x = X(eqId ? eqX([20, 100, 1000, 5000, 20000][i]!) : i / 4);
+          return (
+            <g key={i}>
+              <path d={`M${x} 10V97`} stroke="var(--cp-line)" strokeWidth=".7" strokeDasharray="2 3" />
+              <text x={x} y="110" textAnchor={i === 4 ? 'end' : 'middle'}>
+                {v}
+              </text>
+            </g>
+          );
+        })}
+        {extra}
+        {ref && (
+          <path d={ref} fill="none" stroke={ink} strokeWidth="1.25" strokeDasharray="4 3" opacity=".6" />
+        )}
+        {(comp || id === 'sidechainEnabled' || id.includes('Saturation')) && (
+          <path
+            d={
+              curve + (id === 'sidechainEnabled' ? 'L400 10H34Z' : `L400 ${Y(comp ? fromDb(0) : 1)} L34 94Z`)
+            }
+            fill={accent}
+            opacity=".13"
+          />
+        )}
+        <path d={curve} stroke={accent} strokeWidth="1.8" strokeLinejoin="round" fill="none" />
+        {markers}
       </svg>
-      <figcaption>
-        <span>{p.caption}</span>
-        <span>
-          ↔ {label(horizontal)} · ↕ {label(vertical)}
-        </span>
-      </figcaption>
+      <div className="cp-response-note">
+        <span>{legend}</span>
+        <span>{eqId ? '↔ Hz　↕ dB' : hint}</span>
+      </div>
     </figure>
   );
 }
@@ -262,7 +538,8 @@ type RackProps = Controls &
     DynamicsPageProps,
     'isRunning' | 'openPatch' | 'getDynamicsTelemetry' | 'onSelectChange' | 'onVisualTelemetryActiveChange'
   > & {
-    preset: React.ReactNode;
+    presets: Record<Processor['enabled'], React.ReactNode>;
+    groupPresets: Record<'Degrade' | 'Dynamics' | 'Master', React.ReactNode>;
     enable: (k: ToggleableDynamicsModule, v: boolean) => void;
     render: (c: Control) => React.ReactNode;
   };
@@ -281,10 +558,8 @@ function Meters({ fx }: { fx: RackProps }) {
       {live ? (
         <>
           {[
-            ['In', live.inputPeak],
-            ['Out', live.outputPeak],
-            ['Master in', live.endInputPeak],
-            ['Master out', live.endOutputPeak],
+            ['Master input', live.endInputPeak],
+            ['Master output', live.endOutputPeak],
           ].map(([label, v]) => {
             const db = 20 * Math.log10(Math.max(0.0001, Number(v)));
             return (
@@ -295,7 +570,7 @@ function Meters({ fx }: { fx: RackProps }) {
               </div>
             );
           })}
-          <div>Compression {Number(snapshot?.endCompReductionDb ?? 0).toFixed(1)} dB</div>
+          <div>Limiter reduction {Number(snapshot?.endCompReductionDb ?? 0).toFixed(1)} dB</div>
         </>
       ) : active ? (
         'Waiting for audio telemetry'
@@ -306,327 +581,326 @@ function Meters({ fx }: { fx: RackProps }) {
   );
 }
 
-export function PaperTexture(fx: RackProps) {
-  const { state: s } = fx;
-  const [order, setOrder] = useState(loadColumns),
-    [folded, setFolded] = useState<number[]>(() => {
-      try {
-        const ids: unknown = JSON.parse(localStorage.getItem('kessho.texture.folded') ?? '[]');
-        if (Array.isArray(ids)) return order.filter((i) => ids.includes(i)).slice(0, order.length - 1);
-      } catch {
-        /* Storage is optional. */
-      }
-      return [];
-    });
-  useEffect(() => {
-    try {
-      localStorage.setItem('kessho.texture.folded', JSON.stringify(folded));
-    } catch {
-      /* In-memory layout still works. */
-    }
-  }, [folded]);
-  const [edit, setEdit] = useState(false),
-    [meters, showMeters] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const [range, setRange] = useState([0, order.length - 1]);
-  const [narrow, setNarrow] = useState(false);
-  const open = order.length - folded.length;
-  useEffect(() => {
-    if (!edit) return;
-    const close = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setEdit(false);
-    };
-    document.addEventListener('keydown', close);
-    return () => document.removeEventListener('keydown', close);
-  }, [edit]);
-  const updateOrder = (next: number[]) => {
-    setOrder(next);
-    try {
-      localStorage.setItem(columnsKey, JSON.stringify(next));
-    } catch {
-      /* In-memory layout still works. */
-    }
-  };
-  useEffect(() => {
-    const root = ref.current!;
-    const position = () => {
-      const parent = root.getBoundingClientRect();
-      const visible = Array.from(root.children)
-        .map((el, i) => {
-          const r = el.getBoundingClientRect();
-          return r.left + r.width / 2 >= parent.left && r.right - r.width / 2 <= parent.right ? i : -1;
-        })
-        .filter((i) => i >= 0);
-      const start = visible[0] ?? 0,
-        end = visible[visible.length - 1] ?? start;
-      setRange((last) => (last[0] === start && last[1] === end ? last : [start, end]));
-    };
-    const fit = () => {
-      const small = root.clientWidth < 460;
-      setNarrow(small);
-      const available = root.clientWidth - (small ? 0 : folded.length * 52);
-      const slots = small ? 1 : Math.max(1, Math.min(open, Math.floor(available / 226)));
-      root.style.setProperty('--column', small ? '100%' : Math.max(226, available / slots) + 'px');
-      position();
-    };
-    const observer = new ResizeObserver(fit);
-    observer.observe(root);
-    root.addEventListener('scroll', position, { passive: true });
-    fit();
-    return () => {
-      observer.disconnect();
-      root.removeEventListener('scroll', position);
-    };
-  }, [folded, order, open]);
-  const pan = (i: number) =>
-    ref.current?.children[i]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  const routes = s.fxRoutingGraph.edges.filter(
-    (e) => !e.muted && e.amount > 0 && processors.some((p) => p.node === e.from || p.node === e.to),
-  );
-  const nodes = order.map((i) => processors[i]!);
-  const hiddenActive = processors.filter((p, i) => !order.includes(i) && s[p.enabled]);
-  return (
-    <section className="cp-fx cp-fx-texture">
-      <div className="cp-fx-row cp-rack-tools">
-        <h2>Texture</h2>
-        <button
-          type="button"
-          className="cp-fx-choice"
-          aria-pressed={meters}
-          onClick={() => showMeters(!meters)}
-        >
-          Meters
-        </button>
-        <div className="cp-rack-nav">
-          {(range[0] !== 0 || range[1] !== order.length - 1) && (
-            <>
-              <button
-                type="button"
-                disabled={!range[0]}
-                aria-label="Previous column"
-                onClick={() => pan(range[0]! - 1)}
-              >
-                ‹
-              </button>
-              <small>
-                {range[0]! + 1}
-                {range[1] !== range[0] ? '–' + (range[1]! + 1) : ''} / {order.length}
-              </small>
-              <button
-                type="button"
-                disabled={range[1] === order.length - 1}
-                aria-label="Next column"
-                onClick={() => pan(range[1]! + 1)}
-              >
-                ›
-              </button>
-            </>
-          )}
-        </div>
-        <button type="button" className="cp-fx-choice" aria-expanded={edit} onClick={() => setEdit(!edit)}>
-          {edit ? 'Done' : 'Edit rack'}
-        </button>
+function EqSection({ p, fx }: { p: Processor; fx: RackProps }) {
+  const eq = DYNAMICS_EQ_CONTROL_SETS[p.node === 'eq1' ? 0 : 1]!;
+  const edge = (low: boolean) => {
+    const key = low ? eq.lowTypeKey : eq.highTypeKey;
+    const name = low ? 'Low' : 'High';
+    const type = fx.state[key];
+    const band = low ? eq.lowControls : eq.highControls;
+    return (
+      <div>
+        <label>
+          {name}
+          <select
+            aria-label={p.name + ' ' + name.toLowerCase() + ' band'}
+            value={type}
+            onChange={(e) => fx.onSelectChange(key, e.target.value)}
+          >
+            <option value="shelf">Shelf</option>
+            <option value="bell">Bell</option>
+            {low ? <option value="highpass">High-pass</option> : <option value="lowpass">Low-pass</option>}
+          </select>
+        </label>
+        {band
+          .filter((c) => {
+            const k = String(c.key);
+            if (type === 'highpass' || type === 'lowpass') return !k.endsWith('Gain') && !k.endsWith('Slope');
+            return !k.endsWith(type === 'shelf' ? 'Q' : 'Slope');
+          })
+          .map(fx.render)}
       </div>
-      {edit && (
-        <div className="cp-rack-edit">
-          <small>Column order · signal routing stays in Patch</small>
-          {[...order, ...processors.map((_, i) => i).filter((i) => !order.includes(i))].map((i) => {
-            const p = processors[i]!,
-              index = order.indexOf(i);
-            const move = (d: number) => {
-              const next = [...order];
-              next.splice(index, 1);
-              next.splice(index + d, 0, i);
-              updateOrder(next);
-            };
+    );
+  };
+  return (
+    <>
+      <div>
+        {edge(true)}
+        <div>
+          <strong>Mid</strong>
+          {eq.midControls.map(fx.render)}
+        </div>
+      </div>
+      <div>
+        {edge(false)}
+        <div>
+          <strong>Trim</strong>
+          {eq.trimControls.map(fx.render)}
+        </div>
+      </div>
+    </>
+  );
+}
+
+// Keep the primary gestures first, then group the finer adjustments by ear.
+const groups = {
+  driftEnabled: ['Movement', 'Colour', ['driftDiffusion', 'driftAntiComb']],
+  erosionEnabled: ['Movement', 'Surface', ['erosionFlutter', 'erosionDrift', 'erosionWobbleSpeed']],
+  endCompEnabled: [
+    'Compression',
+    'Detector & colour',
+    ['endCompAttackMs', 'endCompKnee', 'endCompMakeup', 'endCompAutoMakeup'],
+  ],
+  sidechainEnabled: ['Envelope', 'Key & shape', ['sidechainAttackMs', 'sidechainHoldMs']],
+} as const;
+
+function EngineControls({ p, fx }: { p: Processor; fx: RackProps }) {
+  const id = p.enabled;
+  if (id === 'dynamicsEq1Enabled' || id === 'dynamicsEq2Enabled') return <EqSection p={p} fx={fx} />;
+  if (id === 'masterSaturationEnabled' || id === 'dynamicsSaturationEnabled') {
+    const prefix = id === 'masterSaturationEnabled' ? 'masterSaturation' : 'dynamicsSaturation';
+    const mode = `${prefix}Mode` as const,
+      quality = `${prefix}Quality` as const;
+    return (
+      <>
+        <div>
+          <strong>Character</strong>
+          {p.controls.map(fx.render)}
+        </div>
+        <div>
+          <strong>Model</strong>
+          <label>
+            Mode{' '}
+            <select
+              aria-label={p.name + ' mode'}
+              value={fx.state[mode]}
+              onChange={(e) => fx.onSelectChange(mode, e.target.value)}
+            >
+              {['clean', 'tape', 'tube', 'diode', 'fold'].map((m) => (
+                <option key={m} value={m}>
+                  {m[0]!.toUpperCase() + m.slice(1)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Quality{' '}
+            <select
+              aria-label={p.name + ' quality'}
+              value={fx.state[quality]}
+              onChange={(e) => fx.onSelectChange(quality, e.target.value)}
+            >
+              <option value="eco">Eco</option>
+              <option value="smooth">Smooth</option>
+              <option value="hq">HQ</option>
+            </select>
+          </label>
+        </div>
+      </>
+    );
+  }
+  const [mainLabel, detailLabel, additional] = groups[id];
+  const v2 = fx.state.textureModel !== 'legacy';
+  const driftEngine = id === 'driftEnabled', erosionEngine = id === 'erosionEnabled';
+  const primary: Key[] = v2 && driftEngine ? ['driftDepth','driftRate','driftDamp','driftLpgAmount','driftStereo','driftMix']
+    : v2 && erosionEngine ? ['erosionAge','erosionWow','erosionFlutter','erosionCorrosion','erosionSaturation','erosionMix']
+    : [...p.main, ...additional];
+  const unsupported: Key[] = v2 && driftEngine ? ['driftDiffusion'] :
+    v2 && erosionEngine && fx.state.textureModel!=='digital' ? ['erosionAlias','erosionDitherAmount'] : [];
+  const other = p.controls.filter(
+    (c) =>
+      !primary.includes(c.key) && !unsupported.includes(c.key) &&
+      c.key !== 'degradeHp' &&
+      c.key !== 'degradeLp' &&
+      (fx.state.endCompMode === 'twoBand' ||
+        (c.key !== 'endCompTwoBandAmount' && c.key !== 'endCompBandSplit')),
+  );
+  return (
+    <>
+      <div>
+        <strong>{mainLabel}</strong>
+        {primary.map((key) => {
+          const control=p.controls.find((c)=>c.key===key)!;
+          const label=v2?({erosionCorrosion:'Failure',erosionSaturation:'Saturate',driftStereo:'Width',driftLpgAmount:'LPG'} as Partial<Record<Key,string>>)[key]:undefined;
+          return fx.render(label?{...control,label}:control);
+        })}
+      </div>
+      <div>
+        {driftEngine && <label>Profile <select aria-label="Drift profile" value={fx.state.driftMode}
+          onChange={e=>fx.onSelectChange('driftMode',e.target.value)}>
+          <option value="clean">Clean</option><option value="shallowWater">Shallow Water</option><option value="abyssWater">Abyss Water</option>
+        </select></label>}
+        {erosionEngine && <><label>Medium <select aria-label="Texture renderer and medium" value={fx.state.textureModel}
+          onChange={e=>fx.onSelectChange('textureModel',e.target.value)}>
+          <option value="legacy" disabled={!!fx.isRunning && v2}>Original · legacy</option>
+          {['uncolored','reel','cassette','vhs','copies','digital'].map(m=><option key={m} value={m}
+            disabled={!!fx.isRunning && !v2}>{m[0]!.toUpperCase()+m.slice(1)} · stereo</option>)}
+        </select></label><small className="cp-texture-mode-note">{fx.isRunning?'Stop to change renderer.':'Stereo mode also updates Drift; legacy preserves existing presets.'}</small></>}
+        <details className="cp-texture-detail"><summary>{detailLabel} · Details</summary>
+        {id === 'sidechainEnabled' &&
+          (['A', 'B'] as const).map((letter) => {
+            const key = letter === 'A' ? 'sidechainKeyA' : 'sidechainKeyB';
             return (
-              <div key={i}>
-                <strong>{p.name}</strong>
-                {index >= 0 ? (
-                  <>
-                    <button
-                      type="button"
-                      aria-label={'Move ' + p.name + ' left'}
-                      disabled={index === 0}
-                      onClick={() => move(-1)}
-                    >
-                      ←
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={'Move ' + p.name + ' right'}
-                      disabled={index === order.length - 1}
-                      onClick={() => move(1)}
-                    >
-                      →
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={'Hide ' + p.name}
-                      disabled={order.length === 1}
-                      onClick={() => {
-                        const next = order.filter((j) => j !== i);
-                        updateOrder(next);
-                        setFolded(
-                          folded.filter(
-                            (j) => j !== i && !(open === 1 && !folded.includes(i) && j === next[0]),
-                          ),
-                        );
-                      }}
-                    >
-                      Hide
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    aria-label={'Add ' + p.name}
-                    onClick={() => {
-                      updateOrder([...order, i]);
-                      requestAnimationFrame(() => pan(order.length));
-                    }}
-                  >
-                    + Add
-                  </button>
-                )}
-              </div>
+              <label key={key}>
+                Key {letter}
+                <select
+                  value={fx.state[key]}
+                  aria-label={'Sidechain key ' + letter}
+                  onChange={(e) => fx.onSelectChange(key, e.target.value)}
+                >
+                  {['off', 'sub', 'kick', 'click', 'beepHi', 'beepLo', 'noise', 'membrane'].map((v) => (
+                    <option key={v} value={v}>
+                      {v[0]!.toUpperCase() + v.slice(1)}
+                    </option>
+                  ))}
+                </select>
+              </label>
             );
           })}
-          <button type="button" onClick={() => setFolded([])}>
-            Expand all
-          </button>
+        {other.map(fx.render)}
+        {!v2 && (driftEngine||erosionEngine) && <label>Quality <select aria-label={p.name+' quality'}
+          value={driftEngine?fx.state.driftQuality:fx.state.erosionQuality}
+          onChange={e=>fx.onSelectChange(driftEngine?'driftQuality':'erosionQuality',e.target.value)}>
+          {(driftEngine?['eco','balanced','hq']:['classic','media','hq']).map(q=><option key={q} value={q}>{q}</option>)}
+        </select></label>}
+        </details>
+      </div>
+    </>
+  );
+}
+
+// Surface the effect of secondary controls that don't change the plotted
+// quantity (for example detector filtering on a static transfer curve).
+function Editor({ p, fx, focused }: { p: Processor; fx: RackProps; focused: boolean }) {
+  const [inspecting, inspect] = useState<Key>();
+  const render = (control: Control) => (
+    <div
+      key={control.key}
+      onPointerEnter={() => inspect(control.key)}
+      onPointerLeave={() => inspect(undefined)}
+      onFocusCapture={() => inspect(control.key)}
+      onBlurCapture={() => inspect(undefined)}
+    >
+      {fx.render(control)}
+    </div>
+  );
+  return (
+    <article
+      className="cp-texture-editor"
+      data-focused={focused}
+      aria-label={p.name + ' editor'}
+      style={{ '--voice': 'var(' + p.color + ')' } as React.CSSProperties}
+    >
+      <div className="cp-texture-voice">
+        <div>
+          <h3>{p.name}</h3>
+          <small>{fx.state[p.enabled] ? 'On' : 'Bypassed'}</small>
         </div>
-      )}
-      <div className="cp-rack-routes">
-        <button type="button" onClick={fx.openPatch}>
-          Patch ↗
-        </button>
-        {routes.map((e) => (
-          <span
-            key={e.from + e.to}
-            className={
-              isFxRoutingNodeActive(s, e.from) && isFxRoutingNodeActive(s, e.to) ? '' : 'cp-route-muted'
-            }
+        <div className="cp-fx-preset">{fx.presets[p.enabled]}</div>
+      </div>
+      <Curve p={p} fx={fx} inspecting={inspecting} />
+      <div className="cp-texture-controls">
+        <EngineControls p={p} fx={{ ...fx, render }} />
+      </div>
+    </article>
+  );
+}
+
+export function PaperTexture(fx: RackProps) {
+  const { state } = fx;
+  const [focus, setFocus] = useState(() => processors.find((p) => state[p.enabled]) ?? processors[0]!);
+  const [meters, showMeters] = useState(false);
+  const [group, setGroup] = useState<keyof RackProps['groupPresets']>('Degrade');
+  const start = 2 * Math.floor(processors.indexOf(focus) / 2);
+  const pair = processors.slice(start, start + 2);
+  const count = processors.filter((p) => state[p.enabled]).length;
+  const colour = (p: Processor) => ({ '--voice': 'var(' + p.color + ')' }) as React.CSSProperties;
+  return (
+    <section className="cp-fx cp-fx-texture">
+      <div className="cp-texture-head">
+        <h2>Texture</h2>
+        <small role="status">{count} on</small>
+        {fx.getDynamicsTelemetry && (
+          <button
+            type="button"
+            className="cp-fx-choice"
+            aria-pressed={meters}
+            onClick={() => showMeters(!meters)}
           >
-            {FX_ROUTING_NODE_LABELS[e.from]} → {FX_ROUTING_NODE_LABELS[e.to]} · {percent(e.amount)}
-          </span>
-        ))}
-        {!routes.length && <small>No cross-sends</small>}
-        {hiddenActive.length > 0 && (
-          <button type="button" onClick={() => setEdit(true)}>
-            Active off rack · {hiddenActive.map((p) => p.name).join(', ')}
+            Meters
+          </button>
+        )}
+        {fx.openPatch && (
+          <button type="button" onClick={fx.openPatch}>
+            Patch <svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 10L10 2M4 2h6v6" stroke="currentColor" fill="none"/></svg>
           </button>
         )}
       </div>
       {meters && <Meters fx={fx} />}
-      <div className="cp-fx-columns" ref={ref}>
-        {nodes.map((p, j) => {
-          const i = order[j]!,
-            fold = !narrow && folded.includes(i);
-          const main = p.main.map((k) => p.controls.find((c) => c.key === k)!);
-          const extra = p.controls.filter((c) => !p.main.includes(c.key));
-          const sat =
-            p.enabled === 'masterSaturationEnabled'
-              ? 'masterSaturationMode'
-              : p.enabled === 'dynamicsSaturationEnabled'
-                ? 'dynamicsSaturationMode'
-                : null;
-          const on = !!s[p.enabled];
+      <div className="cp-prints" role="group" aria-label="Texture engines">
+        {processors.map((p) => {
+          const on = !!state[p.enabled],
+            selected = p === focus;
           return (
-            <article
-              className={fold ? 'is-folded' : ''}
-              key={i}
-              style={{ '--voice': 'var(' + p.color + ')' } as React.CSSProperties}
+            <div
+              key={p.enabled}
+              style={colour(p)}
+              data-on={on}
+              data-companion={pair.includes(p) && !selected}
             >
-              <header>
-                <Switch name={p.name} on={on} toggle={() => fx.enable(p.enabled, !on)}>
-                  {p.name}
-                </Switch>
-                <button
-                  type="button"
-                  className="cp-fx-fold"
-                  disabled={!fold && open === 1}
-                  aria-label={(fold ? 'Expand ' : 'Fold ') + p.name}
-                  onClick={() => setFolded(fold ? folded.filter((k) => k !== i) : [...folded, i])}
-                >
-                  {fold ? '+' : '−'}
-                </button>
-              </header>
-              {!fold && (
-                <div className="cp-rack-body">
-                  <small>
-                    {p.bus}
-                    {p.node && s.fxRoutingGraph.dynamicsBuses?.[p.node]
-                      ? ' · Bus ' + s.fxRoutingGraph.dynamicsBuses[p.node]
-                      : ''}
-                    {!on && ' · Bypassed'}
-                  </small>
-                  <Curve p={p} fx={fx} />
-                  <div className="cp-fx-rails">
-                    {main.map((c) =>
-                      fx.render({ ...c, label: c.label.replace(' Gain', '').replace('Dry / Wet', 'Mix') }),
-                    )}
-                    {sat && (
-                      <label className="cp-sat-mode">
-                        Mode
-                        <select
-                          value={s[sat]}
-                          aria-label={p.name + ' mode'}
-                          onChange={(e) => fx.onSelectChange(sat, e.target.value)}
-                        >
-                          {['clean', 'tape', 'tube', 'diode', 'fold'].map((m) => (
-                            <option key={m} value={m}>
-                              {m[0]!.toUpperCase() + m.slice(1)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                  </div>
-                  {sat ? (
-                    <details>
-                      <summary>Details</summary>
-                      <label className="cp-sat-mode">
-                        Quality
-                        <select
-                          aria-label={p.name + ' quality'}
-                          value={
-                            sat === 'masterSaturationMode'
-                              ? s.masterSaturationQuality
-                              : s.dynamicsSaturationQuality
-                          }
-                          onChange={(event) =>
-                            fx.onSelectChange(
-                              sat === 'masterSaturationMode'
-                                ? 'masterSaturationQuality'
-                                : 'dynamicsSaturationQuality',
-                              event.target.value,
-                            )
-                          }
-                        >
-                          <option value="eco">Eco</option>
-                          <option value="smooth">Smooth</option>
-                          <option value="hq">HQ</option>
-                        </select>
-                      </label>
-                    </details>
-                  ) : (
-                    <details>
-                      <summary>Details</summary>
-                      <div className="cp-fx-rails">{extra.map(fx.render)}</div>
-                    </details>
-                  )}
-                </div>
-              )}
-            </article>
+              <button
+                type="button"
+                className="cp-print-pick"
+                aria-label={'Edit ' + p.name}
+                aria-pressed={selected}
+                aria-controls="texture-editor"
+                onClick={() => setFocus(p)}
+              >
+                <TexturePrint engine={p.enabled} />
+                <span>{p.name}</span>
+              </button>
+              <button
+                type="button"
+                className="cp-print-power"
+                role="switch"
+                aria-label={p.name}
+                aria-checked={on}
+                onClick={() => fx.enable(p.enabled, !on)}
+              >
+                <svg width="35" height="20" viewBox="0 0 35 20" aria-hidden="true">
+                  <path
+                    d="M10 1.5L25 1Q33.5 2 34 10Q33.8 18 25 18.5L10 19Q1.5 18.5 1 10Q1 2.5 10 1.5Z"
+                    fill={on ? 'currentColor' : 'none'}
+                    stroke="currentColor"
+                    strokeWidth="1.4"
+                  />
+                  <path
+                    className="cp-pip"
+                    d="M4.6 10Q5 4 11 4Q17.4 4.7 16 11Q15 16 9 16Q4.2 15 4.6 10Z"
+                    fill={on ? 'var(--cp-paper)' : 'currentColor'}
+                  />
+                </svg>
+                <span>{on ? 'On' : 'Off'}</span>
+              </button>
+            </div>
           );
         })}
       </div>
-      <div className="cp-fx-global">
-        <div className="cp-fx-preset">Degrade{fx.preset}</div>
-        {rail(fx, 'degradeLevel', 'Return')}
-        {rail(fx, 'degradeHp', 'High-pass')}
-        {rail(fx, 'degradeLp', 'Low-pass')}
+      <div className="cp-texture-pair" id="texture-editor">
+        {pair.map((p) => (
+          <Editor key={p.enabled} p={p} fx={fx} focused={focus === p} />
+        ))}
+      </div>
+      {focus.bus === 'Degrade' && (
+        <div className="cp-texture-return" role="group" aria-label="Shared Drift and Erosion return">
+          <strong>Drift + Erosion</strong>
+          {rail(fx, 'degradeLevel', 'Return')}
+          {rail(fx, 'degradeHp', 'High-pass')}
+          {rail(fx, 'degradeLp', 'Low-pass')}
+        </div>
+      )}
+      <div className="cp-texture-bank">
+        <strong>Group presets</strong>
+        <select
+          aria-label="Preset group"
+          value={group}
+          onChange={(e) => setGroup(e.target.value as typeof group)}
+        >
+          {Object.keys(fx.groupPresets).map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
+        <div className="cp-fx-preset">{fx.groupPresets[group]}</div>
       </div>
     </section>
   );

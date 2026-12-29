@@ -7,6 +7,7 @@ import { loadProductEngine, productEngine } from '../audio/product/ProductEngine
 import { resetProductControlStateForProductEngine } from '../product-control';
 import type { ProductResolvedStateCommit, ProductSnapshotPatchReason } from '../audio/product/ProductEngineTypes';
 import { DEFAULT_GROOVE } from '../audio/groove';
+import { calibratedCharacter, createForm } from '../audio/coreProductCreativeFx';
 import { kitAt, updateKit } from './drums/drumKits';
 import { DEFAULT_STATE, type SliderState } from './state';
 import { useAudioEngineParamSync, type AudioEngineParamUpdateOptions } from './useAudioEngineParamSync';
@@ -168,6 +169,22 @@ test('audio scheduler flushes current morph targets and drops stale timer values
     assert.notEqual(mixed.applyMode, 'event', 'mixed Freeze/morph patch must apply all parameters');
     assert.equal(mixed.patch.nature1FilterCutoff, 900);
     assert.equal(mixed.patch.spectralFreezeTone, 0.5);
+    // A real ordinary coalesced creative edit must update the same authoritative
+    // store used by an unrelated later trigger-critical full commit.
+    const creativeBefore = { ...armed, spectralFreezeActive: false, reverbCharacterV1: calibratedCharacter(4), granularFormV1: createForm() };
+    await getSchedule()(creativeBefore, { immediate: true, reason: 'preset-load' });
+    const creativeAfter = { ...creativeBefore, reverbCharacterV1: { ...creativeBefore.reverbCharacterV1, character: 150 }, granularFormV1: { ...creativeBefore.granularFormV1, form: 1 } };
+    const beforeCreativeEdits = resolvedCommits.length;
+    void getSchedule()(creativeAfter);
+    await advanceTimers();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(resolvedCommits.length, beforeCreativeEdits + 1);
+    assert.deepEqual(Object.keys(resolvedCommits[resolvedCommits.length - 1]!.patch).sort(), ['granularFormV1', 'reverbCharacterV1']);
+    await getSchedule()({ ...creativeAfter, spectralFreezeActive: true, spectralFreezeCaptureSerial: 2, nature1FilterCutoff: 901 }, { immediate: true, forceFullSnapshot: true });
+    const creativeReceipt = resolvedCommits[resolvedCommits.length - 1]!;
+    assert.equal((creativeReceipt.patch.reverbCharacterV1 as typeof creativeAfter.reverbCharacterV1).character, 150);
+    assert.equal((creativeReceipt.patch.granularFormV1 as typeof creativeAfter.granularFormV1).form, 1);
+
     const wet: SliderState = {
       ...armed,
       granularEnabled: true,

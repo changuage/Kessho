@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "KesshoProductSchema.h"
+#include "KesshoTextureControls.h"
 
 namespace kessho::core {
 
@@ -280,6 +281,7 @@ public:
   virtual bool hasPendingTail() const { return false; }
   virtual bool usesGranularFormModel() const { return false; }
   virtual bool setGranularFormControls(const KesshoGranularFormControls&) { return false; }
+  virtual bool setTextureControls(const KesshoTextureControls&) { return false; }
   virtual bool granularHasPendingActivity() { return activeGrainCount()>0; }
   virtual bool processGranularPlanarTaps(const float*,const float*,float*,float*,float*,float*,int) { return false; }
 };

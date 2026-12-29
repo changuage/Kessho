@@ -13,7 +13,7 @@ import { shouldForwardCoreProductRngDiffs, type SnapshotReloadReason } from './C
 import { normalizeClockDivisionValue, type SequencerKind } from './CoreProductHostSequencerAdapter';
 import type { SequencerPitchSettings } from './sequencerPitchSettings';
 import { normalizeSequencerSwing } from './sequencerSwing';
-import { drumVoiceBaseMidiFromIndex } from './drumVoiceMidi';
+import { drumPitchBaseMidiFromState } from '../ui/sequencer/drumPitchSequencer';
 import { patchCoreProductSequencerLaneSwing } from './CoreProductHostSequencerSwing';
 import { drumVoiceIndex } from './CoreProductHostRuntimeGuards';
 import { CoreProductRuntime, type CoreProductGraphTapCaptureChunk } from './coreProductRuntime';
@@ -55,7 +55,7 @@ import { CoreProductSequencerVisualBridge } from './product/host/CoreProductSequ
 import { auditionCoreProductSynthNote, auditionCoreProductSynthNotes, triggerCoreProductDrumVoice, triggerCoreProductSynthVoice, type CoreProductManualAuditionContext } from './product/host/CoreProductManualAuditionBridge';
 import { applyCoreProductSequencerPitchSettingEvent } from './product/host/CoreProductSequencerPitchSettingEventBridge';
 import { applyCoreProductSynthStepOverrides } from './product/host/CoreProductSequencerStepOverrideBridge';
-import { applyCoreProductDrumSequencerStepOverrideEvent } from './product/host/CoreProductSequencerStepOverrideEventBridge';
+import { applyCoreProductDrumSequencerStepOverrideEvent, rebaseAuthoredDrumPitchOffsets } from './product/host/CoreProductSequencerStepOverrideEventBridge';
 import { applyCoreProductSequencerStepEventToCache } from './product/host/CoreProductSequencerStepEventBridge';
 import { applyCoreProductSequencerSubLaneEnabledEvent } from './product/host/CoreProductSequencerSubLaneEnabledEventBridge';
 import { coreProductStepValueFieldEnabled, syncCoreProductSequencerStepState } from './product/host/CoreProductSequencerStepPostingBridge';
@@ -418,8 +418,7 @@ class CoreProductEngineHost {
   }
 
   private drumLaneBaseMidi(laneIndex: number): number {
-    const value = this.latestProductSnapshot?.drumLanes[laneIndex]?.midiNote;
-    return typeof value === 'number' && Number.isFinite(value) ? value : drumVoiceBaseMidiFromIndex(laneIndex);
+    return drumPitchBaseMidiFromState(this.latestSliderState ?? {}, laneIndex);
   }
 
   private resetSequencerEvolveState(): void {
@@ -450,7 +449,9 @@ class CoreProductEngineHost {
 
   async start(sliderState?: Record<string, unknown>): Promise<void> {
     if(this.creativeReplacementInFlight)throw new Error('Wait for the renderer change before starting playback');
-    this.runtime.configureCreativeFx(creativeFlags(creativeFxFromSliderState(sliderState ?? this.latestSliderState)));
+    const flags = creativeFlags(creativeFxFromSliderState(sliderState ?? this.latestSliderState));
+    if (flags !== this.runtime.preparedCreativeFlags) await this.replaceCreativeRendererWhileStopped(flags, true);
+    this.runtime.configureCreativeFx(flags);
     if (sliderState) {
       this.stateApplyCoordinator.setVariationTargetsFromState(sliderState);
     }
@@ -463,13 +464,11 @@ class CoreProductEngineHost {
 
   primeAudioContext(): void {
     if(this.creativeReplacementInFlight)return;
-    this.runtime.configureCreativeFx(creativeFlags(creativeFxFromSliderState(this.latestSliderState)));
     if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('parity') === '1') {
       document.documentElement.dataset.coreProductAudioPrime = 'requested';
       document.documentElement.dataset.coreProductUserActivation = navigator.userActivation?.isActive ? 'active' : 'inactive';
     }
-    void this.runtime.resume().then(() => {
-      this.runtimeReady = true; this.productEventBatcher.flushWhenRuntimeRunning();
+    void this.runtime.primeForUserGesture().then(() => {
       if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('parity') === '1') {
         document.documentElement.dataset.coreProductAudioPrime = 'ready';
       }
@@ -750,6 +749,8 @@ class CoreProductEngineHost {
       }
       this.latestProductSnapshot = result.snapshot;
       this.pendingSnapshotReloadReason = null;
+      const changedDrumPitch = rebaseAuthoredDrumPitchOffsets(this.sequencerCacheState(), lane => this.drumLaneBaseMidi(lane));
+      if (result.mode === 'dirty-diff' && changedDrumPitch) this.syncSequencerStepToggles('drum', true, changedDrumPitch);
       if (result.mode === 'dirty-diff' && result.synthPartOrder) {
         this.stateApplyCoordinator.moveAppliedVariations(result.synthPartOrder);
       }
@@ -906,6 +907,7 @@ class CoreProductEngineHost {
     if (drumStepOverrideResult.handled) {
       if (drumStepOverrideResult.committed) {
         const laneMask = drumStepOverrideResult.laneMask;
+        rebaseAuthoredDrumPitchOffsets(this.sequencerCacheState(), lane => this.drumLaneBaseMidi(lane));
         for (let commitLaneIndex = 0; commitLaneIndex < PRODUCT_VISIBLE_DRUM_LANE_COUNT; commitLaneIndex += 1) {
           if (laneMask !== undefined && (laneMask & (1 << commitLaneIndex)) === 0) continue;
           if (this.sequencerHome.consumeManualDiceIfReady('drum', commitLaneIndex)) this.captureSequencerHomeLane('drum', commitLaneIndex, true);
@@ -1017,6 +1019,7 @@ class CoreProductEngineHost {
     this.postRuntimeProductEvents(events);
   }
   private collectSequencerStepToggleEvents(events: CoreProductEvent[], sequencer: SequencerKind, forceClear: boolean, laneMask?: number): void {
+    if (sequencer === 'drum') rebaseAuthoredDrumPitchOffsets(this.sequencerCacheState(), lane => this.drumLaneBaseMidi(lane));
     syncCoreProductSequencerStepState({
       sequencer, cache: this.sequencerCacheState(), forceClear, laneMask,
       synthSubLaneEnabled: this.synthSubLaneEnabled, drumSubLaneEnabled: this.drumSubLaneEnabled,

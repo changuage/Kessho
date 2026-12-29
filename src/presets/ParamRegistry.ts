@@ -510,6 +510,7 @@ export const PARAM_REGISTRY: Record<string, { level: ParamLevel; scope: string }
   // L3: Degrade Source
   // ═══════════════════════════════════════════════════════════════════════
   degradeEnabled:      { level: 3, scope: 'degrade' },
+  textureModel:        { level: 3, scope: 'degrade' },
   degradeHp:           { level: 3, scope: 'degrade' },
   degradeLp:           { level: 3, scope: 'degrade' },
   driftEnabled:        { level: 3, scope: 'degrade' },
@@ -1757,8 +1758,8 @@ export const PARAM_MODULATION_CAPABILITIES: Readonly<Record<string, ParamModulat
 // Runtime assertion — catches accidental registry drift.
 if (typeof globalThis !== 'undefined') {
   const count = Object.keys(PARAM_REGISTRY).length;
-  if (count !== 1472) {
-    console.error(`PARAM_REGISTRY has ${count} entries, expected 1472`);
+  if (count !== 1473) {
+    console.error(`PARAM_REGISTRY has ${count} entries, expected 1473`);
   }
 }
 

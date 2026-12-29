@@ -8,6 +8,8 @@ import type { SliderState } from '../ui/state';
 import { presetValuesEqual } from './contentCanonicalization';
 import { normalizeDynamicsErosionAliases, normalizeDynamicsQualityFields } from '../audio/dynamicsModel';
 import { canonicalizePresetScope } from './presetScopeAliases';
+import { readDelay } from '../audio/delayStudio.js';
+import type { FxRoutingGraphState } from '../audio/fxRoutingGraph';
 
 // These additive fields intentionally do not appear in old preset hashes.
 const OPTIONAL_CREATIVE_KEYS = new Set(['granularFormV1', 'reverbCharacterV1', 'delayStudioV1']);
@@ -120,6 +122,10 @@ export function applyParams(
     }
   }
   applyRuntimePresetData(merged, normalizedData);
+  if ((level===4 || (level===3 && normalizedScope==='degrade')) &&
+      !['legacy','uncolored','reel','cassette','vhs','copies','digital'].includes(String(normalizedData.textureModel))) {
+    merged.textureModel='legacy';
+  }
   return merged as unknown as SliderState;
 }
 
@@ -330,6 +336,20 @@ export function applyCascade(
     } else if (OPTIONAL_CREATIVE_KEYS.has(key)) delete merged[key];
   }
   applyRuntimePresetData(merged, normalizedData);
+  // Texture Drift and Erosion share one renderer. Its model belongs to the
+  // complete state/Degrade group, not an individual legacy wet sub-preset.
+  if ((level===4 || (level===3 && scope==='degrade')) &&
+      !['legacy','uncolored','reel','cassette','vhs','copies','digital'].includes(String(normalizedData.textureModel))) {
+    merged.textureModel='legacy';
+  }
+  if (level<4 && scope!=='delay' && readDelay(state.delayStudioV1)) {
+    // Current independent Delay A/B belongs to Patch/Studio, not an old
+    // source-level synth or drum echo recipe. Source sends remain scoped.
+    for (const key of ['delayAEnabled','delayAMix','delayAFeedback','delayAFilter','delayAWidth','delayADuck','delayAPingPong','delayAModDepth','delayAModRate','drumDelayNoteL','drumDelayNoteR','granularDelayEnabled','granularDelayMix','granularDelayTime','granularDelayRepeats','granularDelayFilter','granularDelayVibrato','delayBAlgorithm','delayBSpread','delayBTapeSpacing','delayStudioV1'] as const) merged[key]=state[key];
+  }
+  if (scope==='delay' && typeof normalizedData.delayAToBSend==='number' && normalizedData.delayAToBSend>0.0001 && typeof normalizedData.delayBToASend==='number' && normalizedData.delayBToASend>0.0001 && normalizedData.fxRoutingGraph===undefined) {
+    merged.fxRoutingGraph={...(merged.fxRoutingGraph as FxRoutingGraphState),legacyDelayBilateral:true};
+  }
   return merged as unknown as SliderState;
 }
 

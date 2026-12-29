@@ -1970,7 +1970,23 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
     default:
       return false;
   }
-  routing.dynamics_routes[route] = normalizedDynamicsBus(event.value);
+  const uint32_t bus = normalizedDynamicsBus(event.value);
+  uint8_t terminal = kFxNodeCount;
+  switch(route) {
+    case kDynamicsRouteDelayA: terminal=kFxNodeDelayA; break;
+    case kDynamicsRouteDelayB: terminal=kFxNodeDelayB; break;
+    case kDynamicsRouteGranular: terminal=kFxNodeGranular; break;
+    case kDynamicsRouteDegrade: terminal=kFxNodeDegrade; break;
+    case kDynamicsRouteReverb: terminal=kFxNodeReverb; break;
+    default: break;
+  }
+  if (terminal < kFxNodeCount) {
+    routing.fx_dynamics_bus[terminal] = bus;
+    (void)routing.rebuildFxRenderOrder();
+    routing.dynamics_routes[route] = routing.fx_dynamics_bus[terminal];
+  } else {
+    routing.dynamics_routes[route] = bus;
+  }
   telemetry.last_error_code = KESSHO_PRODUCT_OK;
   return true;
 }
@@ -2584,7 +2600,7 @@ void KesshoProductEngine::stageNextPhraseTimingEvent(const KesshoProductEvent& e
       configureFxModules(kFxConfigurationWetDynamics);
       break;
     case KESSHO_PRODUCT_PARAM_FX_DYNAMICS_DRIFT_MODE_ID:
-      fx.dynamics_drift_mode = clampU32(static_cast<uint32_t>(std::lround(event.value)), 0u, 2u);
+      fx.dynamics_drift_mode = kessho::core::validatedTextureMode(static_cast<uint32_t>(std::lround(event.value)));
       configureFxModules(kFxConfigurationWetDynamics);
       break;
     case KESSHO_PRODUCT_PARAM_FX_DYNAMICS_DRIFT_QUALITY_ID:

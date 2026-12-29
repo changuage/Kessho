@@ -2,6 +2,10 @@
 
 void KesshoProductEngine::resetSonicParityFxRuntime() {
   control_event_count = 0;
+  std::fill(fx_node_tail_frames, fx_node_tail_frames + kFxNodeCount, 0u);
+  for (auto& ramp : fx_return_ramps) ramp = {};
+  degrade_rendered_active = false;
+  master_limiter_gain = 1.0f;
   sequencer_events.clear();
   for (Voice& voice : voices) {
     voice = {};

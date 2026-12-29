@@ -2350,6 +2350,297 @@ void requireDelayScratchInitializationIsRedundant() {
   writeStage9DelayCapture(capture);
 }
 
+// Legacy terminal buses are inserts (replace the direct return), not ordinary
+// additive sends. Canonical graph edges win when a retained insert would cycle.
+void requireLegacyFxTerminalInsertOwnership() {
+  auto graph = std::make_unique<KesshoProductEngine>(48000.0, 128u, 0u);
+  KesshoProductSnapshotV2 legacy = makeSnapshot();
+  legacy.routing.dynamics_reverb_bus = kDynamicsBusEq1;
+  require(graph->loadSnapshot(legacy) == KESSHO_PRODUCT_OK, "legacy Reverb terminal snapshot failed");
+  require(graph->routing.fx_dynamics_bus[kFxNodeReverb] == kDynamicsBusEq1,
+      "legacy Reverb terminal snapshot lost ownership");
+  require(!graph->routing.fxEdgeEnabled(kFxNodeReverb, kFxNodeEq1) &&
+      fxOrderIndex(graph->routing, kFxNodeReverb) < fxOrderIndex(graph->routing, kFxNodeEq1),
+      "legacy terminal became additive or lost execution dependency");
+
+  auto canonical = makeSnapshot();
+  canonical.routing.fx_graph_version = KESSHO_PRODUCT_FX_GRAPH_VERSION;
+  canonical.routing.fx_dynamics_bus[kFxNodeEq2] = kDynamicsBusEq1;
+  require(graph->loadSnapshot(canonical) == KESSHO_PRODUCT_OK, "reverse-numbered terminal snapshot failed");
+  require(graph->routing.fx_dynamics_bus[kFxNodeEq2] == kDynamicsBusEq1 &&
+      fxOrderIndex(graph->routing, kFxNodeEq2) < fxOrderIndex(graph->routing, kFxNodeEq1),
+      "terminal order depended on numeric node index");
+  require(!graph->routing.fxEdgeEnabled(kFxNodeEq2, kFxNodeEq1), "terminal dependency became graph send");
+
+  KesshoProductEvent assign{};
+  assign.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_PARAM;
+  assign.param_id = KESSHO_PRODUCT_PARAM_ROUTING_DYNAMICS_REVERB_BUS_ID;
+  assign.value = static_cast<float>(kDynamicsBusEq1);
+  graph->applyParam(assign);
+  require(graph->routing.fx_dynamics_bus[kFxNodeReverb] == kDynamicsBusEq1 &&
+      fxOrderIndex(graph->routing, kFxNodeReverb) < fxOrderIndex(graph->routing, kFxNodeEq1),
+      "live legacy Reverb terminal assignment did not reach graph owner/order");
+  require(graph->routing.setFxRoute(kFxNodeEq1, kFxNodeReverb, 0.4f, true),
+      "canonical reverse edge did not take priority over old terminal");
+  require(graph->routing.fx_dynamics_bus[kFxNodeReverb] == kDynamicsBusSkip &&
+      graph->routing.fxRouteAmount(kFxNodeEq1, kFxNodeReverb) == 0.4f &&
+      fxOrderIndex(graph->routing, kFxNodeEq1) < fxOrderIndex(graph->routing, kFxNodeReverb),
+      "opposing terminal insert was not safely bypassed");
+  graph->applyParam(assign);
+  require(graph->routing.fx_dynamics_bus[kFxNodeReverb] == kDynamicsBusSkip &&
+      graph->routing.fxEdgeEnabled(kFxNodeEq1, kFxNodeReverb),
+      "live conflicting terminal insert displaced canonical edge");
+  require(graph->routing.setFxRoute(kFxNodeEq1, kFxNodeReverb, 0.0f, false),
+      "canonical reverse edge could not be removed");
+  graph->applyParam(assign);
+  require(graph->routing.fx_dynamics_bus[kFxNodeReverb] == kDynamicsBusEq1,
+      "valid terminal insert could not be restored after conflict removal");
+  assign.value = 0.0f;
+  graph->applyParam(assign);
+  require(graph->routing.fx_dynamics_bus[kFxNodeReverb] == kDynamicsBusSkip,
+      "live terminal assignment could not be cleared");
+  canonical.routing.fx_dynamics_bus[kFxNodeReverb] = kDynamicsBusEq1;
+  canonical.routing.fx_edge_mask[kFxNodeEq1] = 1u << kFxNodeReverb;
+  canonical.routing.fx_route_amount[kFxNodeEq1 * kFxNodeCount + kFxNodeReverb] = 0.4f;
+  require(graph->loadSnapshot(canonical) == KESSHO_PRODUCT_OK, "conflicting old insert invalidated canonical snapshot");
+  require(graph->routing.fx_dynamics_bus[kFxNodeReverb] == kDynamicsBusSkip &&
+      graph->routing.fxEdgeEnabled(kFxNodeEq1, kFxNodeReverb), "snapshot conflict lost canonical priority");
+
+  // Compare actual stereo wet PCM with the real pre-insert graph tap, never
+  // an approximate model or an RMS-only signal. The EQ gain is half, with
+  // its dry/processed interpolation neutral to isolate terminal semantics.
+  constexpr uint32_t frames = 128u;
+  float gains[] = {1.0f, 1.0f, 0.5f, 1.5f};
+  uint32_t checked = 0u;
+  for (uint32_t arm = 0u; arm < 4u; ++arm) {
+    auto e = std::make_unique<KesshoProductEngine>(48000.0, frames, 0u);
+    auto snapshot = makeSnapshot();
+    snapshot.routing.fx_graph_version = KESSHO_PRODUCT_FX_GRAPH_VERSION;
+    if (arm == 1u || arm == 2u) snapshot.routing.fx_dynamics_bus[kFxNodeReverb] = kDynamicsBusEq1;
+    if (arm == 3u) {
+      snapshot.routing.fx_edge_mask[kFxNodeReverb] = 1u << kFxNodeEq1;
+      snapshot.routing.fx_route_amount[kFxNodeReverb * kFxNodeCount + kFxNodeEq1] = 1.0f;
+    }
+    snapshot.fx.reverb_mix = 1.0f;
+    require(e->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "terminal PCM snapshot failed");
+    e->graph_taps_enabled = true;
+    e->fx.dynamics_eq1_enabled = arm >= 2u;
+    e->fx.dynamics_eq1_input_gain_db = 0.0f;
+    e->fx.dynamics_eq1_output_gain_db = -6.020599913f;
+    e->fx.dynamics_eq1_mix = 0.0f;
+    float out_l[frames]{}, out_r[frames]{};
+    uint32_t measured = 0u;
+    for (uint32_t block = 0u; block < 128u; ++block) {
+      for (uint32_t i = 0u; i < frames; ++i) {
+        e->reverb_bus_l[i] = 0.08f * std::sin(static_cast<float>(block * frames + i) * 0.047f);
+        e->reverb_bus_r[i] = -0.07f * std::cos(static_cast<float>(block * frames + i) * 0.031f);
+      }
+      clearFxBus(out_l, out_r, frames);
+      clearFxBus(e->dynamics_eq1_bus_l, e->dynamics_eq1_bus_r, frames);
+      for (uint8_t node = 0u; node < kFxNodeCount; ++node)
+        clearFxBus(e->fx_node_output_l[node], e->fx_node_output_r[node], frames);
+      e->renderFxGraph(out_l, out_r, 0u, frames);
+      if (block < 16u) continue; // existing route smoothing/initial tank latency
+      for (uint32_t i = 0u; i < frames; ++i) {
+        const float left = e->graph_reverb_output_l[i];
+        const float right = e->graph_reverb_output_r[i];
+        if (std::max(std::fabs(left), std::fabs(right)) > 1e-5f) ++measured;
+        require(std::isfinite(out_l[i]) && std::isfinite(out_r[i]) &&
+            std::fabs(out_l[i] - left * gains[arm]) < 0.00002f &&
+            std::fabs(out_r[i] - right * gains[arm]) < 0.00002f,
+            "terminal insert PCM lost, duplicated, or treated as an additive send");
+        checked += 2u;
+      }
+    }
+    require(measured > 64u, "terminal PCM arm did not produce actual wet signal");
+  }
+  std::cout << "Legacy FX terminal insert: real stereo samples " << checked
+      << ", direct/unity/half/additive distinction and canonical conflict PASS\n";
+}
+
+void requireHeldFreezeReturnRampsOnRealPCM() {
+  constexpr uint32_t frames = 128u;
+  uint32_t total_measured = 0u;
+  for (const uint32_t rate : {44100u, 48000u, 96000u}) {
+    auto e = std::make_unique<KesshoProductEngine>(static_cast<double>(rate), frames, 0u);
+    auto snapshot = makeSnapshot();
+    configureSpectralFreezeTestSnapshot(snapshot);
+    snapshot.routing.fx_graph_version = KESSHO_PRODUCT_FX_GRAPH_VERSION;
+    snapshot.fx.reverb_mix = 0.0f;
+    require(e->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "held Freeze return snapshot failed");
+    e->graph_taps_enabled = true;
+    float out_l[frames]{}, out_r[frames]{};
+    uint32_t position = 0u;
+    const auto render = [&](bool excite) {
+      for (uint32_t i = 0u; i < frames; ++i) {
+        const float t = static_cast<float>(position++) / static_cast<float>(rate);
+        e->spectral_freeze_bus_l[i] = excite ? 0.12f * std::sin(1382.30f * t) : 0.0f;
+        e->spectral_freeze_bus_r[i] = excite ? 0.10f * std::cos(2073.45f * t) : 0.0f;
+      }
+      clearFxBus(out_l, out_r, frames);
+      clearFxBus(e->graph_spectral_freeze_output_l, e->graph_spectral_freeze_output_r, frames);
+      for (uint8_t node = 0u; node < kFxNodeCount; ++node)
+        clearFxBus(e->fx_node_output_l[node], e->fx_node_output_r[node], frames);
+      e->renderFxGraph(out_l, out_r, 0u, frames);
+    };
+    // The real Freeze module requires a full second of captured input.
+    for (uint32_t i = 0u; i < (rate * 11u / 10u + frames - 1u) / frames; ++i) render(true);
+    KesshoProductEvent event{};
+    event.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_PARAM;
+    event.param_id = KESSHO_PRODUCT_PARAM_FX_SPECTRAL_FREEZE_ACTIVE_ID;
+    event.value = 1.0f;
+    e->applyParam(event);
+    event.param_id = KESSHO_PRODUCT_PARAM_FX_SPECTRAL_FREEZE_CAPTURE_SERIAL_ID;
+    e->applyParam(event);
+    for (uint32_t i = 0u; i < (rate / 3u + frames - 1u) / frames; ++i) render(i < 4u);
+    require(fxBufferPeak(e->fx_node_output_l[kFxNodeFreeze], e->fx_node_output_r[kFxNodeFreeze], frames) > 1e-5f,
+        "held Freeze actual captured PCM missing");
+    const uint32_t ramp_frames = static_cast<uint32_t>(static_cast<double>(rate) * 0.006);
+    for (const bool opening : {false, true}) {
+      event.param_id = KESSHO_PRODUCT_PARAM_FX_SPECTRAL_FREEZE_MIX_ID;
+      event.value = opening ? 1.0f : 0.0f;
+      e->applyParam(event);
+      uint32_t measured = 0u;
+      uint32_t index = 0u;
+      const uint32_t blocks = (ramp_frames + frames - 1u) / frames + 3u;
+      for (uint32_t block = 0u; block < blocks; ++block) {
+        render(false);
+        for (uint32_t i = 0u; i < frames; ++i, ++index) {
+          const float fraction = std::min(1.0f, static_cast<float>(index + 1u) / static_cast<float>(ramp_frames));
+          const float gain = opening ? fraction : 1.0f - fraction;
+          const float pre_l = e->fx_node_output_l[kFxNodeFreeze][i];
+          const float pre_r = e->fx_node_output_r[kFxNodeFreeze][i];
+          if (std::max(std::fabs(pre_l), std::fabs(pre_r)) > 1e-5f && index < ramp_frames) ++measured;
+          require(std::isfinite(out_l[i]) && std::isfinite(out_r[i]) &&
+              std::fabs(out_l[i] - pre_l * gain) < 3e-6f &&
+              std::fabs(out_r[i] - pre_r * gain) < 3e-6f &&
+              std::fabs(e->graph_spectral_freeze_output_l[i] - out_l[i]) < 1e-7f &&
+              std::fabs(e->graph_spectral_freeze_output_r[i] - out_r[i]) < 1e-7f,
+              "held Freeze real PCM Return did not ramp exactly over 6 ms");
+        }
+      }
+      require(measured > ramp_frames / 2u, "held Freeze ramp had insufficient real wet PCM");
+      require(e->fx_return_ramps[kFxNodeFreeze].remaining == 0u &&
+          e->fx_return_ramps[kFxNodeFreeze].current == event.value,
+          "held Freeze ramp did not settle to exact endpoint");
+      total_measured += measured;
+    }
+  }
+  std::cout << "Held Freeze Return: actual nonzero ramp frames " << total_measured
+      << ", fade out/in 6ms at 44.1/48/96kHz PASS\n";
+}
+
+void requireStereoLinkedLimiterRecovery() {
+  constexpr uint32_t frames = 128u;
+  bool unity_pass = true;
+  for (const uint32_t rate : {44100u, 48000u, 96000u}) {
+    auto e = std::make_unique<KesshoProductEngine>(static_cast<double>(rate), frames, 0u);
+    e->master_gain = 1.0f;
+    e->master_limiter_ceiling_db = -6.020599913f;
+    e->master_limiter_ceiling_gain = 0.5f;
+    e->fx.dynamics_enabled = false;
+    e->fx.dynamics_end_comp_enabled = false;
+    e->fx.dynamics_saturation_enabled = false;
+    float left[frames]{}, right[frames]{};
+    const float makeup = kMasterLimiterWebAudioMakeupGain;
+    const float low_l = 0.11f, low_r = -0.035f;
+    std::fill_n(left, frames, low_l); std::fill_n(right, frames, low_r);
+    e->applyMaster(left, right, frames);
+    for (uint32_t i = 0u; i < frames; ++i)
+      require(left[i] == low_l * makeup && right[i] == low_r * makeup, "fresh below-ceiling master was not exact unity");
+    for (uint32_t i = 0u; i < frames; ++i) {
+      const float sign = i % 2u ? -1.0f : 1.0f;
+      left[i] = sign * (i % 4u < 2u ? 1.6f : 0.4f);
+      right[i] = -sign * (i % 4u < 2u ? 0.4f : 1.6f);
+    }
+    e->applyMaster(left, right, frames);
+    for (uint32_t i = 0u; i < frames; ++i) {
+      require(std::fabs(std::max(std::fabs(left[i]), std::fabs(right[i])) - 0.5f) < 2e-6f &&
+          std::fabs(std::min(std::fabs(left[i]), std::fabs(right[i])) - 0.125f) < 2e-6f &&
+          left[i] * right[i] < 0.0f, "unequal stereo overload clipped independently or exceeded ceiling");
+    }
+    const float initial = 0.5f / (1.6f * makeup);
+    uint32_t at = 0u;
+    const uint32_t time_constant = static_cast<uint32_t>(static_cast<double>(rate) * 0.04);
+    float previous = initial;
+    float gain40 = 0.0f;
+    const uint32_t blocks = (rate + frames - 1u) / frames;
+    for (uint32_t block = 0u; block < blocks; ++block) {
+      std::fill_n(left, frames, low_l); std::fill_n(right, frames, low_r);
+      e->applyMaster(left, right, frames);
+      for (uint32_t i = 0u; i < frames; ++i) {
+        ++at;
+        const float l = left[i] / (low_l * makeup), r = right[i] / (low_r * makeup);
+        require(std::fabs(l - r) < 2e-6f && l >= previous - 2e-6f && l <= 1.000001f,
+            "stereo limiter release was not linked, monotonic and bounded");
+        if (at == time_constant) {
+          gain40 = l;
+          const float expected = 1.0f - (1.0f - initial) * std::exp(-1.0f);
+          require(std::fabs(l - expected) < 0.00015f, "master limiter release did not measure 40 ms time constant");
+        }
+        previous = l;
+      }
+    }
+    std::fill_n(left, frames, low_l); std::fill_n(right, frames, low_r);
+    e->applyMaster(left, right, frames);
+    const bool unity = e->master_limiter_gain == 1.0f && left[0] == low_l * makeup && right[0] == low_r * makeup;
+    unity_pass = unity_pass && unity;
+    std::cout << "Stereo limiter " << rate << "Hz: initial " << initial << ", 40ms " << gain40
+        << ", 1s gain " << e->master_limiter_gain << ", exact recovery " << unity << "\n";
+  }
+  require(unity_pass, "stereo limiter release stalled below exact unity");
+}
+
+void requireDegradeSilenceAndBypassRetiresHistory() {
+  constexpr uint32_t frames = 128u;
+  const auto make = [frames]() {
+    auto e = std::make_unique<KesshoProductEngine>(48000.0, frames, 0u);
+    auto snapshot = makeSnapshot();
+    configureDynamicsTestSnapshot(snapshot);
+    snapshot.routing.fx_graph_version = KESSHO_PRODUCT_FX_GRAPH_VERSION;
+    snapshot.fx.dynamics_erosion_noise = 0.8f;
+    snapshot.fx.dynamics_saturation_enabled = 0u;
+    snapshot.fx.dynamics_end_comp_enabled = 0u;
+    require(e->loadSnapshot(snapshot) == KESSHO_PRODUCT_OK, "Degrade silence snapshot failed");
+    return e;
+  };
+  auto warmed = make();
+  auto fresh = make();
+  float out_l[frames]{}, out_r[frames]{};
+  const auto render = [&](KesshoProductEngine& e, float hit) {
+    clearFxBus(e.degrade_bus_l, e.degrade_bus_r, frames);
+    e.degrade_bus_l[0] = hit; e.degrade_bus_r[0] = -hit * 0.5f;
+    clearFxBus(out_l, out_r, frames);
+    for (uint8_t node = 0u; node < kFxNodeCount; ++node)
+      clearFxBus(e.fx_node_output_l[node], e.fx_node_output_r[node], frames);
+    e.renderFxGraph(out_l, out_r, 0u, frames);
+    return fxBufferPeak(out_l, out_r, frames);
+  };
+  float peak = render(*warmed, 0.5f);
+  for (uint32_t i = 0u; i < 374u; ++i) peak = std::max(peak, render(*warmed, 0.0f));
+  require(peak > 1e-5f, "Degrade exciting impulse produced no wet PCM");
+  for (uint32_t i = 0u; i < 94u; ++i)
+    require(render(*warmed, 0.0f) == 0.0f, "Degrade returned self-noise after one-second tail retirement");
+  require(warmed->fx_node_tail_frames[kFxNodeDegrade] == 0u, "Degrade silence kept tail armed");
+  KesshoProductEvent event{};
+  event.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_PARAM;
+  event.param_id = KESSHO_PRODUCT_PARAM_FX_DYNAMICS_ENABLED_ID;
+  event.value = 0.0f;
+  warmed->applyParam(event);
+  require(render(*warmed, 0.0f) == 0.0f && !warmed->degrade_rendered_active,
+      "explicit Degrade Off did not retire wet state");
+  event.value = 1.0f;
+  warmed->applyParam(event);
+  require(render(*warmed, 0.0f) == 0.0f, "Degrade re-enable leaked stale sound at zero input");
+  (void)render(*warmed, 1e-6f);
+  std::vector<float> warm_l(out_l, out_l + frames), warm_r(out_r, out_r + frames);
+  (void)render(*fresh, 1e-6f);
+  for (uint32_t i = 0u; i < frames; ++i)
+    require(std::fabs(warm_l[i] - out_l[i]) < 1e-7f && std::fabs(warm_r[i] - out_r[i]) < 1e-7f,
+        "Degrade reactivation did not match fresh tiny trigger after retirement");
+  std::cout << "Degrade: actual impulse peak " << peak << ", >1s silence zero and fresh reactivation PCM PASS\n";
+}
+
 void requireReverbTrimAppliedOnce() {
   constexpr uint32_t kFrames = 128u;
   auto engine = std::make_unique<KesshoProductEngine>(48000.0, kFrames, 0);
@@ -2691,6 +2982,10 @@ int main() {
   requireLiveFxGraphSnapshotRamps();
   requireFxGraphSnapshotAndRuntimeEvents();
   requireDirectFxCoverage();
+  requireLegacyFxTerminalInsertOwnership();
+  requireHeldFreezeReturnRampsOnRealPCM();
+  requireDegradeSilenceAndBypassRetiresHistory();
+  requireStereoLinkedLimiterRecovery();
   requireReverbTrimAppliedOnce();
   requireNeutralEqUnity();
   requireEqPassFiltersRejectOutOfBandSignal();

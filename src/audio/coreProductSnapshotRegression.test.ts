@@ -46,6 +46,7 @@ import { createDefaultOrbitNote, normalizeOrbitSequencerConfig } from '../ui/seq
 import { createWalkerLayer } from '../ui/sequencer/anchorWalkerTypes';
 import { isTransportClockStateKey } from '../ui/transportTimingPolicy';
 import { CORE_PRODUCT_SEQUENCER_AUDIBILITY_FLAGS } from './sequencerResumeQuantization';
+import { DEFAULT_STATE } from '../ui/state';
 
 assert.equal(isTransportClockStateKey('phraseLength'), true);
 assert.equal(isTransportClockStateKey('sequencerMasterBPM'), true);
@@ -53,6 +54,50 @@ assert.equal(isTransportClockStateKey('transportBarsPerPhrase'), true);
 assert.equal(isTransportClockStateKey('transportBeatsPerBar'), true);
 assert.equal(isTransportClockStateKey('synthLevel'), false);
 assert.equal(isTransportClockStateKey('transportPrimaryClock'), true);
+
+// Source scalar sends must remain real targeted native events during playback.
+// Snapshot-only serialization is insufficient: the live dirty path marks the
+// diff applied without resetting or reloading the current source.
+{
+  const sourceIds = {
+    Pad1: CORE_PRODUCT_SOURCE_IDS.pad1, Pad2: CORE_PRODUCT_SOURCE_IDS.pad2,
+    Lead1: CORE_PRODUCT_SOURCE_IDS.lead1, Lead2: CORE_PRODUCT_SOURCE_IDS.lead2,
+    Drum: CORE_PRODUCT_SOURCE_IDS.drum, Sample1: CORE_PRODUCT_SOURCE_IDS.sample1,
+    Sample2: CORE_PRODUCT_SOURCE_IDS.sample2,
+  } as const;
+  const sends = [
+    { field: 'degrade', snapshotField: 'degradeSend', param: KESSHO_PRODUCT_PARAM_IDS.SourceDegradeSend },
+    { field: 'spectralFreeze', snapshotField: 'spectralFreezeSend', param: KESSHO_PRODUCT_PARAM_IDS.SourceSpectralFreezeSend },
+  ] as const;
+  const makeRunningSnapshot = (key: string, value: number) => {
+    const snapshot = createCoreProductSnapshot({
+      ...DEFAULT_STATE, degradeEnabled: true, driftEnabled: true,
+      dynamicsEnabled: true, spectralFreezeEnabled: true, [key]: value,
+    });
+    snapshot.transport.running = true;
+    return snapshot;
+  };
+  for (const { field, snapshotField, param } of sends) {
+    for (const [source, id] of Object.entries(sourceIds)) {
+      const key = field + source + 'Send';
+      const off = makeRunningSnapshot(key, 0);
+      const on = makeRunningSnapshot(key, 0.7);
+      assert.equal(off.sources.find(s => s.sourceId === id)?.[snapshotField], 0);
+      assert.equal(on.sources.find(s => s.sourceId === id)?.[snapshotField], 0.7);
+      for (const [before, after, expected] of [[off, on, 0.7], [on, off, 0]] as const) {
+        const diff = buildCoreProductSnapshotDiff(before, after);
+        assert(diff.applied, key + ' must not require a snapshot reload');
+        const events = diff.events.filter(e => sends.some(send => e.paramId === send.param));
+        assert.deepEqual(events.map(e => [e.eventKind, e.targetId, e.paramId, e.value]),
+          [[KESSHO_PRODUCT_EVENT_IDS.SetParam, id, param, expected]], key + ' must emit exactly its native scalar event');
+      }
+      const unchanged = buildCoreProductSnapshotDiff(on, on);
+      assert(unchanged.applied && !unchanged.events.some(e => e.paramId === param),
+        key + ' unchanged must not emit a redundant send event');
+    }
+  }
+}
+
 
 {
   const passFilters = createCoreProductSnapshot({

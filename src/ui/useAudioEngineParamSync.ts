@@ -314,16 +314,14 @@ export function useAudioEngineParamSync(): ((
       }
       return;
     }
-    if (patch.drumKits !== undefined) {
-      // A local transport commit must inherit the playing kit, not its last preset value.
-      await commitProductControlPatchForProduct(productEngine, nextState, patch, {
-        reason,
-        triggerCritical: false,
-        scopeToChangedSliders: true,
-      });
-      return;
-    }
-    productEngine.updateSnapshotPatch(reason, patch);
+    // Every ordinary authored edit updates the same control store used by
+    // later trigger-critical commits. Keep its narrow dirty-diff scope and
+    // 33 ms coalescing rather than replacing unrelated live state.
+    await commitProductControlPatchForProduct(productEngine, nextState, patch, {
+      reason,
+      triggerCritical: false,
+      scopeToChangedSliders: true,
+    });
   }, []);
 
   const flushAudioEngineParamUpdate = useCallback(async (): Promise<void> => {

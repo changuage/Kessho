@@ -25,7 +25,8 @@ for (const engine of [chromium, webkit]) {
     const button = (name) => p.getByRole('button', { name, exact: true });
     const layout = (name) => p.locator('.cp-fx-tabs').getByRole('button', { name, exact: true }).click();
     const page = (name) => p.locator('.app-tab-bar button').filter({ hasText: name }).click();
-    const columns = p.locator('.cp-fx-columns article');
+    const editor = p.locator('#texture-editor article[data-focused=true]');
+    const power = (name) => p.getByRole('switch', { name, exact: true });
     const handle = (name) => p.locator('.cp-fx-handle[aria-label="' + name + '"]').first();
     const drag = async (n, x, y) => {
       await n.scrollIntoViewIfNeeded();
@@ -37,35 +38,26 @@ for (const engine of [chromium, webkit]) {
       await p.mouse.move(a + x, b + y, { steps: 5 });
       await p.mouse.up();
     };
-    await columns.first().waitFor({ timeout: 20000 });
-    assert.equal(await columns.count(), 5);
-    await button('Drift').click();
-    await button('Fold Drift').click();
-    assert.equal(await button('Drift').getAttribute('aria-pressed'), 'true');
-    assert.ok(await columns.first().locator('.cp-fx-rails').first().isHidden());
-    await button('Expand Drift').click();
-    const graph = columns.first().locator('.cp-fx-curve svg');
-    const depth = columns.first().locator('.sl-slider-value').first();
+    await editor.waitFor({ timeout: 20000 });
+    assert.equal(await p.locator('.cp-prints [role=switch]').count(), 8);
+    await button('Edit Drift').click();
+    const drift = power('Drift');
+    if ((await drift.getAttribute('aria-checked')) === 'false') await drift.click();
+    const erosion = power('Erosion');
+    const previous = await erosion.getAttribute('aria-checked');
+    await erosion.click();
+    assert.notEqual(await erosion.getAttribute('aria-checked'), previous);
+    assert.equal(await editor.getAttribute('aria-label'), 'Drift editor');
+    await erosion.click();
+    const graph = editor.locator('.cp-fx-curve svg');
+    const depth = editor.locator('.sl-slider-value').first();
     const original = await depth.innerText();
     await drag(graph, 32, -23);
-    await p.waitForFunction(
-      (v) => document.querySelector('.cp-fx-columns .sl-slider-value').textContent !== v,
-      original,
-    );
-    await button('Edit rack').click();
-    await button('Hide EQ 1').click();
-    await button('Hide Erosion').click();
-    assert.equal(await columns.count(), 3);
-    await button('Add EQ 2').click();
-    await button('Move EQ 2 left').click();
-    assert.ok((await columns.nth(2).innerText()).includes('EQ 2'));
-    await button('Add Erosion').click();
-    await p.keyboard.press('Escape');
+    assert.notEqual(await depth.innerText(), original);
     await layout('Original');
     await p.locator('.dynamics-root').waitFor();
     await layout('Studio');
-    assert.equal(await columns.count(), 5);
-    assert.equal(await button('Drift').getAttribute('aria-pressed'), 'true');
+    assert.equal(await drift.getAttribute('aria-checked'), 'true');
     await page('Reverb');
     await handle('Size').waitFor();
     const before = await handle('Size').getAttribute('aria-valuenow');
@@ -142,18 +134,68 @@ for (const engine of [chromium, webkit]) {
           await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
           name + ' overflow at ' + width,
         );
-        if (name === 'Texture' && width === 390) {
-          await button('Next column').tap();
-          await p.waitForFunction(
-            () =>
-              Math.abs(
-                document.querySelector('.cp-fx-columns article:nth-child(2)').getBoundingClientRect().left -
-                  document.querySelector('.cp-fx-columns').getBoundingClientRect().left,
-              ) < 2,
-          );
+        if (name === 'Texture') {
+          for (const effect of [
+            'Drift',
+            'Erosion',
+            'Saturator',
+            'EQ 1',
+            'Compressor',
+            'EQ 2',
+            'Sidechain',
+            'Master sat',
+          ]) {
+            const was = await power(effect).getAttribute('aria-checked');
+            await button('Edit ' + effect).click();
+            assert.equal(await power(effect).getAttribute('aria-checked'), was);
+            await editor.getByLabel(effect + ' preset', { exact: true }).waitFor();
+            assert.ok(
+              await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+              effect + ' at ' + width,
+            );
+          }
         }
       }
     }
+    await p.setViewportSize({ width: 1440, height: 900 });
+    for (const [first, second] of [
+      ['Drift', 'Erosion'],
+      ['EQ 1', 'EQ 2'],
+      ['Compressor', 'Sidechain'],
+      ['Saturator', 'Master sat'],
+    ]) {
+      await button('Edit ' + second).click();
+      const left = await p.getByRole('article', { name: first + ' editor' }).boundingBox();
+      const right = await p.getByRole('article', { name: second + ' editor' }).boundingBox();
+      assert.ok(left && right && left.x < right.x && Math.abs(left.y - right.y) < 2);
+    }
+    await button('Edit Drift').click();
+    assert.equal(await editor.locator('.sl-slider-rail').count(), 12);
+    assert.ok((await graph.boundingBox()).width <= 510);
+    assert.ok((await editor.locator('.sl-slider-rail').first().boundingBox()).width < 320);
+    await p.getByLabel('Preset group').selectOption('Dynamics');
+    await p.getByLabel('Dynamics preset', { exact: true }).waitFor();
+    await p.getByLabel('Preset group').selectOption('Master');
+    await p.getByLabel('Master FX preset', { exact: true }).waitFor();
+    await button('Edit EQ 1').click();
+    const eqHandles = editor.locator('ellipse');
+    assert.equal(await eqHandles.count(), 3);
+    const freq = editor.locator('.sl-slider-value').first();
+    const initialFreq = await freq.innerText();
+    await drag(eqHandles.first(), 9, -8);
+    assert.notEqual(await freq.innerText(), initialFreq);
+    await button('Edit Compressor').click();
+    const compressor = editor;
+    const values = compressor.locator('.sl-slider-value');
+    const originalValues = await values.allTextContents();
+    await drag(compressor.locator('ellipse'), -24, -9);
+    const editedValues = await values.allTextContents();
+    assert.notEqual(editedValues[0], originalValues[0]);
+    assert.notEqual(editedValues[1], originalValues[1]);
+    assert.deepEqual(editedValues.slice(2), originalValues.slice(2));
+    await button('Edit Saturator').click();
+    await p.getByLabel('Saturator quality').selectOption('hq');
+    assert.equal(await p.getByLabel('Saturator quality').inputValue(), 'hq');
     assert.deepEqual(errors, []);
     console.log(engine.name(), 'passed');
   } finally {

@@ -1,6 +1,9 @@
 import { prepareSpectralFreezeCaptureForMorph } from './spectralFreezeGesture';
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { calculateDriftedRoot } from '../audio/harmony';
+import { getTransportMetrics } from '../audio/transport';
+import { productEngine } from '../audio/product/ProductEngineProxy';
+import { createForegroundMorphClock, requiresForegroundStructuredMorph } from './foregroundStructuredMorph';
 import { SYNTH_EUCLIDEAN_LANE_NUMBERS } from '../audio/sequencerLaneCounts';
 import { alignSynthParts, previousPartIndices } from './sequencer/synthPartOrder';
 import { clampMorphPosition, isAtEndpoint0, isAtEndpoint1, isInMidMorph } from '../audio/morphUtils';
@@ -643,7 +646,12 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
     }
     return endpointPair;
   }, []);
-  const productAutoCycleEnabled = productRuntimeActive &&
+  const foregroundProductAuto = productRuntimeActive && (
+    requiresForegroundStructuredMorph(morphPresetA?.state ?? morphCapturedStateRef.current) ||
+    requiresForegroundStructuredMorph(morphPresetB?.state ?? morphCapturedStateRef.current));
+  const foregroundPositionRef = useRef(morphPosition);
+  foregroundPositionRef.current=morphPosition;
+  const productAutoCycleEnabled = productRuntimeActive && !foregroundProductAuto &&
     morphMode === 'auto' &&
     isEngineRunning &&
     !!(morphPresetA || morphPresetB);
@@ -767,7 +775,7 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
   ]);
 
   useEffect(() => {
-    if (!productRuntimeActive || morphMode !== 'auto' || !isEngineRunning) return;
+    if (!productAutoCycleEnabled) return;
     productAutoCycleRuntime.updateDurations(morphPlayPhrases, morphTransitionPhrases);
   }, [
     isEngineRunning,
@@ -775,11 +783,11 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
     morphPlayPhrases,
     morphTransitionPhrases,
     productAutoCycleRuntime,
-    productRuntimeActive,
+    productAutoCycleEnabled,
   ]);
 
   useEffect(() => {
-    if (!productRuntimeActive || morphMode !== 'auto' || !isEngineRunning || typeof window === 'undefined') {
+    if (!productAutoCycleEnabled || typeof window === 'undefined') {
       return undefined;
     }
     let frame = 0;
@@ -817,11 +825,49 @@ export function useMorphPositionRuntimeSurface<TPreset extends MorphRuntimePrese
     isEngineRunning,
     morphMode,
     productAutoCycleRuntime,
-    productRuntimeActive,
+    productAutoCycleEnabled,
     setMorphCountdown,
     setMorphPosition,
     stateRef,
   ]);
+
+  // Product's legacy native Auto remains authoritative. Versioned new FX
+  // documents use the exact same resolved Manual path and accepted runtime
+  // controls, not an incomplete scene program. This clock is foreground-only.
+  useEffect(() => {
+    if (!foregroundProductAuto || morphMode!=='auto' || !isEngineRunning || (!morphPresetA&&!morphPresetB)) return;
+    let cancelled=false, timer:number|null=null, hiddenAt:number|null=null;
+    const pair=buildProductAutoEndpointSnapshotPair(morphPresetA,morphPresetB);
+    const start=foregroundPositionRef.current;
+    const fail=(error:unknown)=>{if(cancelled)return;cancelled=true; if(timer!==null)window.clearTimeout(timer);console.warn('Foreground FX auto-cycle could not start or continue:',error);setMorphCountdown({phase:'FX morph needs compatible endpoints',phrasesLeft:0});};
+    // Validate renderer/power compatibility before any clock or audio update.
+    try{lerpPresets(pair.endpointA as TPreset,pair.endpointB as TPreset,start,currentCofStepRef.current);}catch(error){fail(error);return;}
+    let clock:ReturnType<typeof createForegroundMorphClock>|null=null;
+    let last:number|null=null;
+    const durations=()=>{const phraseMs=Math.max(1,getTransportMetrics(stateRef.current).effectivePhraseDurationSec*1000);return {phraseMs,playMs:phraseMs*morphPlayPhrasesRef.current,morphMs:phraseMs*morphTransitionPhrasesRef.current};};
+    const tick=()=>{
+      if(cancelled||!clock||document.visibilityState!=='visible')return;
+      try{
+        const row=clock.tick(Date.now());
+        if(last!==row.position){last=row.position;morphApplyRef.current(row.position,{flush:row.position===0||row.position===100});}
+        setMorphCountdown(previous=>previous?.phase===`Foreground · ${row.phase}`&&previous.phrasesLeft===row.phrasesLeft?previous:{phase:`Foreground · ${row.phase}`,phrasesLeft:row.phrasesLeft});
+        timer=window.setTimeout(tick,100);
+      }catch(error){fail(error);}
+    };
+    const visibility=()=>{
+      if(timer!==null){window.clearTimeout(timer);timer=null;}
+      if(document.visibilityState!=='visible'){hiddenAt=Date.now();return;}
+      if(hiddenAt!==null){clock?.pauseFor(Date.now()-hiddenAt);hiddenAt=null;}
+      tick();
+    };
+    document.addEventListener('visibilitychange',visibility);
+    setMorphCountdown({phase:'Preparing FX auto-cycle',phrasesLeft:0});
+    void productEngine.prepareSceneAssets([pair.endpointA.state as unknown as Record<string,unknown>,pair.endpointB.state as unknown as Record<string,unknown>]).then(()=>{
+      if(cancelled)return;clock=createForegroundMorphClock(start,Date.now(),durations);
+      invalidateMorphInputs();visibility();
+    }).catch(fail);
+    return ()=>{cancelled=true;if(timer!==null)window.clearTimeout(timer);document.removeEventListener('visibilitychange',visibility);setMorphCountdown(null);};
+  },[foregroundProductAuto,morphMode,isEngineRunning,morphPresetA,morphPresetB,buildProductAutoEndpointSnapshotPair,lerpPresets,invalidateMorphInputs,morphPlayPhrasesRef,morphTransitionPhrasesRef,stateRef,setMorphCountdown]);
 
   useEffect(() => {
     if (productRuntimeActive) return undefined;

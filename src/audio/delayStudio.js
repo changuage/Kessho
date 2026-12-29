@@ -68,8 +68,15 @@ function merge(events){
  }
  return [...sums.values()].filter(e=>e.l+e.r>=.0002).sort((a,b)=>a.time-b.time);
 }
-function stereo(u,v,t,beat,policy){
- const a=settings(u,v,t,['feedback','level','cross','width','tone','duck','depth','rate','phase']);
+function projectedMixer(model,u,v,t,override){
+ const level=override?.level??(model.gain>0?model.level:mix(u.level,v.level,t));
+ model.returnLevel=level;
+ if(override?.on!==undefined)model.gain=+override.on;
+ model.level=model.gain>0?level:0;
+ return model;
+}
+function stereo(u,v,t,beat,policy,override){
+ const a=projectedMixer(settings(u,v,t,['feedback','level','cross','width','tone','duck','depth','rate','phase']),u,v,t,override);
  u=a.u;v=a.v;
  const list=[],f=a.feedback*.01,c=a.cross*.01,w=a.width*.01;
  const du=[u.left,u.right],dv=[v.left,v.right];
@@ -101,8 +108,8 @@ function stereo(u,v,t,beat,policy){
  a.events=merge(list);
  return a;
 }
-function heads(u,v,t,beat,policy){
- const b=settings(u,v,t,['medium','feedback','level','width','tone','drive','age','wow','flutter']);
+function heads(u,v,t,beat,policy,override){
+ const b=projectedMixer(settings(u,v,t,['medium','feedback','level','width','tone','drive','age','wow','flutter']),u,v,t,override);
  u=b.u;v=b.v;
  const list=[],f=b.feedback*.01;
  const mask=(s)=>s.heads.map(h=>+h.feed);
@@ -148,9 +155,9 @@ function heads(u,v,t,beat,policy){
  b.events=merge(list);return b;
 }
 // Journey only supplies position. No timer, direction, or playback mode enters the sound model.
-function resolve(pair,position,bpm,policy){
+function resolve(pair,position,bpm,policy,mixer){
  const t=clamp(position),beat=60/bpm,[u,v]=pair.map(x=>x.data);
- return {t,beat,a:stereo(u.a,v.a,t,beat,policy),b:heads(u.b,v.b,t,beat,policy)};
+ return {t,beat,a:stereo(u.a,v.a,t,beat,policy,mixer?.a),b:heads(u.b,v.b,t,beat,policy,mixer?.b)};
 }
 
 // Presets contain only authored controls. Never persist sample buffers,
@@ -178,6 +185,15 @@ function readDelay(value){
   const v=JSON.parse(value);
   if(!v||v.version!==1||!Number.isFinite(v.pos)||v.pos<0||v.pos>1||!policies.includes(v.policy)||
     ![6,12,24,60,120].includes(v.duration)||![1,-1].includes(v.dir)||!Array.isArray(v.pair)||v.pair.length!==2)return null;
+  if(v.mixer!=null){
+   if(!v.mixer||typeof v.mixer!=='object'||Array.isArray(v.mixer))return null;
+   for(const k of Object.keys(v.mixer)){
+    const c=v.mixer[k];if(!['a','b'].includes(k)||!c||typeof c!=='object'||Array.isArray(c)||
+      Object.keys(c).some(x=>!['on','level'].includes(x))||
+      ('on' in c&&typeof c.on!=='boolean')||('level' in c&&(!Number.isFinite(c.level)||c.level<0||c.level>100)))return null;
+   }
+  }
+  if(v.graphPowerInGraph!=null&&v.graphPowerInGraph!==true)return null;
   for(const slot of v.pair){
    if(!slot||(slot.lastSide!=null&&!['left','right'].includes(slot.lastSide))||typeof slot.name!=='string'||slot.name.length>96||!slot.data||
     !validTemplate(bank['First frost'].a,slot.data.a)||!validTemplate(bank['First frost'].b,slot.data.b))return null;
@@ -185,9 +201,49 @@ function readDelay(value){
   return v;
  }catch{return null}
 }
+// The shared Patch mixer owns its live level and power. At a local endpoint
+// a Patch edit changes that endpoint; at an intermediate position keep both
+// authored endpoints intact and store a live mixer override until the next
+// deliberate local position or mixer edit. No ordinary sound edit can clear it.
+function delayMixer(doc,key){
+ const [x,y]=doc.pair.map(e=>e.data[key]), r=settings(x,y,doc.pos,['level']);
+ const override=doc.mixer?.[key];
+ const level=override?.level??(r.gain>0?r.level:mix(x.level,y.level,doc.pos));
+ return {on:override?.on??(r.gain>0),level,gain:override?.on===undefined?r.gain:+override.on};
+}
+function reconcileDelayMixer(s,doc){
+ let next=doc;
+ for(const [name,onKey,levelKey] of [['a','delayAEnabled','delayAMix'],['b','granularDelayEnabled','granularDelayMix']]){
+  const expected=delayMixer(doc,name),rawOn=s[onKey],rawLevel=s[levelKey];
+  const onChanged=typeof rawOn==='boolean'&&rawOn!==expected.on;
+  const levelChanged=Number.isFinite(rawLevel)&&Math.abs(rawLevel*100-expected.level)>1e-6;
+  if(!onChanged&&!levelChanged)continue;
+  if(next===doc)next=copy(doc);
+  if(next.pos===0||next.pos===1){
+   const side=next.pair[next.pos],target=side.data[name];
+   if(onChanged)target.on=rawOn;
+   if(levelChanged)target.level=clamp(rawLevel*100,0,100);
+   side.dirty=true;
+   if(next.mixer){delete next.mixer[name];if(!Object.keys(next.mixer).length)delete next.mixer;}
+  }else{
+   next.mixer??={};next.mixer[name]={...next.mixer[name],...(onChanged?{on:rawOn}:{}),...(levelChanged?{level:clamp(rawLevel*100,0,100)}:{})};
+  }
+ }
+ return next;
+}
+function syncDelayMixerState(state){
+ const doc=readDelay(state?.delayStudioV1);if(!doc)return state;
+ const next=reconcileDelayMixer(state,doc);
+ return next===doc?state:{...state,delayStudioV1:JSON.stringify(next)};
+}
+function delayStudioActivation(state){
+ const stored=readDelay(state?.delayStudioV1);if(!stored)return null;
+ const doc=reconcileDelayMixer(state,stored);
+ return {a:delayMixer(doc,'a').gain,b:delayMixer(doc,'b').gain,graphPowerInGraph:doc.graphPowerInGraph===true};
+}
 function fromState(s){
  const saved=readDelay(s.delayStudioV1);
- if(saved)return saved;
+ if(saved)return reconcileDelayMixer(s,saved);
  const n=(v,d=0)=>Number.isFinite(v)?v:d;
  const pct=(v,d)=>Math.round(clamp(n(v,d))*100);
  const note=v=>Object.hasOwn(divs,v)?v:'1/4';
@@ -213,16 +269,17 @@ function applyDelay(state,doc){
  const a=settings(x.a,y.a,t,['feedback','level','width','tone','duck','depth','rate','cross']);
  const b=settings(x.b,y.b,t,['feedback','level','width','tone','wow']);
  const aa=t<.5?a.u:a.v,bb=t<.5?b.u:b.v;
+ const am=delayMixer(doc,'a'),bm=delayMixer(doc,'b');
  const hz=200+118*a.tone;
  const next={...state,delayStudioV1:JSON.stringify(doc),delayBGranularLinked:false,
-  delayAEnabled:a.gain>0,drumDelayNoteL:aa.left,drumDelayNoteR:aa.right,delayAFeedback:a.feedback/100,
-  delayAMix:a.level/100,delayAFilter:hz,delayAWidth:a.width/100,delayADuck:a.duck/100,
+  delayAEnabled:am.on,drumDelayNoteL:aa.left,drumDelayNoteR:aa.right,delayAFeedback:a.feedback/100,
+  delayAMix:am.level/100,delayAFilter:hz,delayAWidth:a.width/100,delayADuck:a.duck/100,
   delayAPingPong:a.cross>=50,delayAModDepth:a.depth/100,delayAModRate:clamp((a.rate-.05)/4.95),
-  granularDelayEnabled:b.gain>0,granularDelayMix:b.level/100,granularDelayTime:bb.time,
+  granularDelayEnabled:bm.on,granularDelayMix:bm.level/100,granularDelayTime:bb.time,
   granularDelayRepeats:b.feedback/100,granularDelayFilter:b.tone/100,granularDelayVibrato:b.wow/100,
   delayBAlgorithm:'tapeHeads',delayBSpread:b.width/100,
   delayBTapeSpacing:['Even','Triplet','Golden','Silver'].includes(bb.spacing)?bb.spacing.toLowerCase():'even'};
- if(state.drumDelayEnabled)Object.assign(next,{drumDelayMix:a.level/100,drumDelayFeedback:a.feedback/100,drumDelayFilter:clamp(Math.log(hz/500)/Math.log(32))});
+ if(state.drumDelayEnabled)Object.assign(next,{drumDelayMix:am.level/100,drumDelayFeedback:a.feedback/100,drumDelayFilter:clamp(Math.log(hz/500)/Math.log(32))});
  bb.heads.forEach((h,i)=>{
   const key='delayBTapeHead'+(i+1);
   next[key+'Enabled']=h.play;next[key+'Level']=h.gain/100;next[key+'Pan']=(h.pan+100)/200;
@@ -230,7 +287,11 @@ function applyDelay(state,doc){
  return next;
 }
 function audible(doc){
- if(doc.pos===0||doc.pos===1)return doc.pair[doc.pos];
+ if(doc.pos===0||doc.pos===1){
+  const slot=copy(doc.pair[doc.pos]);
+  for(const k of ['a','b']){const m=delayMixer(doc,k);slot.data[k].on=m.on;slot.data[k].level=m.level;}
+  return slot;
+ }
  const [x,y]=doc.pair.map(s=>s.data),t=doc.pos;
  const blend=(u,v)=>{
   const base={...(t<.5?u:v)};
@@ -238,6 +299,7 @@ function audible(doc){
   return base;
  };
  const a=blend(x.a,y.a),b=blend(x.b,y.b);
+ for(const [k,target] of [['a',a],['b',b]]){const m=delayMixer(doc,k);target.on=m.on;target.level=m.level;}
  for(const key of ['pL','pR'])if(doc.policy!=='Glide')a[key]=(t<.5?x:y).a[key];
  b.heads=x.b.heads.map((h,i)=>{
   const other=y.b.heads[i],z=blend(h,other);
@@ -249,13 +311,13 @@ function audible(doc){
 }
 function morphDelay(state,left,right,t){
  if(!left.delayStudioV1&&!right.delayStudioV1)return state;
- if(left.delayStudioV1===right.delayStudioV1)return state;
  const x=fromState(left),y=fromState(right);
- if(JSON.stringify(x.pair)===JSON.stringify(y.pair)&&x.policy===y.policy){
-  return applyDelay(state,{...x,pos:mix(x.pos,y.pos,t)});
+ if(JSON.stringify(x)===JSON.stringify(y))return {...state,delayStudioV1:JSON.stringify({...x,graphPowerInGraph:true})};
+ if(JSON.stringify(x.pair)===JSON.stringify(y.pair)&&x.policy===y.policy&&JSON.stringify(x.mixer)===JSON.stringify(y.mixer)){
+  return applyDelay(state,{...x,pos:mix(x.pos,y.pos,t),graphPowerInGraph:true});
  }
  const pair=[audible(x),audible(y)].map((s,i)=>({...s,name:'Scene '+(i+1)}));
- return applyDelay(state,{version:1,pair,pos:t,policy:x.policy===y.policy?x.policy:'Auto',duration:x.duration,dir:1});
+ return applyDelay(state,{version:1,pair,pos:t,policy:x.policy===y.policy?x.policy:'Auto',duration:x.duration,dir:1,graphPowerInGraph:true});
 }
 function controlFrame(doc,bpm){
  const {pair,pos:t,policy}=doc;
@@ -285,4 +347,4 @@ function controlFrame(doc,bpm){
  }
  return values;
 }
-export {divs,spaces,pigments,mediaNames,bank,copy,presetNames,makeSlot,semis,mediumLabel,ratio,resolve,clamp,fromState,applyDelay,morphDelay,controlFrame,readDelay};
+export {divs,spaces,pigments,mediaNames,bank,copy,presetNames,makeSlot,semis,mediumLabel,ratio,resolve,clamp,fromState,applyDelay,morphDelay,controlFrame,readDelay,delayMixer,delayStudioActivation,syncDelayMixerState};

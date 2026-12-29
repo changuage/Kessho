@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { DEFAULT_STATE } from '../state';
+import { PaperTexture } from './PaperTexture';
+
+const presets = {
+  driftEnabled: 'Drift',
+  erosionEnabled: 'Erosion',
+  dynamicsSaturationEnabled: 'Saturator',
+  dynamicsEq1Enabled: 'EQ 1',
+  endCompEnabled: 'Compressor',
+  dynamicsEq2Enabled: 'EQ 2',
+  sidechainEnabled: 'Sidechain',
+  masterSaturationEnabled: 'Master sat',
+};
+const engines = Object.keys(presets) as (keyof typeof presets)[];
+function render(active: (keyof typeof presets)[], changes: Partial<typeof DEFAULT_STATE> = {}) {
+  const flags = Object.fromEntries(engines.map((key) => [key, active.includes(key)]));
+  return renderToStaticMarkup(
+    <PaperTexture
+      state={{ ...DEFAULT_STATE, ...flags, ...changes }}
+      onParamChange={() => {}}
+      onSelectChange={() => {}}
+      enable={() => {}}
+      sliderProps={() => ({ mode: 'single' })}
+      presets={presets}
+      groupPresets={{ Degrade: 'Group preset', Dynamics: null, Master: null }}
+      render={(c) => <span key={c.key} data-control={c.key} />}
+      SliderComponent={({ paramKey }) => <span data-control={paramKey} />}
+    />,
+  );
+}
+
+test('all eight switches stay available with the paired editors regardless of activation', () => {
+  for (const active of [[], [engines[0]!], engines]) {
+    const html = render(active);
+    assert.equal(html.match(/role="switch"/g)?.length, 8);
+    assert.equal(html.match(/aria-checked="true"/g)?.length ?? 0, active.length);
+    assert.equal(html.match(/aria-pressed="true"/g)?.length, 1);
+    assert.equal(html.match(/<article/g)?.length, 2);
+    assert.equal(html.match(/class="cp-print"/g)?.length, 8);
+    assert.match(html, /Group preset/);
+    assert.doesNotMatch(html, /NaN|undefined|Edit rack|Move Drift|Fold Drift/);
+    for (const name of Object.values(presets)) assert.ok(html.includes('aria-label="Edit ' + name + '"'));
+    for (const key of ['driftDepth', 'driftRate', 'driftStereo', 'driftMix', 'degradeHp', 'degradeLp'])
+      assert.equal(html.split('data-control="' + key + '"').length, 2, key);
+  }
+});
+
+test('each engine opens its own controls and responds to parameter changes', () => {
+  const changes: Partial<typeof DEFAULT_STATE>[] = [
+    { driftDepth: 0.59, driftRate: 0.81 },
+    { erosionAge: 0.85 },
+    { dynamicsSaturationDrive: 0.78 },
+    { dynamicsEq1MidGain: -9 },
+    { endCompThreshold: -37, endCompRatio: 7 },
+    { dynamicsEq2MidGain: 8 },
+    { sidechainThreshold: -22, sidechainRatio: 4 },
+    { masterSaturationDrive: 0.65 },
+  ];
+  const figure = (html: string) => html.match(/data-focused="true".*?(<figure.*?<\/figure>)/s)?.[1];
+  engines.forEach((key, i) => {
+    const html = render([key]);
+    assert.ok(html.includes('aria-label="' + presets[key] + ' editor"'));
+    assert.ok(figure(html));
+    assert.notEqual(figure(html), figure(render([key], changes[i])));
+    assert.equal(html.includes('data-control="degradeHp"'), i < 2);
+    const controls = [...html.matchAll(/data-control="(.*?)"/g)].map((m) => m[1]);
+    assert.equal(new Set(controls).size, controls.length);
+    assert.equal(controls.length, [30, 30, 6, 24, 25, 24, 25, 6][i]);
+    assert.doesNotMatch(html, /NaN|undefined|Infinity/);
+  });
+});
+
+test('filter types expose only parameters that affect the selected band', () => {
+  const html = render(['dynamicsEq1Enabled'], {
+    dynamicsEq1LowType: 'highpass',
+    dynamicsEq1HighType: 'shelf',
+  });
+  assert.match(html, /dynamicsEq1LowQ/);
+  assert.doesNotMatch(html, /dynamicsEq1LowGain|dynamicsEq1LowSlope|dynamicsEq1HighQ/);
+  assert.match(html, /dynamicsEq1HighSlope/);
+});
+
+test('either selection opens its exact pair in fixed left-to-right order', () => {
+  for (const [a, b] of [
+    ['driftEnabled', 'erosionEnabled'],
+    ['dynamicsEq1Enabled', 'dynamicsEq2Enabled'],
+    ['endCompEnabled', 'sidechainEnabled'],
+    ['dynamicsSaturationEnabled', 'masterSaturationEnabled'],
+  ] as const) {
+    for (const selected of [a, b]) {
+      const html = render([selected]);
+      const names = [...html.matchAll(/<article [^>]*aria-label="([^"]+) editor"/g)].map((m) => m[1]);
+      assert.deepEqual(names, [presets[a], presets[b]]);
+      assert.ok(html.includes('data-focused="true" aria-label="' + presets[selected] + ' editor"'));
+      assert.equal(html.match(/aria-checked="true"/g)?.length, 1);
+    }
+  }
+});
+
+test('compressor split controls only appear in the two-band mode', () => {
+  assert.doesNotMatch(render(['endCompEnabled']), /endCompBandSplit/);
+  assert.match(render(['endCompEnabled'], { endCompMode: 'twoBand' }), /endCompBandSplit/);
+});
+
+test('each engine print uses one to three cuts and is stable across power changes', () => {
+  const prints = (html: string) => [...html.matchAll(/<span class="cp-print".*?<\/span>/gs)].map((m) => m[0]);
+  const all = prints(render(engines));
+  assert.deepEqual(prints(render([])), all);
+  assert.deepEqual(
+    all.map((print) => [...print.matchAll(/data-cut="(.*?)"/g)].map((m) => m[1])),
+    [
+      ['wave'],
+      ['wave', 'wave'],
+      ['leaf', 'leaf', 'leaf'],
+      ['leaf', 'leaf', 'leaf'],
+      ['dome', 'dome'],
+      ['dome', 'dome'],
+      ['bloom'],
+      ['bloom', 'ring'],
+    ],
+  );
+});
+
+test('stereo renderer is explicit and preserves legacy choice; analog hides digital-only controls',()=>{
+  const legacy=render(['driftEnabled']);
+  assert.match(legacy,/Original · legacy/);
+  const next=render(['driftEnabled','erosionEnabled'],{textureModel:'cassette',driftDepth:.64});
+  assert.match(next,/Stereo delay · ms/); assert.match(next,/3 kHz media probe/);
+  assert.match(next,/aria-label="Drift profile"/); assert.match(next,/aria-label="Texture renderer and medium"/);
+  assert.doesNotMatch(next,/data-control="erosionAlias"|data-control="erosionDitherAmount"|data-control="driftDiffusion"/);
+  const digital=render(['erosionEnabled'],{textureModel:'digital'});
+  assert.match(digital,/data-control="erosionAlias"/);assert.match(digital,/data-control="erosionDitherAmount"/);
+});

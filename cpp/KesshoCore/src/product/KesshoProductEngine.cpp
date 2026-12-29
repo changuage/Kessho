@@ -75,6 +75,9 @@
   }
   routing = {};
   std::fill(fx_node_tail_frames, fx_node_tail_frames + kFxNodeCount, 0u);
+  for (auto& ramp : fx_return_ramps) ramp = {};
+  degrade_rendered_active = false;
+  master_limiter_gain = 1.0f;
   creative_saturation_state_l = {};
   creative_saturation_state_r = {};
   rng_seed = kessho::product::generated::KESSHO_PRODUCT_DEFAULT_RNG_SEED;
@@ -219,6 +222,10 @@
   void KesshoProductEngine::reset() {
   transport.reset();
   audio_render_sample_frame = 0u;
+  std::fill(fx_node_tail_frames, fx_node_tail_frames + kFxNodeCount, 0u);
+  for (auto& ramp : fx_return_ramps) ramp = {};
+  degrade_rendered_active = false;
+  master_limiter_gain = 1.0f;
   snapshot_loaded_once = false;
   control_event_count = 0;
   fx_configuration_batch_depth = 0u;

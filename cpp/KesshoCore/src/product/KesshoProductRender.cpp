@@ -595,6 +595,10 @@ void KesshoProductEngine::renderSegment(float* out_l, float* out_r, uint32_t sta
     }
   }
   const float ceiling = master_limiter_ceiling_gain;
+  // No lookahead/latency and no independent channel clipping. A peak owns
+  // one stereo gain, then recovers over a 40-ms time constant. Sub-ceiling
+  // audio from a rested limiter stays on the exact previous unity path.
+  const double limiter_release = 1.0 - std::exp(-1.0 / (0.04 * sample_rate));
   const bool publish_master_telemetry =
       meter_demand_enabled && (master_telemetry_block_counter++ & 0x3u) == 0u;
   float master_input_peak = 0.0f;
@@ -611,18 +615,24 @@ void KesshoProductEngine::renderSegment(float* out_l, float* out_r, uint32_t sta
     }
     const float limiter_input_l = pre_limiter_l * kMasterLimiterWebAudioMakeupGain;
     const float limiter_input_r = pre_limiter_r * kMasterLimiterWebAudioMakeupGain;
-    if (publish_master_telemetry) {
-      const float input_peak = std::max(std::fabs(pre_limiter_l), std::fabs(pre_limiter_r));
-      const float limiter_input_peak = input_peak * kMasterLimiterWebAudioMakeupGain;
-      master_input_peak = std::max(master_input_peak, limiter_input_peak);
-      if (limiter_input_peak > ceiling && ceiling > 0.0f) {
-        limiter_gain_reduction_db = std::max(
-            limiter_gain_reduction_db,
-            20.0f * std::log10(limiter_input_peak / ceiling));
-      }
+    const float limiter_input_peak = std::max(std::fabs(limiter_input_l), std::fabs(limiter_input_r));
+    if (limiter_input_peak > ceiling) {
+      const double needed = static_cast<double>(ceiling) / limiter_input_peak;
+      if (needed < master_limiter_gain) master_limiter_gain = needed;
+      else master_limiter_gain = std::min(needed, master_limiter_gain + (1.0f - master_limiter_gain) * limiter_release);
+    } else if (master_limiter_gain < 1.0f) {
+      master_limiter_gain += (1.0f - master_limiter_gain) * limiter_release;
+      if (master_limiter_gain >= 0.99999f) master_limiter_gain = 1.0f;
     }
-    out_l[i] = clampFloat(limiter_input_l, -ceiling, ceiling);
-    out_r[i] = clampFloat(limiter_input_r, -ceiling, ceiling);
+    if (publish_master_telemetry) {
+      master_input_peak = std::max(master_input_peak, limiter_input_peak);
+      if (master_limiter_gain < 1.0f) limiter_gain_reduction_db = std::max(
+          limiter_gain_reduction_db, static_cast<float>(-20.0 * std::log10(std::max(master_limiter_gain, 1.0e-8))));
+    }
+    // Retain a numerical ceiling guard only for floating-point rounding.
+    const float applied_limiter_gain = static_cast<float>(master_limiter_gain);
+    out_l[i] = clampFloat(limiter_input_l * applied_limiter_gain, -ceiling, ceiling);
+    out_r[i] = clampFloat(limiter_input_r * applied_limiter_gain, -ceiling, ceiling);
     if (publish_master_telemetry) {
       const float true_peak_l = std::max(
           std::fabs(out_l[i]),

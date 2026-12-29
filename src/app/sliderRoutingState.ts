@@ -1,4 +1,5 @@
 import type { SliderState } from '../ui/state';
+import { isFxRoutingNodeActive, type FxRoutingNodeId } from '../audio/fxRoutingGraph';
 import {
   normalizeDegradeReverbCrossfeed,
   ROUTING_DEGRADE_ACTIVE_KEYS,
@@ -45,6 +46,8 @@ const GRANULAR_ENGINE_ACTIVE_KEYS = [
   'granularLead1Send',
   'granularLead2Send',
   'granularPianoSend',
+  'granularSample1Send',
+  'granularSample2Send',
   'granularDrumSend',
   'granularWavesSend',
   'granularNatureSend',
@@ -64,6 +67,8 @@ const DELAY_A_WET_ACTIVE_KEYS = [
   'lead1DelayASend',
   'lead2DelayASend',
   'pianoDelayASend',
+  'sample1DelayASend',
+  'sample2DelayASend',
   'drumDelayASend',
   'oceanDelayASend',
   'waterDelayASend',
@@ -84,6 +89,8 @@ const DELAY_B_WET_ACTIVE_KEYS = [
   'lead1DelayBSend',
   'lead2DelayBSend',
   'pianoDelayBSend',
+  'sample1DelayBSend',
+  'sample2DelayBSend',
   'drumDelayBSend',
   'oceanDelayBSend',
   'waterDelayBSend',
@@ -490,18 +497,23 @@ export function applyRoutingActivationForSliderValue(
   return newState;
 }
 
+function hasGraphDemand(state: SliderState, node: FxRoutingNodeId): boolean {
+  return (state.fxRoutingGraph?.edges ?? []).some(edge => !edge.muted && Math.max(edge.amount, edge.max ?? 0) > 0.0001 &&
+    ((edge.from === node && isFxRoutingNodeActive(state, edge.to)) || (edge.to === node && isFxRoutingNodeActive(state, edge.from))));
+}
+
 export function normalizeRoutingRuntimeEnabledFlags(state: SliderState): SliderState {
   let nextState = state;
   const natureSharedWetActive = hasPositiveValue(nextState, NATURE_WET_ACTIVE_KEYS);
   const insectsSharedWetActive = hasPositiveValue(nextState, INSECTS_SHARED_WET_ACTIVE_KEYS);
 
-  if (!hasPositiveValue(nextState, GRANULAR_ENGINE_ACTIVE_KEYS)) {
+  if (!hasPositiveValue(nextState, GRANULAR_ENGINE_ACTIVE_KEYS) && !hasGraphDemand(nextState, 'granular')) {
     nextState.granularEnabled = false;
   }
-  if (!hasPositiveValue(nextState, DELAY_A_WET_ACTIVE_KEYS)) {
+  if (!hasPositiveValue(nextState, DELAY_A_WET_ACTIVE_KEYS) && !hasGraphDemand(nextState, 'delayA')) {
     nextState.delayAEnabled = false;
   }
-  if (!hasPositiveValue(nextState, DELAY_B_WET_ACTIVE_KEYS)) {
+  if (!hasPositiveValue(nextState, DELAY_B_WET_ACTIVE_KEYS) && !hasGraphDemand(nextState, 'delayB')) {
     nextState.granularDelayEnabled = false;
   }
   if (!hasPositiveValue(nextState, LEAD1_WET_ACTIVE_KEYS)) {

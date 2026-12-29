@@ -233,7 +233,7 @@ constexpr uint32_t kSoundscapeModuleParamTargetEnd =
 static_assert(
     kSoundscapeProductModuleParamCount == KESSHO_PRODUCT_SOUNDSCAPE_MODULE_PARAM_COUNT,
     "Soundscape module snapshot ABI count must match Product Core module params");
-constexpr uint32_t kDynamicsDriftParamCount = 82;
+constexpr uint32_t kDynamicsDriftParamCount = 99;
 
 inline bool isSampleProductSource(uint32_t source_id) {
   return source_id == KESSHO_PRODUCT_SOURCE_SAMPLE1 || source_id == KESSHO_PRODUCT_SOURCE_SAMPLE2;

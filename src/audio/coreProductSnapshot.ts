@@ -19,6 +19,7 @@ import { defaultSequencerDivisionValue, sequencerClockDivisionToNumericValue } f
 import { normalizeSequencerSwing } from './sequencerSwing';
 import { drumVoiceBaseMidiFromIndex } from './drumVoiceMidi';
 import { delayBTapeHeadLevelsFromState, delayBTapeHeadMaskFromState, delayBTapeHeadPansFromState, delayDivisionMs } from './coreProductDelaySnapshot';
+import { readDelay, delayStudioActivation } from './delayStudio.js';
 import { booleanFromState, clamp, numberFromState } from './coreProductSnapshotState';
 import { resolveReverbSnapshotParams, scaleIdFromState, shouldUseMobileReverbQualityOverride } from './coreProductReverbSnapshot';
 import { coreProductDrumLaneMacroDefaultsFromState, coreProductSynthLaneMacroDefaultsFromState } from './coreProductSequencerMacroDefaults';
@@ -54,6 +55,7 @@ import {
   canEnableFxRoute,
   isFxRoutingNodeActive,
   type FxRoutingConnection,
+  effectiveFxTerminalBuses,
   type FxRoutingGraphState,
 } from './fxRoutingGraph';
 
@@ -89,6 +91,7 @@ function encodeFxRoutingGraph(
     fxRouteMax[index] = mode === 'single' ? amount : clamp((edge.max ?? edge.amount) * gainScale, fxRouteMin[index]!, 4);
     fxEdgeMask[from] = (fxEdgeMask[from] ?? 0) | (1 << to);
   }
+  const terminalBuses=effectiveFxTerminalBuses(graph);
   return {
     fxGraphVersion: 1,
     fxRouteAmount,
@@ -97,7 +100,7 @@ function encodeFxRoutingGraph(
     fxRouteMax,
     fxEdgeMask,
     fxDynamicsBus: FX_ROUTING_NODE_IDS.map((node) =>
-      clamp(Math.round(graph.dynamicsBuses?.[node] ?? 0), 0, 3) as 0 | 1 | 2 | 3),
+      clamp(Math.round(terminalBuses[node] ?? 0), 0, 3) as 0 | 1 | 2 | 3),
   };
 }
 export type { CoreProductSnapshot, ProductGranularVoiceSnapshot, ProductHarmonySnapshot, ProductLaneSnapshot, ProductSoundscapeSnapshot, ProductSourceSnapshot } from './coreProductSnapshotTypes';
@@ -830,9 +833,13 @@ export function createCoreProductSnapshot(sliderState?: Record<string, unknown>)
   const nextHarmonyPhraseIndex = harmonyClockSource === 'localBeat' || harmonyClockSource === 'localPhrase'
     ? 1
     : Math.floor(snapshotWallSeconds / harmonySeconds) + 1;
+  const authoredFxGraph = sliderState?.fxRoutingGraph as FxRoutingGraphState | undefined;
+  const legacyRoutingAuthority = !authoredFxGraph;
+  const studioDelay = readDelay(sliderState?.delayStudioV1);
+  const legacyDrumDelay = !studioDelay && booleanFromState(sliderState, 'drumDelayEnabled', false);
   const granularEnabled =
     booleanFromState(sliderState, 'granularEnabled', false) ||
-    numberFromState(sliderState, 'granularDegradeSend', 0) > 0.0001;
+    (legacyRoutingAuthority && numberFromState(sliderState, 'granularDegradeSend', 0) > 0.0001);
   const granularToDelayA = clamp(numberFromState(sliderState, 'granularDelayASend', 0), 0, 1);
   const granularToDelayB = clamp(numberFromState(sliderState, 'granularDelayBSend', 0), 0, 1);
   const delayAEnabled = booleanFromState(sliderState, 'delayAEnabled', true);
@@ -841,7 +848,10 @@ export function createCoreProductSnapshot(sliderState?: Record<string, unknown>)
     numberFromState(sliderState, 'delayAToBSend', 0) > 0.0001 ||
     granularToDelayB > 0.0001;
   const delayBEnabled = booleanFromState(sliderState, 'granularDelayEnabled', false);
-  const rawDelayAToB = clamp(numberFromState(sliderState, 'delayAToBSend', 0), 0, 1), rawDelayBToA = clamp(numberFromState(sliderState, 'delayBToASend', 0), 0, 1), delayCrossScale = rawDelayAToB * rawDelayBToA > 0.4 ? Math.sqrt(0.4 / (rawDelayAToB * rawDelayBToA)) : 1;
+  const legacyDelayCrossAuthority = legacyRoutingAuthority || authoredFxGraph?.legacyDelayBilateral===true;
+  const rawDelayAToB = legacyDelayCrossAuthority ? clamp(numberFromState(sliderState, 'delayAToBSend', 0), 0, 1) : 0;
+  const rawDelayBToA = legacyDelayCrossAuthority ? clamp(numberFromState(sliderState, 'delayBToASend', 0), 0, 1) : 0;
+  const delayCrossScale = rawDelayAToB * rawDelayBToA > 0.4 ? Math.sqrt(0.4 / (rawDelayAToB * rawDelayBToA)) : 1;
   const spectralFreezeEnabled = booleanFromState(sliderState, 'spectralFreezeEnabled', false);
   const degradeToReverb = clamp(numberFromState(sliderState, 'degradeReverbSend', 0), 0, 1);
   const reverbToDegrade = degradeToReverb > 0.0001
@@ -869,8 +879,8 @@ export function createCoreProductSnapshot(sliderState?: Record<string, unknown>)
   const rawErosionEnabled = booleanFromState(sliderState, 'erosionEnabled', false);
   const rawReverbEnabled = booleanFromState(sliderState, 'reverbEnabled', false);
   const degradeOutputActive = numberFromState(sliderState, 'degradeLevel', 1) > 0.0001 || degradeToReverb > 0.0001;
-  const degradeReturnActive = degradeSendActive && degradeOutputActive;
-  const degradeEngineActive = rawDegradeEnabled || degradeReturnActive;
+  const degradeReturnActive = legacyRoutingAuthority && degradeSendActive && degradeOutputActive;
+  const degradeEngineActive = rawDegradeEnabled || degradeReturnActive || (!legacyRoutingAuthority && (rawDriftEnabled || rawErosionEnabled));
   const dynamicsEnabled = rawDynamicsEnabled || degradeEngineActive;
   let driftMix = clamp(numberFromState(sliderState, 'driftMix', 0), 0, 1);
   let erosionMix = clamp(numberFromState(sliderState, 'erosionMix', 0), 0, 1);
@@ -914,23 +924,28 @@ export function createCoreProductSnapshot(sliderState?: Record<string, unknown>)
   } else {
     addLegacyFxEdge('freeze', 'reverb', clamp(numberFromState(sliderState, 'spectralFreezeReverbCrossfade', 1), 0, 1));
   }
-  const authoredFxGraph = sliderState?.fxRoutingGraph as FxRoutingGraphState | undefined;
   const fxGraph = authoredFxGraph ?? ({
     version: 1,
     edges: legacyFxEdges,
     dynamicsBuses: {
       delayA: dynamicsBusFromState(sliderState, 'dynamicsDelayABus'),
       delayB: dynamicsBusFromState(sliderState, 'dynamicsDelayBBus'),
+      granular: dynamicsBusFromState(sliderState, 'dynamicsGranularBus'),
       degrade: dynamicsBusFromState(sliderState, 'dynamicsDegradeBus'),
       reverb: dynamicsBusFromState(sliderState, 'dynamicsReverbBus'),
     },
   } as FxRoutingGraphState);
   const fxRoutingActivityState = { ...DEFAULT_STATE, ...(sliderState ?? {}) };
+  const delayActivation = delayStudioActivation(sliderState);
+  const localGraphPower=(node:FxRoutingConnection['from'])=>!delayActivation||delayActivation.graphPowerInGraph?1:node==='delayA'?delayActivation.a:node==='delayB'?delayActivation.b:1;
   const fxGraphSnapshot = encodeFxRoutingGraph({
     ...fxGraph,
     edges: fxGraph.edges.filter((edge) =>
       isFxRoutingNodeActive(fxRoutingActivityState, edge.from) &&
-      isFxRoutingNodeActive(fxRoutingActivityState, edge.to)),
+      isFxRoutingNodeActive(fxRoutingActivityState, edge.to)).map(edge=>{
+        const gain=localGraphPower(edge.from)*localGraphPower(edge.to);
+        return gain===1?edge:{...edge,amount:edge.amount*gain,...(edge.min==null?{}:{min:edge.min*gain}),...(edge.max==null?{}:{max:edge.max*gain})};
+      }),
   });
   const granularMacroModel = computeGranularMacroModel((sliderState ?? {}) as unknown as SliderState, (key, fallback) => numberFromState(sliderState, key as string, fallback));
   const granularUsesLegacyRuntimeSeed = usesLegacyGranularRuntimeSeed(sliderState);
@@ -1090,11 +1105,11 @@ export function createCoreProductSnapshot(sliderState?: Record<string, unknown>)
       delayAEnabled,
       delayATimeLeftMs: clamp(delayDivisionMs(sliderState, 'drumDelayNoteL', '1/8d', transport.bpm), 10, 5000),
       delayATimeRightMs: clamp(delayDivisionMs(sliderState, 'drumDelayNoteR', '1/4', transport.bpm), 10, 5000),
-      delayAFeedback: clamp(numberFromState(sliderState, booleanFromState(sliderState, 'drumDelayEnabled', false) ? 'drumDelayFeedback' : 'delayAFeedback', 0.4), 0, 0.95),
+      delayAFeedback: clamp(numberFromState(sliderState, legacyDrumDelay ? 'drumDelayFeedback' : 'delayAFeedback', 0.4), 0, 0.95),
       delayAMix: delayAEnabled
-        ? clamp(numberFromState(sliderState, booleanFromState(sliderState, 'drumDelayEnabled', false) ? 'drumDelayMix' : 'delayAMix', 0), 0, 1)
+        ? clamp(numberFromState(sliderState, legacyDrumDelay ? 'drumDelayMix' : 'delayAMix', 0), 0, 1)
         : 0,
-      delayAFilterHz: booleanFromState(sliderState, 'drumDelayEnabled', false)
+      delayAFilterHz: legacyDrumDelay
         ? drumDelayFilterHz(sliderState)
         : clamp(numberFromState(sliderState, 'delayAFilter', 2000), 200, 12000),
       delayAFilterType: delayAFilterTypeId(sliderState?.delayAFilterType),
@@ -1205,7 +1220,7 @@ export function createCoreProductSnapshot(sliderState?: Record<string, unknown>)
       dynamicsMasterSaturationBias: clamp(numberFromState(sliderState, 'masterSaturationBias', 0.5), 0, 1),
       dynamicsEnabled,
       dynamicsDriftEnabled: dynamicsEnabled && driftEnabled,
-      dynamicsDriftMode: dynamicsDriftModeId(sliderState?.driftMode),
+      dynamicsDriftMode: dynamicsDriftModeId(sliderState?.driftMode, sliderState?.textureModel),
       dynamicsDriftQuality: dynamicsDriftQualityId(sliderState?.driftQuality),
       dynamicsDriftAntiComb: clamp(numberFromState(sliderState, 'driftAntiComb', 1), 0, 1),
       dynamicsDriftDiffusion: clamp(numberFromState(sliderState, 'driftDiffusion', 0.55), 0, 1),

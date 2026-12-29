@@ -1,5 +1,8 @@
 #include "../KesshoProductEngineInternal.h"
 
+static_assert(kessho::product::internal::kDynamicsDriftParamCount ==
+              kessho::product::internal::kDynMasterSatQuality + 1u, "Exact legacy module ABI");
+
 void KesshoProductEngine::configureDynamicsDriftModule() {
   configureDynamicsDriftModule(kFxConfigurationMasterDynamics | kFxConfigurationWetDynamics);
 }
@@ -21,6 +24,30 @@ void KesshoProductEngine::configureDynamicsDriftModule(uint32_t group_mask) {
     float* params = module->params();
     if (params == nullptr || static_cast<uint32_t>(module->paramCount()) < kDynamicsDriftParamCount) return;
     std::fill(params, params + module->paramCount(), 0.0f);
+    if (include_drift_degrade) {
+      // The versioned Product-only wet renderer consumes authored physical
+      // controls directly, before any legacy profile floors/couplings.
+      kessho::core::KesshoTextureControls texture;
+      texture.mode=kessho::core::validatedTextureMode(fx.dynamics_drift_mode);
+      texture.drift_mix=fx.dynamics_enabled && fx.dynamics_drift_enabled ? fx.dynamics_drift_mix : 0.f;
+      texture.erosion_mix=fx.dynamics_enabled && fx.dynamics_erosion_enabled ? fx.dynamics_erosion_mix : 0.f;
+      texture.depth=fx.dynamics_drift_depth; texture.rate=fx.dynamics_drift_rate;
+      texture.damp=fx.dynamics_drift_damp; texture.width=fx.dynamics_drift_stereo;
+      texture.lpg=fx.dynamics_drift_lpg_amount; texture.env_follow=fx.dynamics_drift_env_follow;
+      texture.bias=fx.dynamics_drift_bias; texture.age=fx.dynamics_drift_age;
+      // Wet HP is the shared explicit Degrade HP, not a second undocumented parameter.
+      texture.resonance=fx.dynamics_drift_resonance;
+      texture.anti_comb=fx.dynamics_drift_anti_comb;
+      texture.wear=fx.dynamics_erosion_age; texture.wow=fx.dynamics_erosion_wow;
+      texture.flutter=fx.dynamics_erosion_flutter; texture.failure=fx.dynamics_erosion_corrosion;
+      texture.saturation=fx.dynamics_erosion_saturation; texture.generation=fx.dynamics_erosion_generation;
+      texture.alias=fx.dynamics_erosion_alias; texture.slow_drift=fx.dynamics_erosion_drift;
+      texture.speed=fx.dynamics_erosion_wobble_speed; texture.noise=fx.dynamics_erosion_noise;
+      texture.tone=fx.dynamics_erosion_tone; texture.profile=fx.dynamics_erosion_profile_amount;
+      texture.corrosion=fx.dynamics_erosion_event_amount; texture.dither=fx.dynamics_erosion_dither_amount;
+      texture.hp=fx.dynamics_degrade_hp; texture.lp=fx.dynamics_degrade_lp;
+      module->setTextureControls(texture);
+    }
       const auto unit = [](float value) { return clampFloat(value, 0.0f, 1.0f); };
       const auto water_bias_floor = [](float value, float min_hz, float pedal_max_hz, float creative_max_hz) {
         const float t = clampFloat(value, 0.0f, 1.0f);
@@ -39,7 +66,7 @@ void KesshoProductEngine::configureDynamicsDriftModule(uint32_t group_mask) {
       const bool drift_enabled = include_drift_degrade && fx.dynamics_enabled && fx.dynamics_drift_enabled;
       const bool erosion_enabled = include_drift_degrade && fx.dynamics_enabled && fx.dynamics_erosion_enabled;
       const bool end_comp_enabled = include_master_chain && fx.dynamics_end_comp_enabled;
-      const uint32_t drift_mode = drift_enabled ? clampU32(fx.dynamics_drift_mode, 0u, 2u) : 0u;
+      const uint32_t drift_mode = drift_enabled ? kessho::core::textureProfile(kessho::core::validatedTextureMode(fx.dynamics_drift_mode)) : 0u;
       const bool mode_active = drift_mode != 0u;
       const float clean_flavor = drift_mode == 0u ? 1.0f : 0.0f;
       const float shallow_flavor = drift_mode == 2u ? 1.0f : 0.0f;

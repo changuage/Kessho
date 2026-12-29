@@ -11,6 +11,12 @@ mkdirSync(outputDir, { recursive: true });
 
 const tests = [
   { name: 'granular', args: ['cpp/KesshoCore/tests/GranularCpuOptimizationTests.cpp'] },
+  { name: 'texture-saturation', args: ['-ffp-contract=off', '-Icpp/KesshoCore/include', 'cpp/KesshoCore/tests/TextureSaturationTests.cpp'] },
+  { name: 'texture', args: [
+    '-ffp-contract=off', '-Icpp/KesshoCore/generated', '-Icpp/KesshoCore/include', '-Iwasm/dynamics-drift',
+    'cpp/KesshoCore/tests/TextureStereoTests.cpp', 'cpp/KesshoCore/src/modules/KesshoDynamicsDriftModule.cpp',
+    'wasm/dynamics-drift/kessho_dynamics_drift.cpp',
+  ] },
   { name: 'spectral', args: [
     '-DKESSHO_SPECTRAL_FREEZE_ENABLE_TEST_COUNTERS=1', `-I${spectralDir}`,
     'cpp/KesshoCore/tests/SpectralFreezeBookkeepingTests.cpp',

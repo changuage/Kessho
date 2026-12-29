@@ -78,11 +78,37 @@ struct FxRoutingGraphState {
     if (from >= kFxNodeCount || to >= kFxNodeCount || from == to) return false;
     return fxEdgeEnabled(from, to) || !fxNodeCanReach(to, from);
   }
+  static uint8_t terminalNodeForBus(uint32_t bus) {
+    switch (bus) {
+      case kDynamicsBusEq1: return kFxNodeEq1;
+      case kDynamicsBusEq2: return kFxNodeEq2;
+      case kDynamicsBusSidechain: return kFxNodeSidechain;
+      default: return kFxNodeCount;
+    }
+  }
+  // Terminal insert routing supplies an execution dependency, not an additive
+  // send. Honor canonical graph topology first: a retained old insert whose
+  // dependency would form a cycle safely bypasses to the direct output.
   bool rebuildFxRenderOrder() {
+    uint16_t execution_edges[kFxNodeCount]{};
+    for (uint8_t from=0u;from<kFxNodeCount;++from) execution_edges[from]=fx_edge_mask[from];
+    const auto reachable = [&execution_edges](uint8_t source,uint8_t target) {
+      bool queued[kFxNodeCount]{}; uint8_t stack[kFxNodeCount]{}; uint8_t count=0u;
+      stack[count++]=source;queued[source]=true;
+      while(count>0u){const uint8_t node=stack[--count];if(node==target)return true;
+        for(uint8_t next=0u;next<kFxNodeCount;++next)if(!queued[next]&&(execution_edges[node]&(1u<<next))!=0u){queued[next]=true;stack[count++]=next;}}
+      return false;
+    };
+    for(uint8_t from=0u;from<kFxNodeCount;++from){
+      const uint8_t terminal=terminalNodeForBus(fx_dynamics_bus[from]);
+      if(terminal>=kFxNodeCount)continue;
+      if(terminal==from||reachable(terminal,from)){fx_dynamics_bus[from]=kDynamicsBusSkip;continue;}
+      execution_edges[from]|=static_cast<uint16_t>(1u<<terminal);
+    }
     uint8_t indegree[kFxNodeCount]{};
     bool emitted[kFxNodeCount]{};
     for (uint8_t from = 0u; from < kFxNodeCount; ++from) {
-      const uint16_t edges = fx_edge_mask[from];
+      const uint16_t edges = execution_edges[from];
       for (uint8_t to = 0u; to < kFxNodeCount; ++to) {
         if ((edges & static_cast<uint16_t>(1u << to)) != 0u) ++indegree[to];
       }
@@ -98,7 +124,7 @@ struct FxRoutingGraphState {
       if (next == kFxNodeCount) return false;
       emitted[next] = true;
       fx_render_order[order_index] = next;
-      const uint16_t edges = fx_edge_mask[next];
+      const uint16_t edges = execution_edges[next];
       for (uint8_t to = 0u; to < kFxNodeCount; ++to) {
         if ((edges & static_cast<uint16_t>(1u << to)) != 0u) --indegree[to];
       }

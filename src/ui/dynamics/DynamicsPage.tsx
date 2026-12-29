@@ -374,11 +374,16 @@ const DynamicsPage: React.FC<DynamicsPageProps> = ({
   const saturationPresetOptions = useMemo(() => makeSaturatorPresetOptions('dynamics'), []);
   const masterSaturationPresetOptions = useMemo(() => makeSaturatorPresetOptions('master'), []);
 
-  const handleDegradePresetLoad = useCallback((entry: PresetEntry) => {
+  const handleDegradePresetLoad = useCallback((entry: PresetEntry, data: Record<string, unknown>) => {
+    const incomingStereo = ['uncolored','reel','cassette','vhs','copies','digital'].includes(String(data.textureModel));
+    if (isRunning && incomingStereo !== (state.textureModel !== 'legacy')) {
+      setDegradePresetDescription('Stop playback to change Texture renderer.');
+      return false;
+    }
     setDegradePresetName(entry.name);
     const currentVersion = entry.versions.find(version => version.v === entry.currentVersion);
     setDegradePresetDescription(entry.description ?? currentVersion?.note ?? '');
-  }, []);
+  }, [isRunning, state.textureModel]);
   const handleSidechainPresetLoad = useCallback((entry: PresetEntry) => {
     setSidechainPresetName(entry.name);
   }, []);
@@ -644,9 +649,49 @@ const DynamicsPage: React.FC<DynamicsPageProps> = ({
       compact
     />
   );
-  if (studio) return <PaperTexture preset={studioPreset} {...{state, isRunning, openPatch, onParamChange, onSelectChange,
-    sliderProps, SliderComponent, getDynamicsTelemetry, onVisualTelemetryActiveChange}}
-    enable={setModuleEnabled} render={renderDynamicsSlider} />;
+  if (studio) {
+    // Use the same pools, lane-specific hydration and loaded names as Original.
+    const loader = (
+      label: string,
+      level: 'kit' | 'engine' | 'source',
+      scope: string,
+      currentName: string | undefined,
+      onLoad: (entry: PresetEntry, data: Record<string, unknown>) => void | boolean,
+      presetOptions?: UsePresetsOptions,
+    ) => (
+      <PresetDropdown
+        key={label}
+        selectLabel={label + ' preset'}
+        {...{ level, scope, state, currentName, onLoad, onStateChange, presetOptions }}
+        compact
+        showFileButtons={level === 'source'}
+      />
+    );
+    return (
+      <PaperTexture
+        {...{ state, isRunning, openPatch, onParamChange, onSelectChange, sliderProps, SliderComponent,
+          getDynamicsTelemetry, onVisualTelemetryActiveChange }}
+        enable={setModuleEnabled}
+        render={renderDynamicsSlider}
+        presets={{
+          driftEnabled: loader('Drift', 'kit', 'degradeDrift', driftPresetName, handleDriftPresetLoad, driftPresetOptions),
+          erosionEnabled: loader('Erosion', 'kit', 'degradeErosion', erosionPresetName, handleErosionPresetLoad, erosionPresetOptions),
+          dynamicsEq1Enabled: loader('EQ 1', 'engine', EQUALIZER_SCOPE, eq1PresetName, handleEq1PresetLoad, eq1PresetOptions),
+          dynamicsEq2Enabled: loader('EQ 2', 'engine', EQUALIZER_SCOPE, eq2PresetName, handleEq2PresetLoad, eq2PresetOptions),
+          sidechainEnabled: loader('Sidechain', 'engine', 'dynamicsSidechain', sidechainPresetName, handleSidechainPresetLoad, sidechainPresetOptions),
+          endCompEnabled: loader('Compressor', 'engine', 'dynamicsEndChain', endChainPresetName, handleEndChainPresetLoad, endChainPresetOptions),
+          dynamicsSaturationEnabled: loader('Saturator', 'engine', SATURATOR_SCOPE, saturationPresetName, handleSaturationPresetLoad, saturationPresetOptions),
+          masterSaturationEnabled: loader('Master sat', 'engine', SATURATOR_SCOPE, masterSaturationPresetName, handleMasterSaturationPresetLoad, masterSaturationPresetOptions),
+        }}
+        groupPresets={{
+          Degrade: <>{loader('Degrade', 'source', 'degrade', degradePresetName, handleDegradePresetLoad)}
+            {degradePresetDescription === 'Stop playback to change Texture renderer.' && <small role="status">{degradePresetDescription}</small>}</>,
+          Dynamics: loader('Dynamics', 'source', 'dynamicsBus', dynamicsBusPresetName, handleDynamicsBusPresetLoad),
+          Master: loader('Master FX', 'source', 'masterFx', masterFxPresetName, handleMasterFxPresetLoad, masterFxPresetOptions),
+        }}
+      />
+    );
+  }
 
   return (
     <div className={`dynamics-root${isMobile ? ' mobile' : ''}`}>

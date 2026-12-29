@@ -30,17 +30,21 @@ export function addSubLaneStateConfigs(
     if (!state || !laneOut) continue;
     for (const config of SUB_LANE_STATE_CONFIG_FIELDS) {
       if (config.midiNote && !includeMidiNote) continue;
-      if (laneOut.some((entry) => entry.field === config.field)) continue;
       const subLane = state[config.lane];
       if (subLane?.enabled !== true) continue;
-      laneOut.push({
+      const index = laneOut.findIndex((entry) => entry.field === config.field);
+      const previous = index < 0 ? undefined : laneOut[index];
+      // Arrays seed a compatibility configuration. Explicit authored
+      // sub-lane timing owns it, including false (advance every step).
+      const authored: SequencerStepValueConfig = {
         field: config.field,
         steps: typeof subLane.steps === 'number' && Number.isFinite(subLane.steps)
           ? Math.max(1, Math.min(64, Math.floor(subLane.steps)))
-          : 1,
-        direction: normalizeSubLaneDirection(subLane.direction),
-        followTriggerHits: subLane.followTriggerHits !== false,
-      });
+          : previous?.steps ?? 1,
+        direction: subLane.direction === undefined ? previous?.direction ?? normalizeSubLaneDirection(undefined) : normalizeSubLaneDirection(subLane.direction),
+        followTriggerHits: typeof subLane.followTriggerHits === 'boolean' ? subLane.followTriggerHits : previous?.followTriggerHits ?? true,
+      };
+      if (index < 0) laneOut.push(authored); else laneOut[index] = authored;
     }
   }
 }

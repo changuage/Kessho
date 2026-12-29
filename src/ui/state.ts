@@ -69,7 +69,7 @@ import {
 } from './routing/routingMuteGroups';
 import {
   DEFAULT_FX_ROUTING_GRAPH_STATE,
-  normalizeFxRoutingGraphState,
+  normalizeFxRoutingGraphState, materializeLegacyFxPower, applyFxTerminalBusMirrors, isLegacyFxRoutingKey,
   type FxRoutingGraphState,
 } from './routing/fxRoutingGraph';
 import {
@@ -84,7 +84,7 @@ import {
   type SampleSelectionMode,
   type SampleVariantMode,
 } from '../audio/sampleLibraries/SampleLibraryTypes';
-import { migrateLegacySampleDynamicsRoutes } from '../audio/sampleLibraries/sampleSlotState';
+import { migrateLegacySampleDynamicsRoutes, migrateLegacySampleFreezeRoute } from '../audio/sampleLibraries/sampleSlotState';
 import {
   defaultNatureSlotState,
   migrateLegacyNatureSlotState,
@@ -557,6 +557,8 @@ export interface SliderState extends NatureSlotState, SynthRandomSlotState, Sequ
   degradeEnabled: boolean;
   driftEnabled: boolean;
   driftMode: 'clean' | 'abyssWater' | 'shallowWater';
+  /** One shared Degrade renderer. Existing saved scenes default to legacy. */
+  textureModel: 'legacy' | 'uncolored' | 'reel' | 'cassette' | 'vhs' | 'copies' | 'digital';
   driftMix: number;
   driftAge: number;
   driftBias: number;
@@ -2068,6 +2070,7 @@ const STATE_KEYS: (keyof SliderState)[] = [
   'degradeEnabled',
   'driftEnabled',
   'driftMode',
+  'textureModel',
   'driftMix',
   'driftAge',
   'driftBias',
@@ -3220,6 +3223,7 @@ export const DEFAULT_STATE: SliderState = {
   degradeEnabled: false,
   driftEnabled: false,
   driftMode: 'clean' as const,
+  textureModel: 'legacy' as const,
   driftMix: 0,
   driftAge: 0,
   driftBias: 0.5,
@@ -5751,6 +5755,7 @@ const LEGACY_STATE_KEY_FALLBACKS = Object.entries(LEGACY_STATE_KEY_ALIASES).redu
 export function applyLegacyStateKeyAliases(record: Record<string, unknown>): void {
   deriveMissingWaterLayerEnabledFlags(record);
   migrateLegacySampleDynamicsRoutes(record);
+  migrateLegacySampleFreezeRoute(record);
   // Both the stored-entry decoder and file import pass values and modulation
   // maps through this boundary. Explicit per-pad values always win.
   for (const [legacyKey, suffix] of [
@@ -6176,6 +6181,10 @@ export function decodeStateFromUrl(search: string): SliderState | null {
           ['off', 'sub', 'kick', 'click', 'beepHi', 'beepLo', 'noise', 'membrane'].includes(value)
         ) {
           (state as Record<string, unknown>)[key] = value;
+        } else if (key === 'textureModel') {
+          if (['legacy', 'uncolored', 'reel', 'cassette', 'vhs', 'copies', 'digital'].includes(value)) {
+            state.textureModel = value as SliderState['textureModel'];
+          }
         } else if (key === 'driftMode') {
           if (['clean', 'abyssWater', 'shallowWater'].includes(value)) {
             state.driftMode = value as SliderState['driftMode'];
@@ -6358,6 +6367,14 @@ export function decodeStateFromUrl(search: string): SliderState | null {
     }
 
     migrateLegacyArrangementUrlState(params, state);
+    if (!params.has('fxRoutingGraph') && Array.from(params.keys()).some(isLegacyFxRoutingKey)) {
+      const legacy={...state} as unknown as Record<string,unknown>;
+      delete legacy.fxRoutingGraph;
+      materializeLegacyFxPower(legacy);
+      Object.assign(state,legacy);
+      state.fxRoutingGraph=normalizeFxRoutingGraphState(undefined,legacy);
+    }
+    applyFxTerminalBusMirrors(state as unknown as Record<string,unknown>,state.fxRoutingGraph);
 
     sanitizeGranularStateCompatibility(state as unknown as Record<string, unknown>);
     return state;
@@ -6469,6 +6486,7 @@ export function migratePreset(preset: any): SavedPreset {
   preset = { ...preset };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const state: Record<string, any> = { ...preset.state };
+  if (!['legacy','uncolored','reel','cassette','vhs','copies','digital'].includes(state.textureModel)) state.textureModel = 'legacy';
   delete state.drumScatterState;
   state.drumKits = restoreDrumKits(state.drumKits);
   const dualRanges: Record<string, { min: number; max: number }> = { ...(preset.dualRanges || {}) };
@@ -6687,7 +6705,9 @@ export function migratePreset(preset: any): SavedPreset {
       state[key] = value;
     }
   }
+  materializeLegacyFxPower(state);
   state.fxRoutingGraph = normalizeFxRoutingGraphState(state.fxRoutingGraph, state);
+  applyFxTerminalBusMirrors(state, state.fxRoutingGraph as FxRoutingGraphState);
 
   // ═══ Evolve configs: migrate intensity → evolution if present ═══
   let drumEvolveConfigs = preset.drumEvolveConfigs as SerializedEvolveConfig[] | undefined;

@@ -207,6 +207,10 @@ export function createLegacyPianoSample1State(
  * route before defaults fill in independent slots, and remove the old owner.
  * Old files could already contain unused default-zero Sample 1/2 controls.
  */
+export function migrateLegacySampleFreezeRoute(state: Record<string,unknown>): void {
+  if(!Object.prototype.hasOwnProperty.call(state,'spectralFreezeSample1Send')&&Object.prototype.hasOwnProperty.call(state,'spectralFreezePianoSend'))state.spectralFreezeSample1Send=state.spectralFreezePianoSend;
+}
+
 export function migrateLegacySampleDynamicsRoutes(state: Record<string, unknown>): void {
   if (!Object.prototype.hasOwnProperty.call(state, 'dynamicsPianoBus')) return;
   const legacy = state.dynamicsPianoBus;

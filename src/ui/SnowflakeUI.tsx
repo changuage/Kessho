@@ -16,6 +16,7 @@ import type { JourneyValidationResult } from '../presets/journeyPresetCodec';
 import { isMobileDevice } from '../platform';
 import { SnowflakePresetLoader } from './SnowflakePresetLoader';
 import { useSnowflakeV2, FX_COLORS, ENGINE_GROUPS, type EngineGroupDef, type StarDirection } from './snowflakeV2';
+import { readSnowflakeDualControlRange } from './snowflakeV2/useSnowflakeV2';
 import { generateSnowflake } from '../snowflake/SnowflakeGenerator';
 import type { SnowflakeLineCap, SnowflakeLineJoin, SnowflakeParams, SnowflakeRingStyle } from '../snowflake/types';
 import { getRuntimeSliderPosition } from './runtimeSliderState';
@@ -246,33 +247,6 @@ function resolveSnowflakeRuntimeState(
   }
 
   return nextState ?? state;
-}
-
-function normalizeEngineLevel(engine: EngineGroupDef, value: number): number {
-  const range = engine.levelMax - engine.levelMin;
-  if (range <= 0) return 0;
-  return clamp01((value - engine.levelMin) / range);
-}
-
-function getSnowflakeDualLevelRange(
-  engine: EngineGroupDef,
-  sliderModes?: Record<string, SliderMode>,
-  dualSliderRanges?: Partial<Record<keyof SliderState, { min: number; max: number } | undefined>>,
-): { minNorm: number; maxNorm: number; midNorm: number } | null {
-  const keyString = String(engine.levelKey);
-  const mode = sliderModes?.[keyString] ?? 'single';
-  if (mode === 'single') return null;
-
-  const range = dualSliderRanges?.[engine.levelKey];
-  if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max)) return null;
-
-  const min = Math.min(range.min, range.max);
-  const max = Math.max(range.min, range.max);
-  return {
-    minNorm: normalizeEngineLevel(engine, min),
-    maxNorm: normalizeEngineLevel(engine, max),
-    midNorm: normalizeEngineLevel(engine, (min + max) * 0.5),
-  };
 }
 
 // Logarithmic scaling: lower values get more slider space
@@ -1683,6 +1657,15 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
 
                   {availablePoints.map((point) => {
                     const isActive = starState.activePoint === point.key;
+                    const sendKey = engine.sends[point.key];
+                    const dualSend = sendKey
+                      ? readSnowflakeDualControlRange(sendKey, 0, 1, sliderModes, dualSliderRanges)
+                      : null;
+                    const controlNorm = dualSend?.midNorm ?? point.value;
+                    const controlPercent = dualSend ? Number((controlNorm * 100).toFixed(1)) : Math.round(controlNorm * 100);
+                    const controlText = dualSend
+                      ? `${controlPercent}% midpoint, range ${Math.round(dualSend.minNorm * 100)}–${Math.round(dualSend.maxNorm * 100)}%`
+                      : `${controlPercent}%`;
                     const nodeX = hx + point.dx * ringR;
                     const nodeY = hy + point.dy * ringR;
 
@@ -1722,8 +1705,8 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                           className="cp-snow-key-control"
                           role="slider" tabIndex={0}
                           aria-label={engine.label + ' ' + ({ reverb: 'Reverb', delayA: 'Delay A', delayB: 'Delay B', granular: 'Granular', degrade: 'Degrade' }[point.key]) + ' send'}
-                          aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(point.value * 100)}
-                          aria-valuetext={Math.round(point.value * 100) + '%'}
+                          aria-valuemin={0} aria-valuemax={100} aria-valuenow={controlPercent}
+                          aria-valuetext={controlText}
                           aria-keyshortcuts="Escape"
                           onFocus={() => v2.onStarFocus(slot)}
                           onBlur={event => {
@@ -1737,7 +1720,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                               v2.onStarClose(slot);
                               return;
                             }
-                            snowflakeSliderKeys(event, point.value, next => v2.onStarKeyChange(slot, point.key, next));
+                            snowflakeSliderKeys(event, controlNorm, next => v2.onStarKeyChange(slot, point.key, next));
                           }}
                           style={{ cursor: 'pointer', pointerEvents: 'auto' }}
                           onPointerDown={(e) => {
@@ -1791,7 +1774,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                                     fontSize={Math.max(12,10 * scaleFactor)}
                                     fontWeight="700"
                                   >
-                                    {`${Math.round(point.value * 100)}%`}
+                                    {`${controlPercent}%`}
                                   </text>
                                 </>
                               );
@@ -1809,7 +1792,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
                             style={{ pointerEvents: 'none' }}
                           >
                             {isActive
-                              ? `${Math.round(point.value * 100)}%`
+                              ? `${controlPercent}%`
                               : point.value > 0.005
                                 ? `${point.label} ${Math.round(point.value * 100)}%`
                                 : point.label}
@@ -1835,7 +1818,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
               const isActive = v2.draggingArm === slot;
               const isZeroLevel = normalizedLevel < 0.01;
               const handleR = (isActive ? 16 : 12) * scaleFactor;
-              const dualLevelRange = getSnowflakeDualLevelRange(engine, sliderModes, dualSliderRanges);
+              const dualLevelRange = readSnowflakeDualControlRange(engine.levelKey, engine.levelMin, engine.levelMax, sliderModes, dualSliderRanges);
               // The range line is authored; the moving arm may show a separately resolved
               // scalar. Repeated keyboard nudges must advance the authored midpoint.
               const levelControlNorm = dualLevelRange?.midNorm ?? normalizedLevel;

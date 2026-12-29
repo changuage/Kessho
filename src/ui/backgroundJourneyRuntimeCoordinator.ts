@@ -8,6 +8,7 @@ import {
   type BackgroundJourneyRuntimePhase,
 } from '../audio/product/journey/reconcileBackgroundJourneyProjection';
 import type { SavedPreset } from './state';
+import { requiresForegroundStructuredMorph } from './foregroundStructuredMorph';
 import type { DualSliderConfig } from './sliderSystem/dualConfigReducer';
 
 export function resolveBackgroundJourneyNode(preset: SavedPreset): ResolvedBackgroundJourneyNode {
@@ -21,7 +22,7 @@ export function resolveBackgroundJourneyNode(preset: SavedPreset): ResolvedBackg
     snapshot,
     phraseSeconds: snapshot.transport.phraseSeconds,
     // Delay frames require the foreground morph evaluator, just like range targets.
-    modulationKeys: [...Object.keys(behavior.dualSliderConfigs ?? {}), ...(preset.state.delayStudioV1 ? ['delayStudioV1'] : [])],
+    modulationKeys: [...Object.keys(behavior.dualSliderConfigs ?? {}), ...(requiresForegroundStructuredMorph(preset.state) ? ['structured-fx-foreground'] : [])],
   };
 }
 

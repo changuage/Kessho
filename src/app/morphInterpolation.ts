@@ -1,8 +1,9 @@
-import { morphDelay } from '../audio/delayStudio.js';
+import { delayStudioActivation, morphDelay } from '../audio/delayStudio.js';
 import { authoredCreativeRangeValue,creativeRangeSpec } from '../audio/creativeFxRangeTargets';
 import { creativeFlags, creativeFxFromSliderState, morphCharacter, morphForm } from '../audio/coreProductCreativeFx';
-import { canEnableFxRoute, type FxRoutingConnection, type FxRoutingGraphState } from '../audio/fxRoutingGraph';
+import { canEnableFxRoute, applyFxTerminalBusMirrors, FX_ROUTING_NODE_IDS, isFxRoutingNodeActive, type FxRoutingNodeId, type FxRoutingConnection, type FxRoutingGraphState } from '../audio/fxRoutingGraph';
 import { calculateDriftedRoot } from '../audio/harmony';
+import { getEffectiveSequencerBpm } from '../audio/transport';
 import { clampMorphPosition, isAtEndpoint0, isAtEndpoint1, selectDiscreteMorphEndpoint } from '../audio/morphUtils';
 import { getMorphedRootNote } from '../ui/CircleOfFifths';
 import {
@@ -64,16 +65,21 @@ type PreparedDualMorphMetadata = {
   configB?: DualSliderConfig;
 };
 
+type RouterOffSide = 'A' | 'B' | 'both';
+type FxEndpointPower = Record<FxRoutingNodeId, { input: number; output: number }>;
+
 export type PreparedMorphPair = {
   stateA: SliderState;
   stateB: SliderState;
-  routerZeroSide: Map<keyof SliderState, 'A' | 'B'>;
+  routerZeroSide: Map<keyof SliderState, RouterOffSide>;
   dynamicsZeroSide: Map<keyof SliderState, 'A' | 'B'>;
   allDualKeys: Set<string>;
   dualMetadata: Map<string, PreparedDualMorphMetadata>;
   keysToSnap: Set<keyof SliderState>;
   fxEdges: Array<{ a?: FxRoutingConnection; b?: FxRoutingConnection }>;
   fxUnionCompatible: boolean;
+  fxPowerA: FxEndpointPower;
+  fxPowerB: FxEndpointPower;
 };
 
 export function prepareMorphPair(
@@ -96,14 +102,25 @@ export function prepareMorphPair(
   }
   if(creativeA.reverb?.freeze!==creativeB.reverb?.freeze)throw new Error('Release Freeze before Journey between unlike Freeze states');
 
-  const routerZeroSide = new Map<keyof SliderState, 'A' | 'B'>();
+  const textureA = (stateA as unknown as Record<string, unknown>).textureModel ?? 'legacy';
+  const textureB = (stateB as unknown as Record<string, unknown>).textureModel ?? 'legacy';
+  if ((textureA === 'legacy') !== (textureB === 'legacy')) {
+    throw new Error('Legacy and V2 Texture renderer changes require a stopped handoff, not a Journey midpoint switch');
+  }
+  if (legacyDelayBilateral(stateA.fxRoutingGraph) !== legacyDelayBilateral(stateB.fxRoutingGraph)) {
+    throw new Error('Legacy bilateral delay feedback and canonical FX routing require a stopped handoff');
+  }
+
+  const routerZeroSide = new Map<keyof SliderState, RouterOffSide>();
   for (const entry of ROUTER_MATRIX_BY_ENGINE) {
     const onA = entry.isOn(stateA);
     const onB = entry.isOn(stateB);
     if (onA === onB) continue;
     const offSide: 'A' | 'B' = onA ? 'B' : 'A';
     for (const childKey of entry.keys) {
-      if (!routerZeroSide.has(childKey)) routerZeroSide.set(childKey, offSide);
+      const previous = routerZeroSide.get(childKey);
+      if (previous == null) routerZeroSide.set(childKey, offSide);
+      else if (previous !== offSide) routerZeroSide.set(childKey, 'both');
     }
   }
 
@@ -142,10 +159,11 @@ export function prepareMorphPair(
     let valueB = authoredCreativeRangeValue(stateB as unknown as Record<string,unknown>,keyStr) ?? getSliderNumericValue(key, stateB[key]) ?? fallbackValue;
 
     const offSide = routerZeroSide.get(key) ?? dynamicsZeroSide.get(key);
-    if (offSide === 'A') {
+    if (offSide === 'A' || offSide === 'both') {
       valueA = 0;
       rangeA = undefined;
-    } else if (offSide === 'B') {
+    }
+    if (offSide === 'B' || offSide === 'both') {
       valueB = 0;
       rangeB = undefined;
     }
@@ -190,6 +208,8 @@ export function prepareMorphPair(
   return {
     fxEdges: [...fxEdges.values()],
     fxUnionCompatible,
+    fxPowerA: endpointFxPower(stateA),
+    fxPowerB: endpointFxPower(stateB),
     stateA,
     stateB,
     routerZeroSide,
@@ -251,33 +271,90 @@ export function createMorphPairPreparer(
   };
 }
 
+function legacyDelayBilateral(graph: FxRoutingGraphState): boolean {
+  return graph.legacyDelayBilateral === true;
+}
+
+// Resolve once per prepared pair. Delay Studio can author a fractional
+// activation from an on/off pair independently of its direct Return level.
+// A prior global morph's tagged graph has already baked in that fraction.
+function endpointFxPower(state: SliderState): FxEndpointPower {
+  const delay = delayStudioActivation(state as unknown as Record<string, unknown>);
+  const result = {} as FxEndpointPower;
+  for (const node of FX_ROUTING_NODE_IDS) {
+    let power = isFxRoutingNodeActive(state, node) ? 1 : 0;
+    if (power && delay && !delay.graphPowerInGraph) {
+      if (node === 'delayA') power = delay.a;
+      if (node === 'delayB') power = delay.b;
+    }
+    result[node] = {
+      input: power,
+      // Freeze capture activity affects the held output, not its armed feed.
+      output: node === 'freeze' && !state.spectralFreezeActive ? 0 : power,
+    };
+  }
+  return result;
+}
+
+// Power and direct Return are intentionally independent. A retained authored
+// edge can have an inaudible endpoint (one of its nodes is off); interpolate
+// from that endpoint's *effective* route gain, not the dormant stored gain.
+// If the same node is off throughout, keep its dormant authored information:
+// the native snapshot filters the edge in every state and no path can sound.
+function routePowerScale(
+  edge: FxRoutingConnection,
+  state: FxEndpointPower,
+  other: FxEndpointPower,
+): number {
+  const from = state[edge.from].output;
+  const to = state[edge.to].input;
+  if (from > 0 && to > 0) return from * to;
+  if ((from === 0 && other[edge.from].output === 0) ||
+      (to === 0 && other[edge.to].input === 0)) return 1;
+  return 0;
+}
+
 function interpolateFxGraph(prepared: PreparedMorphPair, t: number): FxRoutingGraphState {
-  const graphA = prepared.stateA.fxRoutingGraph;
-  const graphB = prepared.stateB.fxRoutingGraph;
+  const { stateA, stateB, fxPowerA, fxPowerB } = prepared;
+  const graphA = stateA.fxRoutingGraph;
+  const graphB = stateB.fxRoutingGraph;
   if (!prepared.fxUnionCompatible) {
     // Opposing routes cannot coexist: fade the old graph out before bringing the new one in.
-    const graph = t < 0.5 ? graphA : graphB;
-    const gain = Math.abs(2 * t - 1);
-    return { ...graph, edges: graph.edges.map((edge) => ({
-      ...edge, amount: edge.amount * gain,
-      ...(edge.min != null ? { min: edge.min * gain } : {}),
-      ...(edge.max != null ? { max: edge.max * gain } : {}),
-    })) };
+    const fromA = t < 0.5;
+    const graph = fromA ? graphA : graphB;
+    const state = fromA ? fxPowerA : fxPowerB;
+    const other = fromA ? fxPowerB : fxPowerA;
+    const fade = Math.abs(2 * t - 1);
+    return { ...graph, edges: graph.edges.map((edge) => {
+      const gain = routePowerScale(edge, state, other) * fade;
+      return {
+        ...edge, amount: edge.amount * gain,
+        ...(edge.min != null ? { min: edge.min * gain } : {}),
+        ...(edge.max != null ? { max: edge.max * gain } : {}),
+      };
+    }) };
   }
-  const amount = (edge?: FxRoutingConnection) => edge && !edge.muted ? edge.amount : 0;
-  const bound = (edge: FxRoutingConnection | undefined, key: 'min' | 'max') =>
-    edge && !edge.muted ? edge[key] ?? edge.amount : 0;
+  const amount = (edge: FxRoutingConnection | undefined, state: FxEndpointPower, other: FxEndpointPower) =>
+    edge && !edge.muted ? edge.amount * routePowerScale(edge, state, other) : 0;
+  const bound = (edge: FxRoutingConnection | undefined, key: 'min' | 'max', state: FxEndpointPower, other: FxEndpointPower) =>
+    edge && !edge.muted ? (edge[key] ?? edge.amount) * routePowerScale(edge, state, other) : 0;
   return {
     version: 1,
+    ...(legacyDelayBilateral(graphA) && legacyDelayBilateral(graphB) ? { legacyDelayBilateral: true as const } : {}),
     dynamicsBuses: (t < 0.5 ? graphA : graphB).dynamicsBuses,
     edges: prepared.fxEdges.map(({ a, b }) => {
       const selected = (t < 0.5 ? a ?? b : b ?? a)!;
-      const value = amount(a) + (amount(b) - amount(a)) * t;
+      const amountA = amount(a, fxPowerA, fxPowerB);
+      const amountB = amount(b, fxPowerB, fxPowerA);
+      const minA = bound(a, 'min', fxPowerA, fxPowerB);
+      const minB = bound(b, 'min', fxPowerB, fxPowerA);
+      const maxA = bound(a, 'max', fxPowerA, fxPowerB);
+      const maxB = bound(b, 'max', fxPowerB, fxPowerA);
       return {
-        ...selected, muted: false, amount: value,
+        ...selected, muted: false, amount: amountA + (amountB - amountA) * t,
         ...((selected.mode ?? 'single') !== 'single' ? {
-          min: bound(a, 'min') + (bound(b, 'min') - bound(a, 'min')) * t,
-          max: bound(a, 'max') + (bound(b, 'max') - bound(a, 'max')) * t,
+          min: minA + (minB - minA) * t,
+          max: maxA + (maxB - maxA) * t,
         } : {}),
       };
     }),
@@ -318,7 +395,7 @@ export function evaluatePreparedMorphPair(
   const tNorm = morphPosition / 100;
   const mix = easeMorphEdgeMix(tNorm);
   if (stateA.granularFormV1 && stateB.granularFormV1) result.granularFormV1=morphForm(stateA.granularFormV1,stateB.granularFormV1,mix);
-  if (stateA.reverbCharacterV1 && stateB.reverbCharacterV1) result.reverbCharacterV1=morphCharacter(stateA.reverbCharacterV1,stateB.reverbCharacterV1,mix);
+  if (stateA.reverbCharacterV1 && stateB.reverbCharacterV1) result.reverbCharacterV1=morphCharacter(stateA.reverbCharacterV1,stateB.reverbCharacterV1,mix,getEffectiveSequencerBpm(stateA),getEffectiveSequencerBpm(stateB));
 
   let fromRoot: number;
   let toRoot: number;
@@ -414,7 +491,9 @@ export function evaluatePreparedMorphPair(
     const valB = stateB[key];
     if (typeof valA !== 'number' || typeof valB !== 'number') continue;
     const offSide = routerZeroSide.get(key) ?? dynamicsZeroSide.get(key);
-    if (offSide === 'A') {
+    if (offSide === 'both') {
+      (result as Record<string, unknown>)[key] = 0;
+    } else if (offSide === 'A') {
       (result as Record<string, unknown>)[key] = valB * mix;
     } else if (offSide === 'B') {
       (result as Record<string, unknown>)[key] = valA * (1 - mix);
@@ -425,6 +504,12 @@ export function evaluatePreparedMorphPair(
     }
   }
 
+  // V2 texture model identity is discrete; the renderer class is preflight
+  // checked in prepareMorphPair, so this never changes legacy/V2 mid-Journey.
+  if ('textureModel' in stateA || 'textureModel' in stateB) {
+    (result as unknown as Record<string, unknown>).textureModel =
+      ((tNorm < 0.5 ? stateA : stateB) as unknown as Record<string, unknown>).textureModel;
+  }
   for (const key of DISCRETE_MORPH_KEYS) {
     (result as Record<string, unknown>)[key] = tNorm < 0.5 ? stateA[key] : stateB[key];
   }
@@ -474,6 +559,7 @@ export function evaluatePreparedMorphPair(
 
   const withDelay = atEndpointA || atEndpointB ? result : morphDelay(result, stateA, stateB, mix);
   const normalizedResult = normalizeDegradeReverbCrossfeed(withDelay);
+  applyFxTerminalBusMirrors(normalizedResult as unknown as Record<string,unknown>,normalizedResult.fxRoutingGraph);
   normalizeDegradeReverbCrossfeedRanges(normalizedResult, resultDualRanges, resultDualModes);
   for (const key of Object.keys(resultDualConfigs)) {
     const range = resultDualRanges[key as keyof SliderState];

@@ -55,6 +55,8 @@ export interface PresetDropdownProps {
   className?: string;
   /** Whether to show export/import buttons. Default: true */
   showFileButtons?: boolean;
+  /** Identifies a specific loader when several share a page. */
+  selectLabel?: string;
   /** Whether to show the save button. Default: true */
   showSaveButton?: boolean;
   /** Optional visible label for the save button. Defaults to a compact icon. */
@@ -203,6 +205,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   accentColor,
   className,
   showFileButtons = true,
+  selectLabel,
   showSaveButton = true,
   saveButtonLabel,
   saveDialogTitle,
@@ -727,9 +730,10 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
           value={selectedName}
           onChange={handleSelect}
           style={selectStyle}
-          title={`${level} preset`}
+          aria-label={selectLabel}
+          title={selectLabel ?? `${level} preset`}
         >
-          <option value="">— Select —</option>
+          <option value="">{selectLabel ? 'Load preset' : '— Select —'}</option>
           {visiblePresets.map(p => (
             <option key={`${p.library}:${p.name}`} value={p.name}>
               {getPresetDisplayLabel(p)} {p.visibility === 'public' ? '[public] ' : ''}{p.versionCount > 1 ? `(v${p.currentVersion})` : ''}

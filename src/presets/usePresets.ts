@@ -159,8 +159,9 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
   const [loading, setLoading] = useState(true);
   const emptySharedListRetryCountRef = useRef(0);
   const sharedListRetryTimerRef = useRef<number | null>(null);
-  const refreshInFlightRef = useRef<{ generation: number; promise: Promise<void> } | null>(null);
+  const refreshInFlightRef = useRef<{ generation: number; catalogEpoch: number; promise: Promise<void> } | null>(null);
   const listScopeGenerationRef = useRef(0);
+  const catalogEpochRef = useRef(0);
   const store = useSyncExternalStore(subscribePresetStore, getPresetStore, getPresetStore);
   const commandService = useMemo(() => getPresetCommandService(store), [store]);
   const paramLevel = levelToParamLevel(type);
@@ -177,8 +178,10 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
 
   const refresh = useCallback((): Promise<void> => {
     const generation = listScopeGenerationRef.current;
+    const catalogEpoch = catalogEpochRef.current;
+    const stillCurrent = () => listScopeGenerationRef.current === generation && catalogEpochRef.current === catalogEpoch;
     const inFlight = refreshInFlightRef.current;
-    if (inFlight?.generation === generation) return inFlight.promise;
+    if (inFlight?.generation === generation && inFlight.catalogEpoch === catalogEpoch) return inFlight.promise;
 
     clearSharedListRetry();
     const scheduleSharedListRetry = () => {
@@ -194,7 +197,7 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
       sharedListRetryTimerRef.current = window.setTimeout(() => {
         sharedListRetryTimerRef.current = null;
         if (
-          listScopeGenerationRef.current !== generation
+          !stillCurrent()
           || !isSharedPresetCloudOnlyMode()
         ) {
           return;
@@ -204,10 +207,10 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
     };
 
     const request = (async () => {
-      if (listScopeGenerationRef.current === generation) setLoading(true);
+      if (stillCurrent()) setLoading(true);
       try {
         const list = await store.list(type, storeScope);
-        if (listScopeGenerationRef.current !== generation) return;
+        if (!stillCurrent()) return;
 
         const sharedCloudOnly = isSharedPresetCloudOnlyMode();
         const visibleList = sharedCloudOnly
@@ -221,15 +224,15 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
           clearSharedListRetry();
         }
       } catch (error) {
-        if (listScopeGenerationRef.current !== generation) return;
+        if (!stillCurrent()) return;
         console.warn('Failed to load preset list:', error);
         scheduleSharedListRetry();
       } finally {
-        if (listScopeGenerationRef.current === generation) setLoading(false);
+        if (stillCurrent()) setLoading(false);
       }
     })();
 
-    refreshInFlightRef.current = { generation, promise: request };
+    refreshInFlightRef.current = { generation, catalogEpoch, promise: request };
     void request.finally(() => {
       if (refreshInFlightRef.current?.promise === request) {
         refreshInFlightRef.current = null;
@@ -254,6 +257,15 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // A sibling surface can save while this hook's list is already in flight.
+  // Change the catalog epoch so an earlier response can never overwrite the
+  // newly committed list; ordinary same-epoch refreshes still coalesce.
+  useEffect(() => commandService.subscribeCatalog(type, storeScope, () => {
+    catalogEpochRef.current += 1;
+    emptySharedListRetryCountRef.current = 0;
+    void refresh();
+  }), [commandService, type, storeScope, refresh]);
 
   const save = useCallback(async (
     name: string,

@@ -3406,6 +3406,100 @@ void renderSilentBlocks(KesshoProductEngine* engine, uint32_t block_count) {
   }
 }
 
+// All Earth family sends are physically independent texture-route slots.
+void requireIndependentEarthAndPadRangeTargets() {
+  using namespace kessho::product::internal;
+  KesshoProductEngine* engine = kessho_product_create(48000.0, 128u, 0u);
+  require(engine != nullptr, "Earth route range engine create failed");
+  auto& soundscape = engine->sources[KESSHO_PRODUCT_SOURCE_SOUNDSCAPE - 1u];
+  soundscape.soundscape_texture_param_count = kSoundscapeTextureParamCount;
+  constexpr uint32_t ids[] = {
+      KESSHO_PRODUCT_PARAM_SOURCE_REVERB_SEND_ID,
+      KESSHO_PRODUCT_PARAM_SOURCE_DELAY_ASEND_ID,
+      KESSHO_PRODUCT_PARAM_SOURCE_DELAY_BSEND_ID,
+      KESSHO_PRODUCT_PARAM_SOURCE_GRANULAR_SEND_ID,
+      KESSHO_PRODUCT_PARAM_SOURCE_DEGRADE_SEND_ID,
+      KESSHO_PRODUCT_PARAM_SOURCE_SPECTRAL_FREEZE_SEND_ID,
+  };
+  constexpr uint32_t modes[] = {KESSHO_PRODUCT_MODULATION_RANGE_SAMPLE_HOLD,
+      KESSHO_PRODUCT_MODULATION_RANGE_RANDOM_WALK, KESSHO_PRODUCT_MODULATION_RANGE_SHAPE_LFO};
+  static_assert(sizeof(ids) / sizeof(ids[0]) == kSoundscapeLayerRouteStride);
+  std::array<float, kSoundscapeTextureParamCount> baseline{};
+  for (uint32_t slot = 0u; slot < kSoundscapeLayerRouteParamCount; ++slot) {
+    baseline[slot] = 0.1f + static_cast<float>(slot) * 0.0125f;
+    soundscape.soundscape_texture_params[slot] = baseline[slot];
+  }
+  soundscape.reverb_send = 0.31f; soundscape.delay_a_send = 0.32f;
+  soundscape.delay_b_send = 0.33f; soundscape.granular_send = 0.34f;
+  soundscape.degrade_send = 0.35f; soundscape.spectral_freeze_send = 0.36f;
+  uint32_t checked = 0;
+  for (uint32_t mode : modes) for (uint32_t slot = 0u; slot < kSoundscapeLayerRouteParamCount; ++slot) {
+    const uint32_t target = kSoundscapeTextureParamTargetBase + slot;
+    const uint32_t param = ids[slot % kSoundscapeLayerRouteStride];
+    const float expected = 0.61f + static_cast<float>(slot) * 0.0075f;
+    KesshoProductEvent range{};
+    range.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_MODULATION_RANGE;
+    range.target_id = target; range.param_id = param; range.index = 5000u + slot;
+    range.value = expected; range.value2 = expected; range.value3 = static_cast<float>(mode);
+    range.value4 = expected; range.flags = KESSHO_PRODUCT_MODULATION_RANGE_ACTIVE;
+    require(kessho_product_enqueue_event(engine, &range) == KESSHO_PRODUCT_OK, "Earth semantic range enqueue failed");
+    renderSilentBlocks(engine, 1u);
+    require(engine->findModulationRange(target, param) != nullptr, "Earth semantic range dropped by native admission");
+    for (uint32_t neighbor = 0u; neighbor < kSoundscapeLayerRouteParamCount; ++neighbor) {
+      const float want = neighbor == slot ? expected : baseline[neighbor];
+      require(std::fabs(soundscape.soundscape_texture_params[neighbor] - want) < 0.00001f,
+          "Earth semantic range modified another family or route");
+      require(std::fabs(engine->soundscapeLayerRouteSend(soundscape, neighbor / kSoundscapeLayerRouteStride,
+          neighbor % kSoundscapeLayerRouteStride, -1.0f) - want) < 0.00001f,
+          "Earth renderer did not read targeted physical route coefficient");
+    }
+    require(soundscape.reverb_send == 0.31f && soundscape.delay_a_send == 0.32f &&
+        soundscape.delay_b_send == 0.33f && soundscape.granular_send == 0.34f &&
+        soundscape.degrade_send == 0.35f && soundscape.spectral_freeze_send == 0.36f,
+        "Earth semantic range touched generic Soundscape bus");
+    // Wrong semantic ID on this slot is rejected without changing the existing route.
+    KesshoProductEvent wrong = range;
+    wrong.param_id = ids[(slot + 1u) % kSoundscapeLayerRouteStride];
+    engine->applyModulationRangeEvent(wrong);
+    require(engine->telemetry.last_error_code == KESSHO_PRODUCT_ERROR_INVALID_PARAM &&
+        engine->findModulationRange(wrong.target_id, wrong.param_id) == nullptr,
+        "wrong Earth semantic route parameter admitted");
+    range.value3 = static_cast<float>(KESSHO_PRODUCT_MODULATION_RANGE_OFF); range.flags = 0u;
+    require(kessho_product_enqueue_event(engine, &range) == KESSHO_PRODUCT_OK, "Earth range clear enqueue failed");
+    KesshoProductEvent scalar{};
+    scalar.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_PARAM;
+    scalar.target_id = target; scalar.param_id = KESSHO_PRODUCT_PARAM_SOURCE_LEVEL_ID; scalar.value = baseline[slot];
+    require(kessho_product_enqueue_event(engine, &scalar) == KESSHO_PRODUCT_OK, "Earth authored scalar restore enqueue failed");
+    renderSilentBlocks(engine, 1u);
+    require(engine->findModulationRange(target, param) == nullptr &&
+        std::fabs(soundscape.soundscape_texture_params[slot] - baseline[slot]) < 0.00001f,
+        "Earth range clear and authored scalar restore failed");
+    ++checked;
+  }
+  KesshoProductEvent nonroute{};
+  nonroute.event_kind = KESSHO_PRODUCT_EVENT_KIND_SET_MODULATION_RANGE;
+  nonroute.target_id = kSoundscapeTextureParamTargetBase + kSoundscapeTextureParamStart;
+  nonroute.param_id = KESSHO_PRODUCT_PARAM_SOURCE_REVERB_SEND_ID;
+  nonroute.value = 0.1f; nonroute.value2 = 0.2f;
+  nonroute.value3 = KESSHO_PRODUCT_MODULATION_RANGE_RANDOM_WALK;
+  nonroute.flags = KESSHO_PRODUCT_MODULATION_RANGE_ACTIVE;
+  engine->applyModulationRangeEvent(nonroute);
+  require(engine->telemetry.last_error_code == KESSHO_PRODUCT_ERROR_INVALID_PARAM,
+      "semantic Earth route ID admitted on unrelated texture slot");
+  // Pad1 level endpoint must be independent of another Pad's authored level.
+  auto& pad1 = engine->sources[KESSHO_PRODUCT_SOURCE_PAD1 - 1u];
+  auto& pad2 = engine->sources[KESSHO_PRODUCT_SOURCE_PAD2 - 1u];
+  pad1.level = 0.26f; pad2.level = 0.79f;
+  enqueueRuntimeWalkRange(engine, KESSHO_PRODUCT_SOURCE_PAD1, KESSHO_PRODUCT_PARAM_SOURCE_LEVEL_ID,
+      7001u, 0.42f, 0.42f, 0.42f);
+  renderSilentBlocks(engine, 2u);
+  require(std::fabs(pad1.level - 0.42f) < 0.00001f && std::fabs(pad2.level - 0.79f) < 0.00001f,
+      "Pad1 level range changed Pad2");
+  require(checked == 72u, "Earth semantic route coverage incomplete");
+  kessho_product_destroy(engine);
+  std::cout << "Earth semantic ranges: 72 physical slots/modes + wrong-route refusals + Pad1 neighbor invariant PASS\n";
+}
+
 std::vector<std::vector<float>> g_sample_asset_test_storage;
 
 void registerSampleAssetForSequencerTest(
@@ -5922,6 +6016,7 @@ int main() {
     requireIndependentPartTiming,
     requireNativeSequencerBackgroundCadence,
     requireActiveModulationRangeIndexing,
+    requireIndependentEarthAndPadRangeTargets,
     requireRuntimeWalkMovementAcrossAudioAndFxTargets,
     requireLowRateRuntimeWalkMovementAcrossAudioFxAndSourceTargets,
     requireSoundscapeWaterDropsRuntimeWalkRenders,

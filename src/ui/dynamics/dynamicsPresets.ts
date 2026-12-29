@@ -415,6 +415,7 @@ export const DYNAMICS_EROSION_PRESET_KEYS: readonly (keyof SliderState)[] = [
 
 export const DYNAMICS_DEGRADE_PRESET_KEYS: readonly (keyof SliderState)[] = [
   'degradeEnabled',
+  'textureModel',
   'degradeHp',
   'degradeLp',
   'driftEnabled',

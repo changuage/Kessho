@@ -75,7 +75,7 @@ type DualRange = {
   max: number;
 };
 
-type LevelRangeMacro = {
+type RangeMacro = {
   key: keyof SliderState;
   sourceRange: DualRange;
   minValue: number;
@@ -103,6 +103,25 @@ function normalizeDualRange(range: DualRange, minValue: number, maxValue: number
   const min = clamp(Math.min(range.min, range.max), minValue, maxValue);
   const max = clamp(Math.max(range.min, range.max), minValue, maxValue);
   return { min, max };
+}
+
+/** Authored range projection for keyboard/ARIA and pointer start; separate from
+ * the state value currently resolved by the running modulation engine. */
+export function readSnowflakeDualControlRange(
+  key: keyof SliderState,
+  minValue: number,
+  maxValue: number,
+  sliderModes?: Record<string, SliderMode>,
+  dualSliderRanges?: Partial<Record<keyof SliderState, DualRange | undefined>>,
+): { minNorm: number; maxNorm: number; midNorm: number } | null {
+  if ((sliderModes?.[String(key)] ?? 'single') === 'single' || maxValue <= minValue) return null;
+  const range = dualSliderRanges?.[key];
+  if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max)) return null;
+  const normalized = normalizeDualRange(range, minValue, maxValue);
+  const span = maxValue - minValue;
+  const minNorm = (normalized.min - minValue) / span;
+  const maxNorm = (normalized.max - minValue) / span;
+  return { minNorm, maxNorm, midNorm: (minNorm + maxNorm) * 0.5 };
 }
 
 function computeRangeMacro(sourceRange: DualRange, targetMidpoint: number, minValue: number, maxValue: number): DualRange {
@@ -197,11 +216,11 @@ export function useSnowflakeV2(
     params: SnowflakeParams;
     generated: GeneratedSnowflake;
   }>());
-  const rememberedLevelRangesRef = useRef<Record<string, DualRange>>({});
+  const rememberedRangesRef = useRef<Record<string, DualRange>>({});
   const dragStateRef = useRef<{
     slot: number;
     engine: EngineGroupDef | null;
-    levelRangeMacro: LevelRangeMacro | null;
+    levelRangeMacro: RangeMacro | null;
     frozenAssignments: (ArmAssignment | null)[];
     startX: number;
     startY: number;
@@ -268,6 +287,8 @@ export function useSnowflakeV2(
   const starDragRef = useRef<{
     slot: number;
     direction: StarDirection;
+    key: keyof SliderState;
+    range: RangeMacro | null;
     startX: number;
     startY: number;
     startValue: number;
@@ -282,31 +303,29 @@ export function useSnowflakeV2(
     return arm?.engine ?? null;
   }, []);
 
-  const getLevelRangeMacro = useCallback((engine: EngineGroupDef | null): LevelRangeMacro | null => {
-    if (!engine || !onDualRangeChange) return null;
-    const key = engine.levelKey;
+  const getRangeMacro = useCallback((key: keyof SliderState, minValue: number, maxValue: number): RangeMacro | null => {
+    if (!onDualRangeChange) return null;
     const keyString = String(key);
     const mode = sliderModes?.[keyString] ?? 'single';
     if (mode === 'single') return null;
 
     const currentRange = dualSliderRanges?.[key];
-    if (!currentRange) return null;
+    if (!currentRange || !Number.isFinite(currentRange.min) || !Number.isFinite(currentRange.max)) return null;
 
-    const normalized = normalizeDualRange(currentRange, engine.levelMin, engine.levelMax);
+    const normalized = normalizeDualRange(currentRange, minValue, maxValue);
     if (normalized.max - normalized.min > RANGE_EPSILON) {
-      rememberedLevelRangesRef.current[keyString] = normalized;
+      rememberedRangesRef.current[keyString] = normalized;
     }
     const sourceRange = normalized.max - normalized.min > RANGE_EPSILON
       ? normalized
-      : rememberedLevelRangesRef.current[keyString] ?? normalized;
+      : rememberedRangesRef.current[keyString] ?? normalized;
 
-    return {
-      key,
-      sourceRange,
-      minValue: engine.levelMin,
-      maxValue: engine.levelMax,
-    };
+    return { key, sourceRange, minValue, maxValue };
   }, [dualSliderRanges, onDualRangeChange, sliderModes]);
+
+  const getLevelRangeMacro = useCallback((engine: EngineGroupDef | null): RangeMacro | null =>
+    engine ? getRangeMacro(engine.levelKey, engine.levelMin, engine.levelMax) : null,
+  [getRangeMacro]);
 
   const clearCloseTimer = useCallback((slot: number) => {
     const timer = closeTimersRef.current[slot];
@@ -373,8 +392,7 @@ export function useSnowflakeV2(
   }, [assignments, openStarForSlot, getEngineForSlot, getLevelRangeMacro, state]);
 
   // Pointer and accessible keyboard controls commit through exactly the same range-aware path.
-  const commitLevel = useCallback((engine: EngineGroupDef, normalizedLevel: number, range: LevelRangeMacro | null) => {
-    const value = engine.levelMin + clamp(normalizedLevel, 0, 1) * (engine.levelMax - engine.levelMin);
+  const commitRangeValue = useCallback((key: keyof SliderState, value: number, range: RangeMacro | null) => {
     if (range && onDualRangeChange) {
       const nextRange = computeRangeMacro(range.sourceRange, value, range.minValue, range.maxValue);
       const nextMin = quantize(range.key, nextRange.min);
@@ -385,8 +403,13 @@ export function useSnowflakeV2(
       onChange(range.key, quantize(range.key, (sortedMin + sortedMax) * 0.5));
       return;
     }
-    onChange(engine.levelKey, value);
+    onChange(key, value);
   }, [onChange, onDualRangeChange]);
+
+  const commitLevel = useCallback((engine: EngineGroupDef, normalizedLevel: number, range: RangeMacro | null) => {
+    const value = engine.levelMin + clamp(normalizedLevel, 0, 1) * (engine.levelMax - engine.levelMin);
+    commitRangeValue(engine.levelKey, value, range);
+  }, [commitRangeValue]);
 
   const onLevelKeyChange = useCallback((slot: number, normalizedLevel: number) => {
     const engine = getEngineForSlot(slot);
@@ -442,26 +465,24 @@ export function useSnowflakeV2(
     if (!sendKey) return;
 
     clearCloseTimer(slot);
-    const startValue = (state[sendKey] as number) ?? 0;
-    starDragRef.current = { slot, direction, startX: clientX, startY: clientY, startValue };
+    const authoredRange = readSnowflakeDualControlRange(sendKey, 0, 1, sliderModes, dualSliderRanges);
+    const startValue = authoredRange?.midNorm ?? clamp((state[sendKey] as number) ?? 0, 0, 1);
+    // Keep the intended key and source range for this gesture even if a live
+    // arm assignment or modulation projection changes during the drag.
+    starDragRef.current = { slot, direction, key: sendKey, range: getRangeMacro(sendKey, 0, 1), startX: clientX, startY: clientY, startValue };
     setStars((prev) => prev.map((star, idx) =>
       idx === slot ? { isOpen: true, activePoint: direction } : star
     ));
-  }, [clearCloseTimer, state, getEngineForSlot]);
+  }, [clearCloseTimer, state, getEngineForSlot, getRangeMacro, sliderModes, dualSliderRanges]);
 
   const onStarKeyChange = useCallback((slot: number, direction: StarDirection, value: number) => {
     const key = getEngineForSlot(slot)?.sends[direction];
-    if (key) onChange(key, clamp(value, 0, 1));
-  }, [getEngineForSlot, onChange]);
+    if (key) commitRangeValue(key, clamp(value, 0, 1), getRangeMacro(key, 0, 1));
+  }, [getEngineForSlot, getRangeMacro, commitRangeValue]);
 
   const onStarDrag = useCallback((clientX: number, clientY: number, scaleFactor: number) => {
     const drag = starDragRef.current;
     if (!drag) return;
-
-    const engine = getEngineForSlot(drag.slot);
-    if (!engine) return;
-    const sendKey = engine.sends[drag.direction];
-    if (!sendKey) return;
 
     // Project pointer delta onto the star direction axis
     const dir = drag.direction === 'reverb' ? { x: 0, y: -1 }
@@ -474,8 +495,8 @@ export function useSnowflakeV2(
     const projection = deltaX * dir.x + deltaY * dir.y;
     const sensitivity = Math.max(36, 64 * scaleFactor);
     const nextValue = Math.max(0, Math.min(1, drag.startValue + projection / sensitivity));
-    onStarKeyChange(drag.slot, drag.direction, nextValue);
-  }, [onStarKeyChange, getEngineForSlot]);
+    commitRangeValue(drag.key, nextValue, drag.range);
+  }, [commitRangeValue]);
 
   const onStarDragEnd = useCallback(() => {
     const drag = starDragRef.current;

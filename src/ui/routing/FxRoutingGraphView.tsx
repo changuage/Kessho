@@ -27,6 +27,7 @@ import {
   type FxRoutingGraphState,
   type FxRoutingNodeId,
 } from './fxRoutingGraph';
+import { projectFxTerminalView, terminalDestinationOptions, viewConnectionId } from './fxTerminalView';
 import './routing.css';
 import '../cutPaper/earthPatchExact.css';
 import pigmentUrl from '../cutPaper/native-paper-pigments.svg';
@@ -457,6 +458,9 @@ export default function FxRoutingGraphView({
     [state],
   );
   const activeNodeSet = React.useMemo(() => new Set(activeNodes), [activeNodes]);
+  const terminalView = React.useMemo(() => projectFxTerminalView(graph, activeNodes), [graph, activeNodes]);
+  const { connections, layoutEdges, inserts, masterNodes } = terminalView;
+  const terminalSelection = selectedNode ? terminalDestinationOptions(graph, selectedNode) : null;
   const allSourceRows = React.useMemo(
     () => SOUND_SOURCES.filter(source=>source.isEnabled(state)).map(source=>readOnly?source:{...source,accent:paperSourceColor[source.id]??source.accent}),
     [state,readOnly],
@@ -467,7 +471,7 @@ export default function FxRoutingGraphView({
 
   const rackVisible = !readOnly;
   const mobileSourceRowCount = Math.max(1, Math.ceil(sourceRows.length / 2));
-  const mobileFxRows = React.useMemo(() => mobileNodeRows(activeNodes, graph.edges), [activeNodes, graph.edges]);
+  const mobileFxRows = React.useMemo(() => mobileNodeRows(activeNodes, layoutEdges), [activeNodes, layoutEdges]);
   const mobileSurfaceHeight = Math.max(
     680,
     300 + mobileSourceRowCount * 62 + Math.max(1, mobileFxRows.length) * 96,
@@ -507,7 +511,7 @@ export default function FxRoutingGraphView({
   const positions = React.useMemo(
     () => layoutNodes(
       activeNodes,
-      graph.edges,
+      layoutEdges,
       sourceNodeRanks,
       sourceNodeLinks,
       graphSize,
@@ -515,7 +519,7 @@ export default function FxRoutingGraphView({
       mobileFxTop,
       mobileMasterY - 126,
     ),
-    [activeNodes, graph.edges, graphHeight, mobile, mobileFxTop, mobileMasterY, size.width, sourceNodeLinks, sourceNodeRanks],
+    [activeNodes, layoutEdges, graphHeight, mobile, mobileFxTop, mobileMasterY, size.width, sourceNodeLinks, sourceNodeRanks],
   );
   const masterPosition = mobile
     ? { x: size.width / 2, y: mobileMasterY }
@@ -607,8 +611,8 @@ export default function FxRoutingGraphView({
           const from = sourcePositions[route.source.id];
           return from ? [{ id: `source:${route.id}`, from }] : [];
         }),
-        ...graph.edges.filter((edge) => edge.to === node && positions[edge.from]).map((edge) => ({
-          id: `edge:${edgeId(edge)}`,
+        ...connections.filter((edge) => edge.to === node && positions[edge.from]).map((edge) => ({
+          id: viewConnectionId(edge),
           from: positions[edge.from]!,
         })),
       ];
@@ -620,18 +624,18 @@ export default function FxRoutingGraphView({
       )) nodeInput.set(id, offset);
 
       const outgoing = [
-        ...graph.edges.filter((edge) => edge.from === node && positions[edge.to]).map((edge) => ({
-          id: `edge:${edgeId(edge)}`,
+        ...connections.filter((edge) => edge.from === node && positions[edge.to]).map((edge) => ({
+          id: viewConnectionId(edge),
           oppositeY: mobile ? positions[edge.to]?.x ?? 0 : positions[edge.to]?.y ?? 0,
         })),
-        { id: `master:${node}`, oppositeY: mobile ? masterPosition.x : masterPosition.y },
+        ...(masterNodes.includes(node) ? [{ id: `master:${node}`, oppositeY: mobile ? masterPosition.x : masterPosition.y }] : []),
       ];
       for (const [id, offset] of assignFanOffsets(
         outgoing,
         mobile ? NODE_HALF_WIDTH * 0.55 : NODE_HALF_HEIGHT * 0.62,
       )) nodeOutput.set(id, offset);
     }
-    const masterItems = activeNodes.flatMap((node) => {
+    const masterItems = masterNodes.flatMap((node) => {
       const from = positions[node];
       return from ? [{ id: `master:${node}`, from }] : [];
     });
@@ -642,17 +646,17 @@ export default function FxRoutingGraphView({
       mobile,
     )) masterInput.set(id, offset);
     return { sourceOutput, nodeInput, nodeOutput, masterInput };
-  }, [activeNodes, graph.edges, masterPosition.x, masterPosition.y, mobile, positions, sourcePositions, sourceRows, sourceRoutes]);
+  }, [activeNodes, masterNodes, connections, masterPosition.x, masterPosition.y, mobile, positions, sourcePositions, sourceRows, sourceRoutes]);
 
   const mobileLaneOffsets = React.useMemo(() => {
     const result = new Map<string, number>();
     if (!mobile) return result;
     const wires: { id: string; from: Point; to: Point; endpoints: FxRoutingNodeId[] }[] = [];
-    for (const edge of graph.edges) {
+    for (const edge of connections) {
       const from = positions[edge.from];
       const to = positions[edge.to];
       if (!from || !to) continue;
-      const id = `edge:${edgeId(edge)}`;
+      const id = viewConnectionId(edge);
       wires.push({
         id,
         from: verticalHexPort(from, 1, connectionOffsets.nodeOutput.get(id)),
@@ -672,7 +676,7 @@ export default function FxRoutingGraphView({
         endpoints: [route.to],
       });
     }
-    for (const node of activeNodes) {
+    for (const node of masterNodes) {
       const point = positions[node];
       if (!point) continue;
       const id = `master:${node}`;
@@ -701,17 +705,17 @@ export default function FxRoutingGraphView({
       occupiedPaths.push(sampleFxRoutingVerticalWire(wire.from, wire.to, lane));
     }
     return result;
-  }, [activeNodes, connectionOffsets, graph.edges, graphHeight, masterPosition.x, masterPosition.y, mobile, positions, sourcePositions, sourceRoutes]);
+  }, [activeNodes, masterNodes, connectionOffsets, connections, graphHeight, masterPosition.x, masterPosition.y, mobile, positions, sourcePositions, sourceRoutes]);
 
   const desktopLaneOffsets = React.useMemo(() => {
     const result = new Map<string, number>();
     if (mobile) return result;
     const wires: { id: string; from: Point; to: Point; endpoints: FxRoutingNodeId[] }[] = [];
-    for (const edge of graph.edges) {
+    for (const edge of connections) {
       const from = positions[edge.from];
       const to = positions[edge.to];
       if (!from || !to) continue;
-      const id = `edge:${edgeId(edge)}`;
+      const id = viewConnectionId(edge);
       wires.push({
         id,
         from: hexPort(from, 1, connectionOffsets.nodeOutput.get(id)),
@@ -731,7 +735,7 @@ export default function FxRoutingGraphView({
         endpoints: [route.to],
       });
     }
-    for (const node of activeNodes) {
+    for (const node of masterNodes) {
       const point = positions[node];
       if (!point) continue;
       const id = `master:${node}`;
@@ -762,7 +766,7 @@ export default function FxRoutingGraphView({
       occupiedPaths.push(sampleFxRoutingHorizontalWire(wire.from, wire.to, lane));
     }
     return result;
-  }, [activeNodes, connectionOffsets, graph.edges, graphHeight, masterPosition.x, masterPosition.y, mobile, positions, sourcePositions, sourceRoutes]);
+  }, [activeNodes, masterNodes, connectionOffsets, connections, graphHeight, masterPosition.x, masterPosition.y, mobile, positions, sourcePositions, sourceRoutes]);
 
   const routedNodeOutputOffsets = React.useMemo(() => {
     const result = new Map(connectionOffsets.nodeOutput);
@@ -771,10 +775,10 @@ export default function FxRoutingGraphView({
       const origin = positions[node];
       if (!origin) continue;
       const originPosition = mobile ? origin.x : origin.y;
-      const items = graph.edges
+      const items = connections
         .filter((edge) => edge.from === node && positions[edge.to])
         .map((edge) => {
-          const id = `edge:${edgeId(edge)}`;
+          const id = viewConnectionId(edge);
           const destination = positions[edge.to]!;
           return {
             id,
@@ -784,7 +788,7 @@ export default function FxRoutingGraphView({
           };
         });
       const masterId = `master:${node}`;
-      items.push({
+      if (masterNodes.includes(node)) items.push({
         id: masterId,
         originPosition,
         destinationPosition: mobile ? masterPosition.x : masterPosition.y,
@@ -796,7 +800,7 @@ export default function FxRoutingGraphView({
       )) result.set(id, offset);
     }
     return result;
-  }, [activeNodes, connectionOffsets.nodeOutput, desktopLaneOffsets, graph.edges, masterPosition.x, masterPosition.y, mobile, mobileLaneOffsets, positions]);
+  }, [activeNodes, masterNodes, connectionOffsets.nodeOutput, desktopLaneOffsets, connections, masterPosition.x, masterPosition.y, mobile, mobileLaneOffsets, positions]);
 
   const showPopup = (clientX: number, clientY: number) => setPopupPoint({
     x: Math.max(170, Math.min(window.innerWidth - 170, clientX)),
@@ -992,7 +996,7 @@ export default function FxRoutingGraphView({
   const focusedNodes=new Set<FxRoutingNodeId>(seeds);
   if(focusRoutes&&!readOnly){
     let changed=true;
-    while(changed){changed=false;for(const edge of graph.edges){
+    while(changed){changed=false;for(const edge of connections){
       if(!edge.muted&&focusedNodes.has(edge.from)&&!focusedNodes.has(edge.to)){focusedNodes.add(edge.to);changed=true;}
     }}
   }
@@ -1104,7 +1108,7 @@ export default function FxRoutingGraphView({
   return (
     <div className={readOnly ? "cp-graph-readonly" : "cp-patch-workspace cp-native-patch"}>
     {!readOnly&&<div className="cp-patch-tools">
-      <span className="cp-patch-instruction">Drag a wire to change send · tap a node to edit · drag an output seed to connect</span>
+      <span className="cp-patch-instruction">Drag a wire to change send · tap a node to edit · drag an output seed to connect{inserts.length>0&&" · dashed wire: Return insert"}</span>
       <button type="button" className="cp-route-focus" aria-pressed={focusRoutes} onClick={()=>setFocusRoutes(value=>!value)}>{focusRoutes?'Focus routes':'All routes'}</button>
       <button ref={rackToggleRef} type="button" className="cp-patch-activate" aria-expanded={rackOpen} onClick={()=>setRackOpen(v=>!v)}>+ Activate <span aria-hidden="true">⌄</span></button>
     </div>}
@@ -1137,10 +1141,10 @@ export default function FxRoutingGraphView({
           {!mobile&&<text x={masterPosition.x} y="24" textAnchor="middle">OUTPUT</text>}
         </g>}
         <g className="fx-node-master-wires">
-          {activeNodes.map((node) => {
+          {masterNodes.map((node) => {
             const point = positions[node];
             const id = `master:${node}`;
-            return point ? <path key={id} data-cp-dim={focusing&&!focusedNodes.has(node)||undefined} style={{ '--wire-color': nodeAccent(node) } as React.CSSProperties}
+            return point ? <path key={id} data-master-return={node} data-cp-dim={focusing&&!focusedNodes.has(node)||undefined} style={{ '--wire-color': nodeAccent(node) } as React.CSSProperties}
               d={routePath(
                 nodeOutput(point, routedNodeOutputOffsets.get(id)),
                 masterInput(connectionOffsets.masterInput.get(id)),
@@ -1190,6 +1194,21 @@ export default function FxRoutingGraphView({
         </g>
 
         <g className="fx-node-wires">
+          {inserts.map((edge) => {
+            const from = positions[edge.from], to = positions[edge.to];
+            if (!from || !to) return null;
+            const id = viewConnectionId(edge);
+            const label = `${LABELS[edge.from]} Return → ${LABELS[edge.to]} (insert)`;
+            return <g key={id} className="fx-node-wire" data-terminal-insert={id}
+              data-from={edge.from} data-to={edge.to} data-cp-dim={focusing&&(!focusedNodes.has(edge.from)||!focusedNodes.has(edge.to))||undefined}
+              role="img" aria-label={label} style={{ '--wire-color': nodeAccent(edge.from), pointerEvents: 'none' } as React.CSSProperties}>
+              <title>{label}</title>
+              <path className="visible" d={routePath(nodeOutput(from, routedNodeOutputOffsets.get(id)), nodeInput(to, connectionOffsets.nodeInput.get(id)),
+                mobile ? mobileLaneOffsets.get(id) ?? 0 : desktopLaneOffsets.get(id) ?? 0, mobile)}
+                style={{ strokeWidth: 2.5, strokeDasharray: '3 4', opacity: .8 }} />
+            </g>;
+          })}
+
           {graph.edges.filter((edge) => positions[edge.from] && positions[edge.to]).map((edge) => {
             const id = edgeId(edge);
             const anchorId = `edge:${id}`;
@@ -1288,11 +1307,11 @@ export default function FxRoutingGraphView({
             const runtime = sliderProps?.(primary.key);
             const incomingIds = [
               ...sourceRoutes.filter((route) => route.to === node).map((route) => `source:${route.id}`),
-              ...graph.edges.filter((edge) => edge.to === node && positions[edge.from]).map((edge) => `edge:${edgeId(edge)}`),
+              ...connections.filter((edge) => edge.to === node && positions[edge.from]).map(viewConnectionId),
             ];
             const outgoingIds = [
-              ...graph.edges.filter((edge) => edge.from === node && positions[edge.to]).map((edge) => `edge:${edgeId(edge)}`),
-              `master:${node}`,
+              ...connections.filter((edge) => edge.from === node && positions[edge.to]).map(viewConnectionId),
+              ...(masterNodes.includes(node) ? [`master:${node}`] : []),
             ];
             const locked = connectFrom
               ? connectFrom === node || !canEnableFxRoute(graph.edges, connectFrom, node)
@@ -1344,7 +1363,7 @@ export default function FxRoutingGraphView({
           <circle r={MASTER_RADIUS + 9} className="outer" />
           {readOnly?<circle r={MASTER_RADIUS} className="body"/>:<path className="body" d="M-36 -9L-27 -30L0 -39L29 -28L39 -6L31 24L12 36L-16 34L-38 15Z"/>}
           <circle r={MASTER_RADIUS - 10} className="inner" />
-          {(activeNodes.length > 0 ? activeNodes : ['empty']).map((node) => {
+          {(masterNodes.length > 0 ? masterNodes : ['empty']).map((node) => {
             const id = `master:${node}`;
             const port = mobile
               ? verticalEllipsePort(
@@ -1557,6 +1576,15 @@ export default function FxRoutingGraphView({
             {Object.entries(selectedSourceDef.sends).map(([destination,key])=>paramSlider(key,LABELS[destination as FxRoutingNodeId],nodeAccent(destination as FxRoutingNodeId)))}
             <p className="cp-patch-inspector-meta">Level is independent of send amount.</p>
           </div></>}
+        {selectedNode&&terminalSelection&&<label className="cp-patch-dynamics">Return destination
+          <select aria-label={LABELS[selectedNode]+' Return destination'} value={terminalSelection.selected}
+            disabled={!onParamChange}
+            onChange={event=>onParamChange?.(terminalSelection.key as keyof SliderState,Number(event.target.value))}>
+            {terminalSelection.options.map(({bus,destination,allowed})=><option key={bus} value={bus} disabled={!allowed}>
+              {destination ? LABELS[destination]+(activeNodeSet.has(destination)?'':' (off · bypass)') : 'Master'}
+            </option>)}
+          </select>
+        </label>}
         {!selectedSourceDef&&selectedOutgoing.length > 0 && <div className="fx-node-popup-section">
           <div className="fx-route-popup-section-label">Sends</div>
           {selectedOutgoing.map(routeSlider)}

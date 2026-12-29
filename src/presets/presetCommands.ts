@@ -303,8 +303,25 @@ export function buildPresetSavePlan(
  */
 export class PresetCommandService {
   private readonly tails = new Map<string, Promise<void>>();
+  private readonly catalogListeners = new Set<{ type: PresetLevel; scope?: string; listener: () => void }>();
 
   constructor(private readonly store: PresetStoreWritePort) {}
+
+  /** Mounted catalog surfaces share the same command service, not just its queue. */
+  subscribeCatalog(type: PresetLevel, scope: string | undefined, listener: () => void): () => void {
+    const subscription = { type, scope: canonicalizePresetScope(scope), listener };
+    this.catalogListeners.add(subscription);
+    return () => { this.catalogListeners.delete(subscription); };
+  }
+
+  private notifyCatalog(type: PresetLevel, scope: string | undefined): void {
+    const canonicalScope = canonicalizePresetScope(scope);
+    for (const subscription of [...this.catalogListeners]) {
+      if (subscription.type !== type || (subscription.scope !== undefined && subscription.scope !== canonicalScope)) continue;
+      try { subscription.listener(); }
+      catch (error) { console.warn('Preset catalog refresh listener failed:', error); }
+    }
+  }
 
   private enqueue<T>(key: string, operation: () => Promise<T>): Promise<T> {
     const previous = this.tails.get(key) ?? Promise.resolve();
@@ -411,6 +428,7 @@ export class PresetCommandService {
       }
       if (plan.changed && !persistedByMetadataUpdate) await this.store.save(cloneJson(plan.entry));
       if (plan.changed) {
+        this.notifyCatalog(command.type, command.scope);
         const canonical = await this.store.load(command.type, plan.entry.name, command.scope);
         if (canonical) {
           return {
@@ -431,6 +449,7 @@ export class PresetCommandService {
       const existing = await this.store.load(imported.type, imported.name, scope);
       if (!existing) {
         await this.store.save(cloneJson(imported));
+        this.notifyCatalog(imported.type, scope);
         return await this.store.load(imported.type, imported.name, scope) ?? imported;
       }
 
@@ -461,7 +480,10 @@ export class PresetCommandService {
         },
         forkReadOnly: true,
       });
-      if (plan.changed) await this.store.save(cloneJson(plan.entry));
+      if (plan.changed) {
+        await this.store.save(cloneJson(plan.entry));
+        this.notifyCatalog(imported.type, scope);
+      }
       return await this.store.load(imported.type, plan.entry.name, scope) ?? plan.entry;
     });
   }
@@ -479,7 +501,9 @@ export class PresetCommandService {
     if (!currentName || !targetName) return Promise.resolve(null);
     return this.runExclusiveForNames(type, scope, [currentName, targetName], async () => {
       if (beforeRename && !(await beforeRename())) return null;
-      return this.store.rename(type, currentName, targetName, scope, identity);
+      const renamed = await this.store.rename(type, currentName, targetName, scope, identity);
+      if (renamed) this.notifyCatalog(type, scope);
+      return renamed;
     });
   }
 
@@ -490,8 +514,11 @@ export class PresetCommandService {
     scope?: string,
     options?: PresetMetadataUpdateOptions,
   ): Promise<boolean> {
-    return this.runExclusive(type, scope, name, () =>
-      this.store.updateMetadata(type, name, metadata, scope, options));
+    return this.runExclusive(type, scope, name, async () => {
+      const updated = await this.store.updateMetadata(type, name, metadata, scope, options);
+      if (updated) this.notifyCatalog(type, scope);
+      return updated;
+    });
   }
 
   remove(
@@ -503,6 +530,7 @@ export class PresetCommandService {
     return this.runExclusive(type, scope, name, async () => {
       if (beforeRemove && !(await beforeRemove())) return false;
       await this.store.delete(type, name, scope);
+      this.notifyCatalog(type, scope);
       return true;
     });
   }

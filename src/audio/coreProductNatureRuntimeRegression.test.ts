@@ -298,10 +298,7 @@ function assertStateBackedEnumValue<K extends keyof SliderState>(key: K, stateVa
 
 {
   const soundEngineCases: Array<[string, ExpectedRangeTarget[]]> = [
-    ['synthLevel', [
-      { targetId: CORE_PRODUCT_SOURCE_IDS.pad1, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceLevel },
-      { targetId: CORE_PRODUCT_SOURCE_IDS.pad2, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceLevel },
-    ]],
+    ['synthLevel', [{ targetId: CORE_PRODUCT_SOURCE_IDS.pad1, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceLevel }]],
     ['pad2Level', [{ targetId: CORE_PRODUCT_SOURCE_IDS.pad2, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceLevel }]],
     ['leadLevel', [
       { targetId: CORE_PRODUCT_SOURCE_IDS.lead1, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceLevel },
@@ -421,10 +418,10 @@ function assertStateBackedEnumValue<K extends keyof SliderState>(key: K, stateVa
     ['sample2HoldMs', [{ targetId: CORE_PRODUCT_SOURCE_IDS.sample2, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceHoldSeconds }]],
     ['sample2ReleaseMs', [{ targetId: CORE_PRODUCT_SOURCE_IDS.sample2, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceReleaseSeconds }]],
     ['waterMorph', [{ targetId: CORE_PRODUCT_SOURCE_IDS.soundscape, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceMorph }]],
-    ['natureReverbSend', [{ targetId: CORE_PRODUCT_SOURCE_IDS.soundscape, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceReverbSend }]],
-    ['natureDelayASend', [{ targetId: CORE_PRODUCT_SOURCE_IDS.soundscape, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceDelayASend }]],
-    ['natureDelayBSend', [{ targetId: CORE_PRODUCT_SOURCE_IDS.soundscape, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceDelayBSend }]],
-    ['granularNatureSend', [{ targetId: CORE_PRODUCT_SOURCE_IDS.soundscape, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceGranularSend }]],
+    ['natureReverbSend', [{ targetId: CORE_PRODUCT_SOUNDSCAPE_TEXTURE_PARAM_TARGET_BASE + 18, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceReverbSend }]],
+    ['natureDelayASend', [{ targetId: CORE_PRODUCT_SOUNDSCAPE_TEXTURE_PARAM_TARGET_BASE + 19, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceDelayASend }]],
+    ['natureDelayBSend', [{ targetId: CORE_PRODUCT_SOUNDSCAPE_TEXTURE_PARAM_TARGET_BASE + 20, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceDelayBSend }]],
+    ['granularNatureSend', [{ targetId: CORE_PRODUCT_SOUNDSCAPE_TEXTURE_PARAM_TARGET_BASE + 21, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceGranularSend }]],
     ['drumKickMorph', [{ targetId: CORE_PRODUCT_DRUM_RANGE_TARGET_BASE + 1, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceMorph }]],
     ['drumNoiseExpression', [{ targetId: CORE_PRODUCT_DRUM_RANGE_TARGET_BASE + 5, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceExpression }]],
     ['drumMembraneDistance', [{ targetId: CORE_PRODUCT_DRUM_RANGE_TARGET_BASE + 6, paramId: KESSHO_PRODUCT_PARAM_IDS.SourceDistance }]],
@@ -432,6 +429,26 @@ function assertStateBackedEnumValue<K extends keyof SliderState>(key: K, stateVa
     ['drumKickDecay', [{ targetId: CORE_PRODUCT_DRUM_RANGE_TARGET_BASE + 1, paramId: drumRuntimeParamId('drumKickDecay') }]],
   ];
   for (const [key, expected] of sourceParamCases) assertResolvedTargets(key, expected);
+  const earthRoutes = [
+    ['oceanReverbSend', 'oceanDelayASend', 'oceanDelayBSend', 'granularWavesSend', 'degradeWavesSend', 'spectralFreezeWavesSend'],
+    ['waterReverbSend', 'waterDelayASend', 'waterDelayBSend', 'granularWaterSend', 'degradeWaterSend', 'spectralFreezeWaterSend'],
+    ['insectsReverbSend', 'insDelayASend', 'insDelayBSend', 'granularInsectsSend', 'degradeInsectsSend', 'spectralFreezeInsectsSend'],
+    ['natureReverbSend', 'natureDelayASend', 'natureDelayBSend', 'granularNatureSend', 'degradeNatureSend', 'spectralFreezeNatureSend'],
+  ] as const;
+  const earthSendIds = [KESSHO_PRODUCT_PARAM_IDS.SourceReverbSend, KESSHO_PRODUCT_PARAM_IDS.SourceDelayASend,
+    KESSHO_PRODUCT_PARAM_IDS.SourceDelayBSend, KESSHO_PRODUCT_PARAM_IDS.SourceGranularSend,
+    KESSHO_PRODUCT_PARAM_IDS.SourceDegradeSend, KESSHO_PRODUCT_PARAM_IDS.SourceSpectralFreezeSend];
+  const earthSeen = new Set<number>();
+  for (const [layer, row] of earthRoutes.entries()) for (const [route, key] of row.entries()) {
+    const targetId = CORE_PRODUCT_SOUNDSCAPE_TEXTURE_PARAM_TARGET_BASE + layer * 6 + route;
+    assert(!earthSeen.has(targetId)); earthSeen.add(targetId);
+    const expected = [{ targetId, paramId: earthSendIds[route]! }];
+    assertResolvedTargets(key, expected);
+    for (const mode of [CORE_PRODUCT_MODULATION_RANGE_MODE.sampleHold, CORE_PRODUCT_MODULATION_RANGE_MODE.randomWalk,
+      CORE_PRODUCT_MODULATION_RANGE_MODE.shapeLfo] as const) assertResolvedTargetsForMode(key, mode, expected);
+  }
+  assert.equal(earthSeen.size, 24);
+
   for (const key of ['pianoLevel', 'pianoAttack', 'pianoDecay', 'pianoSustain', 'pianoHold', 'pianoRelease']) {
     assert.equal(resolveCoreProductRangeTargets(key).length, 0, `${key} must not resolve as a Product Core runtime source`);
   }

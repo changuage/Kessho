@@ -86,3 +86,11 @@ test('Nebula and long inverse voices round trip through the extended record', as
   assert.equal(holdCharacter(reverb,'size',50).time,undefined);
   assert.equal(holdCharacter(reverb,'decay',10).feedback,undefined);
 });
+
+test('mixed synchronized and millisecond Character morph resolves actual endpoint tempo',()=>{
+ const a={...calibratedCharacter(4),time:-.5}, b={...calibratedCharacter(4),time:250};
+ assert.equal(resolveCharacter(a,60).timeMs,500);
+ for(const t of [.01,.5,.99])assert.ok(Math.abs(resolveCharacter(morphCharacter(a,b,t,60,60),60).timeMs-(500-250*t))<1e-8);
+ assert.equal(resolveCharacter(morphCharacter(a,b,0,60,60),60).timeMs,500);
+ assert.equal(resolveCharacter(morphCharacter(a,b,1,60,60),60).timeMs,250);
+});

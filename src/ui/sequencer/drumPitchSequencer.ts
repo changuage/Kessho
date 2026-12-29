@@ -38,10 +38,12 @@ function defaultDrumPitchTargetSuffix(laneNumber: number): (typeof DRUM_PITCH_BA
   if (laneNumber === 2) return 'BeepHi';
   if (laneNumber === 3) return 'Click';
   if (laneNumber === 4) return 'Noise';
+  if (laneNumber === 5) return 'BeepLo';
+  if (laneNumber === 6) return 'Membrane';
   return 'Kick';
 }
 
-export function drumPitchBaseMidiFromState(state: SliderState, laneIdx: number): number {
+export function drumPitchBaseMidiFromState(state: Partial<SliderState> | Record<string, unknown>, laneIdx: number): number {
   const laneNumber = laneIdx + 1;
   const prefix = `drumEuclid${laneNumber}`;
   const fallbackSuffix = defaultDrumPitchTargetSuffix(laneNumber);

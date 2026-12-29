@@ -3925,7 +3925,7 @@ export const KESSHO_PRODUCT_PARAMS = Object.freeze([
     "type": "uint",
     "id": 942,
     "min": 0,
-    "max": 2
+    "max": 20
   },
   {
     "name": "FxDynamicsDriftMix",
