@@ -1,6 +1,6 @@
 import { useId, useRef, type PointerEvent, type ReactNode } from 'react';
 import { QUANTIZATION, type SliderState } from '../state';
-import { natureSampleDefinition } from '../../audio/natureSampleCatalog';
+import { NatureTimeline } from './NatureTimeline';
 import { source, visibleNature, groups, type Field, type Group } from './earthStudioModel';
 import type { EarthPageProps } from './EarthPage';
 
@@ -28,34 +28,6 @@ function tide(x: number, y: number, w: number, h: number) {
     'Z'
   );
 }
-function strip(x: number, y: number, w: number, h: number) {
-  return (
-    'M' +
-    x +
-    ' ' +
-    (y + 1) +
-    ' l' +
-    [
-      w * 0.38,
-      -1,
-      w * 0.52,
-      1,
-      w * 0.1,
-      -0.7,
-      -1,
-      h * 0.69,
-      1,
-      h * 0.31,
-      -w * 0.7,
-      -0.4,
-      -w * 0.3,
-      0.4,
-      1,
-      -h * 0.52,
-    ].join(' ') +
-    ' Z'
-  );
-}
 function chirp(x: number, y: number, w: number, h: number) {
   return (
     'M' +
@@ -69,7 +41,7 @@ function chirp(x: number, y: number, w: number, h: number) {
     'Z'
   );
 }
-function diagram(v: SliderState, g: Group, i: number, mini: boolean) {
+function diagram(v: SliderState, g: Exclude<Group, 1>, i: number, mini: boolean) {
   const level = (j: number) => {
     const row = source(v, j);
     return v[row.enabled] ? v[row.level] : 0;
@@ -202,36 +174,6 @@ function diagram(v: SliderState, g: Group, i: number, mini: boolean) {
       </g>
     );
   }
-  if (g === 1) {
-    const ids = mini ? groups[1] : [i];
-    return ids.map((j) => {
-      const slot = visibleNature[j - 6]!,
-        d = v[slot.sliceDensityKey],
-        ratio =
-          v[slot.sliceDurationKey] / natureSampleDefinition(v[slot.sampleIdKey], slot.slot).durationSeconds,
-        w = mini ? 6 + ratio * 186 : 250 * ratio,
-        n = 1 + Math.round(d * (mini ? 6 : 9));
-      return (
-        <g key={j} opacity={mini ? (level(j) > 0 ? 0.35 + 0.65 * level(j) : 0) : 1}>
-          {seq(n, (k) => {
-            const x = mini
-              ? ((k * 306) / n + (j - 6) * 28 + rand(k + j) * 16) % 290
-              : 23 + (k === 0 ? 0 : rand(k + j) * (250 - w));
-            const y = mini ? 7 + (j - 6) * 19 : 40 + (k % 4) * 19 + 3 * Math.sin(k);
-            return (
-              <path
-                key={k}
-                className={'fragment p' + (k % 3)}
-                d={strip(x, y, w, mini ? 8 : 24)}
-                fill={k % 2 ? 'var(--sprout)' : 'currentColor'}
-                opacity={k === 0 ? 0.97 : 0.48 + 0.4 * rand(k + 2)}
-              />
-            );
-          })}
-        </g>
-      );
-    });
-  }
   return (mini ? groups[2] : [i]).map((j) => {
     const pfx = j === 8 ? 'insects' : 'insects2',
       n = Math.round(v[pfx === 'insects' ? 'insectsDensity' : 'insects2Density'] * 17),
@@ -340,10 +282,15 @@ export function EarthArt({ i, state, mini = false, sliderProps, onParamChange }:
         </clipPath>
       </defs>
       {!mini &&
+        g !== 1 &&
         seq(6, (x) => (
           <path key={x} d={'M' + (23 + x * 50) + ' 31v101'} stroke="var(--line)" strokeDasharray="2 4" />
         ))}
-      <g clipPath={'url(#' + id + ')'}>{diagram(state, g, i, mini)}</g>
+      {g === 1 ? (
+        <NatureTimeline state={state} slots={mini ? visibleNature : [row.slot!]} mini={mini} clipId={id} />
+      ) : (
+        <g clipPath={'url(#' + id + ')'}>{diagram(state, g, i, mini)}</g>
+      )}
       {marks.map((m, j) => {
         const y = j ? 137 : 26,
           x = 23 + pos(m, Number(state[m.key])),
@@ -357,12 +304,14 @@ export function EarthArt({ i, state, mini = false, sliderProps, onParamChange }:
               fill="none"
               strokeWidth="2"
             />
-            <path
-              d={'M' + x + ' ' + y + 'v' + (j ? -99 : 103)}
-              stroke={j ? 'var(--rust)' : 'currentColor'}
-              strokeDasharray="3 3"
-              opacity=".56"
-            />
+            {g !== 1 && (
+              <path
+                d={'M' + x + ' ' + y + 'v' + (j ? -99 : 103)}
+                stroke={j ? 'var(--rust)' : 'currentColor'}
+                strokeDasharray="3 3"
+                opacity=".56"
+              />
+            )}
             {r && (
               <rect
                 x={23 + pos(m, r.min)}
@@ -378,24 +327,24 @@ export function EarthArt({ i, state, mini = false, sliderProps, onParamChange }:
               {m.label}
             </text>
             <text x="273" textAnchor="end" y={j ? 160 : 13}>
-              {m.format?.(Number(state[m.key]))}
+              {row.sample
+                ? Number(state[m.key]).toFixed(1) + ' / ' + row.sample.durationSeconds.toFixed(1) + ' s'
+                : m.format?.(Number(state[m.key]))}
             </text>
           </g>
         );
       })}
-      {!mini && i !== 5 && (
+      {!mini && i !== 5 && g !== 1 && (
         <text x="23" y="156" fill="var(--soft)">
           {i === -1
             ? 'Water body'
-            : g === 1
-              ? 'Recording · ' + row.sample?.durationSeconds.toFixed(1) + ' s'
-              : g === 2
-                ? 'Call pattern'
-                : i === 3
-                  ? 'Stream → Wind'
-                  : i === 4
-                    ? 'Turbulence'
-                    : 'Event spacing'}
+            : g === 2
+              ? 'Call pattern'
+              : i === 3
+                ? 'Stream → Wind'
+                : i === 4
+                  ? 'Turbulence'
+                  : 'Event spacing'}
         </text>
       )}
     </svg>

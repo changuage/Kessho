@@ -112,7 +112,13 @@ function boundedInteger(value: unknown, fallback: number, min: number, max: numb
   return Math.round(boundedNumber(value, fallback, min, max));
 }
 
-function earthTextureSeed(layer: string, state: Record<string, unknown> | undefined): number {
+// The Nature timing preview needs the same per-slot seed and fade as the renderer.
+export const NATURE_SLICE_FADE_SECONDS = 5;
+
+export function earthTextureSeed(
+  layer: string,
+  state: { seedWindow?: unknown; seed?: unknown } | undefined,
+): number {
   const seedWindow = state?.seedWindow === 'day' ? 'day' : 'hour';
   const seedValue = state?.seed;
   const seed = Number.isFinite(Number(seedValue)) ? Math.trunc(Number(seedValue)) : 42;
@@ -123,7 +129,6 @@ export function writeSoundscapeTextureParamsFromState(
   params: number[],
   state: Record<string, unknown> | undefined,
 ): void {
-  const config = { fadeTime: 5 };
   const natureLevel = boundedNumber(state?.natureLevel, 1, 0, 1);
   const soundscapeParityFixture = state?.soundscapeParityFixture === true;
   for (let slot = 0; slot < NATURE_SLOT_KEYS.length; slot += 1) {
@@ -133,7 +138,7 @@ export function writeSoundscapeTextureParamsFromState(
     const seed = earthTextureSeed(`nature-${keys.slot}`, state);
     params[offset] = boundedNumber(state?.[keys.sliceDurationKey], sample.defaultSliceDuration, 1.5, Math.max(1.5, sample.durationSeconds));
     params[offset + 1] = boundedNumber(state?.[keys.sliceDensityKey], sample.defaultSliceDensity, 0, 1);
-    params[offset + 2] = soundscapeParityFixture === true ? 0 : config.fadeTime;
+    params[offset + 2] = soundscapeParityFixture === true ? 0 : NATURE_SLICE_FADE_SECONDS;
     params[offset + 3] = seed & 0xffff;
     params[offset + 4] = seed >>> 16;
     params[offset + 5] = sample.assetId;

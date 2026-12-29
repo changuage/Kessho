@@ -671,13 +671,8 @@ body:has(.earth-studio dialog[open]) {
 }
 @media (prefers-reduced-motion: no-preference) {
   #root .cp-surface .earth-studio.moving .waterline,
-  #root .cp-surface .earth-studio.moving .fragment,
   #root .cp-surface .earth-studio.moving .pulse {
     animation: earth-drift 6s ease-in-out infinite alternate;
-  }
-  #root .cp-surface .earth-studio.moving .fragment {
-    animation-name: earth-float;
-    animation-duration: 9s;
   }
   #root .cp-surface .earth-studio.moving .pulse {
     animation-name: earth-call;
@@ -696,11 +691,6 @@ body:has(.earth-studio dialog[open]) {
 @keyframes earth-drift {
   to {
     transform: translate(-7px, 2px);
-  }
-}
-@keyframes earth-float {
-  to {
-    transform: translate(5px, -1px);
   }
 }
 @keyframes earth-call {

@@ -103,7 +103,9 @@ function computeStrideSeconds(outputDuration: number, fadeTime: number, densityV
   const fade = clamp(fadeTime, 0.1, duration * 0.45);
   const silenceGapAtZero = clamp(Math.min(fade * 0.45, duration * 0.14), 0.18, 1.25);
   const handoffOverlap = fade;
-  const denseOverlap = clamp(fade + duration * 0.16, fade * 1.25, duration * 0.42);
+  // Match soundscapeTextureStrideSeconds: on short slices the upper cap
+  // can be below the lower bound. The renderer applies the cap last.
+  const denseOverlap = Math.min(Math.max(fade + duration * 0.16, fade * 1.25), duration * 0.42);
   const overlapOrGap = density <= 0.25
     ? -silenceGapAtZero + (handoffOverlap + silenceGapAtZero) * (density / 0.25)
     : handoffOverlap + (denseOverlap - handoffOverlap) * ((density - 0.25) / 0.75);
@@ -158,7 +160,7 @@ function pickProductTextureOffset(
   return candidate;
 }
 
-function scheduledProductTextureSlices(
+export function scheduledProductTextureSlices(
   nowTime: number,
   sliceDuration: number,
   fadeTime: number,
@@ -166,6 +168,7 @@ function scheduledProductTextureSlices(
   assetDuration: number,
   seed: number,
   lastScheduledSliceId = 0,
+  previewSeconds?: number,
 ): EarthTextureSliceDebug[] {
   const rng = { state: (seed || 1) >>> 0 };
   const bufferDuration = clamp(sliceDuration, 1.5, Math.max(1.5, assetDuration - 0.05));
@@ -173,9 +176,10 @@ function scheduledProductTextureSlices(
   const recentOffsets: number[] = [];
   const slices: EarthTextureSliceDebug[] = [];
   const lookBack = Math.min(1.2, Math.max(0.35, bufferDuration * 0.12));
-  const horizon = nowTime + Math.max(4, bufferDuration * 4 + Math.max(1.25, fadeTime) * 4);
+  const horizon = previewSeconds ?? (nowTime + Math.max(4, bufferDuration * 4 + Math.max(1.25, fadeTime) * 4));
   const targetLastId = Math.max(0, Math.trunc(lastScheduledSliceId));
-  let startTime = PRODUCT_TEXTURE_INITIAL_DELAY_SECONDS;
+  // In a parameter preview, zero is the first onset, independent of transport latency.
+  let startTime = previewSeconds === undefined ? PRODUCT_TEXTURE_INITIAL_DELAY_SECONDS : 0;
 
   for (let id = 1; id <= 4096; id += 1) {
     const detuneCents = (productTextureRandom(rng) * 2 - 1) * PRODUCT_TEXTURE_PITCH_RANGE_CENTS;
@@ -201,6 +205,7 @@ function scheduledProductTextureSlices(
     }
 
     startTime += computeStrideSeconds(outputDuration, fade, density);
+    if (previewSeconds !== undefined && startTime >= horizon) break;
     if (id >= targetLastId && startTime > horizon && slices.length >= 4) {
       break;
     }
