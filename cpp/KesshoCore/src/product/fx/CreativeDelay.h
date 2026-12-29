@@ -84,7 +84,7 @@ struct CreativeDelay {
     const float hz=stereo?params[5]:(400.f+11500.f*params[4])*std::exp(-p[6]*(tapeAmount+.3f*drum)*1.6f);
     const float pole=1.f-std::exp(-6.283185307f*hz/sr);
     const float crossPole=stereo?1.f-std::exp(-6.283185307f*params[14]/sr):0.f;
-    const float timeScale=sr*.001f;
+    const float timeScale=sr/1000.f;
     float& t=mix[engine];
     if(!primed[engine]) {t=p[1];primed[engine]=true;}
     for(int i=0;i<frames;++i) {
