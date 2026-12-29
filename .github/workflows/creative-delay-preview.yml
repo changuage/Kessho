@@ -16,14 +16,10 @@ jobs:
         with:
           node-version: 24
       - run: g++ -std=c++17 -O2 -Wall -Wextra -Werror scripts/test-creative-delay.cpp -o /tmp/delay-test && /tmp/delay-test
-      - name: Build preview engine with the product toolchain
-        run: |
-          git clone --depth 1 https://github.com/emscripten-core/emsdk.git emsdk
-          ./emsdk/emsdk install 5.0.2
-          ./emsdk/emsdk activate 5.0.2
-          node scripts/build-kessho-core-wasm.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: creative-delay-engine
-          path: public/worklets/kessho_core.wasm
-          retention-days: 2
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npx playwright install chromium
+      - run: |
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
+          sleep 3
+          node scripts/test-delay-studio-preview.mjs

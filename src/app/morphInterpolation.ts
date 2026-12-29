@@ -1,3 +1,4 @@
+import { morphDelay } from '../audio/delayStudio.js';
 import { authoredCreativeRangeValue,creativeRangeSpec } from '../audio/creativeFxRangeTargets';
 import { creativeFlags, creativeFxFromSliderState, morphCharacter, morphForm } from '../audio/coreProductCreativeFx';
 import { canEnableFxRoute, type FxRoutingConnection, type FxRoutingGraphState } from '../audio/fxRoutingGraph';
@@ -471,7 +472,8 @@ export function evaluatePreparedMorphPair(
   if (atEndpointA) Object.assign(result, stateA);
   else if (atEndpointB) Object.assign(result, stateB);
 
-  const normalizedResult = normalizeDegradeReverbCrossfeed(result);
+  const withDelay = atEndpointA || atEndpointB ? result : morphDelay(result, stateA, stateB, mix);
+  const normalizedResult = normalizeDegradeReverbCrossfeed(withDelay);
   normalizeDegradeReverbCrossfeedRanges(normalizedResult, resultDualRanges, resultDualModes);
   for (const key of Object.keys(resultDualConfigs)) {
     const range = resultDualRanges[key as keyof SliderState];

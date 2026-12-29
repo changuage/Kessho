@@ -1,0 +1,71 @@
+import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { applyDelay, fromState, readDelay } from '../../audio/delayStudio.js';
+import { PresetDropdown } from '../../presets/PresetDropdown';
+import type { UsePresetsOptions } from '../../presets/usePresets';
+import { applyCascade } from '../../presets/codec';
+import type { SliderState } from '../state';
+import { mountDelay } from './studio/studio.js';
+
+const options: UsePresetsOptions = {
+  // A delay preset is deliberately independent of the Patch matrix, tempo
+  // and all source sends. The full scene additionally stores those values.
+  customExtract: state => ({ delayStudioV1: state.delayStudioV1 ?? JSON.stringify(fromState(state)) }),
+  customApply: (state, data) => {
+    if (data.delayStudioV1 != null) {
+      const doc = readDelay(data.delayStudioV1);
+      return doc ? applyDelay(state, doc) : state;
+    }
+    const previous = applyCascade(state, data, 3, 'delay');
+    return applyDelay(state, fromState(previous));
+  },
+};
+
+type Props = {
+  state: SliderState;
+  theme: 'dark' | 'light';
+  onStateChange: Dispatch<SetStateAction<SliderState>>;
+  beforeEdit: () => void;
+};
+export function CreativeDelayPage({ state, theme, onStateChange, beforeEdit }: Props) {
+  const element = useRef<HTMLDivElement>(null);
+  const surface = useRef<ReturnType<typeof mountDelay>>();
+  const current = useRef({ state, onStateChange, beforeEdit });
+  const [error,setError] = useState('');
+  useLayoutEffect(() => { current.current = { state, onStateChange, beforeEdit }; });
+  useLayoutEffect(() => {
+    if (!element.current) return;
+    const initial = current.current.state;
+    const editor = mountDelay(element.current, fromState(initial), initial.sequencerMasterBPM, doc => {
+      current.current.beforeEdit();
+      current.current.onStateChange(prev => applyDelay(prev, doc));
+    }, bpm => {
+      current.current.beforeEdit();
+      current.current.onStateChange(prev => ({ ...prev, sequencerMasterBPM: bpm }));
+    });
+    surface.current = editor;
+    return () => { surface.current = undefined; editor.dispose(); };
+  }, []);
+  useLayoutEffect(() => {
+    surface.current?.sync(fromState(state), state.sequencerMasterBPM, !state.delayStudioV1);
+  }, [state]);
+  return <section className="creative-fx-page" aria-label="Delay Studio">
+    <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',padding:'2px 12px 10px'}}>
+      <strong>Delay</strong>
+      <div style={{flex:'1 1 270px',maxWidth:510,minWidth:0}}>
+        <PresetDropdown level="source" scope="delay" state={state} presetOptions={options}
+          saveButtonLabel="Save" saveDialogTitle="Save delay preset" defaultSaveName="My delay"
+          onStateChange={onStateChange} onLoad={(_entry,data) => {
+            if (data.delayStudioV1 != null && !readDelay(data.delayStudioV1)) {
+              setError('This delay preset has invalid controls. Your sound is unchanged.');
+              return false;
+            }
+            setError('');
+            beforeEdit();
+            return true;
+          }} />
+      </div>
+      {error && <small role="alert">{error}</small>}
+    </div>
+    <div ref={element} className={theme==='dark'?'night':''}/>
+  </section>;
+}

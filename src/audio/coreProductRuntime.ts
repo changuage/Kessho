@@ -1,3 +1,4 @@
+import { controlFrame, readDelay } from './delayStudio.js';
 import { receiveGrooveCapture } from './grooveCapture';
 import { creativeFlags, decodeCreativeFx } from './coreProductCreativeFx';
 import { DRUM_EUCLIDEAN_LANE_COUNT, SYNTH_EUCLIDEAN_LANE_COUNT } from './sequencerLaneCounts';
@@ -170,6 +171,21 @@ async function withRuntimeAssetRetries<T>(operation: (attempt: number) => Promis
 
 export class CoreProductRuntime {
   private readonly nativeRuntime = MacNativeProductRuntime.createIfAvailable();
+  private delayFrame: Float32Array | undefined;
+  private delayDocument: unknown;
+  private delayTempo = 0;
+
+  syncDelayStudio(state: Record<string, unknown>): void {
+    const value = state.delayStudioV1;
+    const bpm = Number(state.sequencerMasterBPM) || 120;
+    if (value === this.delayDocument && (value == null || this.delayTempo === bpm)) return;
+    this.delayDocument = value;
+    this.delayTempo = bpm;
+    const doc = readDelay(value);
+    this.delayFrame = doc ? controlFrame(doc, bpm) : undefined;
+    this.node?.port.postMessage({ type: 'delay-studio', frame: this.delayFrame });
+  }
+
   private creativeFxFlags = 0;
 
   /** Explicit setup only. A different renderer cannot be inserted into a
@@ -425,6 +441,7 @@ export class CoreProductRuntime {
         const message = event.data;
         if (message.type === 'ready') {
           this.rejectRuntimeInitialization = null;
+          if (this.delayFrame) node.port.postMessage({ type: 'delay-studio', frame: this.delayFrame });
           this.publishParityStartupPhase('ready');
           this.postDawOutputRouting();
           this.syncMeterDemand();

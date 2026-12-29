@@ -1608,6 +1608,7 @@ export const PARAM_REGISTRY: Record<string, { level: ParamLevel; scope: string }
   // ═══════════════════════════════════════════════════════════════════════
   // L3: Delay Source (page-level modes)
   // ═══════════════════════════════════════════════════════════════════════
+  delayStudioV1: { level: 3, scope: 'delay' },
   delayBGranularLinked:   { level: 3, scope: 'delay' },
 
 };

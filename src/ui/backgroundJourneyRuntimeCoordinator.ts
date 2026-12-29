@@ -20,7 +20,8 @@ export function resolveBackgroundJourneyNode(preset: SavedPreset): ResolvedBackg
   return {
     snapshot,
     phraseSeconds: snapshot.transport.phraseSeconds,
-    modulationKeys: Object.keys(behavior.dualSliderConfigs ?? {}),
+    // Delay frames require the foreground morph evaluator, just like range targets.
+    modulationKeys: [...Object.keys(behavior.dualSliderConfigs ?? {}), ...(preset.state.delayStudioV1 ? ['delayStudioV1'] : [])],
   };
 }
 

@@ -369,6 +369,7 @@ export interface SavedPreset {
 
 export interface SliderState extends NatureSlotState, SynthRandomSlotState, SequencerPartTimingState {
   /** Optional authored versioned creative instruments. Missing/null = legacy. */
+  delayStudioV1?: string | null;
   granularFormV1: import('../audio/coreProductCreativeFx').FormState | null | undefined;
   reverbCharacterV1: import('../audio/coreProductCreativeFx').CharacterState | null | undefined;
 
@@ -3032,6 +3033,7 @@ const HARMONY_JSON_STATE_KEYS = new Set<keyof SliderState>([
  * Default slider state with conservative values for performance
  */
 export const DEFAULT_STATE: SliderState = {
+  delayStudioV1: undefined,
   granularFormV1: undefined,
   reverbCharacterV1: undefined,
   fxRoutingGraph: structuredClone(DEFAULT_FX_ROUTING_GRAPH_STATE),
