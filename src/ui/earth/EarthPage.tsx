@@ -1,15 +1,5 @@
-/**
- * Earth Page — Pure UI for Soundscapes (Water + Ocean + Insects)
- *
- * No audio code — all synthesis runs in the main engine (engine.ts).
- * State flows through SliderState; props follow the same pattern as
- * SynthPage / DrumPage / GranularPage.
- *
- * Layout: Left = Sound-engine controls, Right = Scene mixer + advanced layers
- */
-
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import './earth.css';
+// Earth preset and slider controller. EarthStudio owns layout and focus.
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import '../cutPaper/earthPatchExact.css';
 import { DualSlider } from '../DualSlider';
 import type { SliderMode, SliderState } from '../state';
@@ -36,12 +26,9 @@ import {
   EarthPresetOption,
   EarthDualSliderOptions,
 } from './components/EarthControls';
-import { WaterCard } from './components/WaterCard';
-import { NatureCard } from './components/NatureCard';
-import { InsectsCard } from './components/InsectsCard';
-import { ActiveEarthMatrix } from './components/ActiveEarthMatrix';
-import { natureSampleLabel } from '../../audio/natureSampleCatalog';
-import { NATURE_SLOT_KEYS } from '../../audio/natureSlots';
+import { EarthStudio } from './EarthStudio';
+import { earthKit, kitKeys } from './earthStudioModel';
+import './earthStudio.css';
 import type { SliderRuntimeRendererProps } from '../sliderSystem';
 
 export interface EarthPageProps {
@@ -52,21 +39,12 @@ export interface EarthPageProps {
   sliderProps: (paramKey: keyof SliderState) => SliderRuntimeRendererProps<keyof SliderState>;
   sliderModes?: Record<string, SliderMode>;
   dualSliderRanges?: Record<string, { min: number; max: number }>;
-  onDualStateChange?: (
-    relevantKeys: string[],
-    dualRanges?: Record<string, { min: number; max: number }>,
-    sliderModes?: Record<string, SliderMode>,
-  ) => void;
+  dualSliderConfigs?: React.ComponentProps<typeof PresetDropdown>['dualSliderConfigs'];
+  onDualStateChange?: React.ComponentProps<typeof PresetDropdown>['onDualStateChange'];
   isRunning: boolean;
   getEarthTextureDebugState: () => EarthTextureDebugState;
   textureDebugAvailable?: boolean;
 }
-
-const EARTH_ENGINE_CARD_IDS = ['water', 'nature1', 'nature2', 'nature3', 'nature4', 'insects1', 'insects2'] as const;
-
-type EarthEngineCardId = typeof EARTH_ENGINE_CARD_IDS[number];
-
-type EarthEngineCardExpansion = Partial<Record<EarthEngineCardId, boolean>>;
 
 type QuantizationRange = { min: number; max: number; step: number };
 
@@ -115,8 +93,9 @@ export default function EarthPage({
   sliderProps,
   sliderModes,
   dualSliderRanges,
+  dualSliderConfigs,
   onDualStateChange,
-  isRunning: _isRunning,
+  isRunning,
   getEarthTextureDebugState,
   textureDebugAvailable = true,
 }: EarthPageProps) {
@@ -126,7 +105,6 @@ export default function EarthPage({
   const [earthKitPresetName, setEarthKitPresetName] = useState<string | undefined>();
   const [waterLocalRatings, setWaterLocalRatings] = useState<Record<string, number>>({});
   const [insectsLocalRatings, setInsectsLocalRatings] = useState<Record<string, number>>({});
-  const [manualExpandedCards, setManualExpandedCards] = useState<EarthEngineCardExpansion>({});
   const {
     presets: waterEnginePresets,
     save: saveWaterPreset,
@@ -148,73 +126,6 @@ export default function EarthPage({
     refresh: refreshInsects2Presets,
     updateMetadata: updateInsects2PresetMetadata,
   } = usePresets('engine', 'insects2');
-
-  const [paperEarthFocus,setPaperEarthFocus]=useState<EarthEngineCardId|'all'>(()=>state.waterEnabled?'water':state.nature1Enabled?'nature1':state.nature2Enabled?'nature2':state.nature3Enabled?'nature3':state.nature4Enabled?'nature4':state.insectsEnabled?'insects1':state.insects2Enabled?'insects2':'water');
-  const [paperWaterLayer,setPaperWaterLayer]=useState<string>(()=>state.waterLayerHardDropsEnabled?'hard':state.waterLayerWaterDropsEnabled?'drops':state.waterLayerBubblingEnabled?'bubbling':state.waterLayerChannelsEnabled?'channels':state.waterLayerTurbulenceEnabled?'turbulence':state.waterLayerSurfEnabled?'surf':'all');
-  const [paperWaterFocusToken,setPaperWaterFocusToken]=useState(0);
-  const [paperSoundOpen,setPaperSoundOpen]=useState(false);
-  const focusMatrixSource = useCallback((rowId:string)=>{
-    const waterLayer=rowId.startsWith('child-water-')?rowId.slice('child-water-'.length):null;
-    const card:EarthEngineCardId = rowId.startsWith('child-nature-') ? `nature${rowId.slice(-1)}` as EarthEngineCardId
-      :rowId==='child-insects2'?'insects2':rowId==='child-insects1'?'insects1'
-      :rowId==='shared-nature' ? (state.nature1Enabled?'nature1':state.nature2Enabled?'nature2':state.nature3Enabled?'nature3':'nature4')
-      :rowId==='shared-insects' ? (state.insectsEnabled?'insects1':'insects2') : 'water';
-    if(!EARTH_ENGINE_CARD_IDS.includes(card)) return;
-    setPaperEarthFocus(card);setPaperSoundOpen(true);
-    if(window.matchMedia('(max-width: 900px)').matches)requestAnimationFrame(()=>document.querySelector('.earth-root .sound-panel')?.scrollIntoView({block:'start'}));
-    setManualExpandedCards(previous=>({...previous,[card]:true}));
-    if(card==='water'){setPaperWaterLayer(waterLayer??'all');setPaperWaterFocusToken(x=>x+1);}
-  },[state.nature1Enabled,state.nature2Enabled,state.nature3Enabled,state.insectsEnabled]);
-  const defaultExpandedCards = useMemo<Record<EarthEngineCardId, boolean>>(() => ({
-    water: Boolean(state.waterEnabled),
-    nature1: Boolean(state.nature1Enabled),
-    nature2: Boolean(state.nature2Enabled),
-    nature3: Boolean(state.nature3Enabled),
-    nature4: Boolean(state.nature4Enabled),
-    insects1: Boolean(state.insectsEnabled),
-    insects2: Boolean(state.insects2Enabled),
-  }), [
-    state.nature1Enabled,
-    state.nature2Enabled,
-    state.nature3Enabled,
-    state.nature4Enabled,
-    state.insects2Enabled,
-    state.insectsEnabled,
-    state.waterEnabled,
-  ]);
-
-  const previousDefaultExpandedCards = useRef(defaultExpandedCards);
-
-  useEffect(() => {
-    const changedCards = EARTH_ENGINE_CARD_IDS.filter((cardId) => (
-      previousDefaultExpandedCards.current[cardId] !== defaultExpandedCards[cardId]
-    ));
-    previousDefaultExpandedCards.current = defaultExpandedCards;
-    if (changedCards.length === 0) return;
-    setManualExpandedCards((prev) => {
-      if (!changedCards.some((cardId) => Object.prototype.hasOwnProperty.call(prev, cardId))) return prev;
-      const next = { ...prev };
-      changedCards.forEach((cardId) => { delete next[cardId]; });
-      return next;
-    });
-  }, [defaultExpandedCards]);
-
-  const toggleCard = useCallback((cardId: string) => {
-    if (!EARTH_ENGINE_CARD_IDS.includes(cardId as EarthEngineCardId)) return;
-    const engineCardId = cardId as EarthEngineCardId;
-    setManualExpandedCards((prev) => ({
-      ...prev,
-      [engineCardId]: paperEarthFocus===engineCardId ? prev[engineCardId]===false : !(prev[engineCardId] ?? defaultExpandedCards[engineCardId]),
-    }));
-  }, [defaultExpandedCards,paperEarthFocus]);
-
-  const expandedCards = useMemo(() => {
-    const next = new Set<string>();
-    EARTH_ENGINE_CARD_IDS.forEach((cardId) => {
-      if (paperEarthFocus===cardId ? manualExpandedCards[cardId]!==false : (manualExpandedCards[cardId] ?? defaultExpandedCards[cardId])) next.add(cardId);
-    });
-    return next;
-  }, [defaultExpandedCards, manualExpandedCards,paperEarthFocus]);
 
   useEffect(() => {
     setSelectedWaterPreset(String(state.waterPreset));
@@ -516,16 +427,8 @@ export default function EarthPage({
     const currentOption = waterPresetOptions.find((option) => option.value === selectedWaterPreset);
     const defaultName = currentOption?.label || WATER_PRESETS[currentId] || 'Water Preset';
 
-    let targetName = defaultName;
-    if (!currentOption) {
-      if (typeof window === 'undefined' || typeof window.prompt !== 'function') return;
-      const requestedName = window.prompt(
-        'Name this Water preset',
-        defaultName,
-      );
-      if (!requestedName?.trim()) return;
-      targetName = requestedName.trim();
-    }
+    const targetName = window.prompt('Name this Water preset', defaultName)?.trim();
+    if (!targetName) return;
 
     const metadata = collectPresetDualMetadata(WATER_PRESET_DUAL_KEYS);
     await saveWaterPreset(
@@ -615,6 +518,7 @@ export default function EarthPage({
         (scope === 'insects1' ? INSECTS1_DUAL_KEYS : INSECTS2_DUAL_KEYS).map(String),
         version.dualRanges,
         version.sliderModes as Record<string, SliderMode> | undefined,
+        version.dualSliderConfigs,
       );
       return;
     }
@@ -640,17 +544,8 @@ export default function EarthPage({
     const options = scope === 'insects1' ? insects1PresetOptions : insects2PresetOptions;
     const currentOption = options.find((option) => option.value === selectedValue);
     const defaultName = currentOption?.label || `${scope === 'insects1' ? 'Insects 1' : 'Insects 2'} Preset`;
-    let targetName = defaultName;
-
-    if (!currentOption) {
-      if (typeof window === 'undefined' || typeof window.prompt !== 'function') return;
-      const requestedName = window.prompt(
-        `Name this ${scope === 'insects1' ? 'Insects 1' : 'Insects 2'} preset`,
-        defaultName,
-      );
-      if (!requestedName?.trim()) return;
-      targetName = requestedName.trim();
-    }
+    const targetName = window.prompt(`Name this ${scope === 'insects1' ? 'Insects 1' : 'Insects 2'} preset`, defaultName)?.trim();
+    if (!targetName) return;
 
     const savePreset = scope === 'insects1' ? saveInsects1Preset : saveInsects2Preset;
     const refreshPresetList = scope === 'insects1' ? refreshInsects1Presets : refreshInsects2Presets;
@@ -728,135 +623,56 @@ export default function EarthPage({
   }, [onParamChange, sliderProps, state]);
 
   return (
-    <div className="earth-root">
-      <div className="container">
-        <div className="mixer-panel">
-          <ActiveEarthMatrix
-            state={state}
-            onParamChange={onParamChange}
-            onSelectChange={onSelectChange}
-            sliderProps={sliderProps}
-            getEarthTextureDebugState={getEarthTextureDebugState}
-            textureDebugAvailable={textureDebugAvailable}
-            onFocusSource={focusMatrixSource}
-            focusedRowId={paperEarthFocus==='water'?(paperWaterLayer==='all'?'shared-water':'child-water-'+paperWaterLayer):paperEarthFocus.startsWith('nature')?'child-nature-'+paperEarthFocus.slice(-1):'child-'+paperEarthFocus}
-            onOpenSound={()=>setPaperSoundOpen(open=>!open)}
-            soundOpen={paperSoundOpen}
-          />
-        </div>
-
-        <div className="sound-panel earth-engine-cards" data-cp-earth-open={paperSoundOpen}>
-          <button type="button" className="cp-earth-close-sound" onClick={()=>setPaperSoundOpen(false)}>Done</button>
-          <div data-cp-source="water" data-cp-focused={paperEarthFocus==='all'||paperEarthFocus==='water'}>
-          <WaterCard
-            focusedLayer={paperWaterLayer}
-            focusToken={paperWaterFocusToken}
-            onFocusLayer={layer=>{setPaperWaterLayer(layer);setPaperWaterFocusToken(x=>x+1);}}
-            state={state}
-            ds={ds}
-            waterPresetOptions={waterPresetOptions}
-            selectedWaterPreset={selectedWaterPreset}
-            expandedCards={expandedCards}
-            onToggleCard={toggleCard}
-            onSelectChange={onSelectChange}
-            onWaterPresetSelect={handleWaterPresetSelect}
-            onWaterPresetLoadToSlot={handleWaterPresetLoad}
-            onWaterPresetSave={() => { void handleWaterPresetSave(); }}
-            onWaterPresetRate={(option, rating) => { void handleWaterPresetRate(option, rating); }}
-            enabled={state.waterEnabled}
-          /></div>
-          {([1, 2, 3, 4] as const).map((slot, index) => (
-            <div key={slot} data-cp-source={`nature${slot}`} data-cp-focused={paperEarthFocus==='all'||paperEarthFocus===`nature${slot}`}>
-            <NatureCard
-              slot={slot}
-              accent={['#00d4ff', '#a5c4d4', '#8ec5d4', '#b4b450'][index] ?? '#a5c4d4'}
-              state={state}
-              ds={ds}
-              expandedCards={expandedCards}
-              onToggleCard={toggleCard}
-              onSelectChange={onSelectChange}
-              enabled={state[`nature${slot}Enabled`]}
-            /></div>
-          ))}
-          <div data-cp-source="insects1" data-cp-focused={paperEarthFocus==='all'||paperEarthFocus==='insects1'}><InsectsCard
-            scope="insects1"
-            state={state}
-            title={`${INSECT_ENGINES[state.insectsEngine] ?? 'Insects'} — Insect 1`}
-            accent="#2ecc71"
-            selectedPreset={selectedInsects1Preset}
-            presetOptions={insects1PresetOptions}
-            expandedCards={expandedCards}
-            onToggleCard={toggleCard}
-            onPresetLoad={(scope, value) => { void handleInsectsPresetLoad(scope, value); }}
-            onPresetSave={(scope) => { void handleInsectsPresetSave(scope); }}
-            onPresetRate={handleInsectsPresetRate}
-            ds={ds}
-            enabled={Boolean(state.insectsEnabled)}
-            onToggleEnabled={() => {
-              if (!state.insectsEnabled) onSelectChange('insectsMasterEnabled', true);
-              onSelectChange('insectsEnabled', !state.insectsEnabled);
-            }}
-          /></div>
-          <div data-cp-source="insects2" data-cp-focused={paperEarthFocus==='all'||paperEarthFocus==='insects2'}><InsectsCard
-            scope="insects2"
-            state={state}
-            title={`${INSECT_ENGINES[state.insects2Engine] ?? 'Insects'} — Insect 2`}
-            accent="#27ae60"
-            selectedPreset={selectedInsects2Preset}
-            presetOptions={insects2PresetOptions}
-            expandedCards={expandedCards}
-            onToggleCard={toggleCard}
-            onPresetLoad={(scope, value) => { void handleInsectsPresetLoad(scope, value); }}
-            onPresetSave={(scope) => { void handleInsectsPresetSave(scope); }}
-            onPresetRate={handleInsectsPresetRate}
-            ds={ds}
-            enabled={Boolean(state.insects2Enabled)}
-            onToggleEnabled={() => {
-              if (!state.insects2Enabled) onSelectChange('insectsMasterEnabled', true);
-              onSelectChange('insects2Enabled', !state.insects2Enabled);
-            }}
-          /></div>
-          <label className="cp-earth-switcher"><span>Edit sound</span>
-            <select aria-label="Earth editor source" value={paperEarthFocus==='water'?'water:'+paperWaterLayer:paperEarthFocus} onChange={(event)=>{
-              const [id,layer]=event.target.value.split(':');const next=id as EarthEngineCardId|'all';
-              setPaperEarthFocus(next);if(next!=='all')setManualExpandedCards(previous=>({...previous,[next]:true}));
-              if(next==='water'){setPaperWaterLayer(layer??'all');setPaperWaterFocusToken(x=>x+1);}
-            }}>
-              <optgroup label="Water"><option value="water:all">Shared Water controls</option>
-                <option value="water:hard">Hard Drops</option><option value="water:drops">Water Drops</option>
-                <option value="water:bubbling">Bubbling</option><option value="water:channels">Channels</option>
-                <option value="water:turbulence">Turbulence</option><option value="water:surf">Surf</option>
-              </optgroup>
-              <optgroup label="Nature">{NATURE_SLOT_KEYS.map(keys=><option key={keys.slot} value={'nature'+keys.slot}>{natureSampleLabel(state[keys.sampleIdKey],keys.slot)}</option>)}</optgroup>
-              <optgroup label="Insects"><option value="insects1">{INSECT_ENGINES[state.insectsEngine]??'Insect 1'} · 1</option><option value="insects2">{INSECT_ENGINES[state.insects2Engine]??'Insect 2'} · 2</option></optgroup>
-              <option value="all">All engines</option>
-            </select>
-          </label>
-          <details className="cp-earth-kit"><summary>Earth kit presets</summary>
-        <div className="earth-kit-preset-bar fx-page-header fx-page-header--identity">
-          <span className="earth-kit-label fx-page-title">≈ Earth</span>
-        </div>
-
-        <div className="earth-kit-preset-card fx-kit-preset-card">
-          <span className="fx-kit-preset-title">Kit</span>
-          <PresetDropdown
-            level="kit"
-            scope="earthKit"
-            state={state}
-            currentName={earthKitPresetName}
-            onLoad={handleEarthKitPresetLoad}
-            onStateChange={onStateChange}
-            sliderModes={sliderModes}
-            dualSliderRanges={dualSliderRanges}
-            onDualStateChange={onDualStateChange}
-            compact
-          />
-        </div>
-
-          </details>
-        </div>
-
-      </div>
-    </div>
+    <EarthStudio
+      state={state}
+      ds={ds}
+      sliderProps={sliderProps}
+      isRunning={isRunning}
+      onParamChange={onParamChange}
+      onSelectChange={onSelectChange}
+      getEarthTextureDebugState={getEarthTextureDebugState}
+      textureDebugAvailable={textureDebugAvailable}
+      water={{
+        value: selectedWaterPreset,
+        options: waterPresetOptions,
+        load: handleWaterPresetLoad,
+        select: handleWaterPresetSelect,
+        save: handleWaterPresetSave,
+        rate: handleWaterPresetRate,
+      }}
+      insects={[
+        {
+          value: selectedInsects1Preset,
+          options: insects1PresetOptions,
+          load: value => handleInsectsPresetLoad('insects1', value),
+          save: () => handleInsectsPresetSave('insects1'),
+          rate: (option, rating) => handleInsectsPresetRate('insects1', option, rating),
+        },
+        {
+          value: selectedInsects2Preset,
+          options: insects2PresetOptions,
+          load: value => handleInsectsPresetLoad('insects2', value),
+          save: () => handleInsectsPresetSave('insects2'),
+          rate: (option, rating) => handleInsectsPresetRate('insects2', option, rating),
+        },
+      ]}
+      kit={
+        <PresetDropdown
+          level="kit"
+          scope="earthKit"
+          presetOptions={earthKit}
+          state={state}
+          currentName={earthKitPresetName}
+          onLoad={handleEarthKitPresetLoad}
+          onStateChange={onStateChange}
+          sliderModes={sliderModes}
+          dualSliderRanges={dualSliderRanges}
+          dualSliderConfigs={dualSliderConfigs}
+          behaviorKeys={kitKeys}
+          onDualStateChange={onDualStateChange}
+          compact
+        />
+      }
+    />
   );
 }

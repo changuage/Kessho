@@ -266,23 +266,16 @@ import {
 
 const WATER_PRESET_DUAL_KEYS = ['waterMorph', ...WATER_MORPH_PARAM_KEYS] as const;
 
-function clearSharedEarthChildren(nextState: SliderState, family: 'water' | 'nature' | 'insects'): void {
-  const set = (key: keyof SliderState, value: unknown) => {
-    (nextState as unknown as Record<string, unknown>)[key] = value;
-  };
-
-  if (family === 'water') {
-    WATER_LAYER_LEVEL_KEYS.forEach((key) => set(WATER_LAYER_ENABLED_BY_LEVEL[key], false));
-    return;
+// Family switches gate the mix. Keep child switches intact across mute/unmute.
+function applyWaterMorph(state: SliderState) {
+  const values = morphWaterPresets(state.waterMorphA, state.waterMorphB, state.waterMorph);
+  for (const key of WATER_MORPH_PARAM_KEYS) {
+    if (key in values) (state as unknown as Record<string, unknown>)[key] = values[key];
   }
-  if (family === 'nature') {
-    NATURE_SLOT_KEYS.forEach((keys) => {
-      set(keys.enabledKey, false);
-    });
-    return;
+  for (const key of WATER_LAYER_LEVEL_KEYS) {
+    state[WATER_LAYER_ENABLED_BY_LEVEL[key]] = values[key] > WATER_LAYER_LEVEL_EPSILON;
   }
-  set('insectsEnabled', false);
-  set('insects2Enabled', false);
+  state.waterPreset = state.waterMorph < 0.5 ? state.waterMorphA : state.waterMorphB;
 }
 
 function normalizeTransportClockState(prev: SliderState): SliderState {
@@ -1176,13 +1169,7 @@ const App: React.FC = () => {
         }
 
         if (domain === 'synth' && (key === 'waterMorph' || key === 'waterMorphA' || key === 'waterMorphB')) {
-          const morphed = morphWaterPresets(newState.waterMorphA as number, newState.waterMorphB as number, newState.waterMorph as number);
-          for (const k of WATER_MORPH_PARAM_KEYS) {
-            if (k in morphed) {
-              (newState as Record<string, unknown>)[k] = morphed[k];
-            }
-          }
-          newState.waterPreset = (newState.waterMorph as number) < 0.5 ? (newState.waterMorphA as number) : (newState.waterMorphB as number);
+          applyWaterMorph(newState as SliderState);
         }
 
         if (padMorphParamChange) {
@@ -1459,9 +1446,6 @@ const App: React.FC = () => {
       const padMorphParamChange = getPadMorphParamChange(key);
       setState((prev) => {
         let newState: SliderState = { ...prev, [key]: value } as SliderState;
-        if (key === 'waterEnabled' && value === false) clearSharedEarthChildren(newState, 'water');
-        if (key === 'natureMasterEnabled' && value === false) clearSharedEarthChildren(newState, 'nature');
-        if (key === 'insectsMasterEnabled' && value === false) clearSharedEarthChildren(newState, 'insects');
         if (isTransportClockStateKey(key)) {
           newState = normalizeTransportClockState(newState);
         }
@@ -1523,13 +1507,7 @@ const App: React.FC = () => {
 
         // ═══ WATER MORPH: re-interpolate when morph endpoint A/B changes ═══
         if (key === 'waterMorphA' || key === 'waterMorphB') {
-          const morphed = morphWaterPresets(newState.waterMorphA as number, newState.waterMorphB as number, newState.waterMorph as number);
-          for (const k of WATER_MORPH_PARAM_KEYS) {
-            if (k in morphed) {
-              (newState as unknown as Record<string, unknown>)[k] = morphed[k];
-            }
-          }
-          newState.waterPreset = (newState.waterMorph as number) < 0.5 ? (newState.waterMorphA as number) : (newState.waterMorphB as number);
+          applyWaterMorph(newState as SliderState);
         }
 
         // ═══ INSECT ENGINE DEFAULTS: apply per-engine param defaults on change ═══
@@ -2303,9 +2281,6 @@ const App: React.FC = () => {
             if (Number(prev.insectsSharedLevel ?? 0) <= ROUTING_ACTIVE_EPSILON) ensureNextState().insectsSharedLevel = 1;
             if (Number(prev.insectsLevel ?? 0) <= ROUTING_ACTIVE_EPSILON) ensureNextState().insectsLevel = 0.7;
           }
-          if (!enabled && sourceId === 'water') clearSharedEarthChildren(ensureNextState(), 'water');
-          if (!enabled && sourceId === 'nature') clearSharedEarthChildren(ensureNextState(), 'nature');
-          if (!enabled && sourceId === 'insects') clearSharedEarthChildren(ensureNextState(), 'insects');
           const finalState = nextState ?? prev;
           if (nextState) {
             applyMorphEndpointStatePatch(prev, finalState);
@@ -3015,6 +2990,7 @@ const App: React.FC = () => {
                 onStateChange={handleStateChange}
                 sliderProps={sliderProps}
                 sliderModes={sliderModes}
+                dualSliderConfigs={dualConfigs}
                 dualSliderRanges={dualSliderRanges}
                 onDualStateChange={applyScopedDualRangesFromPreset}
                 isRunning={playbackIsRunning}

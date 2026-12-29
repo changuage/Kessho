@@ -1,0 +1,1032 @@
+#root .cp-surface .earth-studio {
+  grid-column: 1 / -1;
+  min-width: 0;
+  --paper: var(--cp-paper);
+  --ink: var(--cp-ink);
+  --soft: var(--cp-soft);
+  --sheet: var(--cp-sheet, #fff7e9);
+  --line: var(--cp-line);
+  --hair: color-mix(in srgb, var(--ink) 10%, transparent);
+  --track: color-mix(in srgb, var(--ink) 30%, transparent);
+  --rust: var(--cp-rust);
+  --blue: var(--cp-blue);
+  --sage: var(--cp-sage);
+  --deep: #244c64;
+  --mist: #79a6b0;
+  --sprout: #729262;
+  --gold: #ab6e1d;
+  --plum: #885d87;
+  --a: var(--ink);
+  --space: clamp(17px, 2.1vw, 32px);
+  --row: clamp(43px, 5.6vh, 52px);
+  --head: clamp(48px, 6.6vh, 64px);
+  --bus: clamp(38px, 5vh, 47px);
+  max-width: 1450px;
+  width: 100%;
+  margin: auto;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+html[data-kessho-theme='dark'] #root .cp-surface .earth-studio {
+  --sheet: #1b2b3c;
+  --deep: #54869f;
+  --mist: #b4dce4;
+  --sprout: #789b7b;
+  --gold: #dfac61;
+  --plum: #c899cc;
+}
+.earth-studio, .earth-studio * {
+  box-sizing: border-box;
+}
+body:has(.earth-studio dialog[open]) {
+  overflow: hidden;
+}
+#root .cp-surface .earth-studio button:where(:not(.param *, .kitbar *, .saveEngine [role='radio'])),
+#root .cp-surface .earth-studio .menu select {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  background: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#root .cp-surface .earth-studio button:where(:not(.param *, .kitbar *, .saveEngine [role='radio'])),
+#root .cp-surface .earth-studio .menu select,
+#root .cp-surface .earth-studio summary {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#root .cp-surface .earth-studio button:where(:not(.param *, .kitbar *, .saveEngine [role='radio'])):hover,
+#root .cp-surface .earth-studio summary:hover {
+  color: var(--rust);
+}
+#root .cp-surface .earth-studio button:focus-visible,
+#root .cp-surface .earth-studio select:focus-visible,
+#root .cp-surface .earth-studio summary:focus-visible {
+  outline: 2px solid var(--rust);
+  outline-offset: 2px;
+}
+#root .cp-surface .earth-studio h1,
+#root .cp-surface .earth-studio h2 {
+  margin: 0;
+  line-height: 1.15;
+  letter-spacing: -0.037em;
+  font-weight: 650;
+}
+#root .cp-surface .earth-studio h1 {
+  font-size: clamp(23px, 2vw, 29px);
+  overflow-wrap: anywhere;
+}
+#root .cp-surface .earth-studio h2,
+#root .cp-surface .earth-studio .waterName {
+  font-size: clamp(19px, 1.56vw, 23px);
+}
+#root .cp-surface .earth-studio .line,
+#root .cp-surface .earth-studio .familyTitle,
+#root .cp-surface .earth-studio .identity,
+#root .cp-surface .earth-studio .sourceName,
+#root .cp-surface .earth-studio .bus,
+#root .cp-surface .earth-studio .badge {
+  display: flex;
+  align-items: center;
+}
+#root .cp-surface .earth-studio .line {
+  justify-content: space-between;
+}
+#root .cp-surface .earth-studio .menu {
+  min-width: 0;
+  max-width: 100%;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+#root .cp-surface .earth-studio .menu svg {
+  pointer-events: none;
+  position: absolute;
+  right: 7px;
+  top: calc(50% - 3px);
+}
+#root .cp-surface .earth-studio .menu select {
+  width: 100%;
+  height: 31px;
+  background: var(--sheet);
+  border-radius: 1px;
+  padding: 0 22px 0 8px;
+  appearance: none;
+  -webkit-appearance: none;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 550;
+  border-bottom: 1px solid var(--line);
+}
+#root .cp-surface .earth-studio option {
+  background: var(--sheet);
+  color: var(--ink);
+}
+#root .cp-surface .earth-studio .work {
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  column-gap: var(--space);
+  margin: clamp(14px, 2.1vh, 28px) 0;
+}
+#root .cp-surface .earth-studio .board,
+#root .cp-surface .earth-studio aside,
+#root .cp-surface .earth-studio .editor,
+#root .cp-surface .earth-studio .family,
+#root .cp-surface .earth-studio .source,
+#root .cp-surface .earth-studio .identity,
+#root .cp-surface .earth-studio .familyTitle,
+#root .cp-surface .earth-studio .sourceList,
+#root .cp-surface .earth-studio .dest,
+#root .cp-surface .earth-studio .mix > * {
+  min-width: 0;
+}
+#root .cp-surface .earth-studio aside {
+  border-right: 1px solid var(--line);
+  padding-right: var(--space);
+  overflow: auto;
+  scrollbar-width: thin;
+  max-height: calc(100dvh - 131px);
+  position: sticky;
+  top: 16px;
+  align-self: start;
+  min-height: min(100%, calc(100dvh - 131px));
+}
+#root .cp-surface .earth-studio .editor {
+  padding: 5px 1px 9px;
+}
+#root .cp-surface .earth-studio .crumb,
+#root .cp-surface .earth-studio .sub,
+#root .cp-surface .earth-studio .count {
+  font-size: 12px;
+  color: var(--soft);
+}
+#root .cp-surface .earth-studio .crumb {
+  color: var(--a);
+  font-weight: 600;
+}
+#root .cp-surface .earth-studio .done {
+  display: none;
+}
+#root .cp-surface .earth-studio .leftTitle {
+  gap: 8px;
+  margin: 9px 0 6px;
+}
+#root .cp-surface .earth-studio .badge {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+#root .cp-surface .earth-studio .power {
+  width: 29px;
+  height: 34px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  color: var(--a);
+  margin-left: -5px;
+}
+#root .cp-surface .earth-studio .power i {
+  display: block;
+  width: 15px;
+  height: 15px;
+  border-radius: 49% 53% 52% 47%;
+  border: 1.4px solid currentColor;
+}
+#root .cp-surface .earth-studio .power[aria-checked='true'] i {
+  background: currentColor;
+  box-shadow: inset 0 0 0 2.4px var(--paper);
+}
+#root .cp-surface .earth-studio .power:hover i {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
+#root .cp-surface .earth-studio .familyTitle .power i {
+  width: 18px;
+  height: 18px;
+}
+#root .cp-surface .earth-studio .familyTitle .power {
+  width: 33px;
+  margin-left: -6px;
+}
+#root .cp-surface .earth-studio .mutebtn {
+  font-size: 12px;
+  color: var(--rust);
+  border-bottom: 1px solid;
+}
+#root .cp-surface .earth-studio .detailArt {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 215px;
+  color: var(--a);
+  margin: 18px 0 8px;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  overflow: visible;
+}
+#root .cp-surface .earth-studio .detailArt text {
+  font:
+    600 12px 'Avenir Next',
+    'Helvetica Neue',
+    Arial,
+    sans-serif;
+}
+#root .cp-surface .earth-studio .choice {
+  font-size: 13px;
+  font-weight: 600;
+  gap: 10px;
+  margin: 9px 0;
+}
+#root .cp-surface .earth-studio .choice .menu {
+  width: 64%;
+}
+#root .cp-surface .earth-studio summary {
+  padding: 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+#root .cp-surface .earth-studio details,
+#root .cp-surface .earth-studio .linkbar {
+  border-top: 1px solid var(--line);
+  margin-top: 11px;
+}
+#root .cp-surface .earth-studio .linkbar {
+  padding-top: 13px;
+  font-size: 13px;
+  color: var(--a);
+  font-weight: 600;
+}
+#root .cp-surface .earth-studio .linkbar span {
+  margin-left: 7px;
+}
+#root .cp-surface .earth-studio .family {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 8px;
+}
+#root .cp-surface .earth-studio .familyHead {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 1.6vw, 27px);
+  min-height: var(--head);
+}
+#root .cp-surface .earth-studio .familyTitle {
+  min-width: 115px;
+  flex-shrink: 0;
+}
+#root .cp-surface .earth-studio .waterName {
+  position: relative;
+  font-weight: 650;
+  letter-spacing: -0.04em;
+}
+#root .cp-surface .earth-studio .waterName:after,
+#root .cp-surface .earth-studio .sourceName[aria-pressed='true'] span:after {
+  content: '';
+  position: absolute;
+  bottom: -4px;
+  left: 0;
+  right: 0;
+  height: 3px;
+  clip-path: polygon(0 23%, 46% 0, 100% 32%, 98% 92%, 35% 83%, 0 100%);
+  background: var(--rust);
+}
+#root .cp-surface .earth-studio .waterName:not(.sel):not(:hover):after {
+  display: none;
+}
+#root .cp-surface .earth-studio .summaryArt {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  height: clamp(32px, 4.6vh, 44px);
+  color: var(--a);
+  overflow: hidden;
+}
+#root .cp-surface .earth-studio .count {
+  min-width: 114px;
+  text-align: right;
+}
+
+#root .cp-surface .earth-studio .sourceList {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, var(--row));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: clamp(21px, 2.4vw, 40px);
+  position: relative;
+}
+#root .cp-surface .earth-studio .sourceList:after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  bottom: 3px;
+  border-left: 1px solid var(--line);
+  pointer-events: none;
+}
+#root .cp-surface .earth-studio .g1 .sourceList {
+  grid-template-rows: var(--row);
+}
+#root .cp-surface .earth-studio .g2 .sourceList {
+  grid-template-rows: var(--row);
+}
+#root .cp-surface .earth-studio .source {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 36% minmax(0, 1fr) minmax(0, 1.26fr);
+  column-gap: clamp(9px, 1.15vw, 20px);
+  position: relative;
+  isolation: isolate;
+}
+#root .cp-surface .earth-studio .source.current:not(.off):before {
+  content: '';
+  position: absolute;
+  inset: 0 -6px;
+  background: color-mix(in srgb, var(--a) 8%, transparent);
+  clip-path: polygon(0 3%, 56% 0, 100% 1%, 99.7% 97%, 41% 100%, 0.4% 98%);
+  z-index: -1;
+  pointer-events: none;
+}
+#root .cp-surface .earth-studio .sourceName {
+  gap: 6px;
+  min-height: 35px;
+  font-size: clamp(12px, 1vw, 14px);
+  font-weight: 600;
+  letter-spacing: -0.018em;
+  text-align: left;
+  overflow: hidden;
+}
+#root .cp-surface .earth-studio .sourceName span {
+  position: relative;
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 5px 0;
+}
+#root .cp-surface .earth-studio .sourceName[aria-pressed='true'] span:after {
+  bottom: 1px;
+  height: 2px;
+  background: var(--a);
+}
+#root .cp-surface .earth-studio .sourceName b {
+  font-size: 10px;
+  color: var(--a);
+  letter-spacing: 0;
+  font-weight: 650;
+}
+#root .cp-surface .earth-studio .sourceName[aria-pressed='true'] {
+  font-weight: 650;
+}
+#root .cp-surface .earth-studio .menu.compact {
+  width: 22px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+#root .cp-surface .earth-studio .menu.compact svg {
+  right: 4px;
+}
+#root .cp-surface .earth-studio .menu.compact select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  height: 100%;
+  padding: 0;
+}
+#root .cp-surface .earth-studio .menu.compact {
+  height: 34px;
+}
+#root .cp-surface .earth-studio .menu.compact:hover,
+#root .cp-surface .earth-studio .menu.compact:focus-within {
+  color: var(--rust);
+  outline: 1px solid var(--line);
+}
+#root .cp-surface .earth-studio .off .sourceName,
+#root .cp-surface .earth-studio .muted .sourceName,
+#root .cp-surface .earth-studio .muted .bus {
+  color: var(--soft);
+  font-weight: 500;
+}
+#root .cp-surface .earth-studio .muted .summaryArt {
+  opacity: 0.22;
+}
+#root .cp-surface .earth-studio .matrix {
+  margin-top: clamp(13px, 1.9vh, 22px);
+}
+#root .cp-surface .earth-studio .matrix > .line {
+  margin-bottom: 5px;
+}
+#root .cp-surface .earth-studio .mix {
+  display: grid;
+  grid-template-columns: 1.08fr repeat(5, minmax(0, 1fr));
+  gap: clamp(12px, 1.5vw, 25px);
+  align-items: center;
+  min-height: var(--bus);
+  border-bottom: 1px solid var(--hair);
+}
+#root .cp-surface .earth-studio .mix.head {
+  min-height: 32px;
+  color: var(--soft);
+  font-size: 12px;
+  border-color: var(--line);
+}
+#root .cp-surface .earth-studio .mix.head i {
+  display: inline-block;
+  width: 8px;
+  height: 11px;
+  margin: 0 6px 0 0;
+  background: var(--d);
+  border-radius: 62% 38% 45% 45%;
+  transform: rotate(22deg);
+  vertical-align: -1px;
+}
+#root .cp-surface .earth-studio .mix.head span:nth-child(3) i {
+  transform: rotate(45deg);
+  border-radius: 70% 0;
+  width: 10px;
+  height: 10px;
+}
+#root .cp-surface .earth-studio .mix.head span:nth-child(4) i {
+  border-radius: 12px 12px 0 0;
+  width: 12px;
+  height: 7px;
+  transform: none;
+  vertical-align: 1px;
+}
+#root .cp-surface .earth-studio .mix.head span:nth-child(5) i {
+  background: none;
+  border: 3px solid var(--d);
+  border-radius: 50%;
+  height: 11px;
+  width: 11px;
+}
+#root .cp-surface .earth-studio .mix.head span:nth-child(6) i {
+  width: 12px;
+  height: 10px;
+  transform: none;
+  clip-path: polygon(0 10%, 48% 31%, 100% 0, 93% 80%, 46% 100%, 0 66%);
+}
+#root .cp-surface .earth-studio .bus {
+  font-size: 14px;
+  font-weight: 650;
+}
+#root .cp-surface .earth-studio dialog {
+  background: var(--paper);
+  color: var(--ink);
+  width: min(420px, 94vw);
+  max-height: 94dvh;
+  padding: 25px;
+  border: 1px solid var(--line);
+  overscroll-behavior: contain;
+}
+#root .cp-surface .earth-studio dialog::backdrop {
+  background: #0b152873;
+}
+#root .cp-surface .earth-studio dialog.phone {
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100dvh;
+  padding: 14px max(22px, calc((100vw - 460px) / 2));
+  border: none;
+  margin: 0;
+}
+#root .cp-surface .earth-studio .phone .done {
+  display: block;
+  font-weight: 650;
+  font-size: 15px;
+}
+#root .cp-surface .earth-studio .phone .crumb {
+  position: sticky;
+  top: -14px;
+  background: var(--paper);
+  z-index: 3;
+  padding: 6px 0;
+}
+@media (min-width: 931px) and (max-width: 1190px) {
+  #root .cp-surface .earth-studio .work {
+    grid-template-columns: 28% minmax(0, 1fr);
+  }
+  #root .cp-surface .earth-studio .source {
+    column-gap: 9px;
+    grid-template-columns: 39% minmax(0, 1fr) minmax(0, 1.3fr);
+  }
+  #root .cp-surface .earth-studio .sourceList {
+    column-gap: 20px;
+  }
+  #root .cp-surface .earth-studio .sourceName {
+    gap: 3px;
+    font-size: 12px;
+  }
+  #root .cp-surface .earth-studio .sourceName b {
+    font-size: 9px;
+  }
+  #root .cp-surface .earth-studio .identity .power {
+    width: 25px;
+  }
+  #root .cp-surface .earth-studio .menu.compact {
+    width: 17px;
+  }
+  #root .cp-surface .earth-studio .menu.compact svg {
+    right: 1px;
+  }
+  #root .cp-surface .earth-studio .mix {
+    gap: 10px;
+  }
+  #root .cp-surface .earth-studio .bus {
+    font-size: 13px;
+  }
+  #root .cp-surface .earth-studio .familyTitle {
+    min-width: 103px;
+  }
+}
+@media (max-width: 930px) {
+  #root .cp-surface .earth-studio .work {
+    display: block;
+  }
+  #root .cp-surface .earth-studio .source {
+    column-gap: 11px;
+  }
+  #root .cp-surface .earth-studio .sourceList {
+    column-gap: 22px;
+  }
+  #root .cp-surface .earth-studio .sourceName {
+    gap: 3px;
+  }
+  #root .cp-surface .earth-studio .familyTitle {
+    min-width: 102px;
+  }
+  #root .cp-surface .earth-studio .mix {
+    gap: 12px;
+  }
+}
+@media (max-width: 760px) {
+  #root .cp-surface .earth-studio .source {
+    grid-template-columns: 39% minmax(0, 1fr) minmax(0, 1.25fr);
+    column-gap: 8px;
+  }
+  #root .cp-surface .earth-studio .familyHead {
+    gap: 12px;
+  }
+  #root .cp-surface .earth-studio .mix {
+    gap: 8px;
+  }
+  #root .cp-surface .earth-studio .bus {
+    font-size: 13px;
+  }
+  #root .cp-surface .earth-studio .menu.compact {
+    width: 18px;
+  }
+  #root .cp-surface .earth-studio .menu.compact svg {
+    right: 2px;
+  }
+}
+@media (max-width: 675px) {
+  #root .cp-surface .earth-studio .sourceList,
+  #root .cp-surface .earth-studio .g1 .sourceList,
+  #root .cp-surface .earth-studio .g2 .sourceList {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: var(--row);
+    grid-auto-flow: row;
+  }
+  #root .cp-surface .earth-studio .sourceList:after {
+    display: none;
+  }
+  #root .cp-surface .earth-studio .familyHead {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  #root .cp-surface .earth-studio .g0 .familyHead {
+    margin-bottom: 7px;
+  }
+  #root .cp-surface .earth-studio .summaryArt {
+    height: 40px;
+  }
+  #root .cp-surface .earth-studio .sourceName {
+    font-size: 13px;
+  }
+  #root .cp-surface .earth-studio .count {
+    min-width: 100px;
+    font-size: 11px;
+  }
+  #root .cp-surface .earth-studio .source {
+    grid-template-columns: 39% minmax(0, 1fr) minmax(0, 1.25fr);
+    column-gap: 12px;
+  }
+  #root .cp-surface .earth-studio .identity .power {
+    width: 30px;
+  }
+  #root .cp-surface .earth-studio .menu.compact {
+    width: 24px;
+  }
+  #root .cp-surface .earth-studio .menu.compact svg {
+    right: 5px;
+  }
+  #root .cp-surface .earth-studio .mix.head {
+    display: none;
+  }
+  #root .cp-surface .earth-studio .mix {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 20px;
+    min-height: 0;
+    padding: 10px 0;
+    border-color: var(--line);
+  }
+  #root .cp-surface .earth-studio .bus {
+    font-size: 16px;
+  }
+  #root .cp-surface .earth-studio .power {
+    height: 39px;
+  }
+  #root .cp-surface .earth-studio .sourceName,
+  #root .cp-surface .earth-studio .menu.compact {
+    height: 40px;
+  }
+}
+@media (max-width: 390px) {
+  #root .cp-surface .earth-studio .sourceName {
+    font-size: 12px;
+  }
+  #root .cp-surface .earth-studio .identity .power {
+    width: 26px;
+  }
+  #root .cp-surface .earth-studio .source {
+    column-gap: 8px;
+  }
+  #root .cp-surface .earth-studio .menu.compact {
+    width: 19px;
+  }
+  #root .cp-surface .earth-studio .menu.compact svg {
+    right: 3px;
+  }
+  #root .cp-surface .earth-studio .familyTitle {
+    min-width: 90px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #root .cp-surface .earth-studio.moving .waterline,
+  #root .cp-surface .earth-studio.moving .fragment,
+  #root .cp-surface .earth-studio.moving .pulse {
+    animation: earth-drift 6s ease-in-out infinite alternate;
+  }
+  #root .cp-surface .earth-studio.moving .fragment {
+    animation-name: earth-float;
+    animation-duration: 9s;
+  }
+  #root .cp-surface .earth-studio.moving .pulse {
+    animation-name: earth-call;
+    animation-duration: 2.4s;
+  }
+  #root .cp-surface .earth-studio.moving .p1 {
+    animation-delay: -2.3s;
+  }
+  #root .cp-surface .earth-studio.moving .p2 {
+    animation-delay: -4.7s;
+  }
+  #root .cp-surface .earth-studio.moving .muted * {
+    animation-play-state: paused;
+  }
+}
+@keyframes earth-drift {
+  to {
+    transform: translate(-7px, 2px);
+  }
+}
+@keyframes earth-float {
+  to {
+    transform: translate(5px, -1px);
+  }
+}
+@keyframes earth-call {
+  0%,
+  30% {
+    opacity: 0.48;
+  }
+  60%,
+  100% {
+    opacity: 1;
+  }
+}
+#root .cp-surface .earth-studio .g1 .source,
+#root .cp-surface .earth-studio .g2 .source {
+  grid-template-columns: 44% minmax(0, 1fr) minmax(0, 1fr);
+}
+#root .cp-surface .earth-studio .menu:has(select:focus-visible) {
+  outline: 2px solid var(--rust);
+}
+#root .cp-surface .earth-studio .g0 .familyTitle .waterName:hover {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+@media (min-width: 931px) and (max-width: 1190px) {
+  #root .cp-surface .earth-studio .g1 .source,
+  #root .cp-surface .earth-studio .g2 .source {
+    grid-template-columns: 46% minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+@media (max-width: 930px) {
+  #root .cp-surface .earth-studio .g1 .source,
+  #root .cp-surface .earth-studio .g2 .source {
+    grid-template-columns: 46% minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  #root .cp-surface .earth-studio .familyHead {
+    gap: 9px;
+  }
+}
+@media (max-width: 675px) {
+  #root .cp-surface .earth-studio .g1 .source,
+  #root .cp-surface .earth-studio .g2 .source {
+    column-gap: 9px;
+  }
+}
+
+@media (max-width: 355px) {
+  #root .cp-surface .earth-studio .sourceName b {
+    display: none;
+  }
+  #root .cp-surface .earth-studio .identity .power {
+    width: 23px;
+  }
+  #root .cp-surface .earth-studio .g1 .source,
+  #root .cp-surface .earth-studio .g2 .source {
+    column-gap: 6px;
+  }
+}
+/* Each family keeps its footprint when a layer is muted. */
+#root .cp-surface .earth-studio .familyHead {
+  flex-wrap: nowrap;
+}
+#root .cp-surface .earth-studio .g0 .familyHead {
+  margin-bottom: 0;
+}
+#root .cp-surface .earth-studio .familyHead .summaryArt {
+  height: clamp(23px, 3.8vh, 34px);
+  opacity: 0.88;
+}
+#root .cp-surface .earth-studio .family.muted .summaryArt {
+  opacity: 0.2;
+}
+#root .cp-surface .earth-studio .presetsLink {
+  min-height: 36px;
+  min-width: 114px;
+  flex-shrink: 0;
+  text-align: right;
+  font-size: 12px;
+  color: var(--blue);
+  font-weight: 600;
+}
+#root .cp-surface .earth-studio .presetsLink:hover,
+#root .cp-surface .earth-studio .presetsLink[aria-pressed='true'] {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--rust);
+}
+#root .cp-surface .earth-studio .presetsLink span {
+  margin-left: 3px;
+}
+#root .cp-surface .earth-studio .off .power:not([aria-checked='true']),
+#root .cp-surface .earth-studio .off .compact,
+#root .cp-surface .earth-studio .off .sourceName b {
+  color: var(--soft);
+  opacity: 0.72;
+}
+#root .cp-surface .earth-studio .off .sourceName:hover,
+#root .cp-surface .earth-studio .off .power:hover,
+#root .cp-surface .earth-studio .off .compact:hover,
+#root .cp-surface .earth-studio .off .sourceName[aria-pressed='true'] {
+  color: var(--a);
+  opacity: 1;
+}
+#root .cp-surface .earth-studio .off .sourceName[aria-pressed='true'] {
+  font-weight: 650;
+}
+#root .cp-surface .earth-studio .off .sourceName b {
+  font-weight: 500;
+}
+#root .cp-surface .earth-studio .source.current:not(.off):before {
+  background: color-mix(in srgb, var(--a) 6%, transparent);
+}
+#root .cp-surface .earth-studio .source:has(.compact:focus-within) .compact,
+#root .cp-surface .earth-studio .source:focus-within .power {
+  opacity: 1;
+}
+/* A and B sit directly over the ends of the same horizontal rail. */
+#root .cp-surface .earth-studio .waterPresets {
+  padding: 14px 0 11px;
+  margin: 15px 0 8px;
+  border-block: 1px solid var(--line);
+}
+#root .cp-surface .earth-studio .presetPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+#root .cp-surface .earth-studio .presetPair > div {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+#root .cp-surface .earth-studio .presetPair > div > span:first-child {
+  font-size: 12px;
+  color: var(--a);
+  font-weight: 650;
+}
+#root .cp-surface .earth-studio .presetPair > div:last-child > span:first-child {
+  text-align: right;
+}
+#root .cp-surface .earth-studio .presetPair select {
+  height: 34px;
+  font-size: clamp(11px, 0.95vw, 13px);
+  padding-inline: 7px 19px;
+}
+#root .cp-surface .earth-studio .presetPair .menu svg {
+  right: 6px;
+}
+#root .cp-surface .earth-studio .linkbar button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  min-height: 30px;
+  text-align: left;
+}
+@media (min-width: 931px) and (max-width: 1099px) {
+  #root .cp-surface .earth-studio .presetPair select {
+    font-size: 11px;
+    padding-inline: 4px 15px;
+  }
+  #root .cp-surface .earth-studio .presetPair .menu svg {
+    right: 4px;
+    width: 8px;
+  }
+  #root .cp-surface .earth-studio .presetPair {
+    gap: 7px;
+  }
+}
+@media (max-width: 675px) {
+  #root .cp-surface .earth-studio .familyHead .summaryArt {
+    height: 25px;
+  }
+  #root .cp-surface .earth-studio .presetsLink {
+    min-width: 100px;
+    font-size: 11px;
+  }
+  #root .cp-surface .earth-studio .familyHead {
+    gap: 9px;
+  }
+}
+
+#root .cp-surface .earth-studio .param {
+  min-width: 0;
+  --paint: var(--a);
+}
+#root .cp-surface .earth-studio .param .sl-slider {
+  gap: 0;
+  --rail-h: 20px;
+}
+#root .cp-surface .earth-studio .param .sl-slider-head {
+  font-size: 13px;
+  font-weight: 550;
+  gap: 3px;
+  min-height: 20px;
+}
+#root .cp-surface .earth-studio .param .sl-slider-value {
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+#root .cp-surface .earth-studio .param .sl-slider-track {
+  background: var(--track) !important;
+}
+#root .cp-surface .earth-studio .param .sl-slider-thumb,
+#root .cp-surface .earth-studio .param .sl-slider-fill {
+  background: var(--paint) !important;
+}
+#root .cp-surface .earth-studio .full {
+  margin: 7px 0;
+}
+#root .cp-surface .earth-studio .blend {
+  margin-top: 10px;
+}
+#root .cp-surface .earth-studio .blend .sl-slider {
+  --rail-h: 27px;
+}
+#root .cp-surface .earth-studio .mini .sl-slider-head,
+#root .cp-surface .earth-studio .mixRail .sl-slider-head {
+  gap: 2px;
+  min-height: 18px;
+}
+#root .cp-surface .earth-studio :is(.mini, .mixRail) :is(.sl-slider-head, .sl-slider-value) {
+  font-size: clamp(11px, 0.88vw, 13px);
+}
+#root .cp-surface .earth-studio :is(.mini, .mixRail) .sl-slider-mode {
+  width: 14px;
+  height: 17px;
+  flex-shrink: 0;
+}
+#root .cp-surface .earth-studio :is(.mini, .mixRail) .sl-slider-thumb {
+  height: 12px;
+  width: 7px;
+  margin-left: -3.5px;
+}
+#root .cp-surface .earth-studio .mixRail {
+  --paint: var(--d);
+}
+#root .cp-surface .earth-studio .mix.muted .mixRail {
+  --paint: var(--soft);
+  --track: var(--hair);
+}
+#root .cp-surface .earth-studio .kitbar,
+#root .cp-surface .earth-studio .library,
+#root .cp-surface .earth-studio .saveEngine {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+#root .cp-surface .earth-studio .kitbar {
+  margin-top: 12px;
+  justify-content: space-between;
+}
+#root .cp-surface .earth-studio .library .menu {
+  flex: 1;
+}
+#root .cp-surface .earth-studio .library button,
+#root .cp-surface .earth-studio .saveEngine > button {
+  padding: 7px 8px;
+  background: var(--sheet);
+  color: var(--a);
+}
+#root .cp-surface .earth-studio .saveEngine {
+  justify-content: space-between;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+#root .cp-surface .earth-studio .earth-nature-slice-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+#root .cp-surface .earth-studio .earth-nature-slice-canvas {
+  display: block;
+  width: 100%;
+  height: 90px;
+}
+@media (min-width: 676px) {
+  #root .cp-surface .earth-studio .mixRail .sl-slider {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 3px;
+  }
+  #root .cp-surface .earth-studio .mixRail .sl-slider-label {
+    display: none;
+  }
+  #root .cp-surface .earth-studio .mixRail .sl-slider-head {
+    display: contents;
+  }
+  #root .cp-surface .earth-studio .mixRail .sl-slider-rail {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  #root .cp-surface .earth-studio .mixRail .sl-slider-value {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  #root .cp-surface .earth-studio .mixRail .sl-slider:has(.sl-slider-mode:not(.sl-slider-mode--single)) {
+    display: flex;
+  }
+  #root
+    .cp-surface
+    .earth-studio
+    .mixRail
+    .sl-slider:has(.sl-slider-mode:not(.sl-slider-mode--single))
+    .sl-slider-head {
+    display: flex;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 930px) {
+  #root .cp-surface .earth-studio .work {
+    --row: 48px;
+    --bus: 45px;
+  }
+}
+@media (max-width: 675px) {
+  #root .cp-surface .earth-studio .power {
+    height: 40px;
+  }
+  #root .cp-surface .earth-studio .mixRail .sl-slider {
+    --rail-h: 24px;
+  }
+}
