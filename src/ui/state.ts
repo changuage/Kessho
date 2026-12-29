@@ -369,7 +369,7 @@ export interface SavedPreset {
 
 export interface SliderState extends NatureSlotState, SynthRandomSlotState, SequencerPartTimingState {
   /** Optional authored versioned creative instruments. Missing/null = legacy. */
-  delayStudioV1?: string | null;
+  delayStudioV1: string | null | undefined;
   granularFormV1: import('../audio/coreProductCreativeFx').FormState | null | undefined;
   reverbCharacterV1: import('../audio/coreProductCreativeFx').CharacterState | null | undefined;
 

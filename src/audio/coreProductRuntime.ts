@@ -175,9 +175,9 @@ export class CoreProductRuntime {
   private delayDocument: unknown;
   private delayTempo = 0;
 
-  syncDelayStudio(state: Record<string, unknown>): void {
-    const value = state.delayStudioV1;
-    const bpm = Number(state.sequencerMasterBPM) || 120;
+  syncDelayStudio(state: Record<string, unknown> | null): void {
+    const value = state?.delayStudioV1;
+    const bpm = Number(state?.sequencerMasterBPM) || 120;
     if (value === this.delayDocument && (value == null || this.delayTempo === bpm)) return;
     this.delayDocument = value;
     this.delayTempo = bpm;
