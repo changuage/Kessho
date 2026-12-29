@@ -84,10 +84,10 @@ const root=host.shadowRoot||host.attachShadow({mode:'open'});
 root.innerHTML='<style>'+styles+'</style>'+markup;
 let closed=false;
 const $=id=>root.getElementById(id),C=pigments.map(ink);
-const pair=copy(initial.pair),coords={};
+const pair=copy(initial.pair),original=copy(initial.pair),coords={};
 let pos=initial.pos,which=initial.pos>.5?1:0,focusKey='a',bpm=tempoBpm,plan,dir=initial.dir,running=false,stamp=0,frameId=0;
 $('duration').value=String(initial.duration);$('policy').value=initial.policy;
- $('tempo').value=bpm;
+ $('tempo').value=+bpm.toFixed(2);
  const value=()=>({version:1,pair:copy(pair),pos:Math.round(pos*1000)/1000,policy:$('policy').value,duration:+$('duration').value,dir});
  function publish(){if(!closed){$('legacy').hidden=true;onEdit(value())}}
  const pressed=(button,v)=>button.setAttribute('aria-pressed',String(!!v));
@@ -145,7 +145,7 @@ $('start').onclick=()=>{journey(false);dir=1;arrow();go(0)};
 $('end').onclick=()=>{journey(false);dir=-1;arrow();go(1)};
 $('duration').onchange=$('policy').onchange=()=>{draw();publish()};
 
-function tempo(value){bpm=Math.round(clamp(+value||bpm,40,300));$('tempo').value=bpm;draw();onTempo(bpm)}
+function tempo(value){bpm=Math.round(clamp(+value||bpm,40,300));$('tempo').value=+bpm.toFixed(2);draw();onTempo(bpm)}
 $('tempo').onchange=e=>tempo(e.target.value);
 let taps=[];
 $('tap').onclick=()=>{
@@ -157,7 +157,8 @@ $('tap').onclick=()=>{
 function syncSlot(i){
  const el=$('slot'+i);
  el.innerHTML=options(presetNames,pair[i].name);
- if(!Object.hasOwn(bank,pair[i].name))el.add(new Option(pair[i].name,pair[i].name,true,true),0);
+ if(!Object.hasOwn(bank,original[i].name))el.add(new Option(original[i].name,original[i].name,true,pair[i].name===original[i].name),0);
+ el.value=pair[i].name;
 }
 function labels(){
  pair.forEach((s,i)=>{
@@ -170,10 +171,10 @@ function edit(i){which=i;editor()}
 function more(k){focusKey=k;editor()}
 for(let i=0;i<2;i++){
  syncSlot(i);
- $('slot'+i).onchange=e=>{pair[i]=makeSlot(e.target.value);edit(i);draw();publish()};
+ $('slot'+i).onchange=e=>{pair[i]=Object.hasOwn(bank,e.target.value)?makeSlot(e.target.value):copy(original[i]);edit(i);draw();publish()};
  $('edit'+i).onclick=()=>edit(i);
 }
-$('reset').onclick=()=>{pair[which]=makeSlot(Object.hasOwn(bank,pair[which].name)?pair[which].name:'First frost');syncSlot(which);editor();draw();publish()};
+$('reset').onclick=()=>{pair[which]=Object.hasOwn(bank,pair[which].name)?makeSlot(pair[which].name):copy(original[which]);syncSlot(which);editor();draw();publish()};
 for(const k of ['A','B']){
  $('more'+k).onclick=()=>more(k.toLowerCase());
  $('focus'+k).onclick=()=>{more(k.toLowerCase());$('more'+k).scrollIntoView({block:'nearest'})};
@@ -215,7 +216,7 @@ function editor(){
   const id=bind(el=>el.onclick=()=>{b.medium=100*i;change();editor();$(id).focus({preventScroll:true})});
   return '<button aria-pressed="'+(b.medium===100*i)+'" id="'+id+'">'+name+'</button>';
  }).join('');
- const syncMedia=()=>document.querySelectorAll('.options button').forEach((el,i)=>pressed(el,b.medium===i*100));
+ const syncMedia=()=>root.querySelectorAll('.options button').forEach((el,i)=>pressed(el,b.medium===i*100));
  $('quickB').innerHTML='<div class="quickhead"><b><i>B</i>Heads</b>'+toggle(b,'on')+'</div><div class="controls">'+
  pick(b,'time','Time',divisions)+pick(b,'spacing','Spacing',[...Object.keys(spaces),'Free'])+common(b)+'</div><div class="medium">'+slider(b,'medium','Media',0,200,mediumLabel,1,syncMedia)+'<div class="options">'+mediaButtons+'</div></div>';
  $('quickA').insertAdjacentHTML('beforeend',slider(a,'cross','Crossfeed',0,100,percent));
@@ -331,12 +332,12 @@ $('stop').onclick=()=>{
 return {
  sync(doc,tempoBpm,legacy){
   $('legacy').hidden=!legacy;
-  if(bpm!==tempoBpm){bpm=tempoBpm;$('tempo').value=bpm;draw()}
+  if(bpm!==tempoBpm){bpm=tempoBpm;$('tempo').value=+bpm.toFixed(2);draw()}
   const current=value();
   if(JSON.stringify(doc)===JSON.stringify(current))return;
   journey(false);
   const changed=JSON.stringify(doc.pair)!==JSON.stringify(current.pair);
-  if(changed){pair.splice(0,2,...copy(doc.pair));syncSlot(0);syncSlot(1);editor()}
+  if(changed){pair.splice(0,2,...copy(doc.pair));original.splice(0,2,...copy(doc.pair));syncSlot(0);syncSlot(1);editor()}
   pos=doc.pos;dir=doc.dir;$('policy').value=doc.policy;$('duration').value=String(doc.duration);arrow();draw();
  },
  dispose(){

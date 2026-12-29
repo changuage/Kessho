@@ -179,7 +179,7 @@ function readDelay(value){
   if(!v||v.version!==1||!Number.isFinite(v.pos)||v.pos<0||v.pos>1||!policies.includes(v.policy)||
     ![6,12,24,60,120].includes(v.duration)||![1,-1].includes(v.dir)||!Array.isArray(v.pair)||v.pair.length!==2)return null;
   for(const slot of v.pair){
-   if(!slot||typeof slot.name!=='string'||slot.name.length>96||!slot.data||
+   if(!slot||(slot.lastSide!=null&&!['left','right'].includes(slot.lastSide))||typeof slot.name!=='string'||slot.name.length>96||!slot.data||
     !validTemplate(bank['First frost'].a,slot.data.a)||!validTemplate(bank['First frost'].b,slot.data.b))return null;
   }
   return v;
@@ -251,13 +251,16 @@ function morphDelay(state,left,right,t){
  if(!left.delayStudioV1&&!right.delayStudioV1)return state;
  if(left.delayStudioV1===right.delayStudioV1)return state;
  const x=fromState(left),y=fromState(right);
+ if(JSON.stringify(x.pair)===JSON.stringify(y.pair)&&x.policy===y.policy){
+  return applyDelay(state,{...x,pos:mix(x.pos,y.pos,t)});
+ }
  const pair=[audible(x),audible(y)].map((s,i)=>({...s,name:'Scene '+(i+1)}));
  return applyDelay(state,{version:1,pair,pos:t,policy:x.policy===y.policy?x.policy:'Auto',duration:x.duration,dir:1});
 }
 function controlFrame(doc,bpm){
  const {pair,pos:t,policy}=doc;
  const [x,y]=pair.map(z=>z.data);
- const ms=note=>clamp(60000*divs[note]/clamp(bpm,20,400),10,5000);
+ const ms=note=>clamp(60000*divs[note]/clamp(bpm,1,400),10,5000);
  const a=settings(x.a,y.a,t,['cross','phase']),b=settings(x.b,y.b,t,['medium','drive','age','wow','flutter','width']);
  const values=new Float32Array(80);
  values.set([1,t,a.cross/100,a.phase*Math.PI/180,b.medium/100,b.drive/100,b.age/100,b.wow/100,b.flutter/100,1]);

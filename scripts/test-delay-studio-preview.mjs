@@ -1,6 +1,6 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
-const browser=await chromium.launch();
+const browser=await chromium.launch(process.env.CI ? {channel:'chrome'} : {});
 try {
  for(const width of [1280,390]){
   const page=await browser.newPage({viewport:{width,height:855}});

@@ -1,3 +1,4 @@
+import { getEffectiveSequencerBpm } from './transport';
 import { controlFrame, readDelay } from './delayStudio.js';
 import { receiveGrooveCapture } from './grooveCapture';
 import { creativeFlags, decodeCreativeFx } from './coreProductCreativeFx';
@@ -173,17 +174,19 @@ export class CoreProductRuntime {
   private readonly nativeRuntime = MacNativeProductRuntime.createIfAvailable();
   private delayFrame: Float32Array | undefined;
   private delayDocument: unknown;
+  private delayNeedsSync = false;
   private delayTempo = 0;
 
   syncDelayStudio(state: Record<string, unknown> | null): void {
     const value = state?.delayStudioV1;
-    const bpm = Number(state?.sequencerMasterBPM) || 120;
+    const bpm = Math.min(400, getEffectiveSequencerBpm(state ?? {}));
     if (value === this.delayDocument && (value == null || this.delayTempo === bpm)) return;
     this.delayDocument = value;
     this.delayTempo = bpm;
     const doc = readDelay(value);
     this.delayFrame = doc ? controlFrame(doc, bpm) : undefined;
-    this.node?.port.postMessage({ type: 'delay-studio', frame: this.delayFrame });
+    this.delayNeedsSync = !this.renderRunning;
+    if (this.renderRunning) this.node?.port.postMessage({ type: 'delay-studio', frame: this.delayFrame });
   }
 
   private creativeFxFlags = 0;
@@ -607,6 +610,10 @@ export class CoreProductRuntime {
     this.browserAudioSession.setPlaybackRequested(true);
     this.publishParityAudioContextState();
     await Promise.all([ready, resumed, carrierPlayed]);
+    if (revision === this.playbackRevision && this.delayNeedsSync) {
+      this.node?.port.postMessage({ type: 'delay-studio', frame: this.delayFrame });
+      this.delayNeedsSync = false;
+    }
     if (revision !== this.playbackRevision) {
       if (!this.playbackRequested) await this.context?.suspend();
       return;

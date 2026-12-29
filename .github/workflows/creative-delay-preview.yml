@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   preview-audio:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -17,9 +17,17 @@ jobs:
           node-version: 24
       - run: g++ -std=c++17 -O2 -Wall -Wextra -Werror scripts/test-creative-delay.cpp -o /tmp/delay-test && /tmp/delay-test
       - run: npm ci --no-audit --no-fund
-      - run: npx tsc && npm run core:product:wasm
-      - run: npx vite build
-      - run: npx playwright install chromium
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: delay-ui-smoke
+          path: |
+            dist/index.html
+            dist/assets/*.js
+            dist/assets/*.css
+            dist/presets/
+          retention-days: 1
+      - run: google-chrome --version
       - run: |
           npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
           sleep 3

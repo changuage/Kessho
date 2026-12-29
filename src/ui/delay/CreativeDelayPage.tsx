@@ -1,3 +1,4 @@
+import { getEffectiveSequencerBpm } from '../../audio/transport';
 import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { applyDelay, fromState, readDelay } from '../../audio/delayStudio.js';
 import { PresetDropdown } from '../../presets/PresetDropdown';
@@ -35,18 +36,21 @@ export function CreativeDelayPage({ state, theme, onStateChange, beforeEdit }: P
   useLayoutEffect(() => {
     if (!element.current) return;
     const initial = current.current.state;
-    const editor = mountDelay(element.current, fromState(initial), initial.sequencerMasterBPM, doc => {
+    const editor = mountDelay(element.current, fromState(initial), Math.min(400, getEffectiveSequencerBpm(initial)), doc => {
       current.current.beforeEdit();
       current.current.onStateChange(prev => applyDelay(prev, doc));
     }, bpm => {
       current.current.beforeEdit();
-      current.current.onStateChange(prev => ({ ...prev, sequencerMasterBPM: bpm }));
+      current.current.onStateChange(prev => ({
+        ...prev, sequencerMasterBPM: bpm,
+        transportPrimaryClock: prev.transportPrimaryClock === 'seconds' ? 'bpm' : prev.transportPrimaryClock,
+      }));
     });
     surface.current = editor;
     return () => { surface.current = undefined; editor.dispose(); };
   }, []);
   useLayoutEffect(() => {
-    surface.current?.sync(fromState(state), state.sequencerMasterBPM, !state.delayStudioV1);
+    surface.current?.sync(fromState(state), Math.min(400, getEffectiveSequencerBpm(state)), !state.delayStudioV1);
   }, [state]);
   return <section className="creative-fx-page" aria-label="Delay Studio">
     <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',padding:'2px 12px 10px'}}>
