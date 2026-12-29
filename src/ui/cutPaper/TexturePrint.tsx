@@ -2,7 +2,7 @@ import { memo, type CSSProperties } from 'react';
 import type { ToggleableDynamicsModule } from '../dynamics/DynamicsPage';
 
 type Engine = Exclude<ToggleableDynamicsModule, 'dynamicsBusEnabled'>;
-type Shape = 'wave' | 'leaf' | 'dome' | 'bloom' | 'ring';
+type Shape = 'wave' | 'leaf' | 'boat' | 'drop' | 'ribbon';
 type Cut = {
   shape: Shape;
   ink: string;
@@ -41,18 +41,20 @@ const prints: Record<Engine, Print> = {
     { shape: 'leaf', ink: blue, x: 54, y: 41, w: 83, h: 82, angle: 180 },
     { shape: 'leaf', ink: blue, x: 79, y: 31, w: 79, h: 57, angle: 165 },
   ],
+  // A flattened drop under pressure, then the same drop above a ducking wave.
   endCompEnabled: [
-    { shape: 'dome', ink: plum, x: 54, y: 22, w: 86, h: 68 },
-    { shape: 'dome', ink: plum, x: 54, y: 56, w: 86, h: 68, angle: 180 },
+    { shape: 'boat', ink: plum, x: 54, y: 17, w: 95, h: 46 },
+    { shape: 'drop', ink: sage, x: 54, y: 39, w: 24, h: 75, angle: 90 },
+    { shape: 'boat', ink: plum, x: 54, y: 61, w: 95, h: 46, angle: 180 },
   ],
   sidechainEnabled: [
-    { shape: 'dome', ink: sage, x: 42, y: 22, w: 82, h: 68 },
-    { shape: 'dome', ink: sage, x: 66, y: 56, w: 82, h: 68, angle: 180 },
+    { shape: 'drop', ink: plum, x: 52, y: 19, w: 46, h: 36 },
+    { shape: 'wave', ink: sage, x: 54, y: 53, w: 98, h: 72 },
   ],
-  dynamicsSaturationEnabled: [{ shape: 'bloom', ink: rust, x: 52, y: 38, w: 88, h: 88, angle: -8 }],
+  dynamicsSaturationEnabled: [{ shape: 'ribbon', ink: rust, x: 54, y: 39, w: 111, h: 94, angle: 68 }],
   masterSaturationEnabled: [
-    { shape: 'bloom', ink: rust, x: 42, y: 40, w: 78, h: 78, angle: -8 },
-    { shape: 'ring', ink: plum, x: 69, y: 36, w: 68, h: 68, angle: 13 },
+    { shape: 'ribbon', ink: ochre, x: 45, y: 29, w: 87, h: 73, angle: 68 },
+    { shape: 'ribbon', ink: rust, x: 63, y: 49, w: 87, h: 73, angle: 68 },
   ],
 };
 
