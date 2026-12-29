@@ -43,6 +43,8 @@ export interface PresetDropdownProps {
   currentName?: string;
   /** Called when a preset is loaded */
   onLoad: (entry: PresetEntry, data: Record<string, unknown>) => PresetLoadResult;
+  /** Keep companion selectors in sync after saves, imports, renames and removals. */
+  onPresetNames?: (names: string[]) => void;
   /** Optional non-destructive audio preview for preset-pool audition buttons */
   onAudition?: (entry: PresetEntry, data: Record<string, unknown>) => void | Promise<void>;
   /** Called when state is updated after applying preset */
@@ -195,6 +197,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   state,
   currentName,
   onLoad,
+  onPresetNames,
   onAudition,
   onStateChange,
   accentColor,
@@ -232,6 +235,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     () => [...dedupedPresets].sort((left, right) => left.name.localeCompare(right.name)),
     [dedupedPresets],
   );
+  useEffect(() => { onPresetNames?.(sortedPresets.map(p => p.name)); }, [onPresetNames, sortedPresets]);
   const poolCandidates = useMemo<PresetPoolCandidate[]>(() => sortedPresets.map(preset => ({
     id: preset.id ?? preset.remoteId ?? preset.name,
     name: preset.name,

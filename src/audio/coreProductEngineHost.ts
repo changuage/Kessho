@@ -153,7 +153,7 @@ class CoreProductEngineHost {
     setLatestSliderState: (state) => {
       const order = synthPartOrder(this.latestSliderState, state);
       if (order) this.moveSynthParts(order);
-      this.latestSliderState = state;
+      this.latestSliderState = state; this.runtime.syncDelayStudio(state);
     },
     adapterState: () => this.adapterState,
     setAdapterState: (state) => { this.adapterState = state; },
@@ -176,7 +176,7 @@ class CoreProductEngineHost {
     sequencerChain: this.sequencerChain,
     sequencerVisuals: this.sequencerVisuals,
     latestSliderState: () => this.latestSliderState,
-    setLatestSliderState: (state) => { this.latestSliderState = state; },
+    setLatestSliderState: (state) => { this.latestSliderState = state; this.runtime.syncDelayStudio(state); },
     adapterState: () => this.adapterState,
     setLatestProductSnapshotNull: () => { this.latestProductSnapshot = null; },
     setRuntimeReady: (ready) => { this.runtimeReady = ready; },
@@ -541,6 +541,7 @@ class CoreProductEngineHost {
   ensureDrumSynth(sliderState?: Record<string, unknown>): void {
     if (sliderState) {
       this.latestSliderState = { ...sliderState };
+      this.runtime.syncDelayStudio(sliderState);
     }
     void this.runtime.ensureStarted().then(() => {
       this.runtimeReady = true;
@@ -690,7 +691,7 @@ class CoreProductEngineHost {
       postEvent: (event) => this.postRuntimeProductEvent(event),
       assetRegistrar: this.assetRegistrar,
       latestSliderState: () => this.latestSliderState,
-      setLatestSliderState: (state) => { this.latestSliderState = state; },
+      setLatestSliderState: (state) => { this.latestSliderState = state; this.runtime.syncDelayStudio(state); },
       latestProductSnapshot: () => this.latestProductSnapshot,
       runtimeReady: () => this.runtimeReady,
       setRuntimeReady: (ready) => { this.runtimeReady = ready; },

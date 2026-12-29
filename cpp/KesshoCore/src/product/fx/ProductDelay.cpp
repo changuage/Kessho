@@ -19,7 +19,12 @@ void KesshoProductEngine::renderDelayModule(
     tap_l[tap] = module_tap_l[tap];
     tap_r[tap] = module_tap_r[tap];
   }
-  module->processPlanarStereoTaps(input_l + start, input_r + start, tap_l, tap_r, tap_count, static_cast<int>(frames));
+  if (creative_delay.active(is_delay_a)) {
+    creative_delay.process(is_delay_a, input_l + start, input_r + start, tap_l, tap_r,
+                           static_cast<int>(frames), module->params());
+  } else {
+    module->processPlanarStereoTaps(input_l + start, input_r + start, tap_l, tap_r, tap_count, static_cast<int>(frames));
+  }
   const float feedback_gain = is_delay_a ? routing.delay_a_to_delay_b_feedback : routing.delay_b_to_delay_a_feedback;
   for (uint32_t i = 0; i < frames; ++i) {
     const uint32_t frame = start + i;

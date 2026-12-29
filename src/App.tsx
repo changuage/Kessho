@@ -1,3 +1,4 @@
+import { CreativeDelayPage } from './ui/delay/CreativeDelayPage';
 import { creativeRangeSpec,setAuthoredCreativeRangeValue } from './audio/creativeFxRangeTargets';
 import { productEngine } from './audio/product/ProductEngineProxy';
 import { createForm, calibratedCharacter, creativeFlags, creativeFxFromSliderState, type FormState, type CharacterState } from './audio/coreProductCreativeFx';
@@ -2937,7 +2938,11 @@ const App: React.FC = () => {
             )}
 
             {/* === DELAY TAB === */}
-            {activeTab === 'delay' && (
+            {activeTab === 'delay' && creativeFxPreview && productRuntimeCore && (
+              <CreativeDelayPage state={state} theme={uiTheme} onStateChange={handleStateChange}
+                beforeEdit={() => { hasUserInteractedRef.current = true; stopJourneyForEdit(); }} />
+            )}
+            {activeTab === 'delay' && !(creativeFxPreview && productRuntimeCore) && (
               <DelayPage
                 state={state}
                 isMobile={isMobile}

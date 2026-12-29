@@ -1,3 +1,4 @@
+import { readDelay } from '../audio/delayStudio.js';
 import { DEFAULT_STATE, type SliderState } from '../ui/state';
 import { PARAM_REGISTRY } from './ParamRegistry';
 import { validCharacter, validForm } from '../audio/coreProductCreativeFx';
@@ -27,6 +28,10 @@ export function validateProductCorePresetBoundaryState(state: SliderState): Prod
     if (!(key in DEFAULT_STATE)) continue;
     const expected = DEFAULT_STATE[key];
     const value = record[String(key)];
+    if (key === 'delayStudioV1') {
+      if (value != null && !readDelay(value)) issues.push({ key, expected: 'string', actual: 'invalid delay document' });
+      continue;
+    }
     if (key === 'granularFormV1' || key === 'reverbCharacterV1') {
       if (value !== undefined && value !== null && !(key === 'granularFormV1' ? validForm(value) : validCharacter(value))) {
         issues.push({ key, expected: 'object', actual: 'invalid versioned creative state' });

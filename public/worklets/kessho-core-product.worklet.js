@@ -50,6 +50,7 @@ const SNAPSHOT_SCHEMA_HASH_OFFSET = 4;
 const SNAPSHOT_BYTES = 170052; // ProductAbiLayoutTests / coreProductSnapshotEncoder
 const MAX_PENDING_RENDER_MESSAGES = 64;
 const ORDERED_RENDER_MESSAGES = new Set([
+  'delay-studio',
   'event', 'events', 'recorded-capture-control', 'sequencer-variation-bank-set',
   'select-sequencer-variation', 'reset', 'reset-parity-fx',
 ]);
@@ -401,6 +402,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
         copyInteractionSignals: this.resolveOptional('kessho_product_copy_interaction_signals'),
         drainInteractionEvents: this.resolveOptional('kessho_product_drain_interaction_events'),
         loadSnapshot: this.resolve('kessho_product_load_snapshot_v2'),
+        setDelayStudio: this.resolveOptional('kessho_product_set_delay_studio_v1'),
         creativeVersion: this.resolveOptional('kessho_product_get_creative_fx_version'),
         loadCreativeSnapshot: this.resolveOptional('kessho_product_load_snapshot_with_creative_fx_v1'),
         setCreativeFx: this.resolveOptional('kessho_product_set_creative_fx_v1'),
@@ -437,6 +439,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       this.leftPtr = this.api.malloc(bytesPerFrame);
       this.rightPtr = this.api.malloc(bytesPerFrame);
       this.eventPtr = this.api.malloc(EVENT_BYTES * MAX_CONTROL_EVENTS);
+      this.delayStudioPtr = this.api.setDelayStudio ? this.api.malloc(80 * 4) : 0;
       this.snapshotPtr = this.api.malloc(SNAPSHOT_BYTES);
       if (this.creativeFxFlags !== 0) { this.creativeFxCapability = this.api.creativeVersion(); this.creativeFxPtr = this.api.malloc(this.creativeFxCapability >= 5 ? 484 : this.creativeFxCapability >= 3 ? 464 : this.creativeFxCapability >= 2 ? 460 : 332); }
       this.captureClockPtr = this.api.malloc(CAPTURE_CLOCK_BYTES);
@@ -695,6 +698,15 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       return;
     }
     try {
+      if (message.type === 'delay-studio') {
+        if (!this.delayStudioPtr || !this.api.setDelayStudio) throw new Error('Missing Delay Studio renderer');
+        const begin = this.delayStudioPtr >>> 2;
+        if (message.frame == null) this.heapF32.fill(0, begin, begin + 80);
+        else if (message.frame instanceof Float32Array && message.frame.length === 80) this.heapF32.set(message.frame, begin);
+        else throw new Error('Invalid delay control frame');
+        if (this.api.setDelayStudio(this.engine, this.delayStudioPtr, 80) !== 1) throw new Error('Delay control frame rejected');
+        return;
+      }
       if (message.type === 'event') {
         this.enqueueEvent(message.event);
         return;

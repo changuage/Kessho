@@ -10,7 +10,7 @@ import { normalizeDynamicsErosionAliases, normalizeDynamicsQualityFields } from 
 import { canonicalizePresetScope } from './presetScopeAliases';
 
 // These additive fields intentionally do not appear in old preset hashes.
-const OPTIONAL_CREATIVE_KEYS = new Set(['granularFormV1', 'reverbCharacterV1']);
+const OPTIONAL_CREATIVE_KEYS = new Set(['granularFormV1', 'reverbCharacterV1', 'delayStudioV1']);
 
 const LEAD_PRESET_RUNTIME_DATA_KEYS = [
   'lead1PresetAData', 'lead1PresetBData', 'lead2PresetCData', 'lead2PresetDData',
