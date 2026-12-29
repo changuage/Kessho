@@ -64,6 +64,11 @@ export function CreativeDelayPage({ state, theme, onStateChange, beforeEdit }: P
   }, [state]);
   return <section className="creative-fx-page" aria-label="Delay Studio">
     <style>{`
+      [aria-label="Delay Studio"], [aria-label="Delay Studio"] > div:last-child {
+        min-width: 0;
+        width: 100%;
+        contain: inline-size;
+      }
       .app-container .delay-library > button {
         min-width: 32px !important;
         min-height: 36px !important;
