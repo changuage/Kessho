@@ -824,7 +824,8 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
       const existing = old[lane][seqIdx];
       if (!existing) return old; // no data to resize
       const next = { ...old, [lane]: [...old[lane]] };
-      const defaultVal = defaultSubLaneValue(lane);
+      const defaultVal = prefix === 'drum' && lane === 'pitch' && pitchSettings[seqIdx]?.mode === 'notes'
+        ? pitchSettings[seqIdx]!.root : defaultSubLaneValue(lane);
       const resized = [...existing];
       if (resized.length < newSteps) {
         resized.push(...new Array(newSteps - resized.length).fill(defaultVal));
@@ -832,7 +833,7 @@ export function useEuclideanSequencer(opts: UseEuclideanSequencerOptions): UseEu
       (next[lane] as (unknown[] | null)[])[seqIdx] = resized;
       return next;
     });
-  }, []);
+  }, [prefix, pitchSettings]);
 
   const setSubLaneValueMode = useCallback((seqIdx: number, lane: RangeSubLaneKind, mode: SubLaneValueMode) => {
     setSubLaneStates(prev => prev.map((state, index) => {

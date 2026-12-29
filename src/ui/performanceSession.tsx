@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useLayoutEffect, useMemo } from 'react';
 import type { Chord } from '../audio/harmony/chord';
 import type { NotesCell, SynthSequenceVariationId } from './sequencer/synthSequenceVariations';
 
@@ -24,7 +24,6 @@ interface Session {
   open: (workspace: Workspace) => void;
 }
 
-export const TakeStatusContext = createContext<string | null>(null);
 const PerformanceContext = createContext<Session | null>(null);
 export const usePerformanceSession = () => useContext(PerformanceContext);
 
@@ -64,58 +63,8 @@ export function useSynthChordTarget(
     const visit = session.pending.current;
     if (visit?.page !== 'synth' || !visit.placement) return;
     const { target: intended, chord } = visit.placement;
-    delete visit.placement;
+    session.pending.current = null;
     if (target && intended.partId === target.partId && intended.variation === target.variation &&
       intended.cells.length === cells.length && intended.cells.every((cell, i) => cell === cells[i])) place(chord);
   }, [session, target, cells, place]);
-}
-
-const destinations = [['global', 'Harmony'], ['synth', 'Synth'], ['drums', 'Drums']] as const;
-
-export function PerformanceSwitch({ page, part, chord }: {
-  page: Workspace;
-  part?: number;
-  chord?: string;
-}) {
-  const session = usePerformanceSession();
-  const takeStatus = useContext(TakeStatusContext);
-  const bar = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    if (!session) return;
-    if (page !== 'global' && part !== undefined) session[page].index = part;
-    if (session.pending.current?.page !== page) return;
-    // The destination may be lazy loaded. Focus only after its panel mounts.
-    const frame = requestAnimationFrame(() => {
-      const node = bar.current;
-      if (!node || session.pending.current?.page !== page) return;
-      session.pending.current = null;
-      node.querySelector<HTMLButtonElement>('[aria-current]')?.focus({ preventScroll: true });
-      const target = page === 'synth' && (
-        node.parentElement?.querySelector('.take-panel') ?? node.parentElement?.querySelector('.notes-lane:has(.notes-editor)')
-      );
-      (target || node).scrollIntoView({ block: 'start', behavior: 'instant' });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [session, page, part]);
-  if (!session) return null;
-  return (
-    <nav ref={bar} className="performance-switch" aria-label="Harmony and sequencers">
-      {destinations.map(([id, label]) => {
-        const current = page === id;
-        const detail = id === 'global' ? chord : (current ? part ?? 0 : session[id].index) + 1;
-        return (
-          <button key={id} type="button" aria-label={label} data-take={id === 'synth' ? takeStatus ?? undefined : undefined}
-            aria-description={id === 'synth' ? takeStatus ?? undefined : undefined}
-            aria-current={current ? 'page' : undefined}
-            onClick={() => {
-              if (current) { bar.current?.parentElement?.scrollIntoView({ block: 'start' }); return; }
-              session.pending.current = { page: id };
-              session.open(id);
-            }}>
-            {label}{detail != null && <span>{detail}</span>}
-          </button>
-        );
-      })}
-    </nav>
-  );
 }

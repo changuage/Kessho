@@ -143,19 +143,6 @@ html[data-kessho-theme="dark"] #root .cp-surface .global-root{
 #root .snowflake-cut-paper[data-kessho-theme="light"]::before{mix-blend-mode:multiply;opacity:.053}
 #root .snowflake-cut-paper .cp-snow-transport{color:var(--cp-ink,#faefdf)!important;width:33px!important;height:36px!important;min-width:33px!important;padding:0!important}
 #root .snowflake-cut-paper button[title="Advanced Mode"],#root .snowflake-cut-paper button[title="Visualizer Mode"],#root .snowflake-cut-paper button[title="Journey Mode"] {color:var(--cp-ink,#faefdf)!important;font-weight:400!important;opacity:.8}
-#root .cp-surface .global-root .performance-switch{position:relative;background:transparent!important;gap:4px;padding-top:0;margin-bottom:0}
-#root .cp-surface .global-root .performance-switch button{
- background:transparent!important;border:0!important;color:var(--cp-soft,#425568)!important;font-size:14px;font-weight:500;
- position:relative;padding:7px 4px;min-height:36px;border-radius:0!important;
-}
-#root .cp-surface .global-root .performance-switch button span{font-weight:600;color:var(--cp-ink,#17283c)}
-#root .cp-surface .global-root .performance-switch button[aria-current=page]{color:var(--cp-ink,#17283c)!important;font-weight:600}
-#root .cp-surface .global-root .performance-switch button[aria-current=page] span{color:var(--gs-rust,#a84b2a)}
-#root .cp-surface .global-root .performance-switch button[aria-current=page]::before{
- content:"";height:4px;background:var(--gs-rust,#a84b2a);clip-path:var(--cp-stroke);
- position:absolute;bottom:0;left:calc(50% - 49px);width:98px;
-}
-
 /* Keep the actual preset family editor, but remove the legacy dark card from
  * the reference-native paper sheet. No persistence or family actions changed. */
 #root .cp-surface .global-root .cp-state-presets > div:first-child > div:nth-child(2){

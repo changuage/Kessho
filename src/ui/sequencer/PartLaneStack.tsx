@@ -61,6 +61,9 @@ export interface PartLaneStackProps {
   children?: React.ReactNode;
   paperPage?: {start:number;count:number};
   nativePaperGrid?: boolean;
+  Stack?: typeof SequencerLaneStack;
+  pitchEditor?: React.ReactNode;
+  onEnablePitch?: () => void;
 }
 
 function sparkValues(
@@ -99,7 +102,7 @@ function sparkValues(
 /** Synth's Part lane stack: reads the slot (or its selected variation) and wires the shared stack to it. */
 export const PartLaneStack: React.FC<PartLaneStackProps> = ({
   seq, selectedVariation, variationEdits, playhead, selectedStep, keyboardStep,
-  keyboardTargetLabel, onSelectStep, pitch, children, paperPage, nativePaperGrid = false,
+  keyboardTargetLabel, onSelectStep, pitch, children, paperPage, nativePaperGrid = false, Stack = SequencerLaneStack, pitchEditor, onEnablePitch,
 }) => {
   const variationBankActive = !!variationEdits;
   const tab = seq.activeTab;
@@ -148,6 +151,7 @@ export const PartLaneStack: React.FC<PartLaneStackProps> = ({
   });
 
   const renderEditor = (kind: SequencerStackLaneKind): React.ReactNode => {
+    if (kind === 'pitch' && pitchEditor) return pitchEditor;
     const lane = lanes.find((item) => item.kind === kind)!;
     const sub = stateOf(kind);
     const selectStep = (step: number) => onSelectStep(kind, step, lane.length);
@@ -205,6 +209,7 @@ export const PartLaneStack: React.FC<PartLaneStackProps> = ({
           selectedStepLabel={keyboardTargetLabel}
           onSelectStep={selectStep}
           enabled
+          paperPage={Stack !== SequencerLaneStack ? {start:0, count:lane.length} : undefined}
           stepCountOverride={printed ? sub?.steps : undefined}
           valueOverride={printed ?? undefined}
           direction={lane.direction}
@@ -249,7 +254,7 @@ export const PartLaneStack: React.FC<PartLaneStackProps> = ({
   };
 
   return (
-    <SequencerLaneStack
+    <Stack
       lanes={lanes}
       paperGridSteps={nativePaperGrid ? (selectedVariation?.steps ?? activeSeq.trigger.steps) : undefined}
       paperPage={paperPage}
@@ -257,6 +262,7 @@ export const PartLaneStack: React.FC<PartLaneStackProps> = ({
       openLane={isSequencerStackLaneKind(seq.openLane) ? seq.openLane : null}
       onOpenLane={(kind) => seq.setOpenLane(kind ?? 'trigger')}
       onSetEnabled={(kind, enabled) => {
+        if (kind === 'pitch' && enabled) onEnablePitch?.();
         if (!variationBankActive) { seq.setSubLaneEnabled(tab, kind, enabled); return; }
         // A variation without this lane's state starts it at the variation's own length.
         const known = selectedVariation?.lane.state.subLaneStates?.[kind];
@@ -272,7 +278,7 @@ export const PartLaneStack: React.FC<PartLaneStackProps> = ({
       renderEditor={renderEditor}
     >
       {children}
-    </SequencerLaneStack>
+    </Stack>
   );
 };
 

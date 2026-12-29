@@ -1,7 +1,6 @@
 import './RandomSlotVisualization.css';
 import type { EvolvedOverrideDelivery, EvolvedSequencerPatch, SequencerHomeCaptureRequest } from '../sequencer/evolvedLaneInbox';
-import { PerformanceSwitch, usePerformanceSession, useSynthChordTarget } from '../performanceSession';
-import { useFrameChordName } from '../harmony/useFrameChordName';
+import { usePerformanceSession, useSynthChordTarget } from '../performanceSession';
 import { placeChordFromPalette, removeChordFromPalette, saveChordToPalette } from '../../audio/harmony/chordPalette';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type SerializedStepOverrides, type SliderMode, type SliderState } from '../state';
@@ -3282,7 +3281,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
   void handleLeadSlotSave;
 
   // ── Euclidean Sequencer Hook (reuses same hook as DrumPage) ──
-  const liveChordName = useFrameChordName(props.harmonyProjection.activeFrame);
   const seq = useEuclideanSequencer({
     initialPartIndex: initialPaperPart,
     state,
@@ -8066,7 +8064,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                   </>
                 )}
               </div>
-              <details className="cp-sequencer-more"><summary>Harmony &amp; other workspaces</summary><PerformanceSwitch page="synth" part={seq.activeTab} chord={liveChordName}/></details>
               {/* Mini overview at bottom */}
               <details className="cp-sequencer-more"><summary>All parts</summary>
               <SeqMiniOverview

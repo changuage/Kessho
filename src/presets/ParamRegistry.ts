@@ -1757,8 +1757,8 @@ export const PARAM_MODULATION_CAPABILITIES: Readonly<Record<string, ParamModulat
 // Runtime assertion — catches accidental registry drift.
 if (typeof globalThis !== 'undefined') {
   const count = Object.keys(PARAM_REGISTRY).length;
-  if (count !== 1471) {
-    console.error(`PARAM_REGISTRY has ${count} entries, expected 1471`);
+  if (count !== 1472) {
+    console.error(`PARAM_REGISTRY has ${count} entries, expected 1472`);
   }
 }
 

@@ -11,6 +11,21 @@ import {
 } from '../sequencer/stepOverrideSerialization';
 import { normalizeSubLaneStates, type PitchSettings } from '../sequencer/useEuclideanSequencer';
 import { stepOverridesForEngineSubLaneState } from '../sequencer/engineStepOverrides';
+import { DRUM_VOICE_BASE_MIDI } from '../../audio/drumVoiceMidi';
+import { drumPitchBounds, drumPitchUiValuesToEngineOffsets } from '../sequencer/drumPitchSequencer';
+
+test('drum pitch editors cover the audible two octaves either side of every voice', () => {
+  for (const root of Object.values(DRUM_VOICE_BASE_MIDI)) {
+    const chromatic: PitchSettings = { mode: 'semitones', root, scale: 'Chromatic' };
+    const major: PitchSettings = { ...chromatic, scale: 'Major' };
+    const notes: PitchSettings = { ...chromatic, mode: 'notes' };
+    assert.deepEqual(drumPitchBounds(chromatic, root), { low: -24, high: 24 });
+    assert.deepEqual(drumPitchBounds(major, root), { low: -14, high: 14 });
+    assert.deepEqual(drumPitchBounds(notes, root), { low: root - 24, high: root + 24 });
+    assert.deepEqual(drumPitchUiValuesToEngineOffsets([root - 12, root, root + 12], notes, root), [-12, 0, 12]);
+    assert.deepEqual(drumPitchUiValuesToEngineOffsets([-15, -7, 0, 7, 15], major, root), [-24, -12, 0, 12, 24]);
+  }
+});
 
 const state = {
   ...DEFAULT_STATE,
@@ -62,6 +77,7 @@ test('native drum projection and printed Step sequence match without touching ot
   const restored = deserializeStepOverrides(serializeStepOverrides(print.overrides))!;
   const engine = stepOverridesForEngineSubLaneState(live.overrides, live.lanes);
   const saved = stepOverridesForEngineSubLaneState(restored, print.lanes);
+  assert.ok(engine.pitch[5]?.every((value) => Math.abs(value) <= 24));
   assert.equal(engine.triggerToggles[5]?.size, 13);
   for (const field of ['triggerToggles', 'expression', 'pitch', 'ratchet', 'morph', 'nudge', 'distance'] as const)
     assert.deepEqual(saved[field][5], engine[field][5]);

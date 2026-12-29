@@ -3,7 +3,7 @@ import { TakeDestinationSelect } from '../sequencer/TakeDestinationSelect';
 import { createContext, useContext, useLayoutEffect, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { sequencerClockDivisionToNumericValue } from '../../audio/sequencerClockDivisions';
 import { applyTake, canApplyTake, takeDestination, type TakeChange } from '../sequencer/synthPartEditing';
-import { TakeStatusContext, usePerformanceSession } from '../performanceSession';
+import { usePerformanceSession } from '../performanceSession';
 import { planSynthTakePlayback, SYNTH_LANE_ENABLED_KEYS } from '../sequencer/sequencerTransportPolicy';
 import { synthRandomKey } from '../sequencer/synthRandomSlot';
 import {
@@ -113,7 +113,7 @@ const TakeContext = createContext<ReturnType<typeof useTakeController> | null>(n
 export function SynthTakeSession({ children, ...props }: TakeRuntime & { children: ReactNode }) {
   const controller = useTakeController(props);
   return <TakeContext.Provider value={controller}>
-    <TakeStatusContext.Provider value={controller.status}>{children}</TakeStatusContext.Provider>
+    {children}
   </TakeContext.Provider>;
 }
 
@@ -364,10 +364,8 @@ function useTakeController(props: TakeRuntime) {
     {undoChange && <button type="button" className="live-overdub-btn" disabled={pending || !available}
       onClick={() => void publish(undoChange, true)}>Undo {undoChange.mode === 'euclid' ? 'recording' : 'print'} · {undoLane + 1}{undoChange.target}</button>}
   </>;
-  const status = pending ? (arm ? 'Saving' : 'Undo queued') : !arm ? null : phase === 'ready' ? 'Take ready'
-    : phase === 'error' ? 'Check take' : setup ? 'Armed' : arm.source === 'keyboard' ? 'Recording' : 'Printing';
   return {
-    applied, status,
+    applied,
     bind: (editor: Options) => ({
       keyboardLane: arm?.source === 'keyboard' ? arm.laneIndex : null,
       capture, open: (lane: number) => open(lane, editor),

@@ -1,5 +1,4 @@
 import { HARMONY_SCALE_INTERVALS } from '../../audio/harmony/harmonyScaleIntervals';
-import { PerformanceSwitch } from '../performanceSession';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { HarmonyState } from '../../audio/harmony';
 import { type HarmonyLiveLayerChangeHandler, type HarmonyProjection } from '../../audio/harmony/harmonyProjection';
@@ -108,7 +107,6 @@ export function HarmonyWorkspace({ state, harmonyState, harmonyProjection, contr
 
   return (
     <section className="harmony-workspace harmony-card" aria-label="Harmony">
-      <PerformanceSwitch page="global" chord={centerChord} />
       <div className="harmony-workspace-toolbar">
       <HarmonyWorkspaceHeader chord={centerChord} projection={projection} tonalContext={workspaceTonalContext} adoption={{ targetLabel: adoptionTargetLabel, mode: visibleAdoptionMode, active: adoptionView.isActive, onAdopt: handleAdopt, onCancel: handleCancelAdopt, disabled: actionsLocked || (!adoptionView.isActive && !adoptionTarget) }} />
         <div className="harmony-workspace-history" aria-label="Harmony history">

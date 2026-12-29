@@ -29,7 +29,6 @@ import {
 } from './ui/useProductRuntimeSession';
 import { useHarmonyWorkspaceController } from './ui/harmony/useHarmonyWorkspaceController';
 import { PerformanceSession } from './ui/performanceSession';
-import './ui/performanceSwitch.css';
 import './ui/cutPaper/cutPaper.css';
 import './ui/cutPaper/nativeStudio.css';
 import nativePaperFlake from './ui/cutPaper/native-paper-flake.svg';
@@ -2892,14 +2891,11 @@ const App: React.FC = () => {
                 onDualStateChange={applyScopedDualRangesFromPreset}
                 {...productPageRuntimeSurface.drumPageRuntimeProps}
                 previewTriggerVoice={productRuntimeManualTriggers.triggerDrumVoiceWithState}
-                resetEvolveHome={productPageRuntimeSurface.drumPageSequencerBridge.resetEvolveHome}
                 captureEvolveHome={productPageRuntimeSurface.drumPageSequencerBridge.captureEvolveHome}
-                diceLane={productPageRuntimeSurface.drumPageSequencerBridge.diceLane}
                 evolvedOverrides={drumEvolvedOverrides}
                 beginHomeCapture={productRuntimeCore ? beginDrumHomeCapture : undefined}
                 SliderComponent={Slider}
                 onEvolveConfigsChange={productPageRuntimeSurface.drumPageSequencerBridge.onEvolveConfigsChange}
-                initialEvolveConfigs={drumEvolveConfigsRef.current}
                 presetVersion={drumPresetVersion}
                 onRawStepOverridesChange={productPageRuntimeSurface.drumPageSequencerBridge.onRawStepOverridesChange}
                 onStepOverridesChange={productPageRuntimeSurface.drumPageSequencerBridge.onStepOverridesChange}

@@ -2,7 +2,7 @@ import { seqEuclidean } from '../../audio/euclideanPatterns';
 import type { SliderState } from '../state';
 import { createBitmapTriggerClip } from '../sequencer/triggerClip';
 import type { StepOverrides, SubLaneKind, SubLaneState, PitchSettings } from '../sequencer/useEuclideanSequencer';
-import { drumPitchBaseMidiFromState } from '../sequencer/drumPitchSequencer';
+import { clampDrumPitchOffset, drumPitchBaseMidiFromState } from '../sequencer/drumPitchSequencer';
 
 export const defaults = {
   steps: 16,
@@ -64,7 +64,7 @@ export function phrase(state: SliderState, index: number, cycle = 0) {
     const cell = {
       active,
       expression: accent * (1 - random() * 0.78 * Math.max(x, y)),
-      pitch: Math.round((random() * 2 - 1) * 36 * tone * chaos),
+      pitch: clampDrumPitchOffset((random() * 2 - 1) * 36 * tone * chaos),
       morph: 0.5 + (random() - 0.5) * tone,
       distance: random() * tone * 0.88,
       nudge: (random() - 0.5) * 0.84 * x * chaos,

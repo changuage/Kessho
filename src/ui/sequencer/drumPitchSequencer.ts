@@ -20,7 +20,19 @@ const DRUM_PITCH_BASE_TARGETS = [
   { suffix: 'Membrane', voiceIndex: 6 },
 ] as const;
 
-export const DRUM_PITCH_OFFSET_LIMIT = 48;
+// KesshoDrumModule clamps the trigger pitch to two octaves either way.
+export const DRUM_PITCH_OFFSET_LIMIT = 24;
+
+export function drumPitchBounds({mode, root, scale}: PitchSettings, base: number) {
+  const minimum = base - DRUM_PITCH_OFFSET_LIMIT;
+  const maximum = base + DRUM_PITCH_OFFSET_LIMIT;
+  if (mode === 'notes') return {low: Math.max(0,minimum),high: Math.min(127,maximum)};
+  const intervals = SCALES[scale] ?? SCALES.Chromatic;
+  let low = NOTE_DEGREE_OFFSET_MIN, high = NOTE_DEGREE_OFFSET_MAX;
+  while (low < high && root + scaleDegreeToSemitone(low,intervals) < minimum) low++;
+  while (high > low && root + scaleDegreeToSemitone(high,intervals) > maximum) high--;
+  return {low,high};
+}
 
 function defaultDrumPitchTargetSuffix(laneNumber: number): (typeof DRUM_PITCH_BASE_TARGETS)[number]['suffix'] {
   if (laneNumber === 2) return 'BeepHi';

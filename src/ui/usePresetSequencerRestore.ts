@@ -317,7 +317,7 @@ export function usePresetSequencerRestore({
 }: PresetSequencerRestoreOptions): (preset: SequencerRestorePreset) => void {
   return useCallback(
     (preset: SequencerRestorePreset) => {
-      const drumConfigs = normalizeSequencerEvolveConfigs('drum', preset.drumEvolveConfigs, DRUM_EUCLIDEAN_LANE_COUNT);
+      const drumConfigs = normalizeSequencerEvolveConfigs('drum', undefined, DRUM_EUCLIDEAN_LANE_COUNT);
       drumEvolveConfigsRef.current = drumConfigs;
       setProductDrumEuclidEvolveConfigs(drumConfigs);
 

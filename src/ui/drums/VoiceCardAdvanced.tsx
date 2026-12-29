@@ -119,7 +119,6 @@ const VoiceCardAdvanced: React.FC<VoiceCardAdvancedProps> = ({
                             </option>
                           ))}
                         </select>
-                        <span className="val">{String(state[paramKey])}</span>
                       </div>
                     );
                   }

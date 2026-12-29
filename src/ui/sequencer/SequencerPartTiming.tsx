@@ -4,6 +4,7 @@ import type { SliderState } from '../state';
 import { SequencerResumeQuantizeButton } from './SequencerResumeQuantizeButton';
 
 interface PartTimingProps {
+  children?: React.ReactNode;
   state: SliderState;
   kind: EuclideanSequencerKind;
   laneIndex: number;
@@ -11,7 +12,7 @@ interface PartTimingProps {
 }
 
 /** The part can join a clock once and then go silent without losing that phase. */
-export function SequencerPartTiming({ state, kind, laneIndex, onSelectChange }: PartTimingProps) {
+export function SequencerPartTiming({ state, kind, laneIndex, onSelectChange, children }: PartTimingProps) {
   const keys = partTimingKeys(kind, laneIndex + 1);
   const { source, join } = resolvePartTiming(state, kind, laneIndex + 1);
   const family = kind === 'synth' ? 'Synth' : 'Drum';
@@ -19,7 +20,7 @@ export function SequencerPartTiming({ state, kind, laneIndex, onSelectChange }: 
   const joinLabel = join === 'grid' ? 'Grid' : 'Bar';
   return (
     <details className="seq-part-timing">
-      <summary>Timing · {clockLabel} · {joinLabel}</summary>
+      <summary>{kind === 'drum' ? 'Timing' : <>Timing · {clockLabel} · {joinLabel}</>}</summary>
       <div className="seq-part-timing-fields">
         <label>
           Beat
@@ -46,6 +47,7 @@ export function SequencerPartTiming({ state, kind, laneIndex, onSelectChange }: 
           </select>
         </label>
         <SequencerResumeQuantizeButton state={state} kind={kind} laneIndex={laneIndex} onSelectChange={onSelectChange} />
+        {children}
         <small>Join sets when this part starts. Muting keeps its place. Unmute sets when you hear it again.</small>
       </div>
     </details>

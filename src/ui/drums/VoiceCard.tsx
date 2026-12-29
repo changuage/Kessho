@@ -133,15 +133,12 @@ const VoiceCard: React.FC<VoiceCardProps> = ({
       <div className="voice-card-body">
         {/* Left sidebar */}
         <div className="vc-sidebar">
-          <div className="vc-label-row">
-            <span className={`vc-icon vc-icon-${voice}`}>{config.icon}</span>
-            <span className="vc-name">{config.label}</span>
-          </div>
           <div className="vc-btn-row">
             <button
               className={`vc-trigger-sm trigger-btn${isTriggered ? ' triggered' : ''}`}
               data-voice={voice}
               onClick={() => triggerVoice(voice)}
+              aria-label={`Audition ${config.label}`}
               title={`Test ${config.label}`}
               {...bindHelp('drumVoiceTrigger')}
             >
@@ -210,6 +207,7 @@ const VoiceCard: React.FC<VoiceCardProps> = ({
       {isEditing && (
         <div className="voice-card-advanced">
           {/* Preset manager: first section above Tone */}
+          <details className="drum-manage"><summary>Manage presets</summary>
           <DrumPresetManager
             voice={voice}
             state={state}
@@ -225,6 +223,7 @@ const VoiceCard: React.FC<VoiceCardProps> = ({
             poolButtonAriaLabel="Edit drum preset pool"
           />
 
+          </details>
           <VoiceCardAdvanced
             voice={voice}
             config={config}
