@@ -30,7 +30,7 @@ try {
    await delay.locator('#moreB').click();
    await delay.locator('.heads .stack').first().getByRole('button',{name:'Reverse'}).click();
    const reverse=await delay.locator('.heads .stack').first().getByRole('button',{name:'Reverse'}).getAttribute('aria-pressed');
-   const name='Delay QA '+width;
+   const name='Delay QA '+width+' — Under the winter pines, a long echo';
    await delay.getByTitle('Save',{exact:true}).click();
    const field=page.getByPlaceholder('Preset name',{exact:true});
    await field.fill(name);await field.press('Enter');await field.waitFor({state:'hidden'});
@@ -46,6 +46,7 @@ try {
    assert.equal(await delay.locator('.heads .stack').first().getByRole('button',{name:'Reverse'}).getAttribute('aria-pressed'),reverse);
    await delay.locator('#slot0').selectOption({label:name+' · 2'});
    await delay.locator('#edit0').filter({hasText:name+' · 2'}).waitFor();
+   assert.ok(await page.evaluate(()=>document.body.scrollWidth <= window.innerWidth));
    assert.equal(await delay.locator('#slot1').inputValue(),'Thin ice');
    assert.equal(await delay.locator('#position').inputValue(),'50');
    assert.equal(await delay.locator('#policy').inputValue(),'Handoff');

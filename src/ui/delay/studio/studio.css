@@ -114,3 +114,8 @@ header .kit{width:100%;justify-content:space-between}
 }
 @media(max-width:387px){.tools{gap:4px}#loop{min-width:52px}#tap{min-width:30px}
 #tempo{width:32px;font-size:15px}.tools #strike{font-size:12px}#strike svg{display:none}}
+
+.tabs{min-width:0}
+.tabs button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.endpoint select{min-width:0;text-overflow:ellipsis}
+#reset{flex-shrink:0}

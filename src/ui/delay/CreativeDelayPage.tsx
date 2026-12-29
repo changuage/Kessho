@@ -63,10 +63,27 @@ export function CreativeDelayPage({ state, theme, onStateChange, beforeEdit }: P
     surface.current?.sync(fromState(state), Math.min(400, getEffectiveSequencerBpm(state)), !state.delayStudioV1);
   }, [state]);
   return <section className="creative-fx-page" aria-label="Delay Studio">
+    <style>{`
+      .app-container .delay-library > button {
+        min-width: 32px !important;
+        min-height: 36px !important;
+        color: inherit !important;
+        font-size: 14px !important;
+      }
+      .app-container .delay-library > button[title="Save"] {
+        border-bottom: 2px solid currentColor !important;
+        font-size: 13px !important;
+      }
+      .app-container .delay-library select { font-size: 14px !important; min-height: 36px }
+      @media(max-width: 540px) {
+        .delay-library-title { display: none }
+        .app-container .delay-library select { font-size: 16px !important }
+      }
+    `}</style>
     <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',padding:'2px 12px 10px'}}>
-      <strong>Delay</strong>
+      <strong className="delay-library-title">Delay</strong>
       <div style={{flex:'1 1 270px',maxWidth:510,minWidth:0}}>
-        <PresetDropdown level="source" scope="delay" state={state} presetOptions={options} onPresetNames={showNames}
+        <PresetDropdown className="delay-library" level="source" scope="delay" state={state} presetOptions={options} onPresetNames={showNames}
           saveButtonLabel="Save" saveDialogTitle="Save delay preset" defaultSaveName="My delay"
           onStateChange={onStateChange} onLoad={(_entry,data) => {
             if (data.delayStudioV1 != null && !readDelay(data.delayStudioV1)) {
