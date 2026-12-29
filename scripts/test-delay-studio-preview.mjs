@@ -46,7 +46,10 @@ try {
    assert.equal(await delay.locator('.heads .stack').first().getByRole('button',{name:'Reverse'}).getAttribute('aria-pressed'),reverse);
    await delay.locator('#slot0').selectOption({label:name+' · 2'});
    await delay.locator('#edit0').filter({hasText:name+' · 2'}).waitFor();
-   assert.ok(await page.evaluate(()=>document.body.scrollWidth <= window.innerWidth));
+   for (const selector of ['#slot1','#quickA','#quickB','.heads']) {
+    const rect=await delay.locator(selector).boundingBox();
+    assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= width + 1, selector+' fits the viewport');
+   }
    assert.equal(await delay.locator('#slot1').inputValue(),'Thin ice');
    assert.equal(await delay.locator('#position').inputValue(),'50');
    assert.equal(await delay.locator('#policy').inputValue(),'Handoff');
