@@ -24,7 +24,7 @@ import {
 } from '../../audio/drumSeqTypes';
 import { getPresetNames as getDrumPresetNames } from '../../audio/drumPresets';
 import { DRUM_VOICES as VOICE_CONFIG, DRUM_VOICE_ORDER } from '../../audio/drumVoiceConfig';
-import { useEuclideanSequencer, type EvolveConfig, type PitchSettings, type SequencerViewMode, type StepOverrides, type SubLaneKind, type SubLaneState } from '../sequencer/useEuclideanSequencer';
+import { useEuclideanSequencer, type EvolveConfig, type PitchSettings, type StepOverrides, type SubLaneKind, type SubLaneState } from '../sequencer/useEuclideanSequencer';
 import SequencerChainRail, {
   createSequencerChainUiRuntimeState,
   useSequencerChainUiPosition,
@@ -42,11 +42,8 @@ import { SequencerTimingControls } from '../sequencer/SequencerTimingControls';
 import { SequencerPartTiming } from '../sequencer/SequencerPartTiming';
 import DrumPanel from './DrumPanel';
 import NumberStepper from '../sliderSystem/NumberStepper';
-import { DrumKitRows, recordKitVoice } from './DrumKitRows';
+import { DrumKitRows, recordKitVoice, type EditKit } from './DrumKitRows';
 import { kitAt, kitTriggers, setKitStep, updateKit } from './drumKits';
-import { DEFAULT_GROOVE, type Groove } from '../../audio/groove';
-import { GroovePanel } from './GroovePanel';
-import type { GrooveTakeController } from './useGrooveTake';
 import { defaults, projectFlux, normalizeFlux } from './flux';
 import { FluxPanel } from './FluxPanel';
 import './paperDrums.css';
@@ -207,7 +204,7 @@ export interface DrumPageProps {
   expandedPanels: Set<string>;
   onParamChange: (key: keyof SliderState, value: number) => void;
   onSelectChange: (key: keyof SliderState, value: SliderState[keyof SliderState]) => void;
-  onStateChange?: React.Dispatch<React.SetStateAction<SliderState>>;
+  onStateChange: React.Dispatch<React.SetStateAction<SliderState>>;
   onRequestPlaybackStart?: (statePatch?: Partial<SliderState>) => void;
   drumLaneEnableTouchedRef?: React.MutableRefObject<boolean>;
   togglePanel: (id: string) => void;
@@ -237,7 +234,6 @@ export interface DrumPageProps {
   initialEvolveConfigs?: EvolveConfig[];
   /** Preset version counter for triggering UI reset on preset load */
   presetVersion?: number;
-  grooveTake: GrooveTakeController;
   /** Called when step overrides change, so parent can sync to audio engine */
   onStepOverridesChange?: (overrides: DrumStepOverrides, subLaneStates?: Record<SubLaneKind, SubLaneState>[], laneIndices?: readonly number[]) => void;
   /** Called with unconverted UI step overrides for preset round trips */
@@ -252,10 +248,6 @@ export interface DrumPageProps {
   initialPitchSettings?: PitchSettings[];
   /** Called when pitch settings change, so parent can persist across tab switches */
   onPitchSettingsChange?: (settings: PitchSettings[], live?: PitchSettings[]) => void;
-  /** Initial view mode to restore across tab switches */
-  initialViewMode?: SequencerViewMode;
-  /** Called when view mode changes so parent can persist it */
-  onViewModeChange?: (mode: SequencerViewMode) => void;
   /** Evolved step overrides pushed from audio engine (for visual sync) */
   evolvedOverrides?: EvolvedOverrideDelivery;
   /** Called when per-lane clock divisions change */
@@ -304,8 +296,6 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     onSubLaneStatesChange,
     initialPitchSettings,
     onPitchSettingsChange,
-    initialViewMode,
-    onViewModeChange,
     onClockDivsChange,
     initialClockDivs,
     onSwingsChange,
@@ -377,7 +367,6 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     playheads,
     hitCounts,
     evolveFlashing,
-    initialViewMode,
     initialStepOverrides,
     initialSubLaneStates,
     initialPitchSettings,
@@ -524,10 +513,6 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     onParamChange('sequencerMasterBPM' as keyof SliderState, bpm);
   }, [onParamChange]);
 
-  // Notify parent when viewMode changes so it persists across tab switches
-  useEffect(() => {
-    onViewModeChange?.(seq.viewMode);
-  }, [seq.viewMode, onViewModeChange]);
 
   useEffect(() => {
     setEvolveTriggerCallback((laneIndex: number) => {
@@ -749,13 +734,15 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
   }, [sequenceHomeCaptureVersion, captureEvolveHome]);
 
   const activeSeq = seq.activeSeq;
-  const { grooveTake } = props;
-  const { editKit } = grooveTake;
+  const editKit = useCallback<EditKit>((index, change) => {
+    onStateChange(previous => {
+      const current = kitAt(previous.drumKits, index);
+      const next = change(current);
+      return next === current ? previous
+        : { ...previous, drumKits: updateKit(previous.drumKits, index, () => next) };
+    });
+  }, [onStateChange]);
   const activeKit = kitAt(state.drumKits, seq.activeTab);
-  const updateGroove = useCallback((groove: Groove) => {
-    editKit(seq.activeTab, kit => ({ ...kit, groove }));
-  }, [editKit, seq.activeTab]);
-
   const fluxActive = activeKit.mode === 'flux';
   const [focus,setFocus] = useState<{index:number;voice:DrumVoiceType}>();
   useEffect(() => {
@@ -771,10 +758,8 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     if (!next || !routes[index]?.length) {
       Object.assign(patch, { [prefix + 'Enabled']: !!next, [prefix + 'Solo']: false });
     }
-    if (onStateChange) onStateChange(prev => ({ ...prev, ...patch }));
-    else for (const [key, value] of Object.entries(patch)) onSelectChange(key as keyof SliderState, value);
+    onStateChange(prev => ({ ...prev, ...patch }));
     if (next) selectPart(index);
-    else grooveTake.clearLoop(index);
   }
   const voice = focus?.index===seq.activeTab ? focus.voice : routes[seq.activeTab]?.[0] ?? 'kick';
   const selectPart = (index:number)=>{setFocus(undefined);seq.setActiveTab(index);};
@@ -791,10 +776,17 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     editKit(i,kit=>({...kit,mode:undefined,prints:{...kit.prints,[kit.selected]:undefined},
       variations:{...kit.variations,[kit.selected]:{}}}));
   };
-  const grooveActive = activeKit.mode === 'groove';
-  const drumPrint = activeKit.prints?.[activeKit.selected];
+  function choosePlayer(index: number, flux: boolean) {
+    selectPart(index);
+    const { steps, hits, rotation } = seq.sequencerModels[index]!.trigger;
+    editKit(index, kit => {
+      if ((kit.mode === 'flux') === flux) return kit;
+      if (!flux) return { ...kit, mode: undefined };
+      return { ...kit, mode: 'flux', flux: kit.flux ?? { ...defaults, seed: index + 1, steps, hits, rotation } };
+    });
+  }
   const triggerSourceIsEuclidean = (activeSeq.trigger.sourceOrigin ?? 'euclidean') === 'euclidean';
-  const triggerSourceModeLabel = triggerSourceIsEuclidean ? 'Euclid' : 'Step';
+  const triggerSourceModeLabel = triggerSourceIsEuclidean ? 'Euclid' : 'Manual';
   const activeKeyboardLane = getDrumKeyboardLane(seq.openLane);
   const activeKeyboardStep = keyboardLaneSteps[activeKeyboardLane][seq.activeTab] ?? 0;
   const activeTriggerKeyboardStep = keyboardLaneSteps.trigger[seq.activeTab] ?? 0;
@@ -837,7 +829,9 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     return copied;
   }, [formatDrumTriggerStampSummary, seq]);
 
+  const triggerTools = useRef<HTMLDetailsElement>(null);
   const beginDrumTriggerStampSourcePick = useCallback(() => {
+    if (triggerTools.current) triggerTools.current.open = true;
     setTriggerStampPickSource(true);
     setTriggerStampMode(false);
     setTriggerStampSummary('Select source trigger');
@@ -909,8 +903,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     const currentIndex = DRUM_KEYBOARD_LANES.indexOf(currentLane);
     const nextLane = DRUM_KEYBOARD_LANES[(currentIndex + direction + DRUM_KEYBOARD_LANES.length) % DRUM_KEYBOARD_LANES.length] ?? 'trigger';
     seq.setOpenLane(nextLane);
-    seq.setViewMode('part');
-  }, [seq.openLane, seq.setOpenLane, seq.setViewMode]);
+  }, [seq.openLane, seq.setOpenLane]);
 
   const cycleDrumKeyboardSequencer = useCallback((direction: 1 | -1) => {
     for (let offset = 1; offset <= LANE_CONFIGS.length; offset++) {
@@ -1064,7 +1057,6 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
       ...prev,
       trigger: prev.trigger.map((value, index) => index === laneIdx ? targetStep : value),
     }));
-    seq.setViewMode('part');
   }, [activeTriggerKeyboardStep, editKit, seq]);
 
   const toggleDrumLiveOverdub = useCallback(() => {
@@ -1072,7 +1064,6 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
       drumLiveOverdub.stop();
       return;
     }
-    seq.setViewMode('part');
     seq.setOpenLane('trigger');
     drumLiveOverdub.start();
   }, [
@@ -1092,7 +1083,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     if (e.defaultPrevented) return;
     if (isEditableShortcutTarget(e.target)) return;
     if (e.repeat) return;
-    if (!hasSelection && e.code !== 'Space' && !KEY_TO_VOICE[e.key?.toLowerCase()]) return;
+    if ((!hasSelection || fluxActive) && e.code !== 'Space' && !KEY_TO_VOICE[e.key?.toLowerCase()]) return;
 
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyC') {
       if (activeKeyboardLane === 'trigger') {
@@ -1214,11 +1205,11 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     if (!voice) return;
     e.preventDefault();
     triggerVoiceRef.current(voice);
-    if (drumLiveOverdub.isRecording) {
+    if (drumLiveOverdub.isRecording && !fluxActive && hasSelection) {
       recordDrumLiveOverdubVoice(voice);
     }
   }, [
-    hasSelection,
+    hasSelection, fluxActive,
     activeKeyboardLane,
     adjustDrumKeyboardLaneValue,
     adjustDrumKeyboardLaneSteps,
@@ -1392,7 +1383,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
               <button
                 type="button"
                 className={`live-overdub-btn record${drumLiveOverdub.isArmed ? ' active' : ''}`}
-                disabled={!hasSelection && !drumLiveOverdub.isArmed}
+                disabled={(!hasSelection || fluxActive) && !drumLiveOverdub.isArmed}
                 onClick={toggleDrumLiveOverdub}
                 aria-pressed={drumLiveOverdub.isArmed}
               >
@@ -1414,7 +1405,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
             {seq.sequencerModels.map((model,i)=>{
               if (!routes[i]?.length) return null;
               const kit=kitAt(state.drumKits,i);
-              const pattern=kit.mode==='groove' ? [] : kit.mode==='flux' ? live.overrides.triggerClips?.[i]?.basePattern ?? [] : kitTriggers(kit,model.trigger.pattern);
+              const pattern=kit.mode==='flux' ? live.overrides.triggerClips?.[i]?.basePattern ?? [] : kitTriggers(kit,model.trigger.pattern);
               const voices=routes[i]!;
               const name=voices.map(v=>VOICE_CONFIG[v].label).join(' + ') || 'Unassigned';
               return <div key={i} className="paper-row" data-selected={seq.activeTab===i} data-muted={model.muted}
@@ -1423,15 +1414,18 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                   <b>0{i+1}</b><span>{name}</span></button>
                   <label className="route-picker">▾
                     <select aria-label={'Sound for sequence '+(i+1)} value={voices.length === 1 ? voices[0] : 'layer'}
-                      disabled={grooveTake.busy} onChange={e => assignVoice(i, e.target.value as DrumVoiceType | '')}>
+                      onChange={e => assignVoice(i, e.target.value as DrumVoiceType | '')}>
                       {voices.length > 1 && <option disabled value="layer">{name}</option>}
                       {DRUM_VOICE_ORDER.map(v => <option key={v} value={v}>{VOICE_CONFIG[v].label}</option>)}
                       <option value="">Unassign</option>
                     </select>
                   </label>
                 </div>
-                <button className="row-mode" onClick={()=>selectPart(i)}>{kit.mode==='flux'?'Flux':kit.mode==='groove'?'Groove':'Steps'}</button>
-                <div className="flower-strip">{kit.mode==='groove' && <button className="groove-summary" onClick={()=>selectPart(i)}>Density {Math.round((kit.groove?.density??1)*100)}%</button>}{pattern.map((on,j)=>{
+                <div className="row-player" role="group" aria-label={'Sequence '+(i+1)+' player'}>
+                  <button type="button" aria-pressed={kit.mode !== 'flux'} onClick={() => choosePlayer(i, false)}>Steps</button>
+                  <button type="button" aria-pressed={kit.mode === 'flux'} onClick={() => choosePlayer(i, true)}>Flux</button>
+                </div>
+                <div className="flower-strip">{pattern.map((on,j)=>{
                   const pin=kit.variations[kit.selected]?.[j];
                   const hit=kit.mode || pin==null ? on : !!pin;
                   return <button type="button" className="flower" key={j} aria-label={'Seq '+(i+1)+' step '+(j+1)}
@@ -1448,7 +1442,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
               </div>;
             })}
             {firstFree >= 0 && <label className="route-picker add-route">＋ Add sequence
-              <select aria-label="Add sequence" value="" disabled={grooveTake.busy}
+              <select aria-label="Add sequence" value=""
                 onChange={e => assignVoice(firstFree, e.target.value as DrumVoiceType)}>
                 <option disabled value="">Choose sound</option>
                 {DRUM_VOICE_ORDER.map(v => <option key={v} value={v}>{VOICE_CONFIG[v].label}</option>)}
@@ -1458,25 +1452,11 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
               {hasSelection && <>
               <div className={`seq-body${seq.evolveFlashing[seq.activeTab] ? ' seq-evolve-flash' : ''}`} style={{ '--sc': activeSeq.color } as React.CSSProperties}>
 
-                <div className="kit-players" role="group" aria-label="Kit player">
-                  <button type="button" aria-pressed={!grooveActive && !fluxActive} disabled={grooveTake.busy}
-                    onClick={() => {
-                      grooveTake.clearLoop(seq.activeTab);
-                      editKit(seq.activeTab, kit => ({ ...kit, mode: undefined }));
-                    }}>Steps</button>
-
-                  <button type="button" aria-pressed={fluxActive} disabled={grooveTake.busy} onClick={()=>{
-                    grooveTake.clearLoop(seq.activeTab);
-                    editKit(seq.activeTab,kit=>({...kit,mode:'flux',flux:kit.flux??{...defaults,seed:seq.activeTab+1,steps:activeSeq.trigger.steps,hits:activeSeq.trigger.hits,rotation:activeSeq.trigger.rotation}}));
-                  }}>Flux</button>
-                  <button type="button" aria-pressed={grooveActive} disabled={grooveTake.busy}
-                    onClick={() => editKit(seq.activeTab, kit => ({ ...kit, mode: 'groove', groove: kit.groove ?? DEFAULT_GROOVE }))}>
-                    {drumPrint && !grooveActive ? 'Return to Groove' : 'Groove'}</button>
+                <div className="paper-part-tools">
+                  <strong>0{seq.activeTab + 1} · {routes[seq.activeTab]!.map(v => VOICE_CONFIG[v].label).join(' + ')}</strong>
                   <NumberStepper label="Level" min={0} max={100} value={Math.round(Number(seq.getParam(seq.activeTab,'Level'))*100)}
                     onChange={v=>seq.setParam(seq.activeTab,'Level',v/100)} />
                   <SequencerPartTiming state={state} kind="drum" laneIndex={seq.activeTab} onSelectChange={onSelectChange} />
-                </div>
-                {/* ── Source voice toggles + per-seq controls (inline) ── */}
                 <details className="paper-routing"><summary>Routing &amp; clock · {activeSeq.clockDiv}</summary><div className="seq-sources">
                   {DRUM_VOICE_ORDER.map((voice) => {
                     const isOn = Boolean(activeSeq.sources[voice as DrumVoiceType]);
@@ -1529,23 +1509,15 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                   </>}
                   </div>{/* end seq-per-controls */}
                 </div>{/* end seq-sources */}
-                </details><div className="seq-sequence-preset-row">
-                  {renderSequencePresetControl(seq.activeTab)}
+                </details>
                 </div>
-
-
-                {fluxActive ? <FluxPanel key={seq.activeTab} kits={state.drumKits} index={seq.activeTab} select={selectPart}
+                {fluxActive ? <FluxPanel assigned={assigned} key={seq.activeTab} kits={state.drumKits} index={seq.activeTab} select={selectPart}
                   update={patch=>editKit(seq.activeTab,kit=>({...kit,flux:{...(kit.flux??defaults),...patch,...(patch.frozen?{frozenCycle:cycles[seq.activeTab]??0}:{})}}))}
                   print={printFlux}>
                     {(['hits','steps'] as const).map(key=><NumberStepper key={key} label={key==='hits'?'Hits':'Steps'}
                       min={key==='hits'?0:2} max={key==='hits'?activeKit.flux!.steps:32} value={activeKit.flux![key]}
                       onChange={v=>editKit(seq.activeTab,kit=>({...kit,flux:normalizeFlux({...kit.flux,[key]:v})}))}/>)}
-                </FluxPanel> : grooveActive ? <GroovePanel key={seq.activeTab} index={seq.activeTab}
-                  groove={activeKit.groove ?? DEFAULT_GROOVE} playhead={seq.playheads[seq.activeTab] ?? -1}
-                  onChange={updateGroove}
-                  {...grooveTake.controls(seq.activeTab, isRunning && !!state.drumEuclidMasterEnabled && !activeSeq.muted)} />
-                  : drumPrint ? <DrumKitRows kit={activeKit} model={activeSeq} playhead={seq.playheads[seq.activeTab] ?? -1} edit={editKit} />
-                  : <>
+                </FluxPanel> : <>
                 {/* Evolution panel */}
                 <div className={`seq-evolve-panel${seq.evolveConfigs[seq.activeTab]?.enabled ? ' open' : ''}`}>
                   <div className="seq-evolve-row">
@@ -1695,7 +1667,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                   </div>
                 </div>
 
-                <PartLaneStack seq={seq} playhead={seq.playheads[seq.activeTab] ?? -1}
+                <PartLaneStack key={seq.activeTab} nativePaperGrid seq={seq} playhead={seq.playheads[seq.activeTab] ?? -1}
                   selectedStep={activeKeyboardStep}
                   keyboardStep={lane => lane === activeKeyboardLane ? activeKeyboardStep : null}
                   keyboardTargetLabel="⌖"
@@ -1709,13 +1681,6 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                 <div className="seq-trigger-always">
                   {/* Trigger lane header: Steps / Hits / Rotation */}
                   <div className="seq-lane-header">
-                    <button
-                      className={`seq-lane-enable-btn trigger-toggle${!activeSeq.muted ? ' on' : ''}`}
-                      style={!activeSeq.muted ? { background: activeSeq.color, color: '#000' } as React.CSSProperties : undefined}
-                      onClick={() => toggleDrumLaneMute(seq.activeTab)}
-                    >
-                      {activeSeq.muted ? 'Off' : 'On'}
-                    </button>
                     <div className="seq-lane-controls">
                       {shouldShowTriggerSourceBadge(activeSeq.trigger.sourceOrigin, activeSeq.trigger.sourceDirty) && (
                         <span className={`seq-source-badge seq-source-badge--${activeSeq.trigger.sourceOrigin ?? 'euclidean'}`}>
@@ -1727,7 +1692,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                         <button
                           type="button"
                           className={`seq-source-mode-button ${triggerSourceIsEuclidean ? 'euclid' : 'step'}`}
-                          title={`Switch to ${triggerSourceIsEuclidean ? 'Step' : 'Euclid'}`}
+                          title={`Switch to ${triggerSourceIsEuclidean ? 'Manual' : 'Euclid'}`}
                           onClick={() => seq.setTriggerClipEuclideanEnabled(seq.activeTab, !triggerSourceIsEuclidean)}
                         >
                           {triggerSourceModeLabel}
@@ -1776,7 +1741,11 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                       ) : null}
                     </div>
                   </div>
-                  <details><summary>Voice grid &amp; trigger tools</summary>
+
+                </div>
+
+                </PartLaneStack>
+                  <details ref={triggerTools}><summary>Voice grid &amp; trigger tools</summary>
                   <DrumKitRows kit={kitAt(state.drumKits, seq.activeTab)} model={activeSeq}
                     playhead={seq.playheads[seq.activeTab] ?? -1} edit={editKit} />
                   <SeqLane
@@ -1802,12 +1771,11 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                     onCycleTrigCondition={(step) => seq.cycleTrigCondition(seq.activeTab, step)}
                   />
                   </details>
-                </div>
-
-                </PartLaneStack>
                 </>}
-                {grooveTake.notice(seq.activeTab)}
               </div>
+            <details className="paper-library"><summary>Sequence library</summary>
+              <div className="seq-sequence-preset-row">{renderSequencePresetControl(seq.activeTab)}</div>
+            </details>
             <details><summary>Chain</summary>
               <SequencerChainRail
                 chain={state.drumSequencerChain}

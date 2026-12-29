@@ -79,7 +79,6 @@ import { SnowflakePresetLoader } from './ui/SnowflakePresetLoader';
 import { SliderHelpProvider } from './ui/SliderHelpOverlay';
 import { isGrooveAxis, type MidiParameterKey } from './native/midi/midiMappableParams';
 import { SynthTakeSession } from './ui/synth/useSynthTake';
-import { GrooveTakeSession } from './ui/drums/useGrooveTake';
 import { applyGrooveAxis } from './ui/drums/drumKits';
 import { MidiLearnProvider } from './ui/midiLearn/MidiLearnProvider';
 import { CircleOfFifths } from './ui/CircleOfFifths';
@@ -783,7 +782,7 @@ const App: React.FC = () => {
     runtimeComparison: globalRuntimeComparison,
     recordingProps: globalRecordingProps,
   });
-  const drumViewModeRef = useRef<SequencerViewMode>('part');
+
   const drumStepOverridesRef = useRef<StepOverrides | undefined>(undefined);
   const drumSubLaneStatesRef = useRef<Record<SubLaneKind, SubLaneState>[] | undefined>(undefined);
   const drumEvolveConfigsRef = useRef<EvolveConfig[] | undefined>(undefined);
@@ -2875,10 +2874,8 @@ const App: React.FC = () => {
             )}
 
             {/* === DRUMS TAB === */}
-            <GrooveTakeSession presetVersion={drumPresetVersion} kits={state.drumKits} onChange={handleStateChange}>
-            {grooveTake => activeTab === 'drums' && (
+            {activeTab === 'drums' && (
               <DrumPage
-                grooveTake={grooveTake}
                 state={state}
                 drumLaneEnableTouchedRef={drumLaneEnableTouchedRef}
                 isMobile={isMobile}
@@ -2910,10 +2907,6 @@ const App: React.FC = () => {
                 initialPitchSettings={drumPitchSettingsRef.current}
                 onPitchSettingsChange={productPageRuntimeSurface.drumPageSequencerBridge.onPitchSettingsChange}
                 onSubLaneStatesChange={productPageRuntimeSurface.drumPageSequencerBridge.onSubLaneStatesChange}
-                initialViewMode={drumViewModeRef.current}
-                onViewModeChange={(mode) => {
-                  drumViewModeRef.current = mode;
-                }}
                 initialClockDivs={drumClockDivsRef.current}
                 onClockDivsChange={productPageRuntimeSurface.drumPageSequencerBridge.onClockDivsChange}
                 initialSwings={drumSwingsRef.current}
@@ -2922,7 +2915,6 @@ const App: React.FC = () => {
                 onLinkedChange={productPageRuntimeSurface.drumPageSequencerBridge.onLinkedChange}
               />
             )}
-            </GrooveTakeSession>
 
             {/* === GRANULAR TAB (was Looper tab) === */}
             {activeTab === 'granular' && (
