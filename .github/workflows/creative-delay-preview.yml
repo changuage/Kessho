@@ -15,6 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: g++ -std=c++17 -O2 -Wall -Wextra -Werror scripts/test-creative-delay.cpp -o /tmp/delay-test && /tmp/delay-test
       - name: Build preview engine with the product toolchain
         run: |
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git emsdk
