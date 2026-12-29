@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include "ProductBuffers.h"
+#include "fx/CreativeDelay.h"
 #include "ProductGraphState.h"
 #include "ProductFxState.h"
 #include "ProductInteractionRuntimeState.h"
@@ -47,6 +48,7 @@ struct KesshoProductEngine : ProductGraphState, ProductModuleRuntimeState, Produ
   double sample_rate = 48000.0;
   uint32_t max_block_size = 128;
   uint32_t flags = 0;
+  CreativeDelay creative_delay{};
   ProductTransport transport{};
   // Monotonic audio-thread time keeps realtime performance gestures schedulable
   // while the musical transport is stopped.

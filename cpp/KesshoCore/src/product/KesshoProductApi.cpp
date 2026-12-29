@@ -2,6 +2,16 @@
 #include "fx/ProductCreativeFxWire.h"
 
 extern "C" {
+int32_t kessho_product_set_delay_studio_v1(KesshoProductEngine* engine,const float* data,uint32_t count) {
+  if (!engine || !data || count!=80u) return 0;
+  for(uint32_t i=0;i<count;++i) if(!std::isfinite(data[i]) || std::abs(data[i])>5000.f) return 0;
+  auto& studio=engine->creative_delay;
+  if (studio.active(true)!=(data[0]==1.f)) studio.reset(true);
+  if (studio.active(false)!=(data[9]==1.f)) studio.reset(false);
+  std::copy_n(data,count,studio.controls.begin());
+  return 1;
+}
+
 
 int32_t kessho_product_get_abi_version(void) {
   return KESSHO_PRODUCT_ABI_VERSION;

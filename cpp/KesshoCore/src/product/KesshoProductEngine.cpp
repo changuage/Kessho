@@ -25,6 +25,7 @@
   lead_modules[0] = kessho::core::createLeadFmModule();
   lead_modules[1] = kessho::core::createLeadFmModule();
   drum_module = kessho::core::createDrumModule();
+  creative_delay.prepare(static_cast<float>(sample_rate));
   delay_a_module = kessho::core::createDelayAModule();
   delay_b_module = kessho::core::createDelayBModule();
   reverb_module = (flags&KESSHO_PRODUCT_FX_CHARACTER_FLAG)?kessho::core::createCharacterReverbModule():kessho::core::createReverbModule();
@@ -298,6 +299,8 @@
     drum_module->reset();
   }
   if (delay_a_module) {
+    creative_delay.reset(true);
+    creative_delay.reset(false);
     delay_a_module->reset();
   }
   if (delay_b_module) {

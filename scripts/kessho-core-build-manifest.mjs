@@ -197,6 +197,7 @@ export const kesshoCoreWasmExportedFunctions = Object.freeze([
   'kessho_product_get_abi_version',
   'kessho_product_get_capability_report',
   'kessho_product_create',
+  'kessho_product_set_delay_studio_v1',
   'kessho_product_destroy',
   'kessho_product_reset',
   'kessho_product_reset_parity_fx',

@@ -1,0 +1,28 @@
+name: Build Creative FX preview audio
+on:
+  push:
+    branches: ['preview/creative-delay-wasm-deed047']
+permissions:
+  contents: read
+jobs:
+  preview-audio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build preview engine with the product toolchain
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git emsdk
+          ./emsdk/emsdk install 5.0.2
+          ./emsdk/emsdk activate 5.0.2
+          node scripts/build-kessho-core-wasm.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: creative-delay-engine
+          path: public/worklets/kessho_core.wasm
+          retention-days: 2
