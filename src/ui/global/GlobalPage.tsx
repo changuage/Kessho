@@ -1,3 +1,4 @@
+import { placeSceneSignalPopover, type SceneSignalPopoverPoint } from './sceneSignalPopoverPosition';
 import React from 'react';
 import type { SliderState, SavedPreset } from '../state';
 import type { ProductEngineState, ProductManualSynthNote } from '../../audio/product/ProductEngineTypes';
@@ -62,8 +63,6 @@ const SCENE_SIGNAL_MAIN_LAYOUT_BOTTOM = 378;
 const SCENE_SIGNAL_MASTER_CHAIN_Y = 458;
 const SCENE_SIGNAL_MASTER_CHAIN_X = [92, 284, 476, 668] as const;
 const SCENE_SIGNAL_LAYOUT_PASSES = 24;
-const SCENE_SIGNAL_POPOVER_WIDTH = 238;
-const SCENE_SIGNAL_POPOVER_MARGIN = 12;
 const SCENE_SIGNAL_RUNTIME_POLL_MS = 250;
 
 type SceneSignalKind =
@@ -379,11 +378,13 @@ function sendStyle(send: SceneSignalSend): React.CSSProperties {
   } as React.CSSProperties;
 }
 
-function sceneSignalPopoverStyle(point: { x: number; y: number; placement: 'top' | 'bottom' } | null): React.CSSProperties | undefined {
+function sceneSignalPopoverStyle(point: SceneSignalPopoverPoint | null): React.CSSProperties | undefined {
   if (!point) return undefined;
   return {
     left: point.x,
     top: point.y,
+    width: point.width,
+    maxHeight: point.maxHeight,
     '--scene-popover-transform': point.placement === 'top'
       ? 'translate(-50%, -100%) translateY(-12px)'
       : 'translate(-50%, 12px)',
@@ -1061,7 +1062,8 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
   } as React.CSSProperties;
   const [hoveredSceneNodeId, setHoveredSceneNodeId] = React.useState<string | null>(null);
   const [pinnedSceneNodeId, setPinnedSceneNodeId] = React.useState<string | null>(null);
-  const [scenePopoverPoint, setScenePopoverPoint] = React.useState<{ x: number; y: number; placement: 'top' | 'bottom' } | null>(null);
+  const [scenePopoverPoint, setScenePopoverPoint] = React.useState<SceneSignalPopoverPoint | null>(null);
+  const scenePopoverAnchor = React.useRef<Element | null>(null);
   const activeSceneNodeId = pinnedSceneNodeId ?? hoveredSceneNodeId;
   const activeSceneNode = sceneSignal.nodes.find((node) => node.id === activeSceneNodeId) ?? null;
   const activeSceneConnections = React.useMemo(
@@ -1087,20 +1089,44 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
   const activeSceneIncomingSends = activeSceneConnections.filter((send) => send.to.id === activeSceneNodeId);
   const updateScenePopoverPoint = React.useCallback((element: Element) => {
     if (typeof window === 'undefined') return;
-    const rect = element.getBoundingClientRect();
-    const halfWidth = SCENE_SIGNAL_POPOVER_WIDTH / 2;
-    const x = Math.min(
-      window.innerWidth - SCENE_SIGNAL_POPOVER_MARGIN - halfWidth,
-      Math.max(SCENE_SIGNAL_POPOVER_MARGIN + halfWidth, rect.left + rect.width / 2),
-    );
-    const placement = rect.top > 190 ? 'top' : 'bottom';
-    const y = placement === 'top' ? rect.top : rect.bottom;
-    setScenePopoverPoint({ x, y, placement });
+    scenePopoverAnchor.current = element;
+    const viewport = window.visualViewport;
+    const next = placeSceneSignalPopover(element.getBoundingClientRect(), {
+      left: viewport?.offsetLeft ?? 0,
+      top: viewport?.offsetTop ?? 0,
+      width: viewport?.width ?? window.innerWidth,
+      height: viewport?.height ?? window.innerHeight,
+    });
+    setScenePopoverPoint((old) => old && next &&
+      old.x === next.x && old.y === next.y && old.placement === next.placement &&
+      old.width === next.width && old.maxHeight === next.maxHeight ? old : next);
   }, []);
   const showSceneNodeDetails = React.useCallback((nodeId: string, element: Element) => {
+    if (pinnedSceneNodeId && pinnedSceneNodeId !== nodeId) return;
     setHoveredSceneNodeId(nodeId);
     updateScenePopoverPoint(element);
-  }, [updateScenePopoverPoint]);
+  }, [pinnedSceneNodeId, updateScenePopoverPoint]);
+  // Keep the open inspector attached to the same rendered node during
+  // rotation, visual viewport changes and real touch scrolling.
+  React.useEffect(() => {
+    if (!activeSceneNodeId) return;
+    const refresh = () => {
+      const anchor = scenePopoverAnchor.current;
+      if (anchor?.isConnected) updateScenePopoverPoint(anchor);
+      else setScenePopoverPoint(null);
+    };
+    const viewport = window.visualViewport;
+    window.addEventListener('resize', refresh);
+    window.addEventListener('scroll', refresh, true);
+    viewport?.addEventListener('resize', refresh);
+    viewport?.addEventListener('scroll', refresh);
+    return () => {
+      window.removeEventListener('resize', refresh);
+      window.removeEventListener('scroll', refresh, true);
+      viewport?.removeEventListener('resize', refresh);
+      viewport?.removeEventListener('scroll', refresh);
+    };
+  }, [activeSceneNodeId, updateScenePopoverPoint]);
   const togglePinnedSceneNode = React.useCallback((nodeId: string, element: Element) => {
     updateScenePopoverPoint(element);
     setHoveredSceneNodeId(nodeId);

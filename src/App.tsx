@@ -85,7 +85,7 @@ import { VISUALIZER_PRESET_SCOPE } from './ui/visualizer/visualizerPresetStore';
 import { getGranularPresetData, getGranularPresetSliderModes, isGranularDelayBStateKey } from './ui/granular/granularPresets';
 import SnowflakeUI from './ui/SnowflakeUI';
 import { SnowflakePresetLoader } from './ui/SnowflakePresetLoader';
-import { SliderHelpProvider } from './ui/SliderHelpOverlay';
+import { SliderHelpProvider, StudioHelpToggle } from './ui/SliderHelpOverlay';
 import { isGrooveAxis, type MidiParameterKey } from './native/midi/midiMappableParams';
 import { SynthTakeSession } from './ui/synth/useSynthTake';
 import { applyGrooveAxis } from './ui/drums/drumKits';
@@ -2521,7 +2521,7 @@ const App: React.FC = () => {
   return (
     <PresetPoolProvider value={activePresetPool} onChange={setActivePresetPool}>
       <ModulationControls.Provider value={{ state, onChange: handleSelectChange }}>
-      <SliderHelpProvider activePage={activeTab === 'visualizer' ? 'global' : activeTab}>
+      <SliderHelpProvider activePage={activeTab === 'visualizer' ? 'global' : activeTab} inlineControl={creativeFxPreview}>
         <MidiLearnProvider
         onParamChange={handleMidiParameter}
         onMidiMessage={pushProductMidiMessage}
@@ -2690,6 +2690,7 @@ const App: React.FC = () => {
           >
             <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><g fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 5l3 3 3-3M9 19l3-3 3 3M5 8.5l4 .8-1 4M19 15.5l-4-.8 1-4M5 15.5l4-.8-1-4M19 8.5l-4 .8 1 4"/></g></svg>
           </button>
+          {creativeFxPreview && <StudioHelpToggle />}
           </div>
         </div>
 

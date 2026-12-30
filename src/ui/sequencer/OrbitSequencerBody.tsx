@@ -320,6 +320,7 @@ export function OrbitSequencerBody({
 
       <div className="orbit-main">
         <OrbitSequencerCanvas
+          key={laneIndex}
           config={orbit.config}
           color={color}
           selectedNoteId={orbit.selectedNoteId}

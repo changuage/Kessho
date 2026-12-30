@@ -3,6 +3,7 @@ import { QUANTIZATION, type SliderState } from '../state';
 import { NatureTimeline } from './NatureTimeline';
 import { source, visibleNature, groups, type Field, type Group } from './earthStudioModel';
 import type { EarthPageProps } from './EarthPage';
+import { getTouchGestureIntent } from '../sliderSystem/matrixMath';
 
 const seq = (n: number, fn: (i: number) => ReactNode) => Array.from({ length: n }, (_, i) => fn(i));
 const rand = (n: number) => {
@@ -215,7 +216,9 @@ export function EarthArt({ i, state, mini = false, sliderProps, onParamChange }:
   const row = source(state, i),
     g = row.g,
     id = 'earth' + useId().replace(/:/g, ''),
-    drag = useRef<Field | null>(null);
+    drag = useRef<Field | null>(null),
+    touch = useRef<{ id: number; x: number; y: number; field: Field; committed: boolean } | null>(null);
+  const clearGesture = () => { drag.current = null; touch.current = null; };
   const marks = mini ? [] : row.fields.slice(0, i === 5 ? 2 : 1);
   const scale = (m: Field) => {
     const q = QUANTIZATION[m.key]!;
@@ -265,16 +268,46 @@ export function EarthArt({ i, state, mini = false, sliderProps, onParamChange }:
         const ctm = svg.getScreenCTM();
         if (!ctm) return;
         const p = pt.matrixTransform(ctm.inverse());
-        drag.current = marks[i === 5 && p.y > 87 ? 1 : 0] ?? null;
+        const field = marks[i === 5 && p.y > 87 ? 1 : 0];
+        if (!field) return;
+        if (e.pointerType === 'touch') {
+          // A finger can be about to scroll the mobile editor. Do not write
+          // authored controls until horizontal intent or a clean release tap.
+          touch.current = { id: e.pointerId, x: e.clientX, y: e.clientY, field, committed: false };
+          return;
+        }
+        drag.current = field;
         svg.setPointerCapture(e.pointerId);
         edit(e);
       }}
-      onPointerUp={() => (drag.current = null)}
-      onPointerCancel={() => (drag.current = null)}
-      onPointerMove={(e) => {
-        if (e.isPrimary) edit(e);
+      onPointerUp={(e) => {
+        const pending = touch.current;
+        if (pending && e.pointerId === pending.id && !pending.committed &&
+            getTouchGestureIntent(pending.x, pending.y, e.clientX, e.clientY) === 'pending') {
+          drag.current = pending.field;
+          edit(e);
+        }
+        if (e.isPrimary) clearGesture();
       }}
-      onLostPointerCapture={() => (drag.current = null)}
+      onPointerCancel={(e) => { if (e.isPrimary) clearGesture(); }}
+      onPointerMove={(e) => {
+        if (!e.isPrimary) return;
+        const pending = touch.current;
+        if (e.pointerType === 'touch') {
+          if (!pending || pending.id !== e.pointerId) return;
+          if (!pending.committed) {
+            const intent = getTouchGestureIntent(pending.x, pending.y, e.clientX, e.clientY);
+            if (intent === 'pending') return;
+            if (intent === 'scroll') { clearGesture(); return; }
+            pending.committed = true;
+            drag.current = pending.field;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }
+          if (e.cancelable) e.preventDefault();
+        }
+        edit(e);
+      }}
+      onLostPointerCapture={(e) => { if (e.isPrimary) clearGesture(); }}
     >
       <defs>
         <clipPath id={id}>

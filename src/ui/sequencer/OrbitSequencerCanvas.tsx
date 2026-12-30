@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getCappedCanvasDpr, useAnimationVisibility } from '../hooks/useAnimationVisibility';
 import { getMobileVisualMediaQuery } from '../hooks/mobileVisualPolicy';
 import type { OrbitNoteConfig, OrbitRuntimeVisualState, OrbitSequencerConfig, OrbitSplineConfig } from './orbitSequencerTypes';
@@ -465,6 +465,12 @@ export function OrbitSequencerCanvas({
   const phaseRef = useRef<Map<string, number>>(new Map());
   const speedOffsetRef = useRef(config.speedOffset);
   const dragStateRef = useRef<DragState>(null);
+  const [touchEdit, setTouchEdit] = useState(false);
+  const touchGesture = useRef<{
+    id: number; clientX: number; clientY: number; moved: boolean;
+    point: { x: number; y: number; size: number }; target: DragState;
+    edit: boolean;
+  } | null>(null);
   const lastDrawnHitGeometryRef = useRef<OrbitDrawHitGeometry | null>(null);
   const sizeRef = useRef({ width: 0, height: 0, dpr: 1 });
   const splineVisualSignatureRef = useRef<string | null>(null);
@@ -691,16 +697,42 @@ export function OrbitSequencerCanvas({
     return { x, y, size };
   };
 
+  const selectOrAdd = (point: { x: number; y: number; size: number }, target: DragState) => {
+    const configNow = configRef.current;
+    if (target) {
+      // A note may have been removed while a touch was pending.
+      if (target.type === 'note' && !configNow.notes.some(note => note.id === target.id)) return;
+      onSelectNote(target.type === 'note' ? target.id : null);
+      drawStaticOrbit();
+      return;
+    }
+    if (selectedNoteIdRef.current) {
+      onSelectNote(null);
+      drawStaticOrbit();
+      return;
+    }
+    const normalized = normalizedFromCanvas(point.x, point.y, point.size);
+    if (Math.hypot(normalized.x, normalized.y) <= 1.1) {
+      const rawPolar = cartesianToPolar(point.x, point.y, point.size);
+      const polar = snapPolarForConfig(rawPolar.radiusNorm, rawPolar.angle, configNow);
+      const newIndex = configNow.notes.length;
+      const authoredPhase = authoredPhaseForVisualPlacement(polar.angle, newIndex, configNow);
+      onAddNote(polar.radiusNorm, authoredPhase);
+    }
+  };
+
   return (
-    <div className="orbit-canvas-wrap" ref={wrapperRef}>
+    <div className={`orbit-canvas-wrap${touchEdit ? ' orbit-touch-edit' : ''}`} ref={wrapperRef}>
       <canvas
         ref={canvasRef}
         role="img"
-        aria-label={`Orbit sequencer visualization with ${config.notes.length} nodes. Use the node list and inspector controls to select and edit nodes; pointer or touch users can also drag nodes and spline handles on the visualization.`}
+        aria-label={`Orbit sequencer visualization with ${config.notes.length} nodes. Use the node list and inspector controls to select and edit nodes; Touch: tap to select or add; enable Drag nodes for full two-axis editing. Pointer users can also drag nodes and spline handles.`}
         onPointerDown={(event) => {
           const point = canvasPointer(event);
           if (!point) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
+          const isTouch = event.pointerType === 'touch';
+          if (isTouch && (!event.isPrimary || touchGesture.current)) return;
+          if (!isTouch) event.currentTarget.setPointerCapture(event.pointerId);
           const configNow = configRef.current;
           if (!activeRef.current) {
             syncRuntimeToAuthoredNotes(runtimeRef.current, configNow.notes);
@@ -713,27 +745,28 @@ export function OrbitSequencerCanvas({
             nearestNoteHit(geometry, point.x, point.y, selectedNoteIdRef.current, new Set(configNow.notes.map(note => note.id))),
             nearestHandleHit(geometry, point.x, point.y),
           );
-          if (target) {
-            dragStateRef.current = target;
-            onSelectNote(target.type === 'note' ? target.id : null);
-            drawStaticOrbit();
+          if (isTouch) {
+            // Default touch gestures belong to page scrolling. An empty
+            // contact must never create a node on down, move or cancellation.
+            touchGesture.current = { id: event.pointerId, clientX: event.clientX, clientY: event.clientY,
+              moved: false, point, target, edit: touchEdit };
+            if (touchEdit && target) {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              dragStateRef.current = target;
+              selectOrAdd(point, target);
+            }
             return;
           }
-          if (selectedNoteIdRef.current) {
-            onSelectNote(null);
-            drawStaticOrbit();
-            return;
-          }
-          const normalized = normalizedFromCanvas(point.x, point.y, point.size);
-          if (Math.hypot(normalized.x, normalized.y) <= 1.1) {
-            const rawPolar = cartesianToPolar(point.x, point.y, point.size);
-            const polar = snapPolarForConfig(rawPolar.radiusNorm, rawPolar.angle, configNow);
-            const newIndex = configNow.notes.length;
-            const authoredPhase = authoredPhaseForVisualPlacement(polar.angle, newIndex, configNow);
-            onAddNote(polar.radiusNorm, authoredPhase);
-          }
+          if (target) dragStateRef.current = target;
+          selectOrAdd(point, target);
         }}
         onPointerMove={(event) => {
+          if (event.pointerType === 'touch') {
+            const gesture = touchGesture.current;
+            if (!gesture || gesture.id !== event.pointerId) return;
+            if (Math.hypot(event.clientX - gesture.clientX, event.clientY - gesture.clientY) > 8) gesture.moved = true;
+            if (!gesture.edit || !gesture.target || !gesture.moved) return;
+          }
           const dragState = dragStateRef.current;
           if (!dragState) return;
           const point = canvasPointer(event);
@@ -791,6 +824,17 @@ export function OrbitSequencerCanvas({
           drawStaticOrbit();
         }}
         onPointerUp={(event) => {
+          if (event.pointerType === 'touch') {
+            const gesture = touchGesture.current;
+            if (!gesture || gesture.id !== event.pointerId) return;
+            touchGesture.current = null;
+            const releasePoint = canvasPointer(event);
+            if (!dragStateRef.current && !gesture.moved && releasePoint &&
+                Math.abs(releasePoint.size - gesture.point.size) <= 2 &&
+                Math.hypot(event.clientX - gesture.clientX, event.clientY - gesture.clientY) <= 8) {
+              selectOrAdd(gesture.point, gesture.target);
+            }
+          }
           const dragState = dragStateRef.current;
           if (dragState?.type === 'note') {
             flushMoveNote();
@@ -798,9 +842,11 @@ export function OrbitSequencerCanvas({
             flushUpdateSpline();
           }
           dragStateRef.current = null;
-          event.currentTarget.releasePointerCapture(event.pointerId);
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
         }}
-        onPointerCancel={() => {
+        onPointerCancel={(event) => {
+          if (event.pointerType === 'touch' && touchGesture.current?.id !== event.pointerId) return;
+          touchGesture.current = null;
           const dragState = dragStateRef.current;
           if (dragState?.type === 'note') {
             flushMoveNote();
@@ -809,7 +855,9 @@ export function OrbitSequencerCanvas({
           }
           dragStateRef.current = null;
         }}
-        onLostPointerCapture={() => {
+        onLostPointerCapture={(event) => {
+          if (event.pointerType === 'touch' && touchGesture.current?.id !== event.pointerId) return;
+          touchGesture.current = null;
           const dragState = dragStateRef.current;
           if (dragState?.type === 'note') {
             flushMoveNote();
@@ -819,6 +867,11 @@ export function OrbitSequencerCanvas({
           dragStateRef.current = null;
         }}
       />
+      <button type="button" className="orbit-touch-mode"
+        aria-label="Drag nodes on touch" aria-pressed={touchEdit}
+        onClick={() => { if (!touchGesture.current) setTouchEdit(value => !value); }}>
+        {touchEdit ? 'Scroll' : 'Drag nodes'}
+      </button>
       <div className="orbit-canvas-meta">
         <span>{config.notes.length} nodes</span>
         <span>{config.spline.spinEnabled ? 'spin' : 'still'}</span>

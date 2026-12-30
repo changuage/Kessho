@@ -215,7 +215,7 @@
 #root .cp-surface .app-controls{min-height:53px!important;margin-bottom:0!important}
 #root .cp-surface .app-tab-bar{min-height:36px!important;margin-bottom:17px!important;padding-bottom:10px!important;border-radius:0!important}
 #root .cp-surface .creative-fx-preview-notice{min-height:17px!important;justify-content:flex-end;padding:0 56px 0 0!important}
-#root:has(.cp-surface) button[title="Toggle control help"]{background:transparent!important;box-shadow:none!important;border:0!important;color:var(--cp-soft)!important;font-size:10px!important;right:9px!important;top:3px!important;padding:5px!important}
+#root:has(.cp-surface) button.slider-help-floating{background:transparent!important;box-shadow:none!important;border:0!important;color:var(--cp-soft)!important;font-size:10px!important;right:9px!important;top:3px!important;padding:5px!important}
 #root .cp-surface .synth-source-preset-bar{display:flex!important;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px!important}
 #root .cp-surface .cp-sound-chooser{width:auto;display:inline-flex!important;margin:0!important;padding:0!important;max-width:45%;gap:0}
 #root .cp-surface .cp-sound-chooser select{width:100%;max-width:100%;font-size:11px!important}
@@ -251,7 +251,7 @@
 @media(max-width:900px){
  #root .cp-surface .synth-root .sound-panel{padding:0!important}
  #root .cp-surface .creative-fx-preview-notice{padding-right:6px!important}
- #root:has(.cp-surface) button[title="Toggle control help"]{top:auto!important;bottom:7px!important;right:7px!important;background:var(--cp-paper)!important}
+ #root:has(.cp-surface) button.slider-help-floating{top:auto!important;bottom:7px!important;right:7px!important;background:var(--cp-paper)!important}
  #root .cp-surface .cp-mode-select{font-size:12px;max-width:116px}
  #root .cp-surface .cp-local-transport{min-width:auto!important;flex:0 0 auto;justify-content:flex-end}
  #root .cp-surface .cp-local-transport .seq-view-toggle{display:flex}
@@ -356,7 +356,7 @@ html[data-kessho-theme="dark"] #root .cp-surface .cp-paper-lane-cell i{filter:br
 html[data-kessho-theme="dark"] #root .cp-surface .cp-paper-lane-title{color:var(--cp-ink)}
 html[data-kessho-theme="dark"] #root .cp-surface .cp-header-bpm input{background:none!important}
 html[data-kessho-theme="dark"] #root .cp-surface :is(.cp-sound-more,.cp-studio-tools,.cp-sequencer-more){color:var(--cp-soft)}
-html[data-kessho-theme="dark"] #root:has(.cp-surface) button[title="Toggle control help"]{color:var(--cp-ink)!important;background:var(--cp-paper)!important}
+html[data-kessho-theme="dark"] #root:has(.cp-surface) button.slider-help-floating{color:var(--cp-ink)!important;background:var(--cp-paper)!important}
 html[data-kessho-theme="light"],html[data-kessho-theme="light"] body{background:#faefdf!important}
 html[data-kessho-theme="dark"],html[data-kessho-theme="dark"] body{background:#111c2a!important}
 html[data-kessho-theme] body:has(.cp-surface){padding:20px 0 0!important;margin:0!important}

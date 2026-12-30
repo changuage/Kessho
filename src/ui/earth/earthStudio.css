@@ -225,7 +225,7 @@ body:has(.earth-studio dialog[open]) {
   color: var(--a);
   margin: 18px 0 8px;
   cursor: ew-resize;
-  touch-action: none;
+  touch-action: pan-y;
   user-select: none;
   overflow: visible;
 }

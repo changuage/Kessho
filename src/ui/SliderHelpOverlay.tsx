@@ -18,6 +18,7 @@ type SliderHelpAnnounceOptions = Omit<SliderHelpTarget, 'paramKey'>;
 
 type SliderHelpContextValue = {
   visible: boolean;
+  toggle: () => void;
   announceHelp: (paramKey: string, options?: SliderHelpAnnounceOptions) => void;
   announceSlider: (paramKey: string, options?: SliderHelpAnnounceOptions) => void;
 };
@@ -31,6 +32,7 @@ const HELP_CATALOG: Record<string, SliderHelpEntry> = {
 
 const SliderHelpContext = createContext<SliderHelpContextValue>({
   visible: false,
+  toggle: () => {},
   announceHelp: noopAnnounce,
   announceSlider: noopAnnounce,
 });
@@ -38,7 +40,7 @@ const SliderHelpContext = createContext<SliderHelpContextValue>({
 function getHelpViewport(): HelpViewport {
   if (typeof window === 'undefined') return 'desktop';
   if (window.matchMedia('(max-width: 420px)').matches) return 'tiny';
-  if (window.matchMedia('(max-width: 600px)').matches) return 'mobile';
+  if (window.matchMedia('(max-width: 900px), (pointer: coarse)').matches) return 'mobile';
   return 'desktop';
 }
 
@@ -62,6 +64,16 @@ function listenToMediaQuery(query: MediaQueryList, callback: () => void): () => 
 
 export function useSliderHelp(): SliderHelpContextValue {
   return useContext(SliderHelpContext);
+}
+
+/** Studio's visible help control belongs to the project header, never over a slider. */
+export function StudioHelpToggle() {
+  const { visible, toggle } = useSliderHelp();
+  return <button type="button" className="studio-inline-help-toggle"
+    onClick={toggle} title="Toggle control help"
+    aria-label={visible ? 'Hide control help' : 'Show control help'} aria-pressed={visible}>
+    {visible ? '×' : '?'}
+  </button>;
 }
 
 function normalizeLabel(label?: string): string | undefined {
@@ -125,8 +137,9 @@ function resolveSurface(
 
 export const SliderHelpProvider: React.FC<{
   activePage?: SliderPageId;
+  inlineControl?: boolean;
   children: React.ReactNode;
-}> = ({ activePage, children }) => {
+}> = ({ activePage, inlineControl = false, children }) => {
   const [visible, setVisible] = useState(false);
   const [target, setTarget] = useState<SliderHelpTarget | null>(null);
   const [helpViewport, setHelpViewport] = useState<HelpViewport>(() => getHelpViewport());
@@ -136,7 +149,7 @@ export const SliderHelpProvider: React.FC<{
 
   useEffect(() => {
     const tinyQuery = window.matchMedia('(max-width: 420px)');
-    const mobileQuery = window.matchMedia('(max-width: 600px)');
+    const mobileQuery = window.matchMedia('(max-width: 900px), (pointer: coarse)');
     const updateViewport = () => {
       setHelpViewport((previous) => {
         const next = getHelpViewport();
@@ -198,10 +211,11 @@ export const SliderHelpProvider: React.FC<{
   const contextValue = useMemo(
     () => ({
       visible,
+      toggle,
       announceHelp,
       announceSlider,
     }),
-    [visible, announceHelp, announceSlider],
+    [visible, toggle, announceHelp, announceSlider],
   );
 
   return (
@@ -209,8 +223,9 @@ export const SliderHelpProvider: React.FC<{
       <SliderHelpContext.Provider value={contextValue}>
         {children}
       </SliderHelpContext.Provider>
-      <button
+      {!inlineControl && <button
         type="button"
+        className="slider-help-floating"
         onClick={toggle}
         style={{
           ...styles.toggleButton,
@@ -223,23 +238,24 @@ export const SliderHelpProvider: React.FC<{
         aria-pressed={visible}
       >
         {isTinyHelp ? (visible ? '×' : '?') : (visible ? 'Hide Help' : 'Show Help')}
-      </button>
-      <div
+      </button>}
+      {!inlineControl && !isMobileHelp && <div
         onClick={handleCornerClick}
         style={styles.cornerTapTarget}
         title="Triple-click to toggle control help"
-      />
+      />}
       {visible && (
         <div
           style={{
             ...styles.container,
             ...(isMobileHelp ? styles.containerMobile : null),
+            ...(inlineControl && isMobileHelp ? { bottom: 'calc(env(safe-area-inset-bottom) + 10px)' } : null),
           }}
         >
           <button
             type="button"
             onClick={toggle}
-            style={styles.closeButton}
+            style={{ ...styles.closeButton, ...(isMobileHelp ? { width: 40, height: 40 } : null) }}
             aria-label="Dismiss control help"
             title="Dismiss control help"
           >
@@ -327,6 +343,7 @@ const styles: Record<string, React.CSSProperties> = {
     bottom: 18,
     transform: 'translateX(-50%)',
     zIndex: 99998,
+    boxSizing: 'border-box',
     width: 'min(640px, calc(100vw - 32px))',
     maxWidth: 'min(640px, calc(100vw - 32px))',
     background: 'rgba(20, 20, 35, 0.62)',
@@ -348,7 +365,7 @@ const styles: Record<string, React.CSSProperties> = {
     bottom: 'calc(env(safe-area-inset-bottom) + 56px)',
     width: 'min(340px, calc(100vw - 16px))',
     maxWidth: 'min(340px, calc(100vw - 16px))',
-    maxHeight: 'min(46vh, 320px)',
+    maxHeight: 'min(46dvh, 320px)',
     overflow: 'auto',
     pointerEvents: 'auto',
     overscrollBehavior: 'contain',

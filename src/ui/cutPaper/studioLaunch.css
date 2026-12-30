@@ -138,3 +138,25 @@
 #root .studio-views .studio-journey-stage>div:first-child button {
   color:var(--cp-blue)!important;border-color:var(--cp-line)!important;background:none!important;
 }
+
+/* Help is an actual header control, not a viewport overlay over authored rails. */
+#root .cp-surface.studio-launch .app-controls .cp-header-actions > .studio-inline-help-toggle {
+  flex:0 0 36px; width:36px!important; min-width:36px!important;height:36px!important;
+  font-size:17px!important;color:var(--cp-soft)!important;touch-action:manipulation;
+}
+#root .cp-surface.studio-launch .app-controls .studio-inline-help-toggle[aria-pressed=true] {
+  color:var(--cp-rust)!important;
+}
+@media (max-width:900px), (pointer:coarse) {
+  #root .cp-surface.studio-launch .app-controls .cp-header-actions > .studio-inline-help-toggle {
+    flex-basis:44px;width:44px!important;min-width:44px!important;height:44px!important;
+  }
+}
+@media (max-width:900px) {
+  #root .cp-surface.studio-launch {
+    padding-top:max(4px, env(safe-area-inset-top))!important;
+    padding-right:max(6px, env(safe-area-inset-right))!important;
+    padding-bottom:max(4px, env(safe-area-inset-bottom))!important;
+    padding-left:max(6px, env(safe-area-inset-left))!important;
+  }
+}

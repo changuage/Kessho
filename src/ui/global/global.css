@@ -595,6 +595,10 @@
   position: fixed;
   width: 238px;
   max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   z-index: 1000;
   transform: var(--scene-popover-transform, translate(-50%, -100%) translateY(-12px));
   border: 1px solid rgba(232, 220, 196, 0.3);

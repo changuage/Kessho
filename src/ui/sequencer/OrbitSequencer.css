@@ -245,3 +245,21 @@
   outline: 2px solid var(--cp-ink);
   outline-offset: 2px;
 }
+
+/* Coarse touch defaults to ordinary page scrolling, with a deliberate
+   editing mode for true two-axis Orbit node and spline drag. */
+.orbit-touch-mode { display: none; }
+@media (any-pointer: coarse) {
+  .orbit-canvas-wrap:not(.orbit-touch-edit) canvas { touch-action: pan-y; }
+  .orbit-canvas-wrap.orbit-touch-edit canvas { touch-action: none; }
+  .orbit-touch-mode {
+    display: block; position: absolute; top: 4px; right: 4px; z-index: 1;
+    min-height: 44px; min-width: 76px; padding: 6px 9px;
+    background: var(--cp-paper, #18212b); color: var(--cp-ink, #e8dcc4);
+    border: 1px solid var(--cp-line, #777); border-radius: 3px;
+    font: inherit; font-size: 13px; touch-action: manipulation;
+  }
+  .orbit-touch-mode[aria-pressed=true] {
+    color: var(--cp-rust, #fa9874); border-color: currentColor;
+  }
+}
