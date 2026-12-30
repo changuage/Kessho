@@ -1,3 +1,5 @@
+import { studioOnly } from '../creativeFx/studioSession';
+import { validForm, validCharacter } from '../../audio/coreProductCreativeFx';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import GranularPage, { type GranularPageProps } from '../granular/GranularPage';
@@ -32,6 +34,7 @@ type FxAltPageId = 'granular' | 'delay' | 'reverb' | 'texture';
 const GRANULAR_COLORS = ['#E8B44A', '#7B9A6D', '#E8DCC4', '#5EA8A6'] as const;
 
 function readInitialVariant(page: FxAltPageId): Variant {
+  if (studioOnly) return 'studio';
   if (typeof window === 'undefined') return 'original';
   const query = new URLSearchParams(window.location.search).get('fxAlt');
   if (query === '1' || query === 'alt') return 'alt';
@@ -680,11 +683,19 @@ function LayoutBar({variant, onChange, children, creative}: {
 export const GranularVariantPage: React.FC<GranularPageProps> = (props) => {
   const [variant, setVariant] = useVariant('granular');
   const rootRef = useRef<HTMLDivElement>(null);
+  if (studioOnly && !validForm(props.state.granularFormV1)) {
+    const setup = props.creativeRendererSwitch;
+    return <section className="studio-setup">
+      <strong>Granular</strong>
+      <span>{setup?.disabled ? 'Stop playback to set up Studio.' : 'This patch has no Studio settings.'}</span>
+      <button disabled={!setup || setup.disabled || setup.busy} onClick={() => setup?.onChange(true)}>Set up Studio</button>
+    </section>;
+  }
   return (
     <div ref={rootRef} className={`fx-alt-page fx-alt-page--granular variant-${variant}`}>
-      <LayoutBar variant={variant} onChange={setVariant} creative={!!props.state.granularFormV1}>
+      {!studioOnly && <LayoutBar variant={variant} onChange={setVariant} creative={!!props.state.granularFormV1}>
         {props.creativeRendererSwitch&&<CreativeRendererBar active={!!props.state.granularFormV1} name="Form" state={props.creativeRendererSwitch}/>}
-      </LayoutBar>
+      </LayoutBar>}
       <GranularPage {...props} studio={variant === 'studio'} />
       {!props.state.granularFormV1 && variant === 'alt' && (
         <HeroPortal root={rootRef} targetSelector=".granular-voices-panel" hostClassName="fx-alt-hero-host--granular">
@@ -700,7 +711,7 @@ export const DelayVariantPage: React.FC<DelayPageProps> = (props) => {
   const rootRef = useRef<HTMLDivElement>(null);
   return (
     <div ref={rootRef} className={`fx-alt-page fx-alt-page--delay variant-${variant}`}>
-      <VariantBar page="delay" variant={variant} onChange={setVariant} />
+      {!studioOnly && <VariantBar page="delay" variant={variant} onChange={setVariant} />}
       <DelayPage {...props} />
       {variant === 'alt' && (
         <HeroPortal root={rootRef} targetSelector=".delay-right" hideSelector=".delay-right > .delay-card" hostClassName="fx-alt-hero-host--delay">
@@ -714,11 +725,19 @@ export const DelayVariantPage: React.FC<DelayPageProps> = (props) => {
 export const ReverbVariantPage: React.FC<ReverbPageProps> = (props) => {
   const [variant, setVariant] = useVariant('reverb');
   const rootRef = useRef<HTMLDivElement>(null);
+  if (studioOnly && !validCharacter(props.state.reverbCharacterV1)) {
+    const setup = props.creativeRendererSwitch;
+    return <section className="studio-setup">
+      <strong>Reverb</strong>
+      <span>{setup?.disabled ? 'Stop playback to set up Studio.' : 'This patch has no Studio settings.'}</span>
+      <button disabled={!setup || setup.disabled || setup.busy} onClick={() => setup?.onChange(true)}>Set up Studio</button>
+    </section>;
+  }
   return (
     <div ref={rootRef} className={`fx-alt-page fx-alt-page--reverb variant-${variant}`}>
-      <LayoutBar variant={variant} onChange={setVariant} creative={!!props.state.reverbCharacterV1}>
+      {!studioOnly && <LayoutBar variant={variant} onChange={setVariant} creative={!!props.state.reverbCharacterV1}>
         {props.creativeRendererSwitch&&<CreativeRendererBar active={!!props.state.reverbCharacterV1} name="Character" state={props.creativeRendererSwitch}/>}
-      </LayoutBar>
+      </LayoutBar>}
       <ReverbPage {...props} studio={variant === 'studio'} />
       {!props.state.reverbCharacterV1 && variant === 'alt' && (
         <HeroPortal root={rootRef} targetSelector=".reverb-right-grid" hideSelector=".reverb-visualizer-card" hostClassName="fx-alt-hero-host--reverb">
@@ -738,14 +757,14 @@ export const TextureVariantPage: React.FC<DynamicsPageProps> = (props) => {
   const displayVariant = stereo ? 'studio' : variant;
   return (
     <div ref={rootRef} className={`fx-alt-page fx-alt-page--dynamics variant-${displayVariant}`}>
-      {stereo ? <div className="cp-fx-bar">
+      {!studioOnly && (stereo ? <div className="cp-fx-bar">
         <small>Studio · stereo renderer</small>
         <div className="cp-fx-tabs" role="group" aria-label="Page layout">
           <button type="button" aria-pressed="true">Studio</button>
           <button type="button" disabled title="Original visualizer describes the legacy renderer">Original</button>
           <button type="button" disabled title="HERO visualizer describes the legacy renderer">Alt HERO</button>
         </div>
-      </div> : <LayoutBar variant={variant} onChange={setVariant} />}
+      </div> : <LayoutBar variant={variant} onChange={setVariant} />)}
       <DynamicsPage {...props} studio={displayVariant === 'studio'} />
       {!stereo && displayVariant === 'alt' && (
         <HeroPortal root={rootRef} targetSelector=".dynamics-container" hostClassName="fx-alt-hero-host--dynamics">

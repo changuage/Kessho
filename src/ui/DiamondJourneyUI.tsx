@@ -51,36 +51,36 @@ const GLOW_BLUR = 12;               // Blur radius for glow effects
 const COLORS = {
   background: '#100f0e',
   // Node colors
-  emptySlot: 'rgba(255, 255, 255, 0.08)',
-  emptySlotBorder: 'rgba(255, 255, 255, 0.2)',
+  emptySlot: 'var(--cp-cell, rgba(255, 255, 255, 0.08))',
+  emptySlotBorder: 'var(--cp-rail, rgba(255, 255, 255, 0.2))',
   filledNode: '#7B9A6D',            // Sage green - matches Snowflake
   filledNodeGlow: 'rgba(123, 154, 109, 0.4)',
-  activeNode: 'rgba(220, 235, 255, 0.95)',  // Exact snowflake color from SnowflakeUI
+  activeNode: 'var(--cp-ink, rgba(220, 235, 255, 0.95))',  // Exact snowflake color from SnowflakeUI
   activeNodeGlow: 'rgba(220, 235, 255, 0.5)',
   playingGlow: 'rgba(220, 235, 255, 0.4)',
   // Connection colors
-  connection: 'rgba(232, 220, 196, 0.5)',  // Warm cream
-  connectionActive: '#E8DCC4',
+  connection: 'var(--cp-rail, rgba(232, 220, 196, 0.5))',  // Warm cream
+  connectionActive: 'var(--cp-ink, #E8DCC4)',
   morphingConnection: '#B8E0FF',     // Icy snowflake blue for morphing
   startConnection: '#7B9A6D',        // Sage green for START
-  endConnection: 'rgba(220, 235, 255, 0.7)',  // Icy blue for END - matches snowflake
-  endingConnection: 'rgba(220, 235, 255, 0.8)', // Icy blue for fadeout
+  endConnection: 'var(--cp-soft, rgba(220, 235, 255, 0.7))',  // Icy blue for END - matches snowflake
+  endingConnection: 'var(--cp-ink, rgba(220, 235, 255, 0.8))', // Icy blue for fadeout
   // UI elements
   dragGhost: '#B8E0FF',              // Icy snowflake blue
   endGlow: 'rgba(220, 235, 255, 0.6)',  // Icy blue glow
-  text: '#E8DCC4',                   // Warm cream text
-  textMuted: 'rgba(232, 220, 196, 0.5)',
-  textDark: '#171615',
+  text: 'var(--cp-ink, #E8DCC4)',                   // Warm cream text
+  textMuted: 'var(--cp-soft, rgba(232, 220, 196, 0.5))',
+  textDark: 'var(--cp-paper, #171615)',
   // Center node
-  centerNode: 'rgba(184, 224, 255, 0.9)',  // Icy snowflake blue
-  centerNodeBorder: '#B8E0FF',             // Icy snowflake blue
-  centerNodePlaying: '#B8E0FF',            // Icy snowflake blue
+  centerNode: 'var(--cp-blue, rgba(184, 224, 255, 0.9))',  // Icy snowflake blue
+  centerNodeBorder: 'var(--cp-blue, #B8E0FF)',             // Icy snowflake blue
+  centerNodePlaying: 'var(--cp-blue, #B8E0FF)',            // Icy snowflake blue
   // Popups
-  popup: 'rgba(22, 21, 19, 0.5)',
-  popupBorder: 'rgba(232, 220, 196, 0.3)',
+  popup: 'var(--cp-sheet, rgba(22, 21, 19, 0.5))',
+  popupBorder: 'var(--cp-line, rgba(232, 220, 196, 0.3))',
   popupGlow: 'rgba(232, 220, 196, 0.1)',
   // Diamond frame
-  diamondFrame: 'rgba(232, 220, 196, 0.08)',
+  diamondFrame: 'var(--cp-cell, rgba(232, 220, 196, 0.08))',
   diamondFrameGlow: 'rgba(232, 220, 196, 0.15)',
 };
 

@@ -1,3 +1,5 @@
+import { PresetPicker } from '../../presets/PresetPicker';
+import type { SliderState } from '../state';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   NATURE_SAMPLE_CATALOG,
@@ -24,6 +26,7 @@ import { PresetRatingStars } from '../../presets/PresetRatingStars';
 import type { EarthTextureDebugState } from '../../audio/engineSharedTypes';
 
 type Bank = {
+  read:(value:string)=>Promise<SliderState>;
   value: string;
   options: EarthPresetOption[];
   save: () => void;
@@ -44,7 +47,7 @@ type Props = Pick<
   water: Bank & { select: (v: string) => void; load: (v: string, slot: 'A' | 'B') => void };
   insects: [Bank & { load: (v: string) => void }, Bank & { load: (v: string) => void }];
 };
-const mixer = ['Level', 'Space', 'Delay A', 'Delay B', 'Granular'];
+const mixer = ['Level', 'Reverb', 'Delay A', 'Delay B', 'Granular'];
 const pigments = ['ink', 'plum', 'blue', 'gold', 'rust'];
 const number = (i: number) => String(i < 6 ? i + 1 : (i % 2) + 1).padStart(2, '0');
 function Power({ on, name, toggle }: { on: boolean; name: string; toggle: () => void }) {
@@ -86,12 +89,10 @@ function Menu({
     </span>
   );
 }
-const options = (bank: Bank) =>
-  bank.options.map((o) => (
-    <option key={o.value} value={o.value}>
-      {o.label}
-    </option>
-  ));
+function EarthPicker({bank,label,current=bank.value,load}:{bank:Bank;label:string;current?:string;load:(value:string)=>void}) {
+  return <PresetPicker current={current} tab={{label,scope:'earthKit',load,read:bank.read,
+    items:bank.options.map(o=>({id:o.value,name:o.label,library:o.library}))}}/>;
+}
 function Save({ bank }: { bank: Bank }) {
   const item = bank.options.find((o) => o.value === bank.value);
   return (
@@ -99,8 +100,10 @@ function Save({ bank }: { bank: Bank }) {
       {item && (
         <PresetRatingStars value={item.rating ?? 0} onChange={(r) => bank.rate(item, r)} color="var(--a)" />
       )}
-      <button type="button" onClick={bank.save}>
-        Save preset
+      <button type="button" className="studio-save" aria-label="Save preset" title="Save preset" onClick={bank.save}>
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <path d="M2.5 2.5h8.25L13.5 5.25v8.25h-11Z M5 2.5v4h5.5v-4M4.5 13.5v-4h7v4" />
+        </svg>
       </button>
     </div>
   );
@@ -226,14 +229,7 @@ export function EarthStudio({
     }
     const bank = insects[i === 8 ? 0 : 1];
     return (
-      <Menu
-        compact={compact}
-        label={'Insects ' + number(i) + ' preset'}
-        value={bank.value}
-        change={bank.load}
-      >
-        {options(bank)}
-      </Menu>
+      <EarthPicker bank={bank} label={'Insects '+number(i)} load={bank.load}/>
     );
   }
   const render = (m: Field, kind = 'full') => (
@@ -351,13 +347,8 @@ export function EarthStudio({
             {(['A', 'B'] as const).map((slot) => (
               <div key={slot}>
                 <span>Preset {slot}</span>
-                <Menu
-                  value={String(s[slot === 'A' ? 'waterMorphA' : 'waterMorphB'])}
-                  label={'Water preset ' + slot}
-                  change={(v) => water.load(v, slot)}
-                >
-                  {options(water)}
-                </Menu>
+                <EarthPicker bank={water} label={'Water preset '+slot}
+                  current={String(s[slot==='A'?'waterMorphA':'waterMorphB'])} load={v=>water.load(v,slot)}/>
               </div>
             ))}
           </div>
@@ -416,9 +407,7 @@ export function EarthStudio({
             <details>
               <summary>Water preset library</summary>
               <div className="line library">
-                <Menu label="Water preset" value={water.value} change={water.select}>
-                  {options(water)}
-                </Menu>
+                <EarthPicker bank={water} label="Water" load={water.select}/>
                 {(['A', 'B'] as const).map((slot) => (
                   <button
                     type="button"

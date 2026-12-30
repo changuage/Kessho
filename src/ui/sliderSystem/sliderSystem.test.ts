@@ -387,22 +387,22 @@ const initialBridgeRanges = {
   pad2Level: { min: 0.1, max: 0.7 },
 };
 rangeBridge.setRuntimeWalkRanges(initialBridgeRanges);
-assert.equal(postedRangeEvents, 3, 'initial ranges should publish each resolved product target once');
+assert.equal(postedRangeEvents, 2, 'initial ranges should publish each resolved product target once');
 rangeBridge.setRuntimeWalkRanges(initialBridgeRanges);
-assert.equal(postedRangeEvents, 3, 'unchanged ranges should publish zero events');
+assert.equal(postedRangeEvents, 2, 'unchanged ranges should publish zero events');
 rangeBridge.setRuntimeWalkRanges({
   ...initialBridgeRanges,
   pad2Level: { min: 0.15, max: 0.75 },
 });
-assert.equal(postedRangeEvents, 4, 'one changed range should publish only that range target');
+assert.equal(postedRangeEvents, 3, 'one changed range should publish only that range target');
 bridgeState = { randomWalkMode: 'localBrownian', randomWalkSpeed: 2 };
 rangeBridge.setRuntimeWalkRanges({
   ...initialBridgeRanges,
   pad2Level: { min: 0.15, max: 0.75 },
 });
-assert.equal(postedRangeEvents, 7, 'walk-speed changes should refresh every affected walk target once');
+assert.equal(postedRangeEvents, 5, 'walk-speed changes should refresh every affected walk target once');
 rangeBridge.setRuntimeWalkRanges({ synthLevel: initialBridgeRanges.synthLevel });
-assert.equal(postedRangeEvents, 7, 'removing a shared range should not disable a target still owned by another range');
+assert.equal(postedRangeEvents, 6, 'removing the independent Pad 2 range should disable just its target');
 
 {
   let bridgeState: Record<string, unknown> = {

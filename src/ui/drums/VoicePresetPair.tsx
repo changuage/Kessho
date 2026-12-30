@@ -1,3 +1,4 @@
+import { PresetPicker } from '../../presets/PresetPicker';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SliderMode, SliderState } from '../state';
 import type { SliderRendererProps, SliderRuntimeRendererProps } from '../sliderSystem';
@@ -230,27 +231,14 @@ const VoicePresetPair: React.FC<VoicePresetPairProps> = ({
 
   const selectPreset = (slot: 'A' | 'B') => (
       <div className="morph-slot-wrap">
-        <select
-          value={String(state[slot === 'A' ? presetA : presetB])}
-          onChange={(e) => changeSlot(slot, e.target.value)}
-          data-voice={voice}
-          data-slot={slot}
-          aria-label={voice + ' preset ' + slot} title={'Preset ' + slot}
-        >
-          <optgroup label="Stock">
-            {pooledFactoryPresetNames.map((name) => <option key={name} value={name}>{name}</option>)}
-          </optgroup>
-          {userPresetNames.length > 0 && (
-            <optgroup label="My Presets">
-              {userPresetNames.map((name) => <option key={name} value={name}>{name}</option>)}
-            </optgroup>
-          )}
-          {cloudPresetNames.length > 0 && (
-            <optgroup label="Cloud">
-              {cloudPresetNames.map((name) => <option key={name} value={name}>{name}</option>)}
-            </optgroup>
-          )}
-        </select>
+        <PresetPicker current={String(state[slot==='A'?presetA:presetB])} tab={{
+          label:voice+' · '+slot,scope:engineScope,
+          items:[...pooledFactoryPresetNames,...userPresetNames,...cloudPresetNames].map(name=>({
+            name,id:name,library:summaryByName.get(name)?.library??'stock',
+          })),
+          read:async name=>applyDrumPresetSlotChange({...state,[morphKey]:slot==='A'?0:1},voice,slot,name),
+          load:name=>changeSlot(slot,name),
+        }}/>
       </div>
 
   );

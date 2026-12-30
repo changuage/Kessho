@@ -129,8 +129,13 @@ export class CoreProductHostStateApplyCoordinator {
     const nextWalkConfig = runtimeWalkConfigFromState(host.latestSliderState());
     const sequencerClockRejoinMask = coreProductSequencerClockRejoinMask(previousSliderState, sliderState);
     host.setAdapterState(host.leadPresetDataLoader.syncPresetData(sliderState, host.adapterState()));
+    // Only an explicit trigger-critical group start carrying a newly armed master
+    // may use the legacy commit-start path. Authored armed state is not a Play
+    // command: navigation, preset recall and stopped edits must stay stopped.
+    const newlyArmed = (sliderState.drumEuclidMasterEnabled === true && previousSliderState?.drumEuclidMasterEnabled !== true) ||
+      (sliderState.synthEuclideanMasterEnabled === true && previousSliderState?.synthEuclideanMasterEnabled !== true);
     if (!host.running() && !creativeRendererChanged && !this.sequencerTransportStartInFlight &&
-        (sliderState.drumEuclidMasterEnabled === true || sliderState.synthEuclideanMasterEnabled === true)) {
+        options?.sequencerTransportStartIntent === true && newlyArmed) {
       this.sequencerTransportStartInFlight = true;
       void host.start(sliderState)
         .catch((error) => {

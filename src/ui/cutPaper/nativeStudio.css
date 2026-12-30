@@ -510,3 +510,45 @@ html[data-kessho-theme="dark"] #root .cp-surface.cp-legacy-engine .drum-root .mu
 }
 #root .cp-surface .synth-root :is(.cp-studio-tools,.cp-trigger-tools,.cp-sequencer-more)[open]>summary::before{transform:rotate(90deg)}
 #root .cp-surface input.cp-note-length::-webkit-inner-spin-button,#root .cp-surface input.cp-note-length::-webkit-outer-spin-button{-webkit-appearance:none;appearance:none;margin:0}
+
+/* The project tempo remains in the shared header; distinguish local armed state from playback. */
+#root .cp-surface .cp-sequencer-status-strip{margin:0 0 10px;font-size:12px;color:var(--cp-dim)}
+#root .cp-surface .cp-sequencer-transport-status{color:var(--cp-dim);min-width:0;line-height:1.35}
+@media(max-width:540px){#root .cp-surface .cp-sequencer-status-strip{font-size:11px;margin:0 0 7px}}
+
+/* Popovers can open over either paper palette. Their original fixed cream
+   text and surfaces were designed for the dark legacy dashboard and became
+   low contrast when the Cut Paper layer supplied a light surface. */
+#root .cp-surface :is(.scene-signal-popover,.fx-route-popup,.fx-node-rack){
+ background:var(--cp-sheet)!important;color:var(--cp-ink)!important;border-color:var(--cp-line)!important;
+ box-shadow:0 12px 30px rgba(12,20,30,.18)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important
+}
+#root .cp-surface .scene-signal-popover{--rgb:158,112,45;color:var(--cp-ink)!important}
+#root .cp-surface .scene-signal-popover :is(.scene-signal-popover-title,.scene-signal-popover-title strong,.scene-signal-popover-row,.scene-signal-popover-row>span:first-child){color:var(--cp-ink)!important}
+#root .cp-surface .scene-signal-popover :is(.scene-signal-popover-kicker,.scene-signal-popover-empty){color:var(--cp-soft)!important}
+#root .cp-surface .scene-signal-popover :is(.scene-signal-popover-section+.scene-signal-popover-section,.scene-signal-popover-empty){border-color:var(--cp-line)!important}
+#root .cp-surface .scene-signal-popover-row>span:nth-child(2){color:color-mix(in srgb,rgb(var(--rgb)) 68%,var(--cp-ink))!important}
+/* Light paper needs more ink than the original pastel source accents. */
+#root .cp-surface[data-kessho-theme="light"] .scene-signal-popover-row>span:nth-child(2){color:color-mix(in srgb,rgb(var(--rgb)) 25%,var(--cp-ink))!important}
+#root .cp-surface .scene-signal-popover-meter{background:var(--cp-cell)!important}
+
+#root .cp-surface .fx-route-popup{color:var(--cp-ink)!important}
+#root .cp-surface .fx-route-popup :is(strong,.fx-route-popup-title,.fx-node-popup-title,.fx-node-popup-title>b,.fx-popup-slider .sl-slider-head,.fx-popup-slider .sl-slider-label){color:var(--cp-ink)!important}
+#root .cp-surface .fx-route-popup :is(.fx-route-popup-meta,.fx-route-popup-section-label,.cp-patch-inspector-meta,.fx-master-popup-info>span){color:var(--cp-soft)!important}
+#root .cp-surface .fx-node-popup-title>strong{color:var(--cp-ink)!important}
+#root .cp-surface .fx-route-popup :is(.fx-node-popup-section,.fx-master-popup-info){border-color:var(--cp-line)!important}
+#root .cp-surface .fx-master-popup-info{background:var(--cp-cell)!important}
+#root .cp-surface .fx-master-popup-info b{color:var(--cp-ink)!important}
+#root .cp-surface .fx-route-popup button{background:var(--cp-cell)!important;color:var(--cp-ink)!important;border-color:var(--cp-line)!important}
+#root .cp-surface .fx-route-popup button.active{background:color-mix(in srgb,var(--node-accent,var(--cp-blue)) 20%,var(--cp-sheet))!important;color:var(--cp-ink)!important;border-color:var(--node-accent,var(--cp-blue))!important}
+#root .cp-surface .fx-route-popup .fx-route-popup-actions .danger{background:color-mix(in srgb,var(--cp-rust) 12%,var(--cp-sheet))!important;color:var(--cp-rust)!important;border-color:color-mix(in srgb,var(--cp-rust) 42%,var(--cp-line))!important}
+#root .cp-surface .fx-popup-slider .sl-slider-value{color:color-mix(in srgb,var(--hero,var(--cp-blue)) 68%,var(--cp-ink))!important}
+#root .cp-surface[data-kessho-theme="light"] .fx-popup-slider .sl-slider-value{color:color-mix(in srgb,var(--hero,var(--cp-blue)) 25%,var(--cp-ink))!important}
+#root .cp-surface .fx-node-popup-section{border-top-color:var(--cp-line)!important}
+
+#root .cp-surface .fx-node-rack{color:var(--cp-ink)!important}
+#root .cp-surface .fx-node-rack-label,#root .cp-surface .fx-node-rack-sheet-header span{color:var(--cp-soft)!important}
+#root .cp-surface .fx-node-rack-items{scrollbar-color:var(--cp-rail) transparent}
+#root .cp-surface .fx-node-rack button{color:var(--cp-ink)!important;background:var(--cp-cell)!important;border-color:var(--cp-line)!important}
+#root .cp-surface .fx-node-rack button.active{color:var(--cp-ink)!important;background:color-mix(in srgb,var(--node-accent) 24%,var(--cp-sheet))!important;border-color:color-mix(in srgb,var(--node-accent) 62%,var(--cp-line))!important}
+#root .cp-surface .fx-node-rack-sheet-header strong{color:var(--cp-ink)!important}

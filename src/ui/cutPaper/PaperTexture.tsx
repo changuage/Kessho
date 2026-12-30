@@ -1,3 +1,4 @@
+import { studioOnly } from '../creativeFx/studioSession';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FxRoutingNodeId } from '../../audio/fxRoutingGraph';
 import { TexturePrint } from './TexturePrint';
@@ -16,6 +17,7 @@ import {
   DYNAMICS_END_CHAIN_QUALITY_CONTROLS,
   type DynamicsSliderControlDefinition as Control,
 } from '../dynamics/dynamicsControlSchema';
+import { EROSION_MOD_SOURCES, EROSION_MOD_TARGETS } from '../dynamics/dynamicsPresets';
 import { getEqBandStates, getEqTrimDb } from '../dynamics/DynamicsVisualizers';
 import { compressor, duck, frequencyResponse, media, motion, rate, transfer, stereoMotion, stereoMedia } from './textureResponse';
 import { useVisibleInterval } from '../hooks/useVisibleInterval';
@@ -543,6 +545,19 @@ type RackProps = Controls &
     enable: (k: ToggleableDynamicsModule, v: boolean) => void;
     render: (c: Control) => React.ReactNode;
   };
+// Keep Original deliberately secondary in fresh Studio, without removing an
+// established stopped workflow or rewriting a loaded legacy preset.
+export function TextureCompatibility({ studioMode = studioOnly, legacy, running, chooseOriginal }: {
+  studioMode?: boolean; legacy: boolean; running: boolean; chooseOriginal: () => void;
+}) {
+  if (!studioMode || legacy) return null;
+  return <details className="cp-texture-detail">
+    <summary>Compatibility</summary>
+    <p>Original uses the previous shared Drift and Erosion renderer, including its modulation matrix. Save your current preset before changing the sound.</p>
+    <button type="button" disabled={running} onClick={() => { if (!running) chooseOriginal(); }}>Use Original Texture controls</button>
+    {running && <small> Stop playback to change renderer.</small>}
+  </details>;
+}
 function Meters({ fx }: { fx: RackProps }) {
   const [snapshot, setSnapshot] = useState<ReturnType<NonNullable<RackProps['getDynamicsTelemetry']>>>();
   const active = !!fx.isRunning && !!fx.getDynamicsTelemetry;
@@ -722,10 +737,13 @@ function EngineControls({ p, fx }: { p: Processor; fx: RackProps }) {
         </select></label>}
         {erosionEngine && <><label>Medium <select aria-label="Texture renderer and medium" value={fx.state.textureModel}
           onChange={e=>fx.onSelectChange('textureModel',e.target.value)}>
-          <option value="legacy" disabled={!!fx.isRunning && v2}>Original · legacy</option>
+            {!studioOnly ? <option value="legacy" disabled={!!fx.isRunning && v2}>Original · legacy</option>
+            : !v2 && <option value="legacy" disabled>Original · legacy</option>}
           {['uncolored','reel','cassette','vhs','copies','digital'].map(m=><option key={m} value={m}
-            disabled={!!fx.isRunning && !v2}>{m[0]!.toUpperCase()+m.slice(1)} · stereo</option>)}
-        </select></label><small className="cp-texture-mode-note">{fx.isRunning?'Stop to change renderer.':'Stereo mode also updates Drift; legacy preserves existing presets.'}</small></>}
+            disabled={!!fx.isRunning && !v2}>{m[0]!.toUpperCase()+m.slice(1)}</option>)}
+        </select></label><small className="cp-texture-mode-note">{fx.isRunning && !v2 ? 'Stop playback to choose a medium.' : 'Shared with Drift'}</small>
+          <TextureCompatibility legacy={!v2} running={!!fx.isRunning} chooseOriginal={()=>fx.onSelectChange('textureModel','legacy')} />
+        </>}
         <details className="cp-texture-detail"><summary>{detailLabel} · Details</summary>
         {id === 'sidechainEnabled' &&
           (['A', 'B'] as const).map((letter) => {
@@ -754,6 +772,15 @@ function EngineControls({ p, fx }: { p: Processor; fx: RackProps }) {
           {(driftEngine?['eco','balanced','hq']:['classic','media','hq']).map(q=><option key={q} value={q}>{q}</option>)}
         </select></label>}
         </details>
+        {erosionEngine && !v2 && <details className="cp-texture-detail"><summary>Modulation matrix · Original</summary>
+          <div className="cp-erosion-matrix-scroll" role="region" aria-label="Original Erosion modulation matrix" tabIndex={0} style={{overflowX:'auto',maxWidth:'100%',minWidth:0}}>
+            <div className="dynamics-mod-matrix">
+              <div className="dynamics-mod-corner">Source</div>
+              {EROSION_MOD_TARGETS.map(target=><div key={target.id} className="dynamics-mod-header">{target.label}</div>)}
+              {EROSION_MOD_SOURCES.flatMap(source=>[<div key={source.id} className="dynamics-mod-source">{source.label}</div>,...EROSION_MOD_TARGETS.map(target=><div key={source.keys[target.id]} className="dynamics-mod-cell">{<fx.SliderComponent label={`${source.label} ${target.label}`} value={Number(fx.state[source.keys[target.id]] ?? 0)} paramKey={source.keys[target.id]} onChange={fx.onParamChange} helpPage="texture" {...fx.sliderProps(source.keys[target.id])} />}</div>)])}
+            </div>
+          </div>
+        </details>}
       </div>
     </>
   );
@@ -804,6 +831,7 @@ export function PaperTexture(fx: RackProps) {
   const start = 2 * Math.floor(processors.indexOf(focus) / 2);
   const pair = processors.slice(start, start + 2);
   const count = processors.filter((p) => state[p.enabled]).length;
+  const busActive = Boolean(state.dynamicsBusEnabled || state.dynamicsEq1Enabled || state.dynamicsEq2Enabled || state.sidechainEnabled);
   const colour = (p: Processor) => ({ '--voice': 'var(' + p.color + ')' }) as React.CSSProperties;
   return (
     <section className="cp-fx cp-fx-texture">
@@ -827,6 +855,11 @@ export function PaperTexture(fx: RackProps) {
         )}
       </div>
       {meters && <Meters fx={fx} />}
+      <div className="cp-texture-bank" role="group" aria-label="Dynamics Bus">
+        <strong>Dynamics Bus</strong>
+        <button type="button" aria-label="Dynamics Bus power" aria-pressed={busActive} onClick={()=>fx.enable('dynamicsBusEnabled',!busActive)}>{busActive?'FX On':'FX Off'}</button>
+        <small>EQ 1 · EQ 2 · Sidechain</small>
+      </div>
       <div className="cp-prints" role="group" aria-label="Texture engines">
         {processors.map((p) => {
           const on = !!state[p.enabled],

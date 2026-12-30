@@ -1,3 +1,4 @@
+import { DRUM_EUCLIDEAN_LANE_COUNT } from './sequencerLaneCounts';
 import { CORE_PRODUCT_SUBLANE_DIRECTIONS, CORE_PRODUCT_STEP_VALUE_FIELDS, type CoreProductStepValueField, type CoreProductSubLaneDirection } from './coreProductEvents';
 import type { CoreProductSequencerLaneUiState } from './coreProductTelemetry';
 import type { SequencerStepValueConfig, SequencerStepValueOverride } from './CoreProductHostSequencerAdapter';
@@ -138,7 +139,7 @@ export function coreProductStepValueConfigsFromLane(
 }
 
 function laneArray<T>(value: T[] | null | undefined, laneIndex: number, includeEmpty: boolean): (T[] | null)[] {
-  const lanes: (T[] | null)[] = [null, null, null, null];
+  const lanes: (T[] | null)[] = Array.from({ length: DRUM_EUCLIDEAN_LANE_COUNT }, () => null);
   if (laneIndex < lanes.length) lanes[laneIndex] = Array.isArray(value) ? value : includeEmpty ? [] : null;
   return lanes;
 }
@@ -193,7 +194,7 @@ export function coreProductDrumEvolvePayloadFromLane(
   baseMidi: number,
   includeEmpty: boolean,
 ): Record<string, unknown> {
-  const triggerToggles = [new Map<number, boolean>(), new Map<number, boolean>(), new Map<number, boolean>(), new Map<number, boolean>()];
+  const triggerToggles = Array.from({ length: DRUM_EUCLIDEAN_LANE_COUNT }, () => new Map<number, boolean>());
   if (laneIndex < triggerToggles.length) triggerToggles[laneIndex] = new Map(lane.triggerToggles);
   const valueOverrides = coreProductStepValueOverridesFromLane(lane, true);
   const pitch = Array.isArray(lane.midiNote) ? lane.midiNote.map((value) => Math.round(value - baseMidi)) : null;

@@ -5,7 +5,7 @@ import { DEFAULT_STATE, decodeStateFromUrl, encodeStateToUrl, migratePreset } fr
 import { createCoreProductSnapshot } from '../../audio/coreProductSnapshot';
 import { buildCoreProductSnapshotDiff } from '../../audio/CoreProductRuntimeAdapter';
 import { KESSHO_PRODUCT_EVENT_IDS } from '../../audio/generated/kesshoProductEvents';
-import { kitAt, kitStep, normalizeDrumKits, restoreDrumKits, selectKitVariation, setKitStep, updateKit } from './drumKits';
+import { EMPTY_KIT, storeFluxPrint, recallDrumVariation, kitAt, kitStep, normalizeDrumKits, restoreDrumKits, selectKitVariation, setKitStep, updateKit } from './drumKits';
 
 test('six legacy drum targets still alternate until an explicit voice chord or rest is authored', () => {
   const kits = normalizeDrumKits(null);
@@ -80,15 +80,39 @@ test('two lanes can share Kick across an empty slot and detach independently', (
   assert.deepEqual(changed[2], lanes[2]);
 });
 
-test('the drum workspace opens older generators in Steps without overwriting authored variations', () => {
+test('opening legacy Groove preserves the generator and all authored variations, including full A–D', () => {
   const prior = { mode: 'groove', groove: {}, selected: 'A', variations: { A: { 0: 2 } } };
   const restored = restoreDrumKits([prior])[0]!;
-  assert.equal(restored.mode, undefined);
-  assert.equal(restored.selected, 'B');
-  assert.ok(restored.prints?.B?.cells.length);
+  assert.equal(restored.mode, 'groove');
+  assert.equal(restored.selected, 'A');
+  assert.ok(restored.groove);
+  assert.equal(restored.prints, undefined);
   assert.deepEqual(restored.variations.A, prior.variations.A);
   const variations = { ...prior.variations, B: {}, C: {}, D: {} };
   const full = restoreDrumKits([{ ...prior, variations }])[0]!;
   assert.deepEqual(full.variations, variations);
-  assert.equal(full.mode, undefined);
+  assert.equal(full.mode, 'groove');
+  const state = {...DEFAULT_STATE, drumKits: restoreDrumKits([{ ...prior, variations }])};
+  const saved = decodeStateFromUrl(encodeStateToUrl(state))!;
+  assert.equal(saved.drumKits[0]!.mode, 'groove');
+  assert.ok(createCoreProductSnapshot({...saved, drumEuclid1TargetKick:true}).drumLanes[0]!.grooveProgram);
+});
+
+test('Flux print selects an explicit destination and preserves existing independent variation lane data', () => {
+  const before = {shape:{preset:'custom',steps:16,hits:4,rotation:0},overrides:{},sequence:{}};
+  const printed = {shape:{preset:'custom',steps:8,hits:2,rotation:1},overrides:{},sequence:{}};
+  const kit = {...EMPTY_KIT, mode:'flux' as const, variations:{A:{0:2},B:{1:4},C:{2:8}}};
+  const next=storeFluxPrint(kit,'B',before,printed);
+  assert.equal(kit.mode,'flux');
+  assert.equal(next.mode,undefined);
+  assert.equal(next.selected,'B');
+  assert.deepEqual(next.variations.A,kit.variations.A);
+  assert.deepEqual(next.variations.C,kit.variations.C);
+  assert.deepEqual(next.variations.B,{});
+  assert.deepEqual(next.authoredLanes?.B,printed);
+  const recall=recallDrumVariation(next,'A',printed);
+  assert.deepEqual(recall.lane,before);
+  assert.deepEqual(recallDrumVariation(recall.kit,'B',before).lane,printed);
+  const round=normalizeDrumKits([recall.kit])[0]!;
+  assert.deepEqual(round.authoredLanes?.B,printed);
 });

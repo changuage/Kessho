@@ -2,10 +2,10 @@
 <header>
 
 <div class="kit">
-<div class="group tempo"><button id="tap" title="Set shared project tempo in BPM">Tap</button><input id="tempo" type="number" min="40" max="300" value="100" aria-label="Shared project tempo in beats per minute"><small>bpm</small></div>
-<span id="legacy">Original sound · edit to activate Studio</span><div class="tools"><button id="strike" class="play" title="Play a single test strike"><svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true"><path fill="currentColor" d="M1 0 12 7 0 14Z"/></svg>Strike</button>
+<div class="group tempo"><output id="tempo" aria-label="Project tempo"></output><small>bpm</small></div>
+<span id="legacy"></span><div class="tools"><small>Audition</small><button id="strike" class="play" title="Play a single test strike"><svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true"><path fill="currentColor" d="M1 0 12 7 0 14Z"/></svg>Strike</button>
 <button id="loop" aria-pressed="false" title="Repeat a test strike every two beats">↻ Loop</button>
-<button id="stop" aria-label="Stop all sound" title="Stop all sound">■</button>
+<button id="stop" aria-label="Stop audition" title="Stop audition">■</button>
 </div></div>
 </header>
 <div id="error" role="alert"></div>
@@ -18,9 +18,9 @@
 <label class="endpoint">Preset 2<select id="slot1"></select></label>
 </section>
 <div class="travel">
-<div class="step"><button id="journey" aria-pressed="false">▷ Journey</button><button id="direction" aria-label="Reverse Journey" title="Reverse Journey">→</button>
-<select id="duration" aria-label="Journey time from one preset to the other" title="Journey time each way"><option value="6">6 s</option><option value="12" selected>12 s</option><option value="24">24 s</option><option value="60">60 s</option><option value="120">2 min</option></select></div>
-<label class="policy"><span class="cap">Pitch</span><select id="policy" aria-label="Pitch transition for both manual morph and Journey">
+<div class="step"><button id="journey" aria-pressed="false">Auto Morph</button><button id="direction" aria-label="Reverse Auto Morph" title="Reverse Auto Morph">→</button>
+<select id="duration" aria-label="Auto Morph time from one preset to the other" title="Auto Morph time each way"><option value="6">6 s</option><option value="12" selected>12 s</option><option value="24">24 s</option><option value="60">60 s</option><option value="120">2 min</option></select></div>
+<label class="policy"><span class="cap">Pitch</span><select id="policy" aria-label="Pitch transition for both manual morph and Auto Morph">
 <option>Auto</option><option>Blend</option><option>Handoff</option><option>Glide</option></select></label>
 </div>
 <section class="scores" aria-label="Current delay settings">
@@ -38,7 +38,7 @@
 <section id="detail"></section></div>
 <details><summary>How to play &amp; read the echoes</summary>
 <p><b>Strike</b> auditions the diagram separately from project audio. It plays a short wooden sound through both delays. <b>Loop</b> repeats it every two beats. Each strike uses the settings at that instant. Earlier echoes keep ringing. Stop silences them all.</p>
-<p>Drag <b>Morph</b> or let <b>Journey</b> move it back and forth. The time shown is for one crossing. Touch the slider to take over. Select a preset under <b>Edit</b> to change its settings without moving the slider. Use Save above to keep both endpoints, the morph position, pitch policy, direction and travel time in this browser. Recall the pair above, or choose either saved endpoint from Preset 1 or Preset 2. Tempo follows the project. Tapping or entering a tempo sets the shared project clock to BPM.</p>
+<p>Drag <b>Morph</b> or let <b>Auto Morph</b> move it back and forth. The time shown is for one crossing. Touch the slider to take over. Select a preset under <b>Edit</b> to change its settings without moving the slider. Use Save above to keep both endpoints, the morph position, pitch policy, direction and travel time in this browser. Recall the pair above, or choose either saved endpoint from Preset 1 or Preset 2. Tempo follows the project.</p>
 <p><b>Pitch</b> applies to both delays throughout the morph. Blend overlaps the two intervals. Handoff passes through an unshifted echo. Auto uses Handoff for intervals a semitone, whole tone or tritone apart, including octave equivalents. Glide bends continuously between pitches.</p>
 <p>Each triangle starts at the time of its echo. Height above the line is left volume, below is right. Pale shapes are repeats. The view always covers three seconds. Short ticks mark beats. During timing changes, both rhythms remain in place and trade volume.</p>
 <p><b>Stereo</b> uses independent left and right divisions. The suffix d means dotted and t means triplet. Link makes both sides follow the same division. Fixed holds the interval. Alternate skips the shift on every other repeat. Cascade stacks it up to two octaves.</p>

@@ -1,3 +1,4 @@
+import { needsStudio, studioOnly } from '../creativeFx/studioSession';
 import {trackLeftCalc,trackWidthCalc,paperTrackRect} from '../routing/paperMatrixRails';
 import React from 'react';
 import pigmentUrl from '../cutPaper/native-paper-pigments.svg';
@@ -135,6 +136,7 @@ const RoutingMatrixCellIndicatorLayer = React.memo(function RoutingMatrixCellInd
 });
 
 export default function RoutingMatrix({
+  studioSetup,
   state,
   isMobile,
   onParamChange,
@@ -605,6 +607,15 @@ export default function RoutingMatrix({
 
   const renderColumnHeader = React.useCallback((column: RoutingColumn, className?: string) => {
     const headerId = `column:${column.id}`;
+    const node = column.id;
+    if (studioSetup && needsStudio(state,node)) {
+      const action = studioSetup.running ? 'Stop to set up' : studioSetup.busy ? 'Preparing…' : 'Set up Studio';
+      return <button type="button" key={node} className={'routing-matrix-header studio-column-setup '+(className??'')}
+        disabled={studioSetup.running || studioSetup.busy} aria-label={action+' for '+column.label}
+        onClick={()=>studioSetup.prepare(node)}>
+        <span>{column.label}</span><span className="studio-flag">{action}</span>
+      </button>;
+    }
     const targets = getColumnTargets(column.id, visibleRows, state, sliderProps);
     const isSliderColumn = isSliderColumnId(column.id);
 
@@ -645,10 +656,10 @@ export default function RoutingMatrix({
           resetInteraction();
         }}
       >
-        {paperPatch&&<i className="cp-patch-column-glyph" data-column={column.id} aria-hidden="true"/>}<span className="routing-matrix-header-label">{column.label}</span>
+        {paperPatch&&<i className="cp-patch-column-glyph" data-column={column.id} aria-hidden="true"/>}<span className="routing-matrix-header-label">{studioOnly && needsStudio(state,column.id) && <span className="studio-flag" title="Studio settings missing">! </span>}{column.label}</span>
       </button>
     );
-  }, [paperPatch, announceHelp, applyColumnDrag, cancelDrag, clearLongPress, draggingId, helpPage, resetInteraction, sliderProps, startColumnDrag, state, stopDrag, visibleRows]);
+  }, [studioSetup, paperPatch, announceHelp, applyColumnDrag, cancelDrag, clearLongPress, draggingId, helpPage, resetInteraction, sliderProps, startColumnDrag, state, stopDrag, visibleRows]);
 
   const renderDynamicsCell = React.useCallback((row: MatrixRow, rowEnabled: boolean, suffix = '') => {
     if (row.fxNodeId) {
@@ -1232,7 +1243,7 @@ export default function RoutingMatrix({
                 }}
                 onFocus={() => announceHelp(column.helpKey, { page: helpPage, label: `${column.label} Column` })}
               >
-                {column.label}
+                {studioSetup && needsStudio(state,column.id) && <span className="studio-flag">! </span>}{column.label}
               </button>
             ))}
           </div>

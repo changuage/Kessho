@@ -215,7 +215,10 @@ class CoreProductEngineHost {
     return this.debugSurface.getTransportDebugState();
   }
   private refreshUiHarmonySnapshot(): boolean { return this.harmonyStateBridge.refresh(this.createLatestArrangementState(), this.latestTelemetry); }
-  private createEngineState(isRunning = this.running || this.latestTelemetry?.transportRunning === true): ProductEngineState {
+  // Transport intent is owned by the completed host lifecycle. A suspended
+  // renderer may repeat its last pre-STOP native frame; its observational
+  // telemetry must not turn a completed Stop back into Play in the UI.
+  private createEngineState(isRunning = this.running): ProductEngineState {
     return this.harmonyStateBridge.createEngineState({
       isRunning,
       arrangementState: this.createLatestArrangementState(),

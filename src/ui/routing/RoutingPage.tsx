@@ -1,3 +1,4 @@
+import { needsStudio, studioReturns, type StudioSetup } from '../creativeFx/studioSession';
 import React from 'react';
 import RoutingMatrix from '../global/RoutingMatrix';
 import type { DualSliderRange } from '../DualSlider';
@@ -14,6 +15,7 @@ import './routing.css';
 import '../cutPaper/earthPatchExact.css';
 
 export interface RoutingPageProps {
+  studioSetup?: StudioSetup;
   state: SliderState;
   isMobile: boolean;
   routingMuteGroups: RoutingMuteGroupsState;
@@ -39,6 +41,7 @@ export interface RoutingPageProps {
 }
 
 export default function RoutingPage({
+  studioSetup,
   state,
   isMobile,
   routingMuteGroups,
@@ -90,6 +93,15 @@ export default function RoutingPage({
             </div>
           </div>
 
+          {studioSetup && routingView === 'nodes' && studioReturns.filter(node => needsStudio(state,node)).map(node =>
+            <div className="studio-setup" key={node}>
+              <strong>{node === 'degrade' ? 'Degrade' : FX_ROUTING_NODE_LABELS[node]}</strong>
+              <span>{studioSetup.running ? 'Stop playback to set up Studio.' : 'Studio settings missing'}</span>
+              <button type="button" disabled={studioSetup.running || studioSetup.busy}
+                onClick={() => studioSetup.prepare(node)} aria-label={'Set up Studio for ' + FX_ROUTING_NODE_LABELS[node]}>
+                Set up Studio
+              </button>
+            </div>)}
           <div className="routing-card-body">
             {routingView === 'matrix' ? (
               <div className="cp-patch-matrix-workspace"><details className="cp-patch-matrix-activate">
@@ -98,7 +110,7 @@ export default function RoutingPage({
                 <div className="cp-patch-activate-items"><small>FX returns</small>{FX_ROUTING_NODE_IDS.map(node=><button type="button" key={node} aria-pressed={isFxRoutingNodeActive(state,node)} onClick={()=>toggleFxNode(node,!isFxRoutingNodeActive(state,node))}>{FX_ROUTING_NODE_LABELS[node]}</button>)}
                   <button type="button" aria-pressed={Boolean(state.masterSaturationEnabled)} onClick={()=>onBooleanParamChange('masterSaturationEnabled',!state.masterSaturationEnabled)}>Master Saturation</button>
                   <button type="button" aria-pressed={Boolean(state.endCompEnabled)} onClick={()=>onBooleanParamChange('endCompEnabled',!state.endCompEnabled)}>Master Compression</button></div>
-              </details><RoutingMatrix
+              </details><RoutingMatrix studioSetup={studioSetup}
                 state={state}
                 isMobile={isMobile}
                 onParamChange={onParamChange}
@@ -110,7 +122,7 @@ export default function RoutingPage({
                 onFxRoutingGraphChange={onFxRoutingGraphChange}
               /></div>
             ) : (
-              <FxRoutingGraphView state={state} graph={state.fxRoutingGraph} mobile={isMobile} onChange={onFxRoutingGraphChange}
+              <FxRoutingGraphView studioSetup={studioSetup} state={state} graph={state.fxRoutingGraph} mobile={isMobile} onChange={onFxRoutingGraphChange}
                 onParamChange={onParamChange} onBooleanParamChange={onBooleanParamChange}
                 onToggleSource={onToggleSource} onToggleFxNode={toggleFxNode} sliderProps={sliderProps}
                 onOpenSynthPresetPool={onOpenSynthPresetPool} />

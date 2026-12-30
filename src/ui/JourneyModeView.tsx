@@ -1,3 +1,7 @@
+import { StudioDialog } from './shared/StudioDialog';
+import { usePreview } from '../presets/usePreview';
+import { journeyStart } from '../presets/previewAudio';
+import { studioNotice, studioConfirm } from '../ui/shared/studioPrompt';
 /**
  * Journey Mode View
  *
@@ -13,7 +17,6 @@ import type { PresetEntry, PresetSummary } from '../presets/types';
 import type { JourneyValidationResult } from '../presets/journeyPresetCodec';
 import { normalizeJourneyPresetNameKey, type SaveJourneyPresetOptions } from '../presets/useJourneyPresets';
 import { PresetRatingStars } from '../presets/PresetRatingStars';
-import { isMobileDevice } from '../platform';
 import { JourneyPresetGlyph } from './JourneyPresetGlyph';
 import type { BackgroundJourneyUiState } from './useBackgroundJourneyRuntimeSurface';
 
@@ -147,6 +150,7 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
   backgroundJourney,
 }) => {
   const [windowSize, setWindowSize] = useState({ width: window.innerWidth, height: window.innerHeight });
+  const preview = usePreview();
   const [panelOpen, setPanelOpen] = useState(false);
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [saveAsName, setSaveAsName] = useState('');
@@ -182,6 +186,10 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
     }
   }, [journey.state.phase, onJourneyEnd]);
 
+  useEffect(() => {
+    if (!panelOpen) preview.stop();
+  }, [panelOpen]);
+
   const presetQuery = presetSearch.toLocaleLowerCase().trim();
 
   const sortedJourneyPresets = useMemo(() => {
@@ -199,7 +207,6 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
 
   const smallerDimension = Math.min(windowSize.width, windowSize.height - 100);
   const isMobile = windowSize.width < 1024;
-  const disablePresetPopupBlur = isMobile || isMobileDevice();
   const canvasSize = isMobile
     ? Math.max(250, Math.min(smallerDimension * 0.875, 650))
     : Math.max(200, Math.min(smallerDimension * 0.7, 550));
@@ -207,7 +214,6 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
   const canvasBottom = canvasTop + canvasSize;
   const bottomGap = windowSize.height - canvasBottom;
   const navBottom = Math.max(10, bottomGap / 2 - 20);
-  const panelTop = 'calc(54px + env(safe-area-inset-top))';
   const currentJourneySaveName = activeJourneyPresetName
     || (journey.config?.name && journey.config.name !== 'New Journey' ? journey.config.name : '');
   const journeyStatusPillVisible =
@@ -227,14 +233,15 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
     onStopAudio();
   }, [journey, onStopAudio]);
 
-  const handleSave = useCallback(() => {
+  const handleSave = () => {
+    preview.stop();
     const currentKey = normalizeJourneyPresetNameKey(currentJourneySaveName);
     const currentSummary = journeyPresets.find((preset) => normalizeJourneyPresetNameKey(preset.name) === currentKey);
     setSaveAsName('');
     setSaveDescription(currentSummary?.description ?? '');
     setPresetActionError('');
     setSaveDialogOpen(true);
-  }, [currentJourneySaveName, journeyPresets]);
+  };
 
   const runPresetAction = useCallback(async <T,>(
     action: () => Promise<T>,
@@ -273,8 +280,12 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
     const currentKey = normalizeJourneyPresetNameKey(currentJourneySaveName);
     const existing = journeyPresets.find((preset) => normalizeJourneyPresetNameKey(preset.name) === targetKey);
     const overwriteExisting = Boolean(existing && targetKey !== currentKey);
-    if (overwriteExisting && !window.confirm(
-      `A Journey named "${existing!.name}" already exists. Replace it with this Journey?`,
+    if (existing?.library==='stock') {
+      setPresetActionError('Choose a different name to save a copy of this stock Journey.');
+      return;
+    }
+    if (overwriteExisting && !await studioConfirm(
+      `A Journey named "${existing!.name}" already exists. Replace it with this Journey?`, 'Replace',
     )) {
       return;
     }
@@ -309,7 +320,8 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
   }, [onUndoJourneyPreset, runPresetAction]);
 
   const handleDeletePreset = useCallback(async (name: string) => {
-    if (!window.confirm(`Delete journey "${name}"?`)) return;
+    preview.stop();
+    if (!await studioConfirm(`Delete journey "${name}"?`)) return;
     await runPresetAction(
       () => onDeleteJourneyPreset(name),
       (deleted) => deleted,
@@ -360,7 +372,7 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
   return (
     <div style={styles.container}>
       {/* Main Journey UI */}
-      <div style={styles.journeyShell}>
+      <div className="studio-journey-stage" style={styles.journeyShell}>
         <div style={styles.backgroundReadiness}>
           <span>{backgroundStatus}</span>
           <span style={styles.backgroundActions}>
@@ -398,7 +410,7 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
           onPlay={() => {
             if (journey.isStarting || backgroundJourney.state.status === 'starting') return;
             if (!journeyValidation.playable) {
-              alert(`Journey cannot play yet:\n\n${journeyValidation.issues.join('\n')}`);
+              studioNotice(`Journey cannot play yet:\n\n${journeyValidation.issues.join('\n')}`);
               return;
             }
             if (backgroundJourney.state.status === 'ready') {
@@ -416,6 +428,7 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
           {/* Trigger chip — top center */}
           <button
             type="button"
+            className="studio-journey-trigger" aria-haspopup="dialog" aria-expanded={panelOpen}
             onClick={() => setPanelOpen(!panelOpen)}
             style={{
               ...styles.triggerChip,
@@ -431,38 +444,23 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
 
           {/* Preset Panel */}
           {panelOpen && (
-            <button
-              type="button"
-              aria-label="Close journey preset panel"
-              style={styles.panelBackdrop}
-              onClick={() => setPanelOpen(false)}
-            />
-          )}
-          {panelOpen && (
-            <div
-              style={{
-                ...styles.panel,
-                top: panelTop,
-                ...(disablePresetPopupBlur
-                  ? {
-                    background: 'rgba(22,21,19,0.96)',
-                    backdropFilter: 'none',
-                    WebkitBackdropFilter: 'none',
-                  }
-                  : null),
-              }}
-            >
+            <StudioDialog label="Journey presets" className="studio-library studio-journeys" onClose={()=>setPanelOpen(false)}>
+              <div className="studio-library-top">
+                <strong>Journey</strong>
+                <button type="button" aria-label="Close presets" onClick={()=>setPanelOpen(false)}>×</button>
+              </div>
+              <small role="status">{preview.error || (preview.playing ? 'Previewing '+preview.playing : 'Preview plays the first available state')}</small>
               {/* Header */}
               <div style={styles.panelHeader}>
-                <div style={styles.panelTitle}>Journey Presets</div>
+
 
                 {/* Search + Sort + Actions */}
-                <div style={styles.panelControlRow}>
+                <div className="studio-library-top" style={styles.panelControlRow}>
                   <label style={styles.searchLabel}>
                     <span style={{ fontSize: '1.02rem' }}>{PANEL_SYMBOLS.search}</span>
                     <input
                       value={presetSearch}
-                      onChange={(e) => setPresetSearch(e.target.value)}
+                      onChange={(e) => {preview.stop();setPresetSearch(e.target.value);}}
                       placeholder="Search"
                       style={styles.searchInput}
                     />
@@ -490,6 +488,7 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
                     ] as const).map(([sort, symbol, title]) => (
                       <button
                         key={sort}
+                        aria-pressed={presetSort===sort}
                         type="button"
                         title={title}
                         onClick={() => setPresetSort(sort)}
@@ -509,7 +508,7 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
               </div>
 
               {/* Preset list */}
-              <div style={styles.panelList}>
+              <div className="studio-library-list" style={styles.panelList}>
                 {sortedJourneyPresets.length === 0 && (
                   <div style={styles.emptyState}>{PANEL_SYMBOLS.empty}</div>
                 )}
@@ -525,11 +524,9 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
                   >
                     <button
                       type="button"
-                      title={journeyPresetHoverTitle(preset, 'Load journey')}
-                      onClick={() => {
-                        void onLoadJourneyPreset(preset.name);
-                        setPanelOpen(false);
-                      }}
+                      title={journeyPresetHoverTitle(preset, 'Preview journey')}
+                      aria-pressed={preview.playing===preset.name}
+                      onClick={() => preview.preview(preset.name,()=>journeyStart(preset.name,presets),'journey')}
                       style={styles.presetRowButton}
                     >
                       <span style={styles.presetIcon}>
@@ -556,8 +553,10 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
                       />
                       <button
                         type="button"
+                        aria-label={'Load '+preset.name}
                         title={journeyPresetHoverTitle(preset, 'Load journey')}
                         onClick={() => {
+                          preview.stop();
                           void onLoadJourneyPreset(preset.name);
                           setPanelOpen(false);
                         }}
@@ -567,11 +566,11 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        title="Delete journey"
+                        aria-label={'Delete '+preset.name} title="Delete journey"
                         onClick={() => {
                           void handleDeletePreset(preset.name);
                         }}
-                        disabled={presetActionBusy}
+                        disabled={presetActionBusy || preset.library==='stock'}
                         style={styles.deleteButton}
                       >
                         {PANEL_SYMBOLS.delete}
@@ -592,7 +591,7 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
                   {presetActionError}
                 </div>
               )}
-            </div>
+            </StudioDialog>
           )}
         </>
       )}
@@ -612,9 +611,10 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
 
       {/* Save dialog — change name to save-as */}
       {saveDialogOpen && (
-        <div style={styles.dialogOverlay} onClick={() => setSaveDialogOpen(false)}>
-          <div style={styles.dialogPanel} onClick={(e) => e.stopPropagation()}>
-            <div style={styles.dialogTitle}>Save Journey</div>
+        <StudioDialog label="Save Journey" className="studio-save-sheet studio-journeys" onClose={()=>setSaveDialogOpen(false)}>
+          <div>
+            <strong>Save Journey</strong>
+            <p>Journey path and timing · Saved on this device</p>
             {presetActionError && (
               <div role="alert" style={styles.presetActionError}>
                 {presetActionError}
@@ -622,11 +622,11 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
             )}
             {currentJourneySaveName && (
               <div style={styles.dialogCurrentLabel}>
-                Current: <strong style={{ color: '#B8E0FF' }}>{currentJourneySaveName}</strong>
+                Current <strong style={{ color: 'var(--cp-blue)' }}>{currentJourneySaveName}</strong>
               </div>
             )}
-            <div style={styles.dialogSectionLabel}>Description:</div>
-            <textarea
+            <div style={styles.dialogSectionLabel}>Description</div>
+            <textarea aria-label="Journey description"
               value={saveDescription}
               onChange={(e) => setSaveDescription(e.target.value)}
               onKeyDown={(e) => {
@@ -636,7 +636,7 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
               maxLength={280}
               style={styles.dialogTextarea}
             />
-            {currentJourneySaveName && (
+            {currentJourneySaveName && journeyPresets.find(p=>p.name===currentJourneySaveName)?.library!=='stock' && (
               <button
                 type="button"
                 onClick={() => { void handleSaveCurrent(); }}
@@ -646,7 +646,7 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
                 Save "{currentJourneySaveName}"
               </button>
             )}
-            <div style={styles.dialogSectionLabel}>New journey name:</div>
+            <div style={styles.dialogSectionLabel}>New journey name</div>
             <input
               value={saveAsName}
               onChange={(e) => setSaveAsName(e.target.value)}
@@ -656,7 +656,7 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
                   void handleSaveAs();
                 }
               }}
-              placeholder="New journey name"
+              aria-label="New journey name" placeholder="New journey name"
               autoFocus
               maxLength={80}
               style={styles.dialogInput}
@@ -704,11 +704,11 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
                   void handleSaveAs();
                 }}
               >
-                {presetActionBusy ? 'Saving…' : 'Save As'}
+                {presetActionBusy ? 'Saving…' : 'Save copy'}
               </button>
             </div>
           </div>
-        </div>
+        </StudioDialog>
       )}
     </div>
   );

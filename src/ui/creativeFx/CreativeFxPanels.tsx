@@ -1,3 +1,4 @@
+import type { PresetSummary } from '../../presets/types';
 import { getTransportMetrics } from '../../audio/transport';
 import { canEnableFxRoute } from '../../audio/fxRoutingGraph';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -535,7 +536,7 @@ export function CreativeReverbPanel({
           </div>
         </div>
         <div className="creative-fx-preset-row">
-          <select
+          {!studio && <select
             aria-label="Character voice"
             value={choice}
             onChange={(e) => {
@@ -552,7 +553,7 @@ export function CreativeReverbPanel({
                 {v}
               </option>
             ))}
-          </select>
+          </select>}
           <div className="creative-fx-inline">
             <button type="button" aria-pressed={slot === 0} onClick={() => toggleSlot(0)}>
               A
@@ -575,10 +576,11 @@ export function CreativeReverbPanel({
             level="source"
             scope="reverb"
             state={state}
-            currentName={name}
+            includePreset={studio ? isStudioReverbPreset : undefined}
+            currentName={name ?? (studio ? characterVoices[choice] : undefined)}
             onLoad={(entry, data) => {
               if (!validCharacter(data.reverbCharacterV1)) {
-                setNotice('This setup uses Legacy. Select it in a fresh stopped Legacy session.');
+                setNotice('This preset has no Studio Character settings.');
                 return false;
               }
               setNotice('');
@@ -1045,7 +1047,7 @@ export function CreativeGranularPanel({
             onLoad={(entry, data) => {
               if (!validForm(data.granularFormV1)) {
                 setNotice(data.granularFormV1 == null
-                  ? 'This preset uses Legacy. Stop playback and select Legacy to load it.'
+                  ? 'This preset has no Studio Form settings.'
                   : 'This preset has invalid Form settings.');
                 return false;
               }
@@ -1259,4 +1261,10 @@ export function CreativeGranularPanel({
       )}
     </section>
   );
+}
+
+// Older local libraries retain the original renderer's factory bank. Show
+// only the calibrated factory voices here, leaving personal patches intact.
+function isStudioReverbPreset(preset:PresetSummary) {
+  return preset.library !== 'stock' || characterVoices.some(name=>name===preset.name);
 }

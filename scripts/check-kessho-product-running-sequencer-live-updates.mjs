@@ -191,6 +191,51 @@ check(
 
 {
   const harness = loadCoreProductHostHarness();
+  // Preset recalls and passive edits must not turn a stored armed master
+  // into a transport command, including after an explicit global Stop.
+  const preset = { synthEuclideanMasterEnabled: true, drumEuclidMasterEnabled: true,
+    synthEuclid1Enabled: true, drumEuclid1Enabled: true };
+  await harness.host.commitResolvedState({ revision: 1, reason: 'preset-load', triggerCritical: true, patch: preset });
+  await settleMicrotasks();
+  check('armed-preset-does-not-auto-start', !harness.runtime.events.some(event => eventType(event) === 'start'),
+    'recall of armed masters must not start audio before Play');
+  await harness.host.start(preset);
+  const stateChanges = [];
+  harness.host.setStateChangeCallback(state => stateChanges.push(state.isRunning));
+  // A real renderer can suspend before processing the STOP message, so a
+  // late or repeated telemetry frame may still contain transportRunning=true.
+  harness.host.latestTelemetry = { transportRunning: true, harmonyRootMidi: 60, sampleRate: 48000 };
+  check('started-host-is-ui-running', harness.host.getState().isRunning === true,
+    'the accepted Play lifecycle must own the visible running state');
+  await harness.host.stop();
+  check('explicit-stop-publishes-inactive', stateChanges.at(-1) === false && !harness.host.running,
+    'the completed Stop must publish stopped even before a fresh native boundary');
+  const beforeLate = stateChanges.length;
+  harness.host.latestTelemetry = { transportRunning: true, harmonyRootMidi: 67, sampleRate: 48000 };
+  harness.host.publishStateIfHarmonyChanged();
+  check('frozen-stop-telemetry-cannot-reassert-playing',
+    stateChanges.length === beforeLate + 1 && stateChanges.at(-1) === false && harness.host.getState().isRunning === false,
+    'a late native harmony projection after suspend must not reassert playing in callback or state getter');
+  check('stop-keeps-raw-telemetry-truthful', harness.host.latestTelemetry.transportRunning === true,
+    'UI lifecycle projection must not rewrite unconsumed native telemetry as a fake Stop receipt');
+  check('stopped-runtime-start-snapshot-disarms-clock', harness.host.createLatestSnapshot().transport.running === false,
+    'the next accepted runtime-start snapshot must not inherit stale native transport running');
+  const starts = harness.runtime.events.filter(event => eventType(event) === 'start').length;
+  await harness.host.commitResolvedState({ revision: 2, reason: 'sequencer-control-change', triggerCritical: true, patch: { drumEuclid1Swing: 0.1 } });
+  await harness.host.commitResolvedState({ revision: 3, reason: 'sequencer-control-change', triggerCritical: true, patch: { drumEuclidMasterEnabled: true } });
+  await harness.host.commitResolvedState({ revision: 4, reason: 'ui-control-change', triggerCritical: false, patch: { synthEuclid1Source: 'lead2' } });
+  await settleMicrotasks();
+  check('stopped-armed-edits-do-not-restart', harness.runtime.events.filter(event => eventType(event) === 'start').length === starts,
+    'navigation/ordinary commits/unchanged armed masters after Stop must not emit START');
+  await harness.host.start(preset);
+  check('explicit-resume-projects-running-again', harness.host.getState().isRunning === true && stateChanges.at(-1) === true,
+    'a new accepted explicit Play may publish playing again, independently of old telemetry');
+  check('explicit-resume-starts-once', harness.runtime.events.filter(event => eventType(event) === 'start').length === starts + 1,
+    'explicit Play must start the armed arrangement exactly once');
+}
+
+{
+  const harness = loadCoreProductHostHarness();
   harness.host.runtimeReady = true;
   const event = harness.context.createCoreProductSequencerLaneParamEvent(
     'synth',

@@ -46,9 +46,18 @@ import { SequencerPartTiming } from '../sequencer/SequencerPartTiming';
 import DrumPanel from './DrumPanel';
 import NumberStepper from '../sliderSystem/NumberStepper';
 import { DrumKitRows, recordKitVoice, type EditKit } from './DrumKitRows';
-import { kitAt, kitTriggers, setKitStep, updateKit } from './drumKits';
+import { kitAt, kitTriggers, setKitStep, updateKit, storeFluxPrint, recallDrumVariation, type DrumKit, type DrumVariationLane } from './drumKits';
 import { defaults, projectFlux, normalizeFlux } from './flux';
 import { FluxPanel } from './FluxPanel';
+import type { SequencerVariationId } from '../sequencer/SequencerVariationRail';
+import { TakeDestinationSelect } from '../sequencer/TakeDestinationSelect';
+import { nextTakeDestination } from '../sequencer/takeDestination';
+import { GroovePanel } from './GroovePanel';
+import type { GrooveTakeController } from './useGrooveTake';
+import { DEFAULT_GROOVE } from '../../audio/groove';
+import { SequencerSlider } from '../sequencer/SequencerSlider';
+import { SliderPrimitive } from '../sliderSystem';
+import { SEQUENCER_SUB_LANE_COLORS } from '../../designSystem/colors';
 import './paperDrums.css';
 import SeqLane from '../sequencer/lanes/SeqLane';
 import PartLaneStack from '../sequencer/PartLaneStack';
@@ -64,6 +73,7 @@ import { useKeyboardScope } from '../keyboard/useKeyboardScope';
 import { useVisualFeatureToggle } from '../hooks/useVisualFeatureToggle';
 import { serializeStepOverrides } from '../sequencer/stepOverrideSerialization';
 import {
+  applySequencePresetEvolveConfigs,
   applySequencePresetClockDivs,
   applySequencePresetLinked,
   applySequencePresetOverrides,
@@ -198,6 +208,11 @@ function getDrumKeyboardLane(openLane: string): DrumKeyboardLane {
 }
 
 export interface DrumPageProps {
+  grooveTake: GrooveTakeController;
+  setEvolveTriggerCallback: (callback: ((laneIndex: number) => void) | null) => void;
+  resetEvolveHome: (laneIdx: number) => void;
+  diceLane?: (laneIdx: number, intensity: number) => void;
+  initialEvolveConfigs?: EvolveConfig[];
   state: SliderState;
   isMobile: boolean;
   isRunning: boolean;
@@ -297,6 +312,20 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
   } = props;
   const onStateChange = props.onStateChange;
   const evolvedOverrides = props.evolvedOverrides;
+  const { grooveTake, resetEvolveHome, diceLane, initialEvolveConfigs } = props;
+  const [diceIntensity, setDiceIntensity] = useState(0.5);
+  const [evolveFlashing, setEvolveFlashing] = useState<boolean[]>(()=>makeDrumLaneArray(()=>false));
+  const evolveTimers=useRef<Array<number|null>>(makeDrumLaneArray(()=>null));
+  useEffect(()=>{
+    props.setEvolveTriggerCallback(i=>{
+      if (document.visibilityState!=='visible'||i<0||i>=DRUM_EUCLIDEAN_LANE_COUNT)return;
+      setEvolveFlashing(prev=>prev.map((v,j)=>j===i?true:v));
+      const prev=evolveTimers.current[i];if(prev)window.clearTimeout(prev);
+      evolveTimers.current[i]=window.setTimeout(()=>{setEvolveFlashing(prev=>prev.map((v,j)=>j===i?false:v));evolveTimers.current[i]=null},180);
+    });
+    return ()=>{props.setEvolveTriggerCallback(null);evolveTimers.current.forEach(timer=>{if(timer)window.clearTimeout(timer)});};
+  },[props.setEvolveTriggerCallback]);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const presetVersion = props.presetVersion;
 
   const { announceHelp } = useSliderHelp();
@@ -355,9 +384,11 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     lanes: LANE_CONFIGS,
     playheads,
     hitCounts,
+    evolveFlashing,
     initialStepOverrides,
     initialSubLaneStates,
     initialPitchSettings,
+    initialEvolveConfigs,
     initialClockDivs,
     initialSwings,
     initialLinked,
@@ -437,9 +468,12 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
 
   const pendingSequenceHomeCaptureRef = useRef(new Map<number, SequencerHomeCaptureRequest | undefined>());
   const sequenceLoadCallbackGuardUntilRef = useRef<number[]>(Array.from({ length: LANE_CONFIGS.length }, () => 0));
+  const pendingSequenceResetHomeRef = useRef(new Set<number>());
+  const sequencePitchHomeRef = useRef<(PitchSettings | null)[]>(makeDrumLaneArray(() => null));
   const sequenceSubLaneHomeRef = useRef<(Record<SubLaneKind, SubLaneState> | null)[]>(makeDrumLaneArray(() => null));
   const [sequenceHomeCaptureVersion, setSequenceHomeCaptureVersion] = useState(0);
   const handleEuclidSequenceLoad = useCallback((laneIdx: number, entry: PresetEntry, data: Record<string, unknown>) => {
+    pendingSequenceResetHomeRef.current.delete(laneIdx);
     // Product uses an actual lane capture receipt; reference-only playback
     // does not expose that receipt and keeps its narrow legacy guard.
     const request = props.beginHomeCapture?.(laneIdx);
@@ -456,8 +490,10 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     seq.setClockDivs((current) => applySequencePresetClockDivs(current, sequenceState, laneIdx));
     seq.setSwings((current) => applySequencePresetSwings(current, sequenceState, laneIdx));
     seq.setLinked((current) => applySequencePresetLinked(current, sequenceState, laneIdx));
+    seq.setEvolveConfigs(current => applySequencePresetEvolveConfigs(current, sequenceState, laneIdx, "drum"));
     const nextPitchSettings = applySequencePresetPitchSettings(seq.pitchSettings, sequenceState, laneIdx);
     seq.setPitchSettings(nextPitchSettings);
+    sequencePitchHomeRef.current[laneIdx] = nextPitchSettings[laneIdx] ?? null;
     pendingSequenceHomeCaptureRef.current.set(laneIdx, request);
     setSequenceHomeCaptureVersion((version) => version + 1);
   }, [props.beginHomeCapture, seq, setEuclidPresetNameForLane]);
@@ -468,7 +504,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
       <PresetDropdown
         key={`drum-sequence-${laneIdx}`}
         level="engine"
-        scope="euclideanPattern"
+        scope="euclideanPattern" patternKind="drum"
         state={state}
         currentName={euclidPresetNames[laneIdx]}
         onLoad={(entry: PresetEntry, data: Record<string, unknown>) => handleEuclidSequenceLoad(laneIdx, entry, data)}
@@ -485,10 +521,15 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     </div>
   ), [drumEuclideanPatternOptions, euclidPresetNames, handleEuclidSequenceLoad, onStateChange, state]);
 
-  const setSharedSequencerBpm = useCallback((bpm: number) => {
-    onParamChange('sequencerMasterBPM' as keyof SliderState, bpm);
-  }, [onParamChange]);
-
+  const handleResetEvolveHome = (laneIdx: number) => {
+    sequenceLoadCallbackGuardUntilRef.current[laneIdx] = 0;
+    pendingSequenceResetHomeRef.current.add(laneIdx);
+    resetEvolveHome(laneIdx);
+  };
+  const handleDiceEvolveLane = (laneIdx: number, intensity: number) => {
+    sequenceLoadCallbackGuardUntilRef.current[laneIdx] = 0;
+    diceLane?.(laneIdx, intensity);
+  };
 
   // Sync evolve configs to audio engine when they change
   const evolveConfigsRef = useRef(seq.evolveConfigs);
@@ -501,13 +542,51 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
 
   // Merge evolved overrides from audio engine into visualizer state
   useEffect(() => {
-    for (const { laneIndex, data, swing } of evolvedOverrides?.drain() ?? []) {
+    for (const { laneIndex, data, swing, subLaneStates } of evolvedOverrides?.drain() ?? []) {
       if (performance.now() < (sequenceLoadCallbackGuardUntilRef.current[laneIndex] ?? 0)) continue;
       const restoredPitchSettings = data.pitchSettings?.[laneIndex]
         ? normalizeSequencerPitchSettings(data.pitchSettings[laneIndex], seq.pitchSettings[laneIndex]) as PitchSettings
         : null;
+      // The Product host captures a genuinely accepted manual Dice as the new
+      // Reset home. Keep the corresponding authored UI configuration, rather
+      // than restoring an older loaded preset's disabled lanes or pitch mode.
+      if (data.manualDiceHome === true) {
+        const authored = seq.subLaneStates[laneIndex];
+        if (authored) sequenceSubLaneHomeRef.current[laneIndex] = Object.fromEntries(
+          Object.entries(authored).map(([key, value]) => [key, { ...value }]),
+        ) as Record<SubLaneKind, SubLaneState>;
+        const pitchHome = restoredPitchSettings ?? seq.pitchSettings[laneIndex];
+        if (pitchHome) sequencePitchHomeRef.current[laneIndex] = { ...pitchHome };
+      }
+      const restoreSequenceHome = data.manualDiceHome !== true && pendingSequenceResetHomeRef.current.delete(laneIndex);
+      const effectiveRestoredPitchSettings = restoreSequenceHome
+        ? sequencePitchHomeRef.current[laneIndex] ?? restoredPitchSettings
+        : restoredPitchSettings;
+      const sequenceHome = sequenceSubLaneHomeRef.current[laneIndex];
+      const effectiveSubLaneStates = sequenceHome
+        ? Object.fromEntries(Object.entries(sequenceHome).map(([key, value]) => [
+            key,
+            { ...((subLaneStates as Record<string, Partial<SubLaneState>> | undefined)?.[key] ?? {}), ...value },
+          ])) as Partial<Record<SubLaneKind, Partial<SubLaneState>>>
+        : subLaneStates;
+      if (effectiveRestoredPitchSettings && restoreSequenceHome) {
+        seq.setPitchSettings(prev => prev.map((settings, index) => (index === laneIndex ? effectiveRestoredPitchSettings : settings)));
+      }
       if (typeof swing === 'number' && Number.isFinite(swing)) {
         seq.setSwings(prev => prev.map((value, index) => (index === laneIndex ? swing : value)));
+      }
+      if (restoreSequenceHome && effectiveSubLaneStates && typeof effectiveSubLaneStates === 'object') {
+        seq.setSubLaneStates(prev => prev.map((laneState, index) => (
+          index === laneIndex
+            ? {
+                ...laneState,
+                ...Object.fromEntries(Object.entries(effectiveSubLaneStates).map(([key, patch]) => [
+                  key,
+                  { ...laneState[key as SubLaneKind], ...(patch ?? {}) },
+                ])) as Record<SubLaneKind, SubLaneState>,
+              }
+            : laneState
+        )));
       }
       seq.setStepOverrides(prev => {
         const next = { ...prev };
@@ -545,7 +624,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
         }
         return next;
       });
-      if (!sequenceSubLaneHomeRef.current[laneIndex]) {
+      if (!sequenceHome) {
         seq.setSubLaneStates(prev => prev.map((laneState, index) => {
           if (index !== laneIndex) return laneState;
           const nextLane = { ...laneState };
@@ -582,7 +661,6 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
       }
     }
   }, [evolvedOverrides, seq, state]);
-
 
   const routes = seq.sequencerModels.map(model => DRUM_VOICE_ORDER.filter(v => model.sources[v]));
   const assigned = routes.reduce((mask, voices, i) => voices.length ? mask | (1 << i) : mask, 0);
@@ -649,6 +727,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     for (const [laneIndex, request] of pendingSequenceHomeCaptureRef.current) {
       if (captureEvolveHome) captureEvolveHome(laneIndex, sequenceSubLaneHomeRef.current[laneIndex]?.pitch ?? null, request);
       else request?.cancel();
+      pendingSequenceResetHomeRef.current.delete(laneIndex);
     }
     pendingSequenceHomeCaptureRef.current.clear();
   }, [sequenceHomeCaptureVersion, captureEvolveHome]);
@@ -664,6 +743,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
   }, [onStateChange]);
   const activeKit = kitAt(state.drumKits, seq.activeTab);
   const fluxActive = activeKit.mode === 'flux';
+  const grooveActive = activeKit.mode === 'groove';
   const [focus,setFocus] = useState<{index:number;voice:DrumVoiceType}>();
   useEffect(() => {
     if (!hasSelection && firstAssigned >= 0) seq.setActiveTab(firstAssigned);
@@ -691,25 +771,79 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
   }
   const voice = focus?.index===seq.activeTab ? focus.voice : routes[seq.activeTab]?.[0] ?? 'kick';
   const selectPart = (index:number)=>{setFocus(undefined);seq.setActiveTab(index);};
+  const [fluxTake,setFluxTake] = useState<{lane:number; kit:DrumKit; before:DrumVariationLane; printed:DrumVariationLane; target:SequencerVariationId}>();
+  const [fluxUndo,setFluxUndo] = useState<{lane:number; kit:DrumKit; after:DrumKit; before:DrumVariationLane; printed:DrumVariationLane; accepted?:string}>();
+  const [fluxNotice,setFluxNotice] = useState('');
+  useEffect(() => {setFluxTake(undefined);setFluxUndo(undefined);setFluxNotice('')}, [presetVersion]);
+  const captureLane = (i:number, take?: ReturnType<typeof projectFlux>): DrumVariationLane => {
+    const trigger=seq.sequencerModels[i]!.trigger;
+    const prefix='drumEuclid'+(i+1);
+    const f=state.drumKits[i]?.flux;
+    const shape=take&&f?{preset:'custom',steps:f.steps,hits:f.hits,rotation:f.rotation}
+      : {preset:String(state[prefix+'Preset' as keyof SliderState]),steps:Number(state[(prefix+'Steps') as keyof SliderState]??trigger.steps),hits:Number(state[(prefix+'Hits') as keyof SliderState]??trigger.hits),rotation:Number(state[(prefix+'Rotation') as keyof SliderState]??trigger.rotation)};
+    return {shape, overrides:serializeStepOverrides(copySequenceLaneForPreset(take?.overrides ?? seq.stepOverrides,i))??{},
+      sequence:copySequenceLaneStateForPreset({laneIdx:i,subLaneStates:take?.lanes??seq.subLaneStates,
+        pitchSettings:take?.pitch??seq.pitchSettings,clockDivs:seq.clockDivs,swings:seq.swings,
+        linked:take?seq.linked.map((v,j)=>j===i?false:v):seq.linked,evolveConfigs:seq.evolveConfigs})};
+  };
+  useEffect(()=>{
+    if(fluxUndo&&!fluxUndo.accepted&&state.drumKits[fluxUndo.lane]===fluxUndo.after) {
+      setFluxUndo({...fluxUndo,accepted:JSON.stringify(captureLane(fluxUndo.lane))});
+    }
+  },[fluxUndo,state.drumKits,seq.stepOverrides,seq.subLaneStates,seq.pitchSettings]);
+  const applyLane = (i:number, saved:DrumVariationLane) => {
+    seq.setTriggerShapeParams(i,saved.shape);
+    seq.setStepOverrides(prev=>applySequencePresetOverrides(prev,saved.overrides,i));
+    seq.setSubLaneStates(prev=>applySequencePresetSubLaneStates(prev,saved.sequence,i,saved.overrides));
+    seq.setPitchSettings(prev=>applySequencePresetPitchSettings(prev,saved.sequence,i));
+    seq.setLinked(prev=>applySequencePresetLinked(prev,saved.sequence,i));
+    seq.setClockDivs(prev=>applySequencePresetClockDivs(prev,saved.sequence,i));
+    seq.setSwings(prev=>applySequencePresetSwings(prev,saved.sequence,i));
+    seq.setEvolveConfigs(prev=>applySequencePresetEvolveConfigs(prev,saved.sequence,i,'drum'));
+    seq.setOpenLane('trigger');
+  };
   const printFlux = () => {
     const i=seq.activeTab;
+    if (fluxTake || activeKit.mode!=='flux') return;
     const take=projectFlux(state,seq.stepOverrides,seq.subLaneStates,seq.pitchSettings,cycles,i);
-    const f=activeKit.flux!;
-    seq.setTriggerShapeParams(i,{preset:'custom',steps:f.steps,hits:f.hits,rotation:f.rotation});
-    seq.setStepOverrides(take.overrides);
-    seq.setSubLaneStates(take.lanes);
-    seq.setPitchSettings(take.pitch);
-    seq.setLinked(old=>old.map((v,j)=>j===i?false:v));
-    seq.setOpenLane('trigger');
-    editKit(i,kit=>({...kit,mode:undefined,prints:{...kit.prints,[kit.selected]:undefined},
-      variations:{...kit.variations,[kit.selected]:{}}}));
+    setFluxNotice('');
+    setFluxTake({lane:i,kit:activeKit,before:captureLane(i),printed:captureLane(i,take),
+      target:nextTakeDestination(activeKit.variations,activeKit.selected)});
   };
-  function choosePlayer(index: number, flux: boolean) {
+  const keepFlux = () => {
+    if (!fluxTake) return;
+    const t=fluxTake;
+    if (state.drumKits[t.lane] !== t.kit || JSON.stringify(captureLane(t.lane))!==JSON.stringify(t.before)) {
+      setFluxNotice('The lane changed. Cancel and prepare a new print.'); return;
+    }
+    const after=storeFluxPrint(t.kit,t.target,t.before,t.printed);
+    applyLane(t.lane,t.printed);
+    editKit(t.lane, kit=>kit===t.kit?after:kit);
+    setFluxUndo({...t,after});setFluxTake(undefined);setFluxNotice('');
+  };
+  const undoFlux = () => {
+    if (!fluxUndo) return;
+    const t=fluxUndo;
+    if (state.drumKits[t.lane]!==t.after || JSON.stringify(captureLane(t.lane))!==(t.accepted??JSON.stringify(t.printed))) {
+      setFluxNotice('The printed lane changed. Undo is no longer available.'); setFluxUndo(undefined);return;
+    }
+    applyLane(t.lane,t.before);editKit(t.lane,kit=>kit===t.after?t.kit:kit);setFluxUndo(undefined);setFluxNotice('');
+  };
+  const selectVariation = (i:number,target:SequencerVariationId) => {
+    const kit=kitAt(state.drumKits,i);
+    const recalled=recallDrumVariation(kit,target,captureLane(i));
+    if(recalled.lane) applyLane(i,recalled.lane);
+    editKit(i,prev=>prev===kit?recalled.kit:prev);
+  };
+  function choosePlayer(index: number, mode: 'groove' | 'flux' | undefined) {
+    if (grooveTake.busy || fluxTake) return;
+    if (kitAt(state.drumKits, index).mode === 'groove' && mode !== 'groove') grooveTake.clearLoop(index);
     selectPart(index);
     const { steps, hits, rotation } = seq.sequencerModels[index]!.trigger;
     editKit(index, kit => {
-      if ((kit.mode === 'flux') === flux) return kit;
-      if (!flux) return { ...kit, mode: undefined };
+      if (kit.mode === mode) return kit;
+      if (!mode) return { ...kit, mode: undefined };
+      if (mode === 'groove') return { ...kit, mode, groove: kit.groove ?? DEFAULT_GROOVE };
       return { ...kit, mode: 'flux', flux: kit.flux ?? { ...defaults, seed: index + 1, steps, hits, rotation } };
     });
   }
@@ -930,7 +1064,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
   // ── Keyboard shortcuts ──
   const toggleDrumSequencerTransport = useCallback(() => {
     if (!assigned && !state.drumEuclidMasterEnabled) return;
-    const plan = planDrumSequencerTransportToggle(state, hasSelection ? seq.activeTab : firstAssigned, drumLaneEnableTouchedRef.current);
+    const plan = planDrumSequencerTransportToggle(state, hasSelection ? seq.activeTab : firstAssigned, drumLaneEnableTouchedRef.current, isRunning);
     if (plan.starting && !state.drumEnabled && state.drumLevel === 0 && !drumLaneEnableTouchedRef.current) {
       plan.patch.drumLevel = 0.35;
     }
@@ -1012,7 +1146,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     if (e.defaultPrevented) return;
     if (isEditableShortcutTarget(e.target)) return;
     if (e.repeat) return;
-    if ((!hasSelection || fluxActive) && e.code !== 'Space' && !KEY_TO_VOICE[e.key?.toLowerCase()]) return;
+    if ((!hasSelection || fluxActive || grooveActive) && e.code !== 'Space' && !KEY_TO_VOICE[e.key?.toLowerCase()]) return;
 
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyC') {
       if (activeKeyboardLane === 'trigger') {
@@ -1134,11 +1268,11 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     if (!voice) return;
     e.preventDefault();
     triggerVoiceRef.current(voice);
-    if (drumLiveOverdub.isRecording && !fluxActive && hasSelection) {
+    if (drumLiveOverdub.isRecording && !fluxActive && !grooveActive && hasSelection) {
       recordDrumLiveOverdubVoice(voice);
     }
   }, [
-    hasSelection, fluxActive,
+    hasSelection, fluxActive, grooveActive,
     activeKeyboardLane,
     adjustDrumKeyboardLaneValue,
     adjustDrumKeyboardLaneSteps,
@@ -1286,28 +1420,20 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
           {/* Transport */}
           <div className="seq-transport">
             <button
-              className={`seq-play-btn${state.drumEuclidMasterEnabled ? ' playing' : ''}`}
+              className={`seq-play-btn${isRunning && state.drumEuclidMasterEnabled ? ' playing' : ''}`}
               disabled={!assigned && !state.drumEuclidMasterEnabled}
-              aria-label={state.drumEuclidMasterEnabled ? 'Stop drums' : 'Play drums'}
+              aria-label={isRunning && state.drumEuclidMasterEnabled ? 'Stop drums' : 'Play drums'}
               data-sequencer-transport="drums"
               onClick={toggleDrumSequencerTransport}
               {...bindHelp('drumSeqPlayToggle')}
             >
-              {state.drumEuclidMasterEnabled ? '■' : '▶'}
+              {isRunning && state.drumEuclidMasterEnabled ? '■' : '▶'}
             </button>
-            <NumberStepper
-              value={state.sequencerMasterBPM as number}
-              min={40}
-              max={300}
-              label="BPM"
-              onChange={setSharedSequencerBpm}
-              shapeByDrag
-            />
             <div className={`live-overdub-controls${drumLiveOverdub.isArmed ? ' active' : ''}`}>
               <button
                 type="button"
                 className={`live-overdub-btn record${drumLiveOverdub.isArmed ? ' active' : ''}`}
-                disabled={(!hasSelection || fluxActive) && !drumLiveOverdub.isArmed}
+                disabled={(!hasSelection || fluxActive || grooveActive) && !drumLiveOverdub.isArmed}
                 onClick={toggleDrumLiveOverdub}
                 aria-pressed={drumLiveOverdub.isArmed}
               >
@@ -1337,10 +1463,10 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
             {seq.sequencerModels.map((model,i)=>{
               if (!routes[i]?.length) return null;
               const kit=kitAt(state.drumKits,i);
-              const pattern=kit.mode==='flux' ? live.overrides.triggerClips?.[i]?.basePattern ?? [] : kitTriggers(kit,model.trigger.pattern);
+              const pattern=kit.mode==='groove' ? [] : kit.mode==='flux' ? live.overrides.triggerClips?.[i]?.basePattern ?? [] : kitTriggers(kit,model.trigger.pattern);
               const voices=routes[i]!;
               const name=voices.map(v=>VOICE_CONFIG[v].label).join(' + ') || 'Unassigned';
-              return <div key={i} className="paper-row" data-selected={seq.activeTab===i} data-muted={model.muted}
+              return <div key={i} className={`paper-row${seq.evolveFlashing[i]?' seq-evolve-flash':''}`} data-selected={seq.activeTab===i} data-muted={model.muted}
                 style={{'--row-ink':['#b24829','#957026','#347260','#466b89','#895678','#916044'][i]} as React.CSSProperties}>
                 <div className="row-assignment"><button className="row-name" aria-pressed={seq.activeTab===i} title={name} onClick={()=>selectPart(i)}>
                   <b>0{i+1}</b><span>{name}</span></button>
@@ -1354,10 +1480,11 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                   </label>
                 </div>
                 <div className="row-player" role="group" aria-label={'Sequence '+(i+1)+' player'}>
-                  <button type="button" aria-pressed={kit.mode !== 'flux'} onClick={() => choosePlayer(i, false)}>Steps</button>
-                  <button type="button" aria-pressed={kit.mode === 'flux'} onClick={() => choosePlayer(i, true)}>Flux</button>
+                  <button type="button" aria-pressed={!kit.mode} disabled={grooveTake.busy || !!fluxTake} onClick={() => choosePlayer(i, undefined)}>Steps</button>
+                  <button type="button" aria-pressed={kit.mode === 'flux'} disabled={grooveTake.busy || !!fluxTake} onClick={() => choosePlayer(i, 'flux')}>Flux</button>
+                  <button type="button" aria-pressed={kit.mode === 'groove'} disabled={grooveTake.busy || !!fluxTake} onClick={() => choosePlayer(i, 'groove')}>Groove</button>
                 </div>
-                <div className="flower-strip">{pattern.map((on,j)=>{
+                <div className="flower-strip">{kit.mode==='groove' && <span>Groove generator</span>}{pattern.map((on,j)=>{
                   const pin=kit.variations[kit.selected]?.[j];
                   const hit=kit.mode || pin==null ? on : !!pin;
                   return <button type="button" className="flower" key={j} aria-label={'Seq '+(i+1)+' step '+(j+1)}
@@ -1375,10 +1502,14 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
             })}
           </div>
               {hasSelection && <>
-              <div className="seq-body" style={{ '--sc': activeSeq.color } as React.CSSProperties}>
+              <div className={`seq-body${seq.evolveFlashing[seq.activeTab]?' seq-evolve-flash':''}`} style={{ '--sc': activeSeq.color } as React.CSSProperties}>
 
                 <div className="paper-part-tools">
-                  {!fluxActive && (
+                  {!fluxActive && !grooveActive && <label>Variation <select aria-label="Drum variation" value={activeKit.selected}
+                    onChange={event=>selectVariation(seq.activeTab,event.target.value as SequencerVariationId)}>
+                    {(['A','B','C','D'] as const).map(id=><option key={id} value={id}>{id} · {activeKit.variations[id]?'used':'empty'}</option>)}
+                  </select></label>}
+                  {!fluxActive && !grooveActive && (
                 <div className="drum-rhythm">
                       <div className="seq-source-mode-toggle" aria-label="Trigger pattern source">
                         <button
@@ -1436,13 +1567,170 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                   </div>
 
                 </div>
-                {fluxActive ? <FluxPanel assigned={assigned} key={seq.activeTab} kits={state.drumKits} index={seq.activeTab} select={selectPart}
+                {grooveActive ? <GroovePanel key={seq.activeTab} index={seq.activeTab}
+                  groove={activeKit.groove ?? DEFAULT_GROOVE} playhead={seq.playheads[seq.activeTab] ?? -1}
+                  onChange={groove => editKit(seq.activeTab, kit => ({...kit, groove}))}
+                  {...grooveTake.controls(seq.activeTab, isRunning && !!state.drumEuclidMasterEnabled && !activeSeq.muted)} />
+                  : fluxActive ? <FluxPanel assigned={assigned} key={seq.activeTab} kits={state.drumKits} index={seq.activeTab} select={selectPart}
                   update={patch=>editKit(seq.activeTab,kit=>({...kit,flux:{...(kit.flux??defaults),...patch,...(patch.frozen?{frozenCycle:cycles[seq.activeTab]??0}:{})}}))}
                   print={printFlux}>
                     {(['hits','steps'] as const).map(key=><NumberStepper key={key} label={key==='hits'?'Hits':'Steps'}
                       min={key==='hits'?0:2} max={key==='hits'?activeKit.flux!.steps:32} value={activeKit.flux![key]}
                       onChange={v=>editKit(seq.activeTab,kit=>({...kit,flux:normalizeFlux({...kit.flux,[key]:v})}))}/>)}
                 </FluxPanel> : <>
+                <details className="paper-evolution"><summary>Evolution</summary>
+                  <button className="seq-evolve-btn" aria-pressed={!!seq.evolveConfigs[seq.activeTab]?.enabled} onClick={() => seq.setEvolveConfigs(prev => prev.map((cfg, i) => i===seq.activeTab?{...cfg,enabled:!cfg.enabled}:cfg))}>Evolve</button>
+                {/* Evolution panel */}
+                <div className={`seq-evolve-panel${seq.evolveConfigs[seq.activeTab]?.enabled ? ' open' : ''}`}>
+                  <div className="seq-evolve-row">
+                    <NumberStepper
+                      value={seq.evolveConfigs[seq.activeTab]?.everyBars ?? 4}
+                      min={1}
+                      max={32}
+                      label="Every"
+                      onChange={(v) => {
+                        seq.setEvolveConfigs(prev => prev.map((cfg, idx) => (
+                          idx === seq.activeTab ? { ...cfg, everyBars: v } : cfg
+                        )));
+                      }}
+                    />
+                    <span className="seq-drag-num-label">bars</span>
+                    <div className="seq-evolve-zone-wrap">
+                      <SequencerSlider
+                          label="Evolution" min={0} max={100} step={5}
+                          format={value => value + '%'}
+                          value={Math.round((seq.evolveConfigs[seq.activeTab]?.evolution ?? 0.25) * 100)}
+                          onChange={value => {
+                            const evolution = value / 100;
+                            seq.setEvolveConfigs(prev => prev.map((cfg, idx) => {
+                              if (idx !== seq.activeTab) return cfg;
+                              const pct = evolution * 100;
+                              const methods = {
+                                rotateDrift: true,
+                                swingDrift: true,
+                                probDrift: pct > 30,
+                                ghostNotes: pct > 60,
+                                ratchetSpray: pct > 60,
+                                hitDrift: pct > 80,
+                                pitchWalk: pct > 80,
+                                valueDrift: true,
+                                valueScramble: pct > 40,
+                                valueWiden: pct > 60,
+                                subLaneLengthDrift: pct > 50,
+                                subLaneDirectionFlip: pct > 80,
+                              };
+                              return { ...cfg, evolution, methods };
+                            }));
+                          }}
+                        />
+                      {(() => {
+                        const pct = Math.round((seq.evolveConfigs[seq.activeTab]?.evolution ?? 0.25) * 100);
+                        return (
+                          <div className="seq-evolve-methods">
+                            <span className="seq-evolve-method on">Rotate</span>
+                            <span className="seq-evolve-method on">Swing</span>
+                            <span className="seq-evolve-method on">Drift</span>
+                            <span className={`seq-evolve-method${pct > 30 ? ' on-t' : ''}`}>Probability</span>
+                            <span className={`seq-evolve-method${pct > 40 ? ' on-t' : ''}`}>Scramble</span>
+                            <span className={`seq-evolve-method${pct > 50 ? ' on-t' : ''}`}>Length</span>
+                            <span className={`seq-evolve-method${pct > 60 ? ' on-t' : ''}`}>Ghosts</span>
+                            <span className={`seq-evolve-method${pct > 60 ? ' on-t' : ''}`}>Ratchet</span>
+                            <span className={`seq-evolve-method${pct > 60 ? ' on-t' : ''}`}>Widen</span>
+                            <span className={`seq-evolve-method${pct > 80 ? ' on-t' : ''}`}>Hits</span>
+                            <span className={`seq-evolve-method${pct > 80 ? ' on-t' : ''}`}>Pitch</span>
+                            <span className={`seq-evolve-method${pct > 80 ? ' on-t' : ''}`}>Direction</span>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                    <button className="seq-evolve-reset" onClick={() => handleResetEvolveHome(seq.activeTab)}>Reset</button>
+                    {diceLane && (
+                      <span className="seq-dice-group">
+                        <SliderPrimitive
+                          className="seq-dice-slider"
+                          label="Dice"
+                          mode="single"
+                          value={Math.round(diceIntensity * 100)}
+                          hero={SEQUENCER_SUB_LANE_COLORS.expression}
+                          variant="full"
+                          density="compact"
+                          displayValue={`${Math.round(diceIntensity * 100)}%`}
+                          formatValue={(value) => `${Math.round(value)}%`}
+                          onValueChange={(value) => setDiceIntensity(Math.round(value / 5) * 5 / 100)}
+                          title={`Dice intensity: ${Math.round(diceIntensity * 100)}%`}
+                        />
+                        <button className="seq-evolve-dice" onClick={() => handleDiceEvolveLane(seq.activeTab, diceIntensity)} title={`Randomize lane (${Math.round(diceIntensity * 100)}%)`}>&#x1F3B2;</button>
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    className="seq-evolve-advanced-toggle"
+                    onClick={() => setShowAdvanced(v => !v)}
+                    {...bindHelp('drumSeqEvolveAdvanced')}
+                  >
+                    {showAdvanced ? '▾' : '▸'} Advanced
+                  </button>
+                  <div className={`seq-evolve-advanced-body${showAdvanced ? ' open' : ''}`}>
+                    <div className="seq-evolve-advanced-row">
+                      <label>Write Offset</label>
+                      <span className="seq-evolve-mode-group">
+                        <button
+                          className={`seq-evolve-mode-btn${(seq.evolveConfigs[seq.activeTab]?.writeOffset ?? 'auto') === 'auto' ? ' active' : ''}`}
+                          onClick={() => seq.setEvolveConfigs(prev => prev.map((cfg, idx) => idx === seq.activeTab ? { ...cfg, writeOffset: 'auto' } : cfg))}
+                          {...bindHelp('drumSeqWriteOffsetAuto')}
+                        >Auto</button>
+                        <button
+                          className={`seq-evolve-mode-btn${typeof (seq.evolveConfigs[seq.activeTab]?.writeOffset ?? 'auto') === 'number' ? ' active' : ''}`}
+                          onClick={() => seq.setEvolveConfigs(prev => prev.map((cfg, idx) => idx === seq.activeTab ? { ...cfg, writeOffset: 0 } : cfg))}
+                          {...bindHelp('drumSeqWriteOffsetManual')}
+                        >Manual</button>
+                      </span>
+                      {typeof (seq.evolveConfigs[seq.activeTab]?.writeOffset ?? 'auto') === 'number' && (
+                        <SequencerSlider
+                          label="Write offset" min={0} max={Math.max(1, (activeSeq?.trigger?.steps ?? 16) - 1)} step={1}
+                          value={seq.evolveConfigs[seq.activeTab]?.writeOffset as number}
+                          onChange={writeOffset => seq.setEvolveConfigs(prev => prev.map((cfg, idx) => idx === seq.activeTab ? { ...cfg, writeOffset } : cfg))}
+                        />
+                      )}
+                    </div>
+                    <div className="seq-evolve-advanced-row">
+                      <label>Mutation</label>
+                      <span className="seq-evolve-mode-group">
+                        <button
+                          className={`seq-evolve-mode-btn${(seq.evolveConfigs[seq.activeTab]?.mutationMode ?? 'biased') === 'biased' ? ' active' : ''}`}
+                          onClick={() => seq.setEvolveConfigs(prev => prev.map((cfg, idx) => idx === seq.activeTab ? { ...cfg, mutationMode: 'biased' } : cfg))}
+                          {...bindHelp('drumSeqMutationBiased')}
+                        >Biased</button>
+                        <button
+                          className={`seq-evolve-mode-btn${(seq.evolveConfigs[seq.activeTab]?.mutationMode ?? 'biased') === 'strict' ? ' active' : ''}`}
+                          onClick={() => seq.setEvolveConfigs(prev => prev.map((cfg, idx) => idx === seq.activeTab ? { ...cfg, mutationMode: 'strict' } : cfg))}
+                          {...bindHelp('drumSeqMutationStrict')}
+                        >Strict</button>
+                      </span>
+                    </div>
+                    <div className="seq-evolve-checks">
+                      {Object.keys(seq.evolveConfigs[seq.activeTab]?.methods ?? {}).map((method) => (
+                        <label key={method}>
+                          <input
+                            type="checkbox"
+                            checked={!!seq.evolveConfigs[seq.activeTab]?.methods[method]}
+                            onChange={() => {
+                              seq.setEvolveConfigs(prev => prev.map((cfg, idx) => (
+                                idx === seq.activeTab
+                                  ? { ...cfg, methods: { ...cfg.methods, [method]: !cfg.methods[method] } }
+                                  : cfg
+                              )));
+                            }}
+                          />
+                          {method}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+
+                  </details>
                 <PartLaneStack key={seq.activeTab} Stack={DrumLaneStack} seq={seq}
                   onEnablePitch={() => {
                     const i = seq.activeTab;
@@ -1466,9 +1754,19 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                   }}/>
                 </>}
               </div>
+            {grooveTake.notice(seq.activeTab)}
+            {fluxTake?.lane===seq.activeTab && <section className="live-overdub-controls" aria-label="Review Flux print">
+              <strong>Projected cycle · {fluxTake.printed.shape.steps} steps</strong>
+              <TakeDestinationSelect target={fluxTake.target} variations={{...fluxTake.kit.prints,...fluxTake.kit.variations}}
+                onChange={target=>setFluxTake({...fluxTake,target})}/>
+              <button type="button" onClick={keepFlux}>{fluxTake.kit.variations[fluxTake.target]||fluxTake.kit.prints?.[fluxTake.target]?'Replace '+fluxTake.target:'Keep print'}</button>
+              <button type="button" onClick={()=>{setFluxTake(undefined);setFluxNotice('')}}>Cancel</button>
+            </section>}
+            {fluxUndo?.lane===seq.activeTab && !fluxTake && <button type="button" onClick={undoFlux}>Undo Flux print</button>}
+            {fluxNotice && <span role="alert">{fluxNotice}</span>}
             <div className="drum-extras">
                   <SequencerPartTiming state={state} kind="drum" laneIndex={seq.activeTab} onSelectChange={onSelectChange}>
-                    {!fluxActive && (
+                    {!fluxActive && !grooveActive && (
                       <button type="button" className="seq-link-btn" aria-pressed={seq.linked[seq.activeTab]}
                         onClick={() => seq.toggleLinked(seq.activeTab)} title="Link lane lengths to the trigger pattern">Link lengths</button>
                     )}
@@ -1494,7 +1792,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
 
                 </div>
               </details>
-              {!fluxActive && <details open={showGrid} onToggle={e=>setShowGrid(e.currentTarget.open)}>
+              {!fluxActive && !grooveActive && <details open={showGrid} onToggle={e=>setShowGrid(e.currentTarget.open)}>
                 <summary>Voice grid</summary>
                 {showGrid && <>
                       <button
@@ -1510,7 +1808,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                         </span>
                       ) : null}
                   <DrumKitRows kit={kitAt(state.drumKits, seq.activeTab)} model={activeSeq}
-                    playhead={seq.playheads[seq.activeTab] ?? -1} edit={editKit} />
+                    playhead={seq.playheads[seq.activeTab] ?? -1} edit={editKit} onSelectVariation={id=>selectVariation(seq.activeTab,id)} />
                   <SeqLane
                     sequencer={activeSeq}
                     lane="trigger"

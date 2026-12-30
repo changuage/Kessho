@@ -20,7 +20,7 @@ export function waitForMessage(messages, predicate, timeoutMs = 5000) {
   });
 }
 
-export function instantiateProductWorklet(workletPath, workletSource, wasmBinaryOverride, webAssemblyOverride = WebAssembly) {
+export function instantiateProductWorklet(workletPath, workletSource, wasmBinaryOverride, webAssemblyOverride = WebAssembly, creativeFxFlags = 0) {
   const messages = [];
   let Processor = null;
   class AudioWorkletProcessor {
@@ -55,7 +55,7 @@ export function instantiateProductWorklet(workletPath, workletSource, wasmBinary
   vm.runInContext(workletSource, sandbox, { filename: workletPath });
   assert(typeof Processor === 'function', 'Product worklet did not register its processor');
   return {
-    processor: new Processor({ processorOptions: { wasmBinary: wasmBinaryOverride } }),
+    processor: new Processor({ processorOptions: { wasmBinary: wasmBinaryOverride, creativeFxFlags } }),
     messages,
   };
 }

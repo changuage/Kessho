@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DEFAULT_STATE } from '../state';
-import { PaperTexture } from './PaperTexture';
+import { PaperTexture, TextureCompatibility } from './PaperTexture';
+import { EROSION_MOD_MATRIX_KEYS } from '../dynamics/dynamicsPresets';
 
 const presets = {
   driftEnabled: 'Drift',
@@ -37,7 +38,7 @@ test('all eight switches stay available with the paired editors regardless of ac
     const html = render(active);
     assert.equal(html.match(/role="switch"/g)?.length, 8);
     assert.equal(html.match(/aria-checked="true"/g)?.length ?? 0, active.length);
-    assert.equal(html.match(/aria-pressed="true"/g)?.length, 1);
+    assert.equal(html.match(/class="cp-print-pick"[^>]*aria-pressed="true"/g)?.length, 1);
     assert.equal(html.match(/<article/g)?.length, 2);
     assert.equal(html.match(/class="cp-print"/g)?.length, 8);
     assert.match(html, /Group preset/);
@@ -68,7 +69,7 @@ test('each engine opens its own controls and responds to parameter changes', () 
     assert.equal(html.includes('data-control="degradeHp"'), i < 2);
     const controls = [...html.matchAll(/data-control="(.*?)"/g)].map((m) => m[1]);
     assert.equal(new Set(controls).size, controls.length);
-    assert.equal(controls.length, [30, 30, 6, 24, 25, 24, 25, 6][i]);
+    assert.equal(controls.length, [60, 60, 6, 24, 25, 24, 25, 6][i]);
     assert.doesNotMatch(html, /NaN|undefined|Infinity/);
   });
 });
@@ -133,4 +134,36 @@ test('stereo renderer is explicit and preserves legacy choice; analog hides digi
   assert.doesNotMatch(next,/data-control="erosionAlias"|data-control="erosionDitherAmount"|data-control="driftDiffusion"/);
   const digital=render(['erosionEnabled'],{textureModel:'digital'});
   assert.match(digital,/data-control="erosionAlias"/);assert.match(digital,/data-control="erosionDitherAmount"/);
+});
+
+test('all 30 legacy Erosion cells are reachable only with the Original renderer',()=>{
+ const original=render(['erosionEnabled'],{textureModel:'legacy'});
+ assert.match(original,/Original Erosion modulation matrix/);
+ assert.equal(EROSION_MOD_MATRIX_KEYS.length,30);
+ for(const k of EROSION_MOD_MATRIX_KEYS) assert.equal(original.split('data-control="'+k+'"').length,2,k);
+ for(const medium of ['reel','digital'] as const){
+  const stereo=render(['erosionEnabled'],{textureModel:medium});
+  assert.doesNotMatch(stereo,/Original Erosion modulation matrix/);
+  for(const k of EROSION_MOD_MATRIX_KEYS) assert.ok(!stereo.includes('data-control="'+k+'"'));
+ }
+});
+test('Dynamics parent reflects group power without altering individual editor roster',()=>{
+ assert.match(render([],{dynamicsBusEnabled:false}),/aria-label="Dynamics Bus power" aria-pressed="false"/);
+ assert.match(render(['dynamicsEq2Enabled'],{dynamicsBusEnabled:false}),/aria-label="Dynamics Bus power" aria-pressed="true"/);
+ assert.match(render([],{dynamicsBusEnabled:true}),/aria-label="Dynamics Bus power" aria-pressed="true"/);
+});
+
+
+test('Studio keeps original compatibility secondary and only available while stopped',()=>{
+ const renderCompatibility=(studioMode:boolean,legacy:boolean,running:boolean)=>renderToStaticMarkup(
+  <TextureCompatibility {...{studioMode,legacy,running}} chooseOriginal={()=>{}} />);
+ const stopped=renderCompatibility(true,false,false);
+ assert.match(stopped,/<details[^>]*><summary>Compatibility<\/summary>/);
+ assert.match(stopped,/<button type="button">Use Original Texture controls<\/button>/);
+ assert.doesNotMatch(stopped,/<details[^>]*\bopen=/);
+ const live=renderCompatibility(true,false,true);
+ assert.match(live,/<button type="button" disabled="">Use Original Texture controls<\/button>/);
+ assert.match(live,/Stop playback to change renderer/);
+ assert.equal(renderCompatibility(true,true,false),'');
+ assert.equal(renderCompatibility(false,false,false),'');
 });

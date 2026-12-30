@@ -59,6 +59,7 @@ export interface DelayPageProps {
   onParamChange: (key: keyof SliderState, value: number) => void;
   onSelectChange: (key: keyof SliderState, value: SliderState[keyof SliderState]) => void;
   onStateChange?: React.Dispatch<React.SetStateAction<SliderState>>;
+  beforeSourcePresetLoad?: (data: Record<string, unknown>) => boolean;
   sliderProps: (paramKey: keyof SliderState) => SliderRuntimeRendererProps<keyof SliderState>;
   SliderComponent: React.ComponentType<SliderRendererProps<keyof SliderState>>;
   sliderModes?: Record<string, SliderMode>;
@@ -87,6 +88,7 @@ const DelayPage: React.FC<DelayPageProps> = ({
   onParamChange,
   onSelectChange,
   onStateChange,
+  beforeSourcePresetLoad,
   sliderProps,
   SliderComponent,
   sliderModes,
@@ -137,9 +139,11 @@ const DelayPage: React.FC<DelayPageProps> = ({
   const handleKitPresetLoad = useCallback((_entry: PresetEntry, _data: Record<string, unknown>) => {
     setKitPresetName(_entry.name);
   }, []);
-  const handleSourcePresetLoad = useCallback((_entry: PresetEntry, _data: Record<string, unknown>) => {
+  const handleSourcePresetLoad = useCallback((_entry: PresetEntry, data: Record<string, unknown>) => {
+    if (beforeSourcePresetLoad?.(data) === false) return false;
     setSourcePresetName(_entry.name);
-  }, []);
+    return true;
+  }, [beforeSourcePresetLoad]);
 
   const toggleCard = useCallback((id: string) => {
     setExpandedCards(prev => {

@@ -1,3 +1,5 @@
+import { getPresetStore } from '../presets/PresetStore';
+import { getPresetCommandService } from '../presets/presetCommands';
 import { useEffect, type MutableRefObject } from 'react';
 import { isLocalPresetStoreOverride } from '../presets/sharedMode';
 
@@ -57,15 +59,23 @@ export function usePresetLibraryLoader<TSavedPreset extends { name: string }>({
       return loadBundledPresets();
     };
 
-    loadPresets()
-      .then((presets) => {
-        if (cancelled) return;
-        onPresetsLoaded(presets);
-      })
-      .catch((error) => {
+    // The Studio toolbar stays mounted across editors. Invalidate an older
+    // in-flight list when a save, rename or delete changes the local catalog.
+    let revision = 0;
+    const refresh = async () => {
+      const current = ++revision;
+      try {
+        const presets = await loadPresets();
+        if (!cancelled && current === revision) onPresetsLoaded(presets);
+      } catch (error) {
         console.warn('Failed to load presets:', error);
-        if (!cancelled) onPresetsLoadFailed(error);
-      });
+        if (!cancelled && current === revision) onPresetsLoadFailed(error);
+      }
+    };
+    const unsubscribe = isLocalPresetStoreOverride()
+      ? getPresetCommandService(getPresetStore()).subscribeCatalog('state','global',refresh)
+      : undefined;
+    void refresh();
 
     const urlParams = new URLSearchParams(window.location.search);
     const cloudPresetId = urlParams.get('cloud');
@@ -88,6 +98,7 @@ export function usePresetLibraryLoader<TSavedPreset extends { name: string }>({
 
     return () => {
       cancelled = true;
+      unsubscribe?.();
     };
   }, [
     cloudEnabled,

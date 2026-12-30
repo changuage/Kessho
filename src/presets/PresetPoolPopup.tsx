@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { StudioDialog } from '../ui/shared/StudioDialog';
 import type { PresetPoolCandidate } from './presetPool';
 import { collectPresetPoolTags, presetPoolCandidateMatches } from './presetPool';
 import { PresetRatingStars } from './PresetRatingStars';
@@ -574,8 +575,8 @@ export function PresetPoolPopup({
   if (!open) return null;
 
   const content = (
-    <div style={styles.overlay} onClick={onClose}>
-      <div style={styles.panel} onClick={event => event.stopPropagation()}>
+    <StudioDialog className="studio-pool" label={title} onClose={onClose}>
+      <div className="studio-pool-panel" style={styles.panel}>
         <div style={styles.header}>
           <div>
             <div style={styles.kicker}>Preset Pool</div>
@@ -701,7 +702,7 @@ export function PresetPoolPopup({
               const rating = localRatings[candidate.id] ?? localRatings[candidate.name] ?? candidate.rating ?? 0;
               return (
                 <div
-                  key={candidate.id}
+                  key={candidate.id} className="studio-pool-row" data-selected={isSelected}
                   style={{
                     ...styles.row,
                     borderColor: isSelected ? `${accentColor}66` : inPool ? 'rgba(239,230,207,0.2)' : 'rgba(239,230,207,0.1)',
@@ -867,14 +868,8 @@ export function PresetPoolPopup({
           </div>
         </div>
         {deleteCandidate && (
-          <div
-            style={styles.confirmOverlay}
-            onClick={event => {
-              event.stopPropagation();
-              setDeleteCandidate(null);
-            }}
-          >
-            <div style={styles.confirmDialog} onClick={event => event.stopPropagation()}>
+          <StudioDialog label="Delete preset" onClose={()=>setDeleteCandidate(null)}>
+            <div>
               <div>Delete &quot;{deleteCandidate.name}&quot;?</div>
               <div style={styles.confirmButtons}>
                 <button
@@ -893,12 +888,13 @@ export function PresetPoolPopup({
                 </button>
               </div>
             </div>
-          </div>
+          </StudioDialog>
         )}
       </div>
-    </div>
+    </StudioDialog>
   );
 
+  // Patch can open a pool belonging to a Synth editor mounted under display:none.
   if (typeof document === 'undefined') return content;
-  return createPortal(content, document.body);
+  return createPortal(content,document.querySelector('.studio-launch') ?? document.getElementById('root') ?? document.body);
 }

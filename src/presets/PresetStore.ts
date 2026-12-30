@@ -122,6 +122,8 @@ function containsReferenceValue(value: unknown, needle: string): boolean {
 // ─── localStorage backend ───────────────────────────────────────────────────
 
 export class LocalStoragePresetStore implements IPresetStore {
+  constructor(private readonly protectStock = import.meta.env?.VITE_KESSHO_CREATIVE_FX_PREVIEW === 'true') {}
+
   async save(entry: PresetEntry): Promise<void> {
     const storage = getBrowserPresetStorage();
     if (!storage) {
@@ -134,6 +136,15 @@ export class LocalStoragePresetStore implements IPresetStore {
     stampLocalUpdate(normalized);
 
     const key = getLogicalKey(normalized);
+    // A copy has a new id but local keys only include scope, type and name.
+    // Recheck synchronously before writing, even if the picker saw a free name.
+    if (this.protectStock && normalized.library !== 'stock') {
+      const raw = storage.getItem(key);
+      const current = raw && readCurrentEntry(raw);
+      if (current && (current.library === 'stock' || current.author === 'factory')) {
+        throw new Error('That name belongs to a stock preset. Choose a different name for your copy.');
+      }
+    }
     storage.setItem(key, JSON.stringify(normalized));
   }
 

@@ -1,3 +1,4 @@
+import { studioNotice } from '../ui/shared/studioPrompt';
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { isAtEndpoint0 } from '../audio/morphUtils';
 import type { DualSliderRange } from './DualSlider';
@@ -117,7 +118,7 @@ export function useSavedPresetLoadRuntimeSurface<TPreset extends SavedPreset>({
     if (warnings.length === 0) return;
     console.warn('[Preset Compatibility]', warnings);
     setTimeout(() => {
-      alert(`⚠️ Preset Compatibility Notice:\n\n${warnings.join('\n')}`);
+      studioNotice(`⚠️ Preset Compatibility Notice:\n\n${warnings.join('\n')}`);
     }, 100);
   }, [checkPresetCompatibility]);
 

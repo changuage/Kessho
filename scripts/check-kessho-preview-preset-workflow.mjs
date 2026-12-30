@@ -36,8 +36,9 @@ async function run(width, height) {
   const record = { browser: browserName, width, height, errors, external, passed: false };
   results.push(record);
   const choosePreset = async name => {
-    await page.getByRole('button', { name: 'Presets', exact: true }).click({ timeout: 40000 });
-    const picker = page.getByRole('dialog', { name: 'Snowflake preset loader' });
+    await page.locator('.snowflake-cut-paper .studio-picker').click({ timeout: 40000 });
+    const picker = page.getByRole('dialog', { name: 'State presets' });
+    await picker.getByRole('searchbox').fill(name);
     await picker.getByTitle(`Load ${name}`, { exact: true }).click({ timeout: 30000 });
     await picker.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Advanced Mode' }).click();
@@ -83,12 +84,12 @@ async function run(width, height) {
     assert.notEqual(record.edited.densityMax, record.original.densityMax); assert.equal(record.edited.voices, '3');
     assert.notEqual(record.edited.firstTrigger, record.original.firstTrigger);
     await nav('Global'); const global = page.locator('.global-root'); await global.waitFor();
-    if (!(await global.locator('.cp-state-presets').count())) await global.getByText('State Presets', { exact: true }).click();
-    const library = global.locator('.cp-state-presets'); await library.waitFor();
-    await library.getByTitle('Save current state as String Waves', { exact: true }).click();
-    const name = page.getByPlaceholder('New preset name', { exact: true }); await name.fill(temporary);
-    await page.getByRole('button', { name: 'Save As', exact: true }).click(); await name.waitFor({ state: 'hidden', timeout: 30000 });
-    await library.locator('select').locator('option', { hasText: temporary }).waitFor({ state: 'attached' });
+    await page.locator('.studio-project').getByRole('button', { name:'Save Composition' }).click();
+    const sheet = page.getByRole('dialog',{name:'Save Composition'});
+    await sheet.getByRole('textbox',{name:'Preset name'}).fill(temporary);
+    await sheet.getByRole('button',{name:'Save copy',exact:true}).click();
+    await sheet.waitFor({state:'hidden',timeout:30000});
+    await page.locator('.studio-project .studio-picker').getByText(temporary,{exact:true}).waitFor();
     // Real browser reload, using only this disposable context's own local storage.
     await page.reload({ waitUntil: 'domcontentloaded' }); await choosePreset(temporary);
     root = await synth(); assert.equal(await selection(root), 'Seq 1');
@@ -124,6 +125,7 @@ async function run(width, height) {
 }
 try {
   await run(1440, 1000);
+  await run(820, 1180);
   await run(390, 844);
 } finally {
   await browser.close();

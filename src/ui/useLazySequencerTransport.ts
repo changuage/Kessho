@@ -51,8 +51,8 @@ export function useLazySequencerTransport({
   const toggleLazySequencerTransport = useCallback((target: 'synth' | 'drums'): void => {
     const currentState = stateRef.current;
     const plan = target === 'synth'
-      ? planSynthSequencerTransportToggle(currentState, 0)
-      : planDrumSequencerTransportToggle(currentState, 0, drumLaneEnableTouchedRef.current);
+      ? planSynthSequencerTransportToggle(currentState, 0, playbackIsRunning)
+      : planDrumSequencerTransportToggle(currentState, 0, drumLaneEnableTouchedRef.current, playbackIsRunning);
     applySequencerTransportPlan(
       plan,
       handleSelectChange,
@@ -65,6 +65,7 @@ export function useLazySequencerTransport({
     onKeyDown: (event): void => {
       if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.code !== 'Space') return;
+      if (event.target instanceof Element && event.target.closest('dialog,button,[role="button"]')) return;
       if (uiMode !== 'advanced' || (activeTab !== 'synth' && activeTab !== 'drums')) return;
       if (isEditableShortcutTarget(event.target)) return;
       event.preventDefault();

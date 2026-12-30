@@ -1,3 +1,4 @@
+import { studioNotice, studioConfirm, studioPrompt } from '../ui/shared/studioPrompt';
 // src/presets/usePresets.ts
 // Phase 1 — React hook for preset CRUD at any level.
 
@@ -62,36 +63,21 @@ function samePresetList(left: readonly PresetSummary[], right: readonly PresetSu
   return false;
 }
 
-function chooseDuplicatePresetNameAction(
+async function chooseDuplicatePresetNameAction(
   requestedName: string,
   existingName: string,
   presets: PresetSummary[],
-): string | null {
+): Promise<string | null> {
   if (requestedName === existingName) return existingName;
-  if (typeof window === 'undefined' || typeof window.prompt !== 'function') {
-    return existingName;
-  }
-
-  const choice = window.prompt(
-    `A preset with this name already exists.\n\nExisting preset: "${existingName}"\nRequested name: "${requestedName}"\n\nChoose one:\n1. Update existing preset as a new version\n2. Save with a different name\n3. Cancel`,
-    '1',
+  const existing = presets.find(p=>p.name===existingName);
+  const nextName = await studioPrompt(
+    '“'+existingName+'” already exists. Choose a new name to save a copy.',
+    requestedName+' copy', 'Save copy', existing?.library==='user' ? existingName : undefined,
   );
-
-  if (choice === null || choice.trim() === '3') return null;
-  if (choice.trim() === '1') return existingName;
-  if (choice.trim() !== '2') return null;
-
-  const nextName = window.prompt('Save with a different preset name:', requestedName);
-  const trimmed = nextName?.trim();
-  if (!trimmed) return null;
-
-  const nextConflict = findActiveNameConflict(presets, trimmed);
-  if (nextConflict) {
-    window.alert(`A preset named "${nextConflict.name}" already exists. Save canceled.`);
-    return null;
-  }
-
-  return trimmed;
+  if (!nextName || (nextName === existingName && existing?.library==='user')) return nextName;
+  if (!findActiveNameConflict(presets, nextName)) return nextName;
+  studioNotice('That name is already in use. The original preset is unchanged.');
+  return null;
 }
 
 export interface UsePresetsResult {
@@ -279,7 +265,7 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
     if (!requestedName) return null;
     const nameConflict = findActiveNameConflict(presets, requestedName);
     const targetName = nameConflict
-      ? chooseDuplicatePresetNameAction(requestedName, nameConflict.name, presets)
+      ? await chooseDuplicatePresetNameAction(requestedName, nameConflict.name, presets)
       : requestedName;
     if (!targetName) return null;
 
@@ -355,13 +341,13 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
               .filter((impact) => impact.entry.library === 'stock' || impact.entry.author === 'factory')
               .map((impact) => impact.journeyName);
             if (blocked.length > 0) {
-              window.alert(
+              studioNotice(
                 `Cannot delete "${name}" because it is used by read-only journey preset${blocked.length === 1 ? '' : 's'}:\n\n${blocked.join('\n')}`,
               );
               return false;
             }
             const journeyNames = impacts.map((impact) => impact.journeyName);
-            const confirmed = window.confirm(
+            const confirmed = await studioConfirm(
               `Delete "${name}"?\n\nThis state preset is used by ${journeyNames.length} journey preset${journeyNames.length === 1 ? '' : 's'}:\n\n${journeyNames.join('\n')}\n\nDeleting it will remove the referenced node from ${journeyNames.length === 1 ? 'that journey' : 'those journeys'}.`,
             );
             if (!confirmed) return false;
@@ -371,7 +357,7 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
             // journey under its own command key before changing it.
             const cleanup = await cleanupJourneyRefsForDeletedStatePreset(entry, store, impacts);
             if (cleanup.blocked.length > 0) {
-              window.alert(
+              studioNotice(
                 `Cannot delete "${name}" because these journey presets could not be updated:\n\n${cleanup.blocked.join('\n')}`,
               );
               refreshRequired = true;
@@ -404,7 +390,7 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
     const nameConflict = findActiveNameConflict(presets, trimmedName);
     if (nameConflict && normalizePresetNameKey(nameConflict.name) !== normalizePresetNameKey(currentName)) {
       if (typeof window !== 'undefined') {
-        window.alert(`A preset named "${nameConflict.name}" already exists. Rename canceled.`);
+        studioNotice(`A preset named "${nameConflict.name}" already exists. Rename canceled.`);
       }
       return null;
     }
@@ -420,7 +406,7 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
         if (!entry) return false;
         if (!SHARED_PRESET_TEST_MODE && (entry.library === 'stock' || entry.author === 'factory')) {
           if (typeof window !== 'undefined') {
-            window.alert(`Cannot rename read-only preset "${currentName}".`);
+            studioNotice(`Cannot rename read-only preset "${currentName}".`);
           }
           return false;
         }

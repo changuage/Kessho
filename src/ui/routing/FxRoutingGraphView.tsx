@@ -1,3 +1,4 @@
+import { needsStudio, studioOnly } from '../creativeFx/studioSession';
 import React from 'react';
 import { SliderPrimitive } from '../sliderSystem';
 import { resolveEffectiveSliderValue } from '../sliderSystem/effectiveValue';
@@ -384,6 +385,7 @@ function LiveParamValue({
 }
 
 interface FxRoutingGraphViewProps {
+  studioSetup?: import('../creativeFx/studioSession').StudioSetup;
   state: SliderState;
   graph: FxRoutingGraphState;
   mobile?: boolean;
@@ -398,6 +400,7 @@ interface FxRoutingGraphViewProps {
 }
 
 export default function FxRoutingGraphView({
+  studioSetup,
   state,
   graph,
   mobile = false,
@@ -1342,7 +1345,7 @@ export default function FxRoutingGraphView({
                   : hexPort({ x: 0, y: 0 }, 1, routedNodeOutputOffsets.get(id));
                 return <circle key={id} cx={port.x} cy={port.y} r={readOnly?3:5} className="port output route-port" onPointerDown={readOnly?undefined:event=>beginConnection(event,{fx:node})} />;
               })}
-              <text className="node-name" x={readOnly?0:8} y="-3" textAnchor="middle">{LABELS[node]}</text>
+              <text className="node-name" x={readOnly?0:8} y="-3" textAnchor="middle">{studioOnly && needsStudio(state,node) && <tspan className="studio-flag">! </tspan>}{LABELS[node]}</text>
               <text className="node-value" x={readOnly?0:8} y="12" textAnchor="middle">
                 <LiveParamValue paramKey={primary.key} value={level} runtime={runtime} />{!readOnly&&"%"}
               </text>
@@ -1554,6 +1557,11 @@ export default function FxRoutingGraphView({
             onClick={() => onOpenSynthPresetPool?.(selectedSynthPresetSource)}>{PRESET_POOL_ICON}</button> : <b><LiveParamValue paramKey={selectedPrimary!.key}
             value={Number(state[selectedPrimary!.key] ?? 0)} runtime={selectedPrimaryRuntime} />%</b>}
         </div>
+        {studioSetup && selectedNode && needsStudio(state,selectedNode) &&
+          <button type="button" className="studio-flag" disabled={studioSetup.running || studioSetup.busy}
+            onClick={()=>studioSetup.prepare(selectedNode)}>
+            {studioSetup.running ? 'Stop playback to set up Studio' : studioSetup.busy ? 'Preparing…' : 'Set up Studio'}
+          </button>}
         {selectedSourceDef&&<div className="cp-patch-inspector-meta">Sound source · active{selectedSynthPresetSource?' · '+synthPresetName(state,selectedSynthPresetSource):''}</div>}
         <RuntimePopupSlider paramKey={selectedPrimary!.key} runtime={selectedPrimaryRuntime}
           label={selectedPrimary!.label} value={Number(state[selectedPrimary!.key] ?? 0)}

@@ -2,33 +2,21 @@ import { getEffectiveSequencerBpm } from '../../audio/transport';
 import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { applyDelay, fromState, readDelay } from '../../audio/delayStudio.js';
 import { PresetDropdown } from '../../presets/PresetDropdown';
-import type { UsePresetsOptions } from '../../presets/usePresets';
 import { getPresetStore } from '../../presets/PresetStore';
 import { applyCascade, getVersionData } from '../../presets/codec';
 import type { SliderState } from '../state';
 import { mountDelay } from './studio/studio.js';
-
-const options: UsePresetsOptions = {
-  // A delay preset is deliberately independent of the Patch matrix, tempo
-  // and all source sends. The full scene additionally stores those values.
-  customExtract: state => ({ delayStudioV1: state.delayStudioV1 ?? JSON.stringify(fromState(state)) }),
-  customApply: (state, data) => {
-    if (data.delayStudioV1 != null) {
-      const doc = readDelay(data.delayStudioV1);
-      return doc ? applyDelay(state, doc) : state;
-    }
-    const previous = applyCascade(state, data, 3, 'delay');
-    return applyDelay(state, fromState({ ...previous, delayStudioV1: undefined }));
-  },
-};
+import DelayPage, { type DelayPageProps } from './DelayPage';
+import { changeDelayRenderer, creativeDelayPresetOptions } from './delayRendererParity';
 
 type Props = {
   state: SliderState;
   theme: 'dark' | 'light';
   onStateChange: Dispatch<SetStateAction<SliderState>>;
   beforeEdit: () => void;
+  isRunning: boolean;
 };
-export function CreativeDelayPage({ state, theme, onStateChange, beforeEdit }: Props) {
+function DelayStudio({ state, theme, onStateChange, beforeEdit, isRunning }: Props) {
   const element = useRef<HTMLDivElement>(null);
   const surface = useRef<ReturnType<typeof mountDelay>>();
   const current = useRef({ state, onStateChange, beforeEdit });
@@ -48,13 +36,7 @@ export function CreativeDelayPage({ state, theme, onStateChange, beforeEdit }: P
     const initial = current.current.state;
     const editor = mountDelay(element.current, fromState(initial), Math.min(400, getEffectiveSequencerBpm(initial)), doc => {
       current.current.beforeEdit();
-      current.current.onStateChange(prev => applyDelay(prev, doc));
-    }, bpm => {
-      current.current.beforeEdit();
-      current.current.onStateChange(prev => ({
-        ...prev, sequencerMasterBPM: bpm,
-        transportPrimaryClock: prev.transportPrimaryClock === 'seconds' ? 'bpm' : prev.transportPrimaryClock,
-      }));
+      current.current.onStateChange(prev => readDelay(prev.delayStudioV1) ? applyDelay(prev, doc) : prev);
     });
     surface.current = editor;
     return () => { surface.current = undefined; editor.dispose(); };
@@ -88,11 +70,15 @@ export function CreativeDelayPage({ state, theme, onStateChange, beforeEdit }: P
     <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',padding:'2px 12px 10px'}}>
       <strong className="delay-library-title">Delay</strong>
       <div style={{flex:'1 1 270px',maxWidth:510,minWidth:0}}>
-        <PresetDropdown className="delay-library" level="source" scope="delay" state={state} presetOptions={options} onPresetNames={showNames}
+        <PresetDropdown className="delay-library" level="source" scope="delay" state={state} presetOptions={creativeDelayPresetOptions} onPresetNames={showNames}
           saveButtonLabel="Save" saveDialogTitle="Save delay preset" defaultSaveName="My delay"
           onStateChange={onStateChange} onLoad={(_entry,data) => {
             if (data.delayStudioV1 != null && !readDelay(data.delayStudioV1)) {
               setError('This delay preset has invalid controls. Your sound is unchanged.');
+              return false;
+            }
+            if (isRunning && !readDelay(data.delayStudioV1)) {
+              setError('Stop playback before recalling an Original Delay preset.');
               return false;
             }
             setError('');
@@ -104,4 +90,39 @@ export function CreativeDelayPage({ state, theme, onStateChange, beforeEdit }: P
     </div>
     <div ref={element} className={theme==='dark'?'night':''}/>
   </section>;
+}
+
+export function CreativeDelayPage(props: Props & DelayPageProps) {
+  const { state, isRunning, beforeEdit, onStateChange } = props;
+  const activeMode = readDelay(state.delayStudioV1) ? 'studio' : 'original';
+  const [pending, setPending] = useState<'original' | 'studio' | null>(null);
+  const [notice, setNotice] = useState('');
+  useLayoutEffect(() => { setPending(null); setNotice(''); }, [activeMode, isRunning]);
+  return <>
+    <div className="studio-delay-compatibility" style={{padding:'4px 12px 8px',color:'var(--cp-soft)',fontSize:12}}>
+      {activeMode==='original' ?
+        <div role="group" aria-label="Delay compatibility">
+          <span>This saved preset uses Original Delay controls.</span>{' '}
+          <button type="button" disabled={isRunning} onClick={()=>setPending('studio')}>Set up Studio</button>
+          {isRunning && <small> Stop playback to change renderer.</small>}
+        </div> :
+        <details>
+          <summary>Compatibility</summary>
+          <p>Recall and edit older Delay settings without converting them automatically.</p>
+          <button type="button" disabled={isRunning} onClick={()=>setPending('original')}>Use Original Delay controls</button>
+          {isRunning && <small> Stop playback to change renderer.</small>}
+        </details>}
+      {pending && !isRunning && <div role="group" aria-label="Confirm Delay renderer change" style={{flexBasis:'100%'}}>
+        <p>{pending==='studio' ? 'Studio uses independent stereo Delay A and four-head Delay B. This changes the sound. Save your Original preset first to keep its exact settings.' : 'Original uses the current compatible Delay controls. Save your Studio preset first to keep both endpoints and the Studio-only settings.'}</p>
+        <button type="button" onClick={()=>{ beforeEdit(); onStateChange(prev=>changeDelayRenderer(prev,pending)); setPending(null); }}>Activate {pending==='studio'?'Studio':'Original'}</button>{' '}
+        <button type="button" onClick={()=>setPending(null)}>Cancel</button>
+      </div>}
+      {notice && <small role="alert">{notice}</small>}
+    </div>
+    {activeMode==='studio' ? <DelayStudio {...props} /> : <DelayPage {...props} beforeSourcePresetLoad={(data)=>{
+      if (data.delayStudioV1 != null && !readDelay(data.delayStudioV1)) { setNotice('This Delay preset has invalid controls. Your sound is unchanged.'); return false; }
+      if (isRunning && readDelay(data.delayStudioV1)) { setNotice('Stop playback before recalling a Studio Delay preset.'); return false; }
+      setNotice(''); if (readDelay(data.delayStudioV1)) beforeEdit(); return true;
+    }} />}
+  </>;
 }

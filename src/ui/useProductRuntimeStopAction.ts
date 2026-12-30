@@ -1,5 +1,4 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
-import type { SliderState } from './state';
 
 export type ProductRuntimeStopActionOptions = {
   stopProductPlayback: () => void;
@@ -7,7 +6,6 @@ export type ProductRuntimeStopActionOptions = {
   stopJourney: () => void;
   stopJourneyMorphPlayback: (resetPosition: boolean) => void;
   setIsJourneyPlaying: Dispatch<SetStateAction<boolean>>;
-  setState: Dispatch<SetStateAction<SliderState>>;
   resetPlaybackTimer: () => void;
 };
 
@@ -17,16 +15,12 @@ export function useProductRuntimeStopAction({
   stopJourney,
   stopJourneyMorphPlayback,
   setIsJourneyPlaying,
-  setState,
   resetPlaybackTimer,
 }: ProductRuntimeStopActionOptions) {
   return useCallback(() => {
     stopProductPlayback();
-    setState((prev) => ({
-      ...prev,
-      drumEuclidMasterEnabled: false,
-      synthEuclideanMasterEnabled: false,
-    }));
+    // Global transport controls the clock, never the authored group or lane switches.
+    // Keeping those switches restores the same arrangement on the next global Play.
     stopJourney();
     stopJourneyMorphPlayback(isJourneyPlaying);
     setIsJourneyPlaying(false);
@@ -35,7 +29,6 @@ export function useProductRuntimeStopAction({
     isJourneyPlaying,
     resetPlaybackTimer,
     setIsJourneyPlaying,
-    setState,
     stopJourney,
     stopJourneyMorphPlayback,
     stopProductPlayback,

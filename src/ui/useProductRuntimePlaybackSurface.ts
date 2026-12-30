@@ -52,7 +52,6 @@ export function useProductRuntimePlaybackSurface(options: ProductRuntimePlayback
     stopJourney: options.stopJourney,
     stopJourneyMorphPlayback: stopJourneyMorphPlaybackFromRef,
     setIsJourneyPlaying: options.setIsJourneyPlaying,
-    setState: options.setState,
     resetPlaybackTimer: options.resetPlaybackTimer,
   });
 

@@ -4,7 +4,7 @@ import { snapshotReloadReasonForProductPatch } from './CoreProductPatchClassifie
 import type { CoreProductHostDiagnostics } from './CoreProductHostDiagnostics';
 
 type CoreProductResolvedStatePatchReceipt = Omit<ProductResolvedStateCommitReceipt, 'revision'>;
-type CoreProductResolvedStatePatchOptions = { forceFullSnapshot?: boolean; revision: number; commitReason: string; triggerCritical: boolean; applyMode?: ProductResolvedStateApplyMode };
+type CoreProductResolvedStatePatchOptions = { forceFullSnapshot?: boolean; revision: number; commitReason: string; triggerCritical: boolean; applyMode?: ProductResolvedStateApplyMode; sequencerTransportStartIntent?: boolean };
 
 type CoreProductResolvedStateCommitServiceOptions = {
   diagnostics: CoreProductHostDiagnostics;
@@ -36,6 +36,7 @@ export class CoreProductResolvedStateCommitService {
             revision: commit.revision,
             commitReason: commit.reason,
             triggerCritical: commit.triggerCritical,
+            sequencerTransportStartIntent: commit.triggerCritical && commit.reason === 'sequencer-control-change' && isSequencerTransportStartPatch(commit.patch),
             ...(commit.applyMode ? { applyMode: commit.applyMode } : {}),
           },
         );

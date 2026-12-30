@@ -79,7 +79,7 @@ function score(plan,key,W,H){
 
 // The editor lives in a shadow root so the application's global slider rules
 // and the page's SVG, keyboard and audition controls cannot affect each other.
-export function mountDelay(host,initial,tempoBpm,onEdit,onTempo){
+export function mountDelay(host,initial,tempoBpm,onEdit){
 const root=host.shadowRoot||host.attachShadow({mode:'open'});
 root.innerHTML='<style>'+styles+'</style>'+markup;
 let closed=false;
@@ -133,7 +133,7 @@ function tick(now){
 }
 function journey(on){
  clearInterval(frameId);running=on;
- pressed($('journey'),on);$('journey').textContent=on?'Ⅱ Pause':'▷ Journey';
+ pressed($('journey'),on);$('journey').textContent=on?'Pause morph':'Auto Morph';
  if(on){stamp=performance.now();frameId=setInterval(()=>tick(performance.now()),33)}
 }
 $('journey').onclick=()=>journey(!running);
@@ -145,15 +145,6 @@ $('start').onclick=()=>{journey(false);dir=1;arrow();go(0)};
 $('end').onclick=()=>{journey(false);dir=-1;arrow();go(1)};
 $('duration').onchange=$('policy').onchange=()=>{draw();publish()};
 
-function tempo(value){bpm=Math.round(clamp(+value||bpm,40,300));$('tempo').value=+bpm.toFixed(2);draw();onTempo(bpm)}
-$('tempo').onchange=e=>tempo(e.target.value);
-let taps=[];
-$('tap').onclick=()=>{
- const now=performance.now();
- if(taps.length&&now-taps[taps.length-1]>1600)taps=[];
- taps.push(now);if(taps.length>5)taps.shift();
- if(taps.length>1)tempo(60000*(taps.length-1)/(now-taps[0]));
-};
 let savedNames=[],loadSaved;
 const requests=[0,0];
 function syncSlot(i){

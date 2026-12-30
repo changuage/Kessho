@@ -1,3 +1,4 @@
+import { StudioDialog } from '../shared/StudioDialog';
 import {
   useCallback,
   useEffect,
@@ -329,6 +330,20 @@ function normalizeLeadPresetForEditor(preset: Lead4opFMPreset): Lead4opFMPreset 
   return cloned;
 }
 
+function LeadEnvelope({ attack, decay, sustain, release }: Lead4opFMParams['envelope']) {
+  const scale = 460 / (attack + decay + 0.6 + release);
+  const a = 10 + attack * scale, d = a + decay * scale, r = d + 0.6 * scale;
+  const y = 84 - sustain * 75;
+  const path = `M10 84 L${a} 9 Q${(a+d)/2} ${y} ${d} ${y} H${r} Q${(r+470)/2} 84 470 84`;
+  return <svg viewBox="0 0 480 92" width="100%" height="98" role="img" aria-label="Amplitude envelope" style={{color:'var(--cp-blue)'}}>
+    <path d={path+'Z'} fill="currentColor" opacity=".22" />
+    <path d={path} fill="none" stroke="currentColor" strokeWidth="2"/>
+    <circle cx={a} cy={9} r="4" fill="currentColor"/>
+    <circle cx={d} cy={y} r="4" fill="currentColor"/>
+    <circle cx={r} cy={y} r="4" fill="currentColor"/>
+  </svg>;
+}
+
 function NumberControl({
   label,
   value,
@@ -462,15 +477,6 @@ export function Lead4opFMEditorOverlay({
       document.body.style.overflow = previousOverflow;
     };
   }, [open]);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, open]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -784,17 +790,13 @@ export function Lead4opFMEditorOverlay({
       : error ?? (isDirty ? 'Edited' : library);
 
   return (
-    <div className="lead-editor-backdrop" role="presentation">
-      <section
-        className="lead-editor-shell"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${sourceLabel} ${slotLabel} Lead4opFM editor`}
+    <StudioDialog className="lead-editor-shell" onClose={onClose}
+        label={`${sourceLabel} ${slotLabel} · Edit preset`}
         style={panelStyle}
       >
         <header className="lead-editor-header">
           <div className="lead-editor-title-block">
-            <span className="lead-editor-kicker">{sourceLabel} / {slotLabel}</span>
+            <span className="lead-editor-kicker">{sourceLabel} · Edit preset</span>
             {slotOptions.length > 1 && (
               <div className="lead-editor-slot-switch" aria-label={`${sourceLabel} slot selector`}>
                 {slotOptions.map((slot) => (
@@ -837,10 +839,11 @@ export function Lead4opFMEditorOverlay({
                 key={mode}
                 className={`lead-editor-compare-btn${auditionMode === mode ? ' active' : ''}`}
                 type="button"
+                aria-pressed={mode === auditionMode}
                 onClick={() => setAuditionMode(mode)}
                 disabled={loading || !draft || !original}
               >
-                {mode === 'pre' ? 'Pre' : 'Post'}
+                {mode === 'pre' ? 'Original' : 'Edited'}
               </button>
             ))}
           </div>
@@ -936,6 +939,7 @@ export function Lead4opFMEditorOverlay({
 
               <div className="lead-editor-subsection">
                 <div className="lead-editor-subsection-title">Envelope</div>
+                <LeadEnvelope {...(auditionMode === 'pre' && original ? original : draft).params.envelope} />
                 <div className="lead-editor-control-grid">
                   <NumberControl label="Attack" value={draft.params.envelope.attack} min={0.001} max={2} step={0.001} unit="s" onChange={(value) => updateEnvelope('attack', value)} />
                   <NumberControl label="Decay" value={draft.params.envelope.decay} min={0.01} max={4} step={0.01} unit="s" onChange={(value) => updateEnvelope('decay', value)} />
@@ -1185,7 +1189,6 @@ export function Lead4opFMEditorOverlay({
             </button>
           </div>
         </footer>
-      </section>
-    </div>
+    </StudioDialog>
   );
 }

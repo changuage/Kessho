@@ -30,7 +30,6 @@ import { useVisibleInterval } from '../hooks/useVisibleInterval';
 import { HarmonyWorkspace } from '../harmony/HarmonyWorkspace';
 import { GlobalRuntimeComparisonPanel, type GlobalRuntimeComparisonPanelProps } from './GlobalRuntimeComparisonPanel';
 import type { RoutingMuteGroupRuntimeSnapshot, RoutingMuteGroupSourceId } from '../routing';
-import FxRoutingGraphView from '../routing/FxRoutingGraphView';
 import { PartTimingSummary } from './PartTimingSummary';
 import { PaperMark } from './PaperMark';
 import './global.css';
@@ -1489,14 +1488,6 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
                 )}
               </div>
             )}
-          </div>
-
-          <div className="global-routing-architecture">
-            <div className="scene-card-header">
-              <h3 className="scene-card-title">Routing Architecture</h3>
-              <span className="scene-card-note">Read only</span>
-            </div>
-            <FxRoutingGraphView state={state} graph={state.fxRoutingGraph} readOnly />
           </div>
 
           <div className="scene-master-control">

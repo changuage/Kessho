@@ -1,7 +1,12 @@
+import { studioNotice } from '../ui/shared/studioPrompt';
 import type { DualSliderConfigMap,DualSliderConfig } from '../ui/sliderSystem/dualConfigReducer';
 // src/presets/PresetDropdown.tsx
 // Phase 3 + 8 + 9 — Reusable preset dropdown with save/export/import/versioning/dirty flag.
-// Matches existing app styling (native <select>, dark theme, CSS custom properties).
+import { StudioDialog } from '../ui/shared/StudioDialog';
+import { patternPreview } from './previewPlan';
+import { PresetPicker } from './PresetPicker';
+import type { PresetVersionMetadata } from './types';
+import { statePresetEntryToSavedPreset } from './statePresetRuntime';
 
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { PresetLevel, PresetEntry, PresetRecoveryWarning, PresetSummary } from './types';
@@ -19,20 +24,25 @@ import { usePresetPoolCandidates } from './PresetPoolContext';
 import { PRESET_POOL_ICON, getPresetPoolLabel, type PresetPoolCandidate } from './presetPool';
 import { DEFAULT_STATE, type SliderMode, type SliderState } from '../ui/state';
 import type { UsePresetsOptions } from './usePresets';
-import { blurSelectAfterChange } from '../ui/shared/selectFocus';
 import { getPresetCommandErrorMessage, getPresetCommandService } from './presetCommands';
 
 type PresetLoadResult = boolean | void | Promise<boolean | void>;
 
 function surfacePresetMutationFailure(message: string): void {
   if (typeof window !== 'undefined' && typeof window.alert === 'function') {
-    window.alert(message);
+    studioNotice(message);
   } else {
     console.warn(message);
   }
 }
 
 export interface PresetDropdownProps {
+  includePreset?: (preset:PresetSummary)=>boolean;
+  patternKind?: 'drum' | 'synth';
+  previewScope?: string;
+  saveOnly?: boolean;
+  getSaveMetadata?: () => PresetVersionMetadata | undefined;
+  onSaved?: (entry:PresetEntry)=>void;
   /** Preset level */
   level: PresetLevel;
   /** Scope — engine name for L1 (e.g. 'pad1', 'drumKick'), source for L2/L3 */
@@ -195,6 +205,7 @@ function formatRecoveryWarning(warnings: PresetRecoveryWarning[]): string {
 
 export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   level,
+  includePreset, patternKind, previewScope, saveOnly, getSaveMetadata, onSaved,
   scope,
   state,
   currentName,
@@ -218,6 +229,8 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   onDualStateChange,
 }) => {
   const { presets, save, load, loadById, remove, rename, refresh, extract, apply, updateMetadata } = usePresets(level, scope, presetOptions);
+  const [saveVersion,setSaveVersion] = useState(false);
+  const [confirmDelete,setConfirmDelete] = useState(false);
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -235,8 +248,8 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   const loadRequestIdRef = useRef(0);
   const dedupedPresets = useMemo(() => dedupePresetSummaries(presets), [presets]);
   const sortedPresets = useMemo(
-    () => [...dedupedPresets].sort((left, right) => left.name.localeCompare(right.name)),
-    [dedupedPresets],
+    () => dedupedPresets.filter(p=>!includePreset || includePreset(p)).sort((left, right) => left.name.localeCompare(right.name)),
+    [dedupedPresets,includePreset],
   );
   useEffect(() => { onPresetNames?.(sortedPresets.map(p => p.name)); }, [onPresetNames, sortedPresets]);
   const poolCandidates = useMemo<PresetPoolCandidate[]>(() => sortedPresets.map(preset => ({
@@ -314,6 +327,11 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
 
   useEffect(() => {
     setSelectedName(currentName || '');
+    // The project can also change through Snowflake, Journey or the other slot.
+    if (loadedEntry && loadedEntry.name !== currentName) {
+      setLoadedEntry(null);
+      setLoadedData(null);
+    }
   }, [currentName]);
 
   const getSelectedVersion = useCallback((entry: PresetEntry, version?: number) => (
@@ -392,29 +410,30 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     return load(candidate.name);
   }, [level, load, loadById, scope]);
 
-  // Handle preset selection from dropdown
-  const handleSelect = useCallback(async (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const select = e.currentTarget;
-    const name = select.value;
-    blurSelectAfterChange(select);
-    if (!name) return;
+  const handleSelect = async (name:string) => {
     const requestId = ++loadRequestIdRef.current;
-    setSelectedName(name);
-    try {
-      const entry = await load(name);
-      if (requestId !== loadRequestIdRef.current) return;
-      if (!entry) {
-        setSelectedName(currentName ?? '');
-        surfacePresetMutationFailure(`Preset "${name}" could not be loaded.`);
-        return;
-      }
-      await applyPresetEntry(entry, requestId, true);
-    } catch (error) {
-      if (requestId !== loadRequestIdRef.current) return;
-      setSelectedName(currentName ?? '');
-      surfacePresetMutationFailure(getPresetCommandErrorMessage(error));
+    const entry = await load(name);
+    if (!entry || requestId !== loadRequestIdRef.current) return false;
+    return applyPresetEntry(entry,requestId,true);
+  };
+  const readPreview = async (name:string) => {
+    const raw = await getPresetStore().load(level,name,scope);
+    if (!raw) throw new Error('Preset unavailable.');
+    const entry = presetOptions?.resolveEntry?.(raw) ?? raw;
+    if (level === 'state') {
+      const resolved = statePresetEntryToSavedPreset(entry);
+      if (!resolved) throw new Error('State unavailable.');
+      return resolved.state;
     }
-  }, [load, applyPresetEntry, currentName]);
+    const data = getVersionData(entry);
+    if (!data) throw new Error('No playable version.');
+    const base = {...DEFAULT_STATE,sequencerMasterBPM:state.sequencerMasterBPM,phraseLength:state.phraseLength,
+      transportPrimaryClock:state.transportPrimaryClock,transportBarsPerPhrase:state.transportBarsPerPhrase,
+      transportBeatsPerBar:state.transportBeatsPerBar};
+    if (patternKind) return patternPreview(base,data,patternKind);
+    if (scope==='degradeDrift' || scope==='degradeErosion') base.textureModel=state.textureModel;
+    return apply(base,data);
+  };
 
   const handlePoolAudition = useCallback(async (candidate: PresetPoolCandidate) => {
     if (!onAudition) return;
@@ -472,7 +491,8 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
 
   // Open save dialog
   const handleSaveClick = useCallback(() => {
-    setSaveName(selectedName || defaultSaveName || `My ${scope || level} Preset`);
+    setSaveVersion(false);
+    setSaveName(selectedName ? selectedName+' copy' : defaultSaveName || `My ${scope || level} preset`);
     setSaveNote('');
     setSaveTags(selectedPresetSummary?.tags ?? loadedEntry?.tags ?? []);
     setSavePublic(sharedCloudOnly || selectedPresetSummary?.visibility === 'public');
@@ -482,7 +502,12 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
 
   // Confirm save
   const handleSaveConfirm = useCallback(async () => {
-    if (!saveName.trim()) return;
+    if (saveBusy || !saveName.trim()) return;
+    const conflict = presets.find(p=>normalizePresetName(p.name)===normalizePresetName(saveName));
+    if (saveVersion ? !conflict || conflict.library !== 'user' || conflict.name !== selectedName : !!conflict) {
+      setSaveError(saveVersion ? 'Choose a preset you own.' : 'That name is taken. Choose a different name for the copy.');
+      return;
+    }
     setSaveError('');
     setSaveBusy(true);
     try {
@@ -500,6 +525,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
       if (!currentDualMetadata.sliderModes) delete mergedMetadata.sliderModes;
       if(dualSliderConfigs&&!currentDualMetadata.dualSliderConfigs)delete mergedMetadata.dualSliderConfigs;
       const visibility = shareEnabled && (sharedCloudOnly || savePublic) ? 'public' : 'private';
+      Object.assign(mergedMetadata,getSaveMetadata?.());
       const savedEntry = await save(
         trimmedName,
         state,
@@ -512,6 +538,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
         setSaveError(`Preset "${trimmedName}" was not saved.`);
         return;
       }
+      onSaved?.(savedEntry);
       setLoadedEntry(savedEntry);
       const verData = getVersionData(savedEntry);
       setLoadedData(verData ? canonicalizeLoadedData(verData) : null);
@@ -522,7 +549,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     } finally {
       setSaveBusy(false);
     }
-  }, [saveName, saveNote, saveTags, savePublic, shareEnabled, sharedCloudOnly, state, save, loadedEntry, getSelectedVersion, extractCurrentDualMetadata, extract, canonicalizeLoadedData,dualSliderConfigs]);
+  }, [saveVersion,saveBusy,selectedName,presets,onSaved,getSaveMetadata,saveName, saveNote, saveTags, savePublic, shareEnabled, sharedCloudOnly, state, save, loadedEntry, getSelectedVersion, extractCurrentDualMetadata, extract, canonicalizeLoadedData,dualSliderConfigs]);
 
   const handleRenameConfirm = useCallback(async () => {
     if (!canRenameSelectedPreset || !selectedName) return;
@@ -537,6 +564,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
         setSaveError(`Preset "${selectedName}" was not renamed.`);
         return;
       }
+      onSaved?.(renamedEntry);
       setLoadedEntry(renamedEntry);
       const verData = getVersionData(renamedEntry);
       setLoadedData(verData ? canonicalizeLoadedData(verData) : null);
@@ -548,7 +576,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     } finally {
       setSaveBusy(false);
     }
-  }, [canRenameSelectedPreset, selectedName, saveName, saveTags, rename, canonicalizeLoadedData]);
+  }, [onSaved, canRenameSelectedPreset, selectedName, saveName, saveTags, rename, canonicalizeLoadedData]);
 
   // Export current preset
   const handleExport = useCallback(async () => {
@@ -569,7 +597,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     } catch (error) {
       const message = error instanceof Error ? error.message : 'The selected preset file is incompatible with this version.';
       if (typeof window !== 'undefined' && typeof window.alert === 'function') {
-        window.alert(message);
+        studioNotice(message);
       } else {
         console.warn(message);
       }
@@ -580,7 +608,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     if (!isPresetCompatibleWithSlot(entry, level, scope)) {
       const message = `Imported preset "${entry.name}" is not compatible with this ${level} slot${scope ? ` (${scope})` : ''}.`;
       if (typeof window !== 'undefined' && typeof window.alert === 'function') {
-        window.alert(message);
+        studioNotice(message);
       } else {
         console.warn(message);
       }
@@ -623,7 +651,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     } catch (error) {
       const message = getPresetCommandErrorMessage(error);
       setSaveError(message);
-      if (typeof window !== 'undefined' && typeof window.alert === 'function') window.alert(message);
+      if (typeof window !== 'undefined' && typeof window.alert === 'function') studioNotice(message);
       else console.warn(message);
     } finally {
       setSaveBusy(false);
@@ -632,12 +660,12 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
 
   // Delete selected preset
   const handleDelete = useCallback(async () => {
+    setConfirmDelete(false);
     if (!PRESET_DELETE_ENABLED) return;
     if (!selectedName) return;
     const entry = await load(selectedName);
     if (!entry) return;
     if (!SHARED_PRESET_TEST_MODE && (entry.library === 'stock' || entry.author === 'factory')) return;
-    if (!confirm(`Delete preset "${selectedName}"?`)) return;
     const removed = await remove(selectedName);
     if (!removed) {
       surfacePresetMutationFailure(`Preset "${selectedName}" could not be deleted.`);
@@ -684,21 +712,10 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     }
   }, [localRatings, updateMetadata]);
 
-  const selectBorderColor = isDirty
-    ? '#c9913666'
-    : accentColor
-      ? `${accentColor}33`
-      : 'rgba(255, 255, 255, 0.15)';
-
-  const selectStyle: React.CSSProperties = {
-    ...dropdownStyles.select,
-    ...(compact ? { flexBasis: '10rem', fontSize: '0.7rem', padding: '2px 4px' } : {}),
-    border: `1px solid ${selectBorderColor}`,
-  };
-
+  const scopeLabel = level==='state' ? 'Composition' : (scope || level).replace(/([a-z])([A-Z])/g,'$1 $2').replace(/^./, c=>c.toUpperCase());
   return (
     <>
-      <div className={className} style={dropdownStyles.container}>
+      <div className={`studio-presets ${className??''}`} style={dropdownStyles.container}>
         {isDirty && (
           <span
             style={{
@@ -726,21 +743,10 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
             Recovered
           </span>
         )}
-        <select
-          value={selectedName}
-          onChange={handleSelect}
-          style={selectStyle}
-          aria-label={selectLabel}
-          title={selectLabel ?? `${level} preset`}
-        >
-          <option value="">{selectLabel ? 'Load preset' : '— Select —'}</option>
-          {visiblePresets.map(p => (
-            <option key={`${p.library}:${p.name}`} value={p.name}>
-              {getPresetDisplayLabel(p)} {p.visibility === 'public' ? '[public] ' : ''}{p.versionCount > 1 ? `(v${p.currentVersion})` : ''}
-            </option>
-          ))}
-        </select>
-
+        {!saveOnly && <PresetPicker current={selectedName} label={selectLabel}
+          tab={{label:scopeLabel,scope:previewScope??scope??level,items:visiblePresets.map(p=>({...p,id:p.name,name:getPresetDisplayLabel(p)})),
+            read:readPreview,load:handleSelect}}
+          tools={<>
         {selectedPresetSummary && (
           <PresetRatingStars
             value={localRatings[selectedPresetSummary.name] ?? selectedPresetSummary.rating ?? 0}
@@ -752,7 +758,70 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
           />
         )}
 
-        {poolKey && poolCandidates.length > 0 && (
+        {showFileButtons && (
+          <>
+            <button
+              onClick={handleExport}
+              style={dropdownStyles.iconBtn}
+              title="Export preset to file"
+              onMouseEnter={e => { e.currentTarget.style.color = '#ddd'; }}
+              onMouseLeave={e => { e.currentTarget.style.color = '#999'; }}
+            >
+              Export
+            </button>
+            <button
+              onClick={handleImport}
+              disabled={saveBusy}
+              style={dropdownStyles.iconBtn}
+              title="Import preset from file"
+              onMouseEnter={e => { e.currentTarget.style.color = '#ddd'; }}
+              onMouseLeave={e => { e.currentTarget.style.color = '#999'; }}
+            >
+              Import
+            </button>
+          </>
+        )}
+
+        {selectedPresetSummary && canChangeVisibility && (
+          <button
+            onClick={handleToggleVisibility}
+            style={{ ...dropdownStyles.iconBtn, color: isSelectedPresetPublic ? '#5f8f5f' : '#8a7a52' }}
+            title={isSelectedPresetPublic ? 'Make preset private' : 'Make preset public'}
+            onMouseEnter={e => { e.currentTarget.style.color = isSelectedPresetPublic ? '#8fd18f' : '#d5b06a'; }}
+            onMouseLeave={e => { e.currentTarget.style.color = isSelectedPresetPublic ? '#5f8f5f' : '#8a7a52'; }}
+          >
+            {isSelectedPresetPublic ? 'Pub' : 'Pvt'}
+          </button>
+        )}
+
+        {PRESET_DELETE_ENABLED && selectedName && selectedPresetSummary && (SHARED_PRESET_TEST_MODE || selectedPresetSummary.library !== 'stock') && (
+          <button
+            onClick={()=>setConfirmDelete(true)}
+            style={{ ...dropdownStyles.iconBtn, color: '#664444' }}
+            title="Delete preset"
+            onMouseEnter={e => { e.currentTarget.style.color = '#ff6666'; }}
+            onMouseLeave={e => { e.currentTarget.style.color = '#664444'; }}
+          >
+            Delete
+          </button>
+        )}
+          </>} />}
+        {showSaveButton && (
+          <button
+            type="button"
+            onClick={handleSaveClick}
+            title={saveButtonLabel ?? 'Save '+scopeLabel}
+            aria-label={'Save '+scopeLabel}
+            className="studio-save"
+          >
+              <svg width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                <path d="M2.5 2.5h8.25L13.5 5.25v8.25a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" />
+                <path d="M5 2.5v4h5.5v-4M4.5 14.5v-4h7v4" />
+              </svg>
+          </button>
+        )}
+
+        {!saveOnly && poolKey && poolCandidates.length > 0 && (
           <button
             type="button"
             onClick={() => setShowPoolPopup(true)}
@@ -776,81 +845,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
           </button>
         )}
 
-        {showSaveButton && (
-          <button
-            type="button"
-            onClick={handleSaveClick}
-            style={{
-              ...dropdownStyles.iconBtn,
-              ...(saveButtonLabel ? {
-                padding: compact ? '3px 7px' : '4px 9px',
-                fontSize: compact ? '0.58rem' : '0.65rem',
-                fontWeight: 700,
-                lineHeight: 1.1,
-                minHeight: compact ? 24 : 26,
-                whiteSpace: 'nowrap',
-              } : {}),
-            }}
-            title={saveButtonLabel ?? 'Save preset'}
-            onMouseEnter={e => { e.currentTarget.style.color = '#ddd'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.3)'; }}
-            onMouseLeave={e => { e.currentTarget.style.color = '#999'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.12)'; }}
-          >
-            {saveButtonLabel ?? (
-              <svg width="1em" height="1em" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-                <path d="M2.5 2.5h8.25L13.5 5.25v8.25a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z" />
-                <path d="M5 2.5v4h5.5v-4M4.5 14.5v-4h7v4" />
-              </svg>
-            )}
-          </button>
-        )}
 
-        {showFileButtons && (
-          <>
-            <button
-              onClick={handleExport}
-              style={dropdownStyles.iconBtn}
-              title="Export preset to file"
-              onMouseEnter={e => { e.currentTarget.style.color = '#ddd'; }}
-              onMouseLeave={e => { e.currentTarget.style.color = '#999'; }}
-            >
-              ↓
-            </button>
-            <button
-              onClick={handleImport}
-              disabled={saveBusy}
-              style={dropdownStyles.iconBtn}
-              title="Import preset from file"
-              onMouseEnter={e => { e.currentTarget.style.color = '#ddd'; }}
-              onMouseLeave={e => { e.currentTarget.style.color = '#999'; }}
-            >
-              ↑
-            </button>
-          </>
-        )}
-
-        {canChangeVisibility && (
-          <button
-            onClick={handleToggleVisibility}
-            style={{ ...dropdownStyles.iconBtn, color: isSelectedPresetPublic ? '#5f8f5f' : '#8a7a52' }}
-            title={isSelectedPresetPublic ? 'Make preset private' : 'Make preset public'}
-            onMouseEnter={e => { e.currentTarget.style.color = isSelectedPresetPublic ? '#8fd18f' : '#d5b06a'; }}
-            onMouseLeave={e => { e.currentTarget.style.color = isSelectedPresetPublic ? '#5f8f5f' : '#8a7a52'; }}
-          >
-            {isSelectedPresetPublic ? 'Pub' : 'Pvt'}
-          </button>
-        )}
-
-        {PRESET_DELETE_ENABLED && selectedName && selectedPresetSummary && (SHARED_PRESET_TEST_MODE || selectedPresetSummary.library !== 'stock') && (
-          <button
-            onClick={handleDelete}
-            style={{ ...dropdownStyles.iconBtn, color: '#664444' }}
-            title="Delete preset"
-            onMouseEnter={e => { e.currentTarget.style.color = '#ff6666'; }}
-            onMouseLeave={e => { e.currentTarget.style.color = '#664444'; }}
-          >
-            ✕
-          </button>
-        )}
       </div>
 
       {poolKey && (
@@ -870,29 +865,38 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
         />
       )}
 
-      {/* Save dialog */}
+      {confirmDelete && <StudioDialog label="Delete preset" onClose={()=>setConfirmDelete(false)}>
+        <p>Delete “{selectedName}”?</p>
+        <button type="button" onClick={()=>setConfirmDelete(false)}>Cancel</button>
+        <button type="button" onClick={handleDelete}>Delete</button>
+      </StudioDialog>}
       {showSaveDialog && (
-        <div style={dropdownStyles.saveDialog} onClick={() => setShowSaveDialog(false)}>
-          <div style={dropdownStyles.savePanel} onClick={e => e.stopPropagation()}>
-            <div style={{ color: '#a5c4d4', fontSize: '0.9rem', marginBottom: '12px', fontWeight: 600 }}>
-              {saveDialogTitle ?? `Save ${level} Preset`}
-            </div>
+        <StudioDialog label={'Save '+scopeLabel} className="studio-save-sheet" onClose={()=>{if(!saveBusy)setShowSaveDialog(false);}}>
+          <div>
+            <strong>{saveDialogTitle ?? 'Save '+scopeLabel}</strong>
+            <p>{level==='state'?'Sounds, patterns, effects and routing':level==='kit'?scopeLabel+' settings and modulation':scopeLabel+' settings only'}</p>
+            {selectedPresetSummary?.library==='user' && <div className="studio-library-top">
+              <button type="button" aria-pressed={!saveVersion} onClick={()=>{setSaveVersion(false);setSaveError('');setSaveName(selectedName+' copy');}}>New copy</button>
+              <button type="button" aria-pressed={saveVersion} onClick={()=>{setSaveVersion(true);setSaveError('');setSaveName(selectedName);}}>New version</button>
+            </div>}
             <input
               type="text"
+              aria-label="Preset name" readOnly={saveVersion}
               value={saveName}
               onChange={e => setSaveName(e.target.value)}
               placeholder="Preset name"
               style={dropdownStyles.input}
               autoFocus
-              onKeyDown={e => { if (e.key === 'Enter') handleSaveConfirm(); if (e.key === 'Escape') setShowSaveDialog(false); }}
+              onKeyDown={e => { if (e.key === 'Enter') handleSaveConfirm(); if (e.key === 'Escape' && !saveBusy) setShowSaveDialog(false); }}
             />
             <input
               type="text"
+              aria-label="Version note"
               value={saveNote}
               onChange={e => setSaveNote(e.target.value)}
               placeholder="Version note (optional)"
               style={{ ...dropdownStyles.input, fontSize: '0.8rem' }}
-              onKeyDown={e => { if (e.key === 'Enter') handleSaveConfirm(); if (e.key === 'Escape') setShowSaveDialog(false); }}
+              onKeyDown={e => { if (e.key === 'Enter') handleSaveConfirm(); if (e.key === 'Escape' && !saveBusy) setShowSaveDialog(false); }}
             />
             <PresetTagEditor
               value={saveTags}
@@ -924,7 +928,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
               <button
-                onClick={() => setShowSaveDialog(false)}
+                disabled={saveBusy} onClick={() => setShowSaveDialog(false)}
                 style={{
                   ...dropdownStyles.dialogBtn,
                   background: 'rgba(255,255,255,0.05)',
@@ -965,11 +969,11 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
                   color: '#B8E0FF',
                 }}
               >
-                {saveBusy ? 'Saving…' : 'Save'}
+                {saveBusy ? 'Saving…' : saveVersion ? 'Save version' : 'Save copy'}
               </button>
             </div>
           </div>
-        </div>
+        </StudioDialog>
       )}
     </>
   );

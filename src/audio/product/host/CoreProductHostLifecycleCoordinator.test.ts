@@ -134,3 +134,31 @@ test('start and resume wait for real variation acknowledgement before START; sup
   gates[2]!.resolve();await resumed;
   assert.deepEqual(events.slice(-3),['receipt','running:true','START']);
 });
+
+
+test('a completed old suspend cannot publish Stop after a newer accepted Play', async () => {
+  const publications: boolean[] = [];
+  const running: boolean[] = [];
+  let releaseStop!: () => void;
+  const blockedStop = new Promise<void>(resolve => { releaseStop = resolve; });
+  const noop = () => undefined;
+  const coordinator = new CoreProductHostLifecycleCoordinator({
+    runtime: { resume: async () => undefined, suspend: () => blockedStop, setOutputGain: noop },
+    assetRegistrar: { ensureDefaultAssetsForState: async () => ({ status: 'ready' }) },
+    loadLatestSnapshot: async () => undefined, syncVariationsBeforeStart: async () => undefined,
+    sequencerChain: { start: noop, stop: noop }, realtimeTimestampMapper: { reset: noop },
+    sequencerVisuals: { reset: noop }, modulationRangeBridge: { flushModulationRanges: noop },
+    setLatestSliderState: noop, latestSliderState: () => ({}), adapterState: () => ({}),
+    flushRuntimeProductEvents: noop, setRuntimeReady: noop, resetSequencerEvolveState: noop,
+    resetSynthNoteRangeOverrides: noop, updateRuntimeTelemetryPolling: noop,
+    setRunning: (value: boolean) => running.push(value), publishStateChange: (value: boolean) => publications.push(value),
+    postRuntimeProductEvent: noop,
+  } as unknown as ConstructorParameters<typeof CoreProductHostLifecycleCoordinator>[0]);
+  await coordinator.start();
+  const previousStop = coordinator.stop(true);
+  await coordinator.start();
+  releaseStop();
+  await previousStop;
+  assert.deepEqual(running, [true, true]);
+  assert.deepEqual(publications, [true, true], 'superseded Stop must never publish false over a newer Play');
+});

@@ -8,7 +8,7 @@ import { EarthStudio } from './EarthStudio';
 import { source, families, groups, filters, earthKit } from './earthStudioModel';
 
 const noop = () => {};
-const bank = { value: '0', options: [], load: noop, select: noop, save: noop, rate: noop };
+const bank = { read: async () => DEFAULT_STATE, value: '0', options: [], load: noop, select: noop, save: noop, rate: noop };
 function render(changes: Partial<SliderState> = {}) {
   const state = {
     ...DEFAULT_STATE,

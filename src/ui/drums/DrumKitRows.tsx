@@ -19,8 +19,8 @@ export function recordKitVoice(kit: DrumKit, model: Model, step: number, voice: 
   return setKitStep(kit, step, sounding | (1 << voice));
 }
 
-export function DrumKitRows({ kit, model, playhead, edit }: {
-  kit: DrumKit; model: Model; playhead: number; edit: EditKit;
+export function DrumKitRows({ kit, model, playhead, edit, onSelectVariation }: {
+  kit: DrumKit; model: Model; playhead: number; edit: EditKit; onSelectVariation?: (id: SequencerVariationId) => void;
 }) {
   const targets = targetMask(model);
   const print = kit.prints?.[kit.selected];
@@ -49,7 +49,7 @@ export function DrumKitRows({ kit, model, playhead, edit }: {
         hitCount: kit.variations[id] ? (kit.prints?.[id]?.cells ?? model.trigger.pattern).filter((trigger, step) =>
           kit.variations[id]?.[step] ?? (Array.isArray(trigger) ? trigger.length > 0 : trigger)).length : 0,
       }))}
-      onSelectVariation={id => edit(model.id, prev => selectKitVariation(prev, id))} />
+      onSelectVariation={id => onSelectVariation ? onSelectVariation(id) : edit(model.id, prev => selectKitVariation(prev, id))} />
     <div className="drum-kit-setup">
       <strong>Voices</strong>
       {print && <span>{print.rate === 12 ? '1/8T' : '1/' + print.rate} · {print.cells.length} steps</span>}

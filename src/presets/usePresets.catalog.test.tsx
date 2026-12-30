@@ -67,3 +67,36 @@ test('Global family save refreshes both already mounted morph preset hooks and i
   assert.equal(store.counts.get('source:delay'),unrelatedCount);
  }finally{oldGate.release.release();await host.restore();setPresetStore(previous);}
 });
+
+test('Studio header lists local saves, renames and deletions without changing view',async()=>{
+  const {usePresetLibraryLoader}=await import('../ui/usePresetLibraryLoader');
+  const host=installHookHost(), previous=getPresetStore(), store=new LocalStoragePresetStore();
+  setPresetStore(store);
+  let api:UsePresetsResult|undefined;
+  let names:string[]=[];
+  const opts={
+    cloudEnabled:false,cloudPresetAllowed:false,usesCapacitorLocalPresetLibrary:false,
+    usesCloudBackedStatePresetLibrary:false,cloudPresetStoreReadyPromiseRef:{current:Promise.resolve()},
+    loadBundledPresets:async()=>[{name:'Bundled'}],
+    loadCapacitorLocalPresets:async()=>store.list('state','global'),
+    loadCloudBackedPresets:async()=>assert.fail('local preview must not read the cloud'),
+    onPresetsLoaded:(items:{name:string}[])=>{names=items.map(p=>p.name);},
+    onPresetsLoadFailed:(e:unknown)=>{throw e;},
+    toCloudSharedPreset:()=>assert.fail('local only'),onCloudSharedPresetLoaded:()=>{},
+  };
+  function Probe(){
+    usePresetLibraryLoader<{name:string}>(opts);
+    api=usePresets('state','global',{customExtract:()=>({masterVolume:.35})});
+    return null;
+  }
+  try{
+    await act(async()=>host.root.render(React.createElement(Probe)));
+    assert.deepEqual(names,['Bundled']);
+    await act(async()=>{assert.ok(await api!.save('Studio copy',DEFAULT_STATE));});
+    assert.deepEqual(names,['Studio copy','Bundled']);
+    await act(async()=>{assert.ok(await api!.rename('Studio copy','Edited'));});
+    assert.deepEqual(names,['Edited','Bundled']);
+    await act(async()=>{assert.ok(await api!.remove('Edited'));});
+    assert.deepEqual(names,['Bundled']);
+  }finally{await host.restore();setPresetStore(previous);}
+});

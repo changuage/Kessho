@@ -9,7 +9,7 @@ const captureEnabled = process.env.VITE_KESSHO_ENABLE_GRAPH_CAPTURE === 'true';
 
 export default defineConfig(({ mode }) => ({
   // Preview branch only: production builds must never write the shared preset cloud.
-  define: { 'import.meta.env.VITE_KESSHO_CREATIVE_FX_PREVIEW': JSON.stringify(mode === 'production' ? 'true' : '') },
+  define: { 'import.meta.env.VITE_KESSHO_CREATIVE_FX_PREVIEW': JSON.stringify(mode === 'production' || mode === 'development' ? 'true' : '') },
   plugins: [
     react(),
     {

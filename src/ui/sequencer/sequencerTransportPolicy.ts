@@ -106,7 +106,11 @@ export function planSynthTakePlayback(
 export function planSynthSequencerTransportToggle(
   state: SliderState,
   activeLaneIndex: number,
+  playbackIsRunning = true,
 ): SequencerTransportPlan {
+  // With the global clock stopped, an already armed group resumes exactly as authored.
+  // A local Stop only disarms a running group; do not mutate sources or intentionally off lanes on resume.
+  if (!playbackIsRunning && state.synthEuclideanMasterEnabled) return { starting: true, patch: {} };
   const starting = !state.synthEuclideanMasterEnabled;
   const patch: Partial<SliderState> = { synthEuclideanMasterEnabled: starting };
   if (!starting) return { starting, patch };
@@ -136,7 +140,9 @@ export function planDrumSequencerTransportToggle(
   state: SliderState,
   activeLaneIndex: number,
   laneEnableTouched: boolean,
+  playbackIsRunning = true,
 ): SequencerTransportPlan {
+  if (!playbackIsRunning && state.drumEuclidMasterEnabled) return { starting: true, patch: {} };
   const starting = !state.drumEuclidMasterEnabled;
   const patch: Partial<SliderState> = { drumEuclidMasterEnabled: starting };
   if (!starting) return { starting, patch };

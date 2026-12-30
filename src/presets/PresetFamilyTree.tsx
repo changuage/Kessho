@@ -1,3 +1,4 @@
+import { studioNotice } from '../ui/shared/studioPrompt';
 // src/presets/PresetFamilyTree.tsx
 // Visualizer for a parent preset and its children (max 1 level, max 10 children).
 // Children share the parent's familyId but have distinct variantName + description.
@@ -24,7 +25,7 @@ type SlotLoadResult = boolean | void | Promise<boolean | void>;
 
 function surfacePresetMutationFailure(message: string): void {
   if (typeof window !== 'undefined' && typeof window.alert === 'function') {
-    window.alert(message);
+    studioNotice(message);
   } else {
     console.warn(message);
   }

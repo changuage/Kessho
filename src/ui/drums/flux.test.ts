@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { DEFAULT_STATE, decodeStateFromUrl, encodeStateToUrl } from '../state';
 import { seqEuclidean } from '../../audio/euclideanPatterns';
 import { defaults, normalizeFlux, projectFlux, phrase } from './flux';
-import { updateKit } from './drumKits';
+import { updateKit, storeFluxPrint, recallDrumVariation } from './drumKits';
 import {
   createEmptyStepOverrides,
   serializeStepOverrides,
   deserializeStepOverrides,
 } from '../sequencer/stepOverrideSerialization';
-import { normalizeSubLaneStates, type PitchSettings } from '../sequencer/useEuclideanSequencer';
+import { copySequenceLaneForPreset, copySequenceLaneStateForPreset, applySequencePresetOverrides, applySequencePresetSubLaneStates, applySequencePresetPitchSettings } from '../sequencer/sequencePresetLane';
+import { normalizeSubLaneStates, normalizeSequencerEvolveConfigs, type PitchSettings } from '../sequencer/useEuclideanSequencer';
 import { stepOverridesForEngineSubLaneState } from '../sequencer/engineStepOverrides';
 import { DRUM_VOICE_BASE_MIDI } from '../../audio/drumVoiceMidi';
 import { drumPitchBounds, drumPitchUiValuesToEngineOffsets } from '../sequencer/drumPitchSequencer';
@@ -81,4 +82,37 @@ test('native drum projection and printed Step sequence match without touching ot
   assert.equal(engine.triggerToggles[5]?.size, 13);
   for (const field of ['triggerToggles', 'expression', 'pitch', 'ratchet', 'morph', 'nudge', 'distance'] as const)
     assert.deepEqual(saved[field][5], engine[field][5]);
+});
+
+test('destination print stores full projected lane and recall restores the same engine overrides after preset URL roundtrip', () => {
+  const raw=createEmptyStepOverrides(6);
+  raw.pitch[0]=[1,2,3];
+  raw.pitch[5]=[3,7,-2];
+  const lanes=normalizeSubLaneStates(undefined,6);
+  const pitch=Array.from({length:6},():PitchSettings=>({mode:'semitones',root:48,scale:'Chromatic'}));
+  const take=projectFlux(state,raw,lanes,pitch,[0,0,0,0,0,5],5);
+  const config={laneIdx:5,clockDivs:[],swings:[],linked:[],evolveConfigs:normalizeSequencerEvolveConfigs('drum',undefined,6)};
+  const before={shape:{preset:'custom',steps:16,hits:4,rotation:0},
+    overrides:serializeStepOverrides(copySequenceLaneForPreset(raw,5))??{},
+    sequence:copySequenceLaneStateForPreset({...config,subLaneStates:lanes,pitchSettings:pitch})};
+  const printed={shape:{preset:'custom',steps:13,hits:5,rotation:0},
+    overrides:serializeStepOverrides(copySequenceLaneForPreset(take.overrides,5))??{},
+    sequence:copySequenceLaneStateForPreset({...config,subLaneStates:take.lanes,pitchSettings:take.pitch})};
+  const drumKits=updateKit(state.drumKits,5,kit=>storeFluxPrint(kit,'B',before,printed));
+  const imported=decodeStateFromUrl(encodeStateToUrl({...state,drumKits}))!;
+  const selected=imported.drumKits[5]!;
+  assert.equal(selected.selected,'B');
+  const a=recallDrumVariation(selected,'A',printed);
+  assert.deepEqual(a.lane,before);
+  const b=recallDrumVariation(a.kit,'B',before);
+  assert.ok(b.lane);
+  const restored=applySequencePresetOverrides(raw,b.lane.overrides,5);
+  const restoredLanes=applySequencePresetSubLaneStates(lanes,b.lane.sequence,5,b.lane.overrides);
+  const restoredPitch=applySequencePresetPitchSettings(pitch,b.lane.sequence,5);
+  const live=stepOverridesForEngineSubLaneState(take.overrides,take.lanes);
+  const recalled=stepOverridesForEngineSubLaneState(restored,restoredLanes);
+  for(const field of ['triggerToggles','expression','pitch','ratchet','morph','nudge','distance'] as const)
+    assert.deepEqual(recalled[field][5],live[field][5]);
+  assert.deepEqual(restoredPitch[5],take.pitch[5]);
+  assert.deepEqual(restored.pitch[0],raw.pitch[0]);
 });

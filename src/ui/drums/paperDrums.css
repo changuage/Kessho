@@ -640,3 +640,30 @@
 #root .cp-surface .paper-drums .vc-sidebar .vc-trigger-sm {width:30px;flex-basis:30px;min-height:32px}
 #root .cp-surface .paper-drums .drum-manage summary {font-size:12px;padding:4px 0}
 #root .cp-surface .paper-drums .drum-lane-head .drum-lane-off {font-size:12px}
+
+/* Keep all three generator choices visible without crowding the score. */
+.paper-drums .row-player {flex-wrap:wrap;min-width:0}
+.paper-drums .paper-evolution {min-width:0;margin:6px 0}
+.paper-drums .paper-evolution .seq-evolve-panel.open {max-height:none;overflow:visible}
+.paper-drums [aria-label="Review Flux print"] {flex-wrap:wrap;gap:8px}
+
+/* Restored Evolution uses the same cut-paper ink hierarchy as the Drum score. */
+#root .cp-surface .paper-drums .paper-evolution .seq-evolve-panel {
+  color:var(--cp-ink);background:var(--cp-paper)!important;border-color:var(--cp-line)!important;
+}
+#root .cp-surface .paper-drums .paper-evolution :is(.seq-evolve-btn,.seq-evolve-mode-btn,.seq-evolve-reset,.seq-evolve-dice) {
+  color:var(--cp-ink)!important;background:var(--cp-cell)!important;border:1px solid var(--cp-line)!important;
+  min-height:28px;box-shadow:none!important;border-radius:2px;
+}
+#root .cp-surface .paper-drums .paper-evolution :is(.seq-evolve-btn[aria-pressed="true"],.seq-evolve-mode-btn.active) {
+  color:var(--cp-paper)!important;background:var(--cp-ink)!important;border-color:var(--cp-ink)!important;
+}
+#root .cp-surface .paper-drums .paper-evolution :is(.seq-evolve-advanced-toggle,.seq-evolve-advanced-row label,.seq-evolve-checks label,.seq-evolve-panel label) {
+  color:var(--cp-ink)!important;
+}
+#root .cp-surface .paper-drums .paper-evolution .seq-evolve-method {color:var(--cp-dim)!important}
+#root .cp-surface .paper-drums .paper-evolution .seq-evolve-method:is(.on,.on-t) {
+  color:var(--cp-ink)!important;font-weight:700;text-decoration:underline;text-underline-offset:2px;
+}
+#root .cp-surface .paper-drums .paper-evolution input[type="checkbox"] {accent-color:var(--cp-ink)!important}
+#root .cp-surface .paper-drums .paper-evolution button:focus-visible {outline:2px solid var(--cp-ink);outline-offset:2px}

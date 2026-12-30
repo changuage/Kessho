@@ -1,3 +1,4 @@
+import { DRUM_EUCLIDEAN_LANE_COUNT } from './sequencerLaneCounts';
 import {
   CORE_PRODUCT_STEP_VALUE_FIELDS,
   type CoreProductStepValueField,
@@ -53,7 +54,7 @@ export function addCoreProductRangePayload(
     if (sequencer === 'synth') {
       payload[rangeField.payloadKey] = range;
     } else {
-      const lanes: (CoreProductRangePayloadValue | null)[] = [null, null, null, null];
+      const lanes: (CoreProductRangePayloadValue | null)[] = Array.from({ length: DRUM_EUCLIDEAN_LANE_COUNT }, () => null);
       if (laneIndex >= 0 && laneIndex < lanes.length) lanes[laneIndex] = range;
       payload[rangeField.payloadKey] = lanes;
     }

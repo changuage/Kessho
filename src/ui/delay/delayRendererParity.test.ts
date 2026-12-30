@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DEFAULT_STATE, type SliderState } from '../state';
+import { readDelay, syncDelayMixerState } from '../../audio/delayStudio.js';
+import { changeDelayRenderer, creativeDelayPresetOptions } from './delayRendererParity';
+const original: SliderState = {...DEFAULT_STATE,delayStudioV1:undefined,delayBAlgorithm:'clockedSpace',delayBGranularLinked:true,granularDelayMix:.7,granularDelayEnabled:true,delayBWarp:'pitchDrift',delayBWarpIntensity:.65,delayBPattern:'golden',granularSpaceMode:'diffuse',delayAFeedback:.25};
+test('Original Delay A edit preserves unrelated Legacy Delay B and no Studio renderer is activated',()=>{
+ const next=syncDelayMixerState({...original,delayAFeedback:.35});
+ assert.equal(next.delayStudioV1,undefined);
+ assert.equal(next.delayBAlgorithm,'clockedSpace');
+ assert.equal(next.delayBGranularLinked,true);
+ assert.equal(next.delayBWarp,'pitchDrift');
+ assert.equal(next.delayBWarpIntensity,.65);
+ assert.equal(next.granularSpaceMode,'diffuse');
+ assert.equal(changeDelayRenderer(next,'original'),next);
+});
+test('only explicit Studio activation converts both engines; existing document is not regenerated',()=>{
+ const studio=changeDelayRenderer(original,'studio');
+ assert.ok(readDelay(studio.delayStudioV1));
+ assert.equal(studio.delayBAlgorithm,'tapeHeads');
+ assert.equal(studio.delayBGranularLinked,false);
+ assert.equal(changeDelayRenderer(studio,'studio'),studio);
+ const legacyAgain=changeDelayRenderer(studio,'original');
+ assert.equal(legacyAgain.delayStudioV1,undefined);
+ assert.equal(original.delayBAlgorithm,'clockedSpace');
+ assert.equal(original.delayBGranularLinked,true);
+});
+test('recalling old source Delay data from Studio uses Original without automatic conversion',()=>{
+ const studio=changeDelayRenderer(original,'studio');
+ const restore=creativeDelayPresetOptions.customApply!(studio,{delayBAlgorithm:'clockedSpace',delayBGranularLinked:true,delayBWarp:'pitchDrift',delayAFeedback:.4});
+ assert.equal(restore.delayStudioV1,undefined);
+ assert.equal(restore.delayBAlgorithm,'clockedSpace');
+ assert.equal(restore.delayBGranularLinked,true);
+ assert.equal(restore.delayAFeedback,.4);
+ assert.equal(restore.delayBWarp,'pitchDrift');
+ const oldSaved=creativeDelayPresetOptions.customExtract!(restore);
+ assert.equal(oldSaved.delayStudioV1,undefined);
+ assert.equal(oldSaved.delayBAlgorithm,'clockedSpace');
+ const saved=creativeDelayPresetOptions.customExtract!(studio);
+ const recalled=creativeDelayPresetOptions.customApply!(restore,saved);
+ assert.ok(readDelay(recalled.delayStudioV1));
+ assert.equal(recalled.delayBAlgorithm,'tapeHeads');
+});

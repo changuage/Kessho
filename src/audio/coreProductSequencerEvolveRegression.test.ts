@@ -317,6 +317,21 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
   assert.deepEqual(accepted, [token]);
   assert.deepEqual(overridePubs.map(({ name, laneIndex }) => [name, laneIndex]), [['drumEvolveOverrides', 0], ['synthEvolveOverrides', 1]]);
 
+  // Only an acknowledged explicit Drum Dice changes the UI home metadata.
+  // Automatic/native changes and Reset must not overwrite that authored home.
+  const captured: number[] = [];
+  const manualStates = [
+    {revision:16,kind:3,manual:true}, {revision:17,kind:3,manual:false}, {revision:18,kind:4,manual:false},
+  ];
+  let last=15;
+  for(const entry of manualStates) {
+    overridePubs.length=0;
+    const ui={...acceptedState,revision:entry.revision,synthLaneChanges:[],drumLaneChanges:[{revision:entry.revision,changeKind:entry.kind,homeCaptureToken:0}]};
+    last=reconcileCoreProductSequencerUiState({...options,lastRevision:last,consumeManualDrumDice:()=>entry.manual,captureLaneHome:(sequencer,index)=>{assert.equal(sequencer,'drum');captured.push(index);},telemetry:{...options.telemetry,sequencerUiStateRevision:entry.revision,sequencerUiState:ui}});
+    assert.equal(overridePubs[0]?.payload?.manualDiceHome,entry.manual?true:undefined);
+  }
+  assert.deepEqual(captured,[0]);
+
 
 }
 
@@ -1066,27 +1081,27 @@ function hasUnsignedFlag(flags: number | undefined, flag: number): boolean {
   const drumPayload = coreProductSequencerHomePayload('drum', 2, home, 37);
   assert.deepEqual(
     drumPayload.expressionRanges,
-    [null, null, { min: 0.25, max: 0.85 }, null],
+    [null, null, { min: 0.25, max: 0.85 }, null, null, null],
     'drum reset-home payload should preserve lane-scoped expression range bounds',
   );
 	  assert.deepEqual(
 	    drumPayload.expression,
-	    [null, null, [0.55, 0.55, 0.55], null],
+	    [null, null, [0.55, 0.55, 0.55], null, null, null],
 	    'drum reset-home payload should synthesize lane-scoped midpoint values without losing range mode',
 	  );
 	  assert.deepEqual(
 	    drumPayload.probability,
-	    [null, null, [0.8], null],
+	    [null, null, [0.8], null, null, null],
 	    'drum reset-home payload should preserve lane-scoped trigger probability',
 	  );
 	  assert.deepEqual(
 	    drumPayload.ratchet,
-	    [null, null, [3], null],
+	    [null, null, [3], null, null, null],
 	    'drum reset-home payload should preserve lane-scoped trigger ratchet',
 	  );
 	  assert.deepEqual(
 	    drumPayload.trigCondition,
-	    [null, null, [[1, 2]], null],
+	    [null, null, [[1, 2]], null, null, null],
 	    'drum reset-home payload should preserve lane-scoped trigger condition',
 	  );
 	  assert.deepEqual(

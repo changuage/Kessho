@@ -37,17 +37,25 @@ export function ModulationInspector({ slot }: { slot: ModulationSlot }) {
 
 const MODULATION_DIVISIONS: DualSliderShapeDivision[] = ['4x', '2x', '1', '1/2', '1/4', '1/8', '1/16'];
 
-const MODULATION_PREVIEW_PATHS = {
-  walk: [
-    'M8 46L32 29L54 39L78 14L101 53L126 34L151 43L177 20L202 48L227 27L253 38L278 16L312 35',
-    'M8 27L34 45L60 22L87 36L114 18L143 48L170 31L199 50L225 24L252 42L281 29L312 47',
-    'M8 56L38 38L66 51L93 33L120 46L149 24L180 40L210 17L242 34L275 22L312 30',
-  ],
-  sampleHold: 'M8 54H50V20H91V43H132V13H177V49H222V27H268V57H312',
-  sine: 'M8 36C24 9 42 9 58 36S92 63 108 36S142 9 158 36S192 63 208 36S242 9 258 36S292 63 312 36',
-  triangle: 'M8 58L58 14L108 58L158 14L208 58L258 14L312 58',
-  square: 'M8 57V15H82V57H158V15H234V57H312',
-} as const;
+// A fixed horizontal time axis keeps the seed speed independent of slope.
+// Repeat a point at each discontinuity to draw a vertical step without a ramp.
+function motionProfile(source: ModulationSourceConfig, layer = 0) {
+  const stepped = source.type === 'sampleHold' || (source.type === 'shape' && source.shape.shape === 'square');
+  const count = source.type === 'sampleHold' ? 8 : stepped ? 4 : 160;
+  const values = Array.from({length: count + 1}, (_, i) => {
+    const x = i / count, phase = x * Math.PI * 4;
+    let wave: number;
+    if (source.type === 'walk') {
+      wave = .38*Math.sin(x*14+layer) + .25*Math.sin(x*33+layer) + .22*Math.cos(x*16+layer) + .15*Math.sin(x*51+layer);
+    } else if (source.type === 'sampleHold') wave = Math.sin(i*3.61);
+    else if (source.shape.shape === 'square') wave = i % 2 ? -1 : 1;
+    else if (source.shape.shape === 'triangle') wave = 2/Math.PI * Math.asin(Math.sin(phase));
+    else wave = Math.sin(phase);
+    return +(36 - 28*wave).toFixed(2);
+  });
+  const path = values.map((y,i) => !i ? 'M0 '+y : stepped ? 'H'+320*i/count+'V'+y : 'L'+320*i/count+' '+y).join('');
+  return {path:path+' V72 H0 Z', values:values.join(';'), stepped};
+}
 
 function formatModulationCycleDuration(seconds: number): string {
   return seconds < 1 ? `${Math.round(seconds * 1000)}ms` : `${seconds.toFixed(seconds < 10 ? 2 : 1)}s`;
@@ -95,16 +103,9 @@ function ModulationSourceVisualizer({
   clock: ModulationPreviewClock;
 }) {
   const isFreeWalk = source.type === 'walk' && source.walk.relationship === 'free';
-  const paths = source.type === 'walk'
-    ? (isFreeWalk ? MODULATION_PREVIEW_PATHS.walk : [MODULATION_PREVIEW_PATHS.walk[0]])
-    : source.type === 'sampleHold'
-      ? [MODULATION_PREVIEW_PATHS.sampleHold]
-      : [MODULATION_PREVIEW_PATHS[source.shape.shape]];
+  const profile = React.useMemo(() => motionProfile(source), [source]);
   const cycleDurationSec = getModulationPreviewDurationSec(source, clock);
-  const visibleCycles = source.type === 'shape'
-    ? (source.shape.shape === 'square' ? 2 : 3)
-    : 1;
-  const duration = `${(cycleDurationSec * visibleCycles).toFixed(3)}s`;
+  const duration = `${cycleDurationSec * (source.type === 'shape' ? 2 : 1)}s`;
   const descriptor = source.type === 'walk'
     ? (isFreeWalk ? 'Independent paths' : `Shared Mod ${slot.toUpperCase()} path`)
     : source.type === 'sampleHold'
@@ -112,9 +113,6 @@ function ModulationSourceVisualizer({
       : source.shape.timing.mode === 'sync'
         ? `${source.shape.timing.reference} · ${source.shape.timing.division} · ${formatModulationCycleDuration(cycleDurationSec)}`
         : `${source.shape.timing.mode} · ${source.shape.timing.speed.toFixed(1)}× · ${formatModulationCycleDuration(cycleDurationSec)}`;
-  const previewStatus = source.type === 'sampleHold' ? 'TRIGGER PREVIEW' : 'MOTION PREVIEW';
-  const primaryPath = paths[0];
-
   return (
     <div className="modulation-scope">
       <div className="modulation-scope-meta">
@@ -122,28 +120,14 @@ function ModulationSourceVisualizer({
         <span>{descriptor}</span>
       </div>
       <svg viewBox="0 0 320 72" role="img" aria-label={`Mod ${slot.toUpperCase()} ${descriptor} visualizer`}>
-        <g className="modulation-scope-grid" aria-hidden="true">
-          <path d="M0 18H320M0 36H320M0 54H320" />
-          <path d="M64 0V72M128 0V72M192 0V72M256 0V72" />
-        </g>
-        {paths.map((path, index) => (
-          <path
-            key={path}
-            className="modulation-scope-trace"
-            d={path}
-            opacity={index === 0 ? 1 : 0.3}
-          />
-        ))}
-        <circle key={`${primaryPath}:${duration}`} className="modulation-scope-dot" r="3.2">
-          {source.type !== 'sampleHold' && (
-            <animateMotion begin="0s" dur={duration} repeatCount="indefinite" path={primaryPath} />
-          )}
-        </circle>
+        {isFreeWalk && <path d={motionProfile(source,3).path} fill="currentColor" opacity=".28" />}
+        <path d={profile.path} fill="currentColor" opacity=".76"/>
+        {source.type !== 'sampleHold' && <circle key={duration+source.type} className="modulation-scope-dot" r="4">
+          <animate attributeName="cx" from="0" to="320" dur={duration} repeatCount="indefinite" />
+          <animate attributeName="cy" values={profile.stepped ? profile.values.split(';').slice(0,-1).join(';') : profile.values}
+            calcMode={profile.stepped ? 'discrete' : 'linear'} dur={duration} repeatCount="indefinite" />
+        </circle>}
       </svg>
-      <div className="modulation-scope-footer">
-        <span className="modulation-scope-status"><i />{previewStatus}</span>
-        <span>0</span><span className="modulation-scope-axis" /><span>1</span>
-      </div>
     </div>
   );
 }
@@ -181,7 +165,6 @@ export function ModulationSourceEditor({
         </span>
         <div>
           <strong id={headingId}>Mod {slot.toUpperCase()}</strong>
-          <span>{slot === 'a' ? 'Blue source' : 'Orange source'}</span>
         </div>
       </div>
 
@@ -227,7 +210,7 @@ export function ModulationSourceEditor({
       )}
 
       {source.type === 'sampleHold' && (
-        <p className="modulation-source-note">Uses the existing trigger timing. No additional controls.</p>
+        <p className="modulation-source-note">Holds each value until the next trigger.</p>
       )}
 
       {source.type === 'shape' && source.shape && (

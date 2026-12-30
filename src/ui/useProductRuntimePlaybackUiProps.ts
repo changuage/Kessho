@@ -1,3 +1,4 @@
+import { studioNotice } from '../ui/shared/studioPrompt';
 import { useCallback, useMemo } from 'react';
 
 type ProductRuntimePlaybackAction = () => void | Promise<void>;
@@ -39,7 +40,7 @@ export function useProductRuntimePlaybackUiProps({
     }
     if (journey.activeJourneyPresetName && journey.config) {
       if (!journey.validation.playable) {
-        alert(`Journey cannot play yet:\n\n${journey.validation.issues.join('\n')}`);
+        studioNotice(`Journey cannot play yet:\n\n${journey.validation.issues.join('\n')}`);
         return;
       }
       journey.play();

@@ -11,8 +11,8 @@ import {
   type SequencerKind,
 } from '../CoreProductHostSequencerAdapter';
 
-/** Probability, Ratchet and trig conditions are lanes of their own only on Synth. */
-const SYNTH_ONLY_SUB_LANE_FIELDS: ReadonlyArray<readonly [string, CoreProductStepValueField]> = Object.freeze([
+/** Both Synth and Drum expose independent trigger-value subsequences. */
+const TRIGGER_SUB_LANE_FIELDS: ReadonlyArray<readonly [string, CoreProductStepValueField]> = Object.freeze([
   ['probability', CORE_PRODUCT_STEP_VALUE_FIELDS.probability],
   ['ratchet', CORE_PRODUCT_STEP_VALUE_FIELDS.ratchet],
   ['trigCondition', CORE_PRODUCT_STEP_VALUE_FIELDS.trigCondition],
@@ -32,8 +32,9 @@ export function createCoreProductSequencerSubLaneEnabledEvents(
 ): CoreProductEvent[] {
   const normalized = normalizeSubLaneEnabledStates(states);
   const events: CoreProductEvent[] = [];
-  // Drums repost these on every sub-lane change; the extra events would crowd the engine's event queue.
-  const fields = sequencer === 'synth' ? [...SYNTH_ONLY_SUB_LANE_FIELDS, ...SUB_LANE_FIELDS] : SUB_LANE_FIELDS;
+  // These are host enable-state flags. The host batches adjacent flags and
+  // synchronizes only changed lanes, including explicit disabling.
+  const fields = [...TRIGGER_SUB_LANE_FIELDS, ...SUB_LANE_FIELDS];
   for (let laneIndex = 0; laneIndex < normalized.length; laneIndex += 1) {
     const state = normalized[laneIndex] ?? {};
     for (const [key, field] of fields) {

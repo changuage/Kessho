@@ -108,7 +108,7 @@
 #root .cp-surface .global-root .global-container {gap:clamp(18px,2vw,36px)}
 #root .cp-surface .global-summary-panel {border-right:1px solid var(--cp-line);padding-right:clamp(10px,2vw,26px)}
 #root .cp-surface :is(.scene-signal-svg,.scene-signal-graph,.global-routing-architecture) {background:transparent!important;box-shadow:none!important;border-color:var(--cp-line)!important}
-#root .cp-surface :is(.scene-signal-popover,.fx-route-popup,.fx-node-rack) {background:#f7ecd9!important;color:var(--cp-ink)!important;border-color:var(--cp-line)!important;box-shadow:none!important;backdrop-filter:none!important}
+#root .cp-surface :is(.scene-signal-popover,.fx-route-popup,.fx-node-rack) {background:var(--cp-sheet)!important;color:var(--cp-ink)!important;border-color:var(--cp-line)!important;box-shadow:none!important;backdrop-filter:none!important}
 #root .cp-surface .routing-root .fx-node-surface, #root .cp-surface .global-root .fx-node-surface {background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important}
 #root .cp-surface :is(.fx-journey-frame,.fx-journey-halo,.fx-journey-node .glow,.fx-source-pill .halo,.fx-journey-master .outer) {display:none}
 #root .cp-surface :is(.fx-source-pill .shell,.fx-journey-node .body) {fill:color-mix(in srgb,var(--node-accent) 24%,#f7ecd9);stroke:var(--node-accent);filter:none!important;stroke-width:1}
@@ -119,7 +119,7 @@
 #root .cp-surface .fx-node-wire .visible {opacity:.65}
 #root .cp-surface .fx-node-master-wires path {stroke:#77664e70}
 #root .cp-surface .fx-node-rack button {border-radius:2px;color:var(--cp-ink)!important;background:#77664e10!important;border-color:var(--cp-line)!important}
-#root .cp-surface .fx-node-rack button.active {background:color-mix(in srgb,var(--node-accent) 30%,#f7ecd9)!important}
+#root .cp-surface .fx-node-rack button.active {background:color-mix(in srgb,var(--node-accent) 30%,var(--cp-sheet))!important}
 #root .cp-surface :is(.fx-route-popup-meta,.fx-route-popup-section-label,.fx-node-popup-title,.fx-route-popup strong) {color:var(--cp-soft)!important}
 #root .cp-surface .earth-root .container {column-gap:clamp(18px,2vw,34px)}
 #root .cp-surface .earth-root .sound-panel {border-right:1px solid var(--cp-line);padding-right:20px;min-width:0}

@@ -20,7 +20,7 @@ export function SequencerPartTiming({ state, kind, laneIndex, onSelectChange, ch
   const joinLabel = join === 'grid' ? 'Grid' : 'Bar';
   return (
     <details className="seq-part-timing">
-      <summary>{kind === 'drum' ? 'Timing' : <>Timing · {clockLabel} · {joinLabel}</>}</summary>
+      <summary>Timing · {clockLabel} · {joinLabel}</summary>
       <div className="seq-part-timing-fields">
         <label>
           Beat

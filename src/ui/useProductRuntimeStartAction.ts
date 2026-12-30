@@ -1,3 +1,4 @@
+import { studioNotice } from '../ui/shared/studioPrompt';
 import { useCallback } from 'react';
 import type { SliderState } from './state';
 
@@ -34,7 +35,7 @@ export function useProductRuntimeStartAction({
       startArmedRecordingAfterPlaybackStart();
     } catch (err) {
       console.error('Failed to start audio:', err);
-      alert(`Audio failed to start: ${err instanceof Error ? err.message : String(err)}\n\nCheck console for details.`);
+      studioNotice(`Audio failed to start: ${err instanceof Error ? err.message : String(err)}\n\nCheck console for details.`);
     }
   }, [
     dualRanges,

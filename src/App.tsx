@@ -1,8 +1,16 @@
+import { GrooveTakeSession } from './ui/drums/useGrooveTake';
+import { StudioDialog } from './ui/shared/StudioDialog';
+import './presets/presetPicker.css';
+import { PresetDropdown } from './presets/PresetDropdown';
+import { extractOptimizedStatePresetData } from './presets/statePresetOptimization';
+import './ui/cutPaper/studioLaunch.css';
+import { studioOnly as creativeFxPreview } from './ui/creativeFx/studioSession';
+import { getEffectiveSequencerBpm } from './audio/transport';
 import { syncDelayMixerState } from './audio/delayStudio.js';
 import { CreativeDelayPage } from './ui/delay/CreativeDelayPage';
 import { creativeRangeSpec,setAuthoredCreativeRangeValue } from './audio/creativeFxRangeTargets';
 import { productEngine } from './audio/product/ProductEngineProxy';
-import { createForm, calibratedCharacter, creativeFlags, creativeFxFromSliderState, type FormState, type CharacterState } from './audio/coreProductCreativeFx';
+import { validForm, validCharacter, createForm, calibratedCharacter, creativeFlags, creativeFxFromSliderState, type FormState, type CharacterState } from './audio/coreProductCreativeFx';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { appStyles as styles } from './app/appStyles';
 import {
@@ -322,7 +330,8 @@ const App: React.FC = () => {
     });
 
   const hasLoadedPresetRef = useRef(false);
-  const hasUserInteractedRef = useRef(false);
+  // Keep the initial Studio patch on first Play. Explicit preset loads still take precedence.
+  const hasUserInteractedRef = useRef(creativeFxPreview);
   const [savedPresets, setSavedPresets] = useState<SavedPreset[]>([]);
   const { cloudPresetStoreReadyPromiseRef, loadCloudAutoStartPresetStrict, resolveDefaultAutoStartPreset } = usePresetBootstrapRuntimeSurface<SavedPreset>({
     cloudEnabled: CLOUD_ENABLED,
@@ -1657,18 +1666,22 @@ const App: React.FC = () => {
   const [creativeRendererError,setCreativeRendererError]=useState<string>();
   const creativeRendererBusyRef=useRef(false);
   const creativeDraft=useRef<{granular?:FormState;reverb?:CharacterState}>({});
-  const creativeFxPreview=import.meta.env.VITE_KESSHO_CREATIVE_FX_PREVIEW==='true';
-  const changeCreativeRenderer=useCallback(async(kind:'granular'|'reverb'|'both',enabled:boolean)=>{
+  const changeCreativeRenderer=useCallback(async(kind:'granular'|'reverb'|'degrade',enabled:boolean)=>{
     if(!productRuntimeCore||playbackIsRunning||creativeRendererBusyRef.current||!productEngine.prepareCreativeRenderer)return;
+    if (kind === 'degrade') {
+      hasUserInteractedRef.current = true;
+      handleStateChange(s => ({ ...s, textureModel: 'uncolored' }));
+      return;
+    }
     const before=stateRef.current,draft=creativeDraft.current;
     const changeGranular=kind!=='reverb', changeReverb=kind!=='granular';
-    const granularChanged=changeGranular&&Boolean(before.granularFormV1)!==enabled;
-    const reverbChanged=changeReverb&&Boolean(before.reverbCharacterV1)!==enabled;
+    const granularChanged=changeGranular&&validForm(before.granularFormV1)!==enabled;
+    const reverbChanged=changeReverb&&validCharacter(before.reverbCharacterV1)!==enabled;
     if(!granularChanged&&!reverbChanged)return;
     // An explicit renderer selection is a user edit, so the first Play must not auto-load an older default preset over it.
     hasUserInteractedRef.current=true;
-    if(granularChanged&&before.granularFormV1)draft.granular=before.granularFormV1;
-    if(reverbChanged&&before.reverbCharacterV1)draft.reverb=before.reverbCharacterV1;
+    if(granularChanged&&validForm(before.granularFormV1))draft.granular=before.granularFormV1;
+    if(reverbChanged&&validCharacter(before.reverbCharacterV1))draft.reverb=before.reverbCharacterV1;
     const candidate={...before,...(granularChanged?{granularFormV1:enabled?(draft.granular??createForm()):undefined}:{}),...(reverbChanged?{reverbCharacterV1:enabled?(draft.reverb??calibratedCharacter(4)):undefined}:{})};
     creativeRendererBusyRef.current=true;setCreativeRendererBusy(true);setCreativeRendererError(undefined);
     try{
@@ -2182,30 +2195,16 @@ const App: React.FC = () => {
   const renderJourneyOverridePrompt = () => {
     if (!journeyOverridePrompt) return null;
     return (
-      <div style={styles.journeyOverrideOverlay} role="presentation" onClick={() => resolveJourneyOverridePrompt(false)}>
-        <div style={styles.journeyOverrideDialog} role="dialog" aria-modal="true" aria-labelledby="journey-override-title" onClick={(event) => event.stopPropagation()}>
-          <div style={styles.journeyOverrideHeader}>
-            <span style={styles.journeyOverrideIcon} aria-hidden="true">
-              ⟡
-            </span>
-            <span id="journey-override-title" style={styles.journeyOverrideTitle}>
-              Override Journey?
-            </span>
-          </div>
-          <div style={styles.journeyOverrideBody}>
-            Loading <strong style={styles.journeyOverrideStrong}>{journeyOverridePrompt.presetName}</strong> will unarm{' '}
-            <strong style={styles.journeyOverrideStrong}>{journeyOverridePrompt.journeyName}</strong>.
-          </div>
-          <div style={styles.journeyOverrideActions}>
-            <button type="button" style={styles.journeyOverrideSecondaryButton} onClick={() => resolveJourneyOverridePrompt(false)}>
-              Cancel
-            </button>
-            <button type="button" style={styles.journeyOverridePrimaryButton} onClick={() => resolveJourneyOverridePrompt(true)} autoFocus>
-              Load State
-            </button>
+      <StudioDialog label="Override Journey?" className="studio-save-sheet" onClose={() => resolveJourneyOverridePrompt(false)}>
+        <div>
+          <strong>Override Journey?</strong>
+          <p>Loading “{journeyOverridePrompt.presetName}” will disarm “{journeyOverridePrompt.journeyName}”.</p>
+          <div className="studio-library-top">
+            <button type="button" onClick={() => resolveJourneyOverridePrompt(false)}>Cancel</button>
+            <button type="button" onClick={() => resolveJourneyOverridePrompt(true)}>Load State</button>
           </div>
         </div>
-      </div>
+      </StudioDialog>
     );
   };
 
@@ -2339,6 +2338,7 @@ const App: React.FC = () => {
     return renderWithPresetPoolProvider(
       <>
         <React.Suspense fallback={LAZY_PAGE_FALLBACK}>
+          <div className="studio-views" data-kessho-theme={uiTheme}>
           <JourneyModeView
             presets={savedPresets}
             journey={journey}
@@ -2367,6 +2367,7 @@ const App: React.FC = () => {
             onShowVisualizer={() => openAdvancedTab('visualizer')}
             onShowAdvanced={() => setUiMode('advanced')}
           />
+          </div>
         </React.Suspense>
         {renderJourneyOverridePrompt()}
         <MacAudioStatusPill
@@ -2531,7 +2532,7 @@ const App: React.FC = () => {
         }}
       >
       <div
-        className={`app-container cp-surface${nativeCutPaperPage ? '' : ' cp-legacy-engine'}`}
+        className={`app-container cp-surface${creativeFxPreview ? ' studio-launch' : ''}${nativeCutPaperPage ? '' : ' cp-legacy-engine'}`}
         data-kessho-theme={uiTheme}
         style={{
           ...activePageAccentStyle,
@@ -2540,12 +2541,8 @@ const App: React.FC = () => {
         }}
       >
         {journeyStatusPill}
-        {creativeFxPreview&&productRuntimeCore&&<div className="creative-fx-preview-notice" role="region" aria-label="Listening preview">
-          <small>FX listening preview · this site stores presets locally only</small>
-          {state.granularFormV1&&state.reverbCharacterV1?<small>Form + Character active</small>:<button type="button" className="fx-alt-variant-bar" disabled={playbackIsRunning||creativeRendererBusy} onClick={()=>{void changeCreativeRenderer('both',true)}}>{creativeRendererBusy?'Preparing…':playbackIsRunning?'Stop to enable Form + Character':'Enable Form + Character'}</button>}
-          {creativeRendererError&&<small role="status">{creativeRendererError}</small>}
-        </div>}
-        {DevCpuOverlay && (
+        {creativeFxPreview && creativeRendererError && <p role="alert">{creativeRendererError}</p>}
+        {!creativeFxPreview && DevCpuOverlay && (
           <React.Suspense fallback={null}>
             <DevCpuOverlay setPerfMonitorEnabled={setProductPerfMonitorEnabled} setPerfUpdateCallback={setProductPerfUpdateCallback} />
           </React.Suspense>
@@ -2560,7 +2557,19 @@ const App: React.FC = () => {
         />
         {/* Controls - centered */}
         <div className="app-controls" style={{ ...styles.controls, paddingTop: '12px', ...m?.controls }}>
-          <div className="cp-brand" aria-label="Current preset"><img className="cp-brand-flake" src={uiTheme==='dark'?nativePaperFlakeDark:nativePaperFlake} alt=""/><span>{statePresetName || morphSlotAName || 'Kesshō'}</span></div>
+          {creativeFxPreview ? <div className="studio-project">
+          <SnowflakePresetLoader
+            presets={savedPresets}
+            journeyPresets={journeyPresets.presets}
+            onLoadPreset={handleLoadPresetFromList}
+            onLoadJourneyPreset={handleLoadJourneyPreset}
+            buttonLabel={statePresetName || morphSlotAName || "Presets"}
+          />
+          <PresetDropdown level="state" scope="global" state={state} saveOnly currentName={statePresetName}
+            presetOptions={{customExtract:extractOptimizedStatePresetData}}
+            getSaveMetadata={getStatePresetSaveMetadata} onSaved={entry=>setStatePresetName(entry.name)}
+            onLoad={()=>false} />
+          </div> : <div className="cp-brand" aria-label="Current preset"><img className="cp-brand-flake" src={uiTheme==='dark'?nativePaperFlakeDark:nativePaperFlake} alt=""/><span>{statePresetName || morphSlotAName || 'Kesshō'}</span></div>}
           <div className="cp-header-transport">
           {!advancedTransportButton.isPlaying ? (
             <button
@@ -2590,19 +2599,26 @@ const App: React.FC = () => {
               <span className="cp-stop-glyph" aria-hidden="true"/>
             </button>
           )}
-          <label className="cp-header-bpm"><input type="number" aria-label="Shared tempo" min={40} max={300} value={Math.round(Number(state.sequencerMasterBPM)||120)} onChange={event=>{const n=event.currentTarget.valueAsNumber;if(Number.isFinite(n))handleSynthParameterChange('sequencerMasterBPM', Math.max(40,Math.min(300,n)));}}/><span>BPM</span></label>
+          <label className="cp-header-bpm"><input type="number" aria-label="Shared tempo" min={40} max={300} key={getEffectiveSequencerBpm(state)} defaultValue={Math.round(getEffectiveSequencerBpm(state))}
+            title={state.transportPrimaryClock === 'seconds' ? 'Tempo follows phrase length in Global' : 'Project tempo'}
+            readOnly={state.transportPrimaryClock === 'seconds'}
+            onKeyDown={e=>{if(e.key==='Enter') e.currentTarget.blur();}}
+            onBlur={e=>{const input=e.currentTarget;
+              if(!input.readOnly && input.value && input.validity.valid) handleSynthParameterChange('sequencerMasterBPM',input.valueAsNumber);
+              else input.value=String(Math.round(getEffectiveSequencerBpm(state)));
+            }}/><span>BPM</span></label>
           </div>
           <div className="cp-header-actions">
           <button type="button" className="cp-theme-toggle" aria-label={uiTheme==='dark'?'Switch to light theme':'Switch to dark theme'} title={uiTheme==='dark'?'Light theme':'Dark theme'} onClick={toggleUiTheme} style={{...styles.iconButton,...m?.iconButton}}>
             <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">{uiTheme==='dark'?<><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></>:<path d="M19.5 15.1a8.6 8.6 0 0 1-10.6-10.6A8.6 8.6 0 1 0 19.5 15.1Z"/>}</svg>
           </button>
-          <SnowflakePresetLoader
+          {!creativeFxPreview && <SnowflakePresetLoader
             presets={savedPresets}
             journeyPresets={journeyPresets.presets}
             onLoadPreset={handleLoadPresetFromList}
             onLoadJourneyPreset={handleLoadJourneyPreset}
             buttonStyle={{ ...styles.iconButton, ...styles.simpleButton, ...m?.iconButton }}
-          />
+          />}
           {advancedRecordingButton.visible && (
             <button
               style={{
@@ -2726,6 +2742,7 @@ const App: React.FC = () => {
                 onHarmonyLiveLayerChange={handleHarmonyLiveLayerChange}
                 routingMuteGroupSnapshot={routingMuteGroupsController.runtimeSnapshot}
                 {...globalRuntimeProps}
+                runtimeComparison={creativeFxPreview ? undefined : globalRuntimeProps.runtimeComparison}
                 morphCoFViz={backgroundMorphProjection ? null : morphCoFViz}
                 morphPresetA={displayedMorphPresetA}
                 morphPresetB={displayedMorphPresetB}
@@ -2857,8 +2874,12 @@ const App: React.FC = () => {
             )}
 
             {/* === DRUMS TAB === */}
-            {activeTab === 'drums' && (
-              <DrumPage
+            <GrooveTakeSession presetVersion={drumPresetVersion} kits={state.drumKits} onChange={handleStateChange}>
+            {grooveTake => activeTab === 'drums' && (
+              <DrumPage grooveTake={grooveTake}
+                resetEvolveHome={productPageRuntimeSurface.drumPageSequencerBridge.resetEvolveHome}
+                diceLane={productPageRuntimeSurface.drumPageSequencerBridge.diceLane}
+                initialEvolveConfigs={drumEvolveConfigsRef.current}
                 state={state}
                 drumLaneEnableTouchedRef={drumLaneEnableTouchedRef}
                 isMobile={isMobile}
@@ -2896,6 +2917,8 @@ const App: React.FC = () => {
               />
             )}
 
+            </GrooveTakeSession>
+
             {/* === GRANULAR TAB (was Looper tab) === */}
             {activeTab === 'granular' && (
               <GranularPage
@@ -2919,6 +2942,10 @@ const App: React.FC = () => {
             {/* === DELAY TAB === */}
             {activeTab === 'delay' && creativeFxPreview && productRuntimeCore && (
               <CreativeDelayPage state={state} theme={uiTheme} onStateChange={handleStateChange}
+                isRunning={playbackIsRunning} isMobile={isMobile}
+                onParamChange={handleFxParameterChange} onSelectChange={handleSelectChange}
+                sliderProps={sliderProps} SliderComponent={Slider}
+                sliderModes={sliderModes} dualSliderRanges={dualSliderRanges} onDualStateChange={applyScopedDualRangesFromPreset}
                 beforeEdit={() => { hasUserInteractedRef.current = true; stopJourneyForEdit(); }} />
             )}
             {activeTab === 'delay' && !(creativeFxPreview && productRuntimeCore) && (
@@ -2956,6 +2983,10 @@ const App: React.FC = () => {
             {/* === ROUTING TAB === */}
             {activeTab === 'routing' && (
               <RoutingPage
+                studioSetup={creativeFxPreview && productRuntimeCore ? {
+                  running: playbackIsRunning, busy: creativeRendererBusy,
+                  prepare: node => void changeCreativeRenderer(node,true),
+                } : undefined}
                 state={state}
                 isMobile={isMobile}
                 routingMuteGroups={routingMuteGroups}
@@ -3002,7 +3033,7 @@ const App: React.FC = () => {
           </PerformanceSession>
         </div>
 
-        <details className="cp-debug-disclosure"><summary>Diagnostics</summary>
+        {!creativeFxPreview && <><details className="cp-debug-disclosure"><summary>Diagnostics</summary>
         <AppDebugPanel
           state={state}
           engineState={engineState}
@@ -3024,7 +3055,7 @@ const App: React.FC = () => {
         />
         </details>
 
-        <AppFooterMark />
+        <AppFooterMark /></>}
       </div>
       </MidiLearnProvider>
     </SliderHelpProvider>

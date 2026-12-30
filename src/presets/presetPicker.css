@@ -1,0 +1,118 @@
+/* Local and composition pickers share a closed control and one top-layer sheet. */
+#root .studio-presets {min-width:0;align-items:center;gap:4px!important;flex-wrap:nowrap!important}
+#root .studio-project .studio-presets {flex:none!important;width:auto!important}
+#root button.studio-picker,#root .studio-presets>button {
+  background:transparent!important;box-shadow:none!important;border:0!important;
+  border-radius:0!important;color:var(--cp-ink,#ffefda)!important;cursor:pointer;
+  font:500 14px/1.25 "Avenir Next","Helvetica Neue",sans-serif!important;
+  min-height:34px!important;display:inline-flex!important;align-items:center;gap:6px;padding:2px!important
+}
+#root button.studio-picker {
+  min-width:0!important;max-width:100%;width:auto!important;flex:1 1 auto;
+  justify-content:space-between;overflow:hidden;white-space:nowrap
+}
+#root .studio-project button.studio-picker {flex:0 1 auto;font-size:16px!important;font-weight:600!important}
+#root button.studio-picker>span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+#root button.studio-picker svg {flex:none}
+#root .studio-presets>button:not(.studio-picker) {flex:none;justify-content:center;min-width:30px}
+#root .studio-presets .studio-save svg {width:17px;height:17px}
+#root .studio-presets>button:hover,#root .studio-picker:hover {color:var(--cp-rust,#fa9874)!important}
+#root dialog.studio-dialog:not(.lead-editor-shell) {
+  --sheet:var(--cp-paper,#142332); --ink:var(--cp-ink,#ffefda); --rule:var(--cp-line,#455362);
+  --muted:var(--cp-soft,#c6c2b9); --accent:var(--cp-rust,#fa9874);
+  box-sizing:border-box;position:fixed;inset:0;margin:auto;transform:none;
+  width:min(480px,calc(100vw - 24px));max-width:none;max-height:min(680px,90dvh);
+  padding:18px 22px;background:var(--sheet)!important;border:1px solid var(--rule);
+  border-radius:3px;color:var(--ink);font:500 15px/1.35 "Avenir Next","Helvetica Neue",sans-serif;
+  text-align:left;letter-spacing:normal;white-space:normal;text-transform:none;
+  overscroll-behavior:contain;box-shadow:0 8px 48px #0e162028;
+  &::backdrop {background:rgb(10 22 35 / .38)}
+  & button, & select, & input {
+    color:var(--ink)!important;background:transparent!important;border:0!important;border-radius:0!important;
+    box-shadow:none!important;min-height:36px!important;min-width:0!important;width:auto!important;
+    padding:4px 8px!important;margin:0!important;font:inherit!important;cursor:pointer
+  }
+  & input:not([type=checkbox]) {cursor:text;flex:1;border-bottom:1px solid var(--rule)!important;padding-inline:0!important}
+  & select {background:var(--sheet)!important}
+  & button:hover:not(:disabled), & button[aria-pressed=true], & [data-playing=true] strong, & [role=alert] {color:var(--accent)!important}
+  & button:disabled {opacity:.5;cursor:default}
+  & button[aria-pressed=true] {box-shadow:inset 0 -2px currentColor!important}
+  & small,& p {color:var(--muted);font-size:13px;font-weight:500;line-height:1.35}
+  & .studio-library-top,& .studio-library-tools {
+    display:flex;align-items:center;gap:6px;flex-shrink:0;flex-wrap:wrap
+  }
+  & .studio-library-top:first-child {margin-bottom:8px;font-size:17px}
+  & .studio-library-top button[aria-label="Close presets"] {margin-left:auto!important;font-size:22px!important}
+  & .studio-library-tools {font-size:13px;padding-top:8px;border-top:1px solid var(--rule)}
+  & .studio-library-tools small {margin-left:auto}
+  & .studio-library-list {margin-top:12px;overflow:auto;overscroll-behavior:contain;min-height:64px}
+  & .studio-preset-row {display:flex;align-items:center;border-top:1px solid var(--rule);padding:4px 0}
+  & .studio-preset-row>button {display:flex;align-items:center;justify-content:center;flex:none;min-width:38px!important;min-height:42px!important}
+  & .studio-preset-row>button:last-child {font-size:21px!important}
+  & .studio-preset-row>button.studio-preset-name {
+    flex:1;min-width:0!important;gap:8px;padding-left:0!important;text-align:left;justify-content:flex-start
+  }
+  & .studio-preset-name>span {min-width:0}
+  & .studio-preset-name :is(strong,small) {display:block;white-space:normal;overflow-wrap:anywhere}
+  & .studio-preset-name strong {font-weight:550}
+  & [data-current=true] strong {color:var(--cp-blue,#97c8de);font-weight:650}
+  & .studio-variants {margin-left:18px}
+  & input:focus-visible, & button:focus-visible, & select:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+  @media(pointer:coarse) {
+    & input, & select {font-size:16px!important}
+    & .studio-preset-row>button {min-width:42px!important}
+  }
+}
+#root dialog.studio-library[open] {display:flex;flex-direction:column}
+#root dialog.studio-save-sheet {
+  & > div > strong {font-size:19px}
+  & > div > input {display:block;width:100%!important;margin-bottom:10px!important}
+  & > div > div:not([role=alert]), & label {color:var(--muted)!important}
+  & > div > div:last-child {gap:4px;flex-wrap:wrap}
+  & > div > div:last-child button:last-child {background:var(--ink)!important;color:var(--sheet)!important;padding-inline:14px!important}
+}
+#root dialog.studio-dialog form {display:grid;gap:14px}
+#root dialog.studio-dialog form .studio-library-top {justify-content:flex-end}
+#root dialog.studio-dialog form button:last-child {color:var(--accent)!important}
+#root .studio-launch .sc-preset-slot>button.studio-picker,
+#root .studio-launch .morph-slot-wrap>button.studio-picker {width:100%!important}
+#root dialog.studio-journeys {
+  & :is(div,label,span) {color:inherit!important;background:transparent!important;border-color:var(--rule)!important;box-shadow:none!important}
+  & [role=alert] {color:var(--accent)!important}
+  & textarea {width:100%;box-sizing:border-box;font:inherit;color:inherit!important;background:transparent!important;border:1px solid var(--rule)!important}
+  & .studio-library-top {display:flex!important;flex-wrap:wrap;gap:4px}
+  & .studio-library-top label {flex:1 1 130px;min-width:0}
+  & .studio-library-top input {width:100%!important}
+  & .studio-library-list>div {border-top:1px solid var(--rule)}
+  & .studio-library-list>div>button {flex:1;overflow:hidden}
+  & .studio-library-list button span {white-space:normal;overflow-wrap:anywhere}
+  & .studio-library-list button[aria-pressed=true] {color:var(--accent)!important}
+  & .studio-library-list svg {flex:none}
+}
+@media (max-width:480px) {
+  #root dialog.studio-dialog:not(.lead-editor-shell) {padding:12px}
+  #root dialog.studio-library .studio-library-list .studio-preset-row>button {padding-inline:4px!important}
+  #root dialog.studio-journeys .studio-library-list>div {flex-wrap:wrap}
+}
+#root dialog.studio-pool:not(.lead-editor-shell) {
+  width:min(820px,calc(100vw - 20px));padding:0;
+  & .studio-pool-panel {width:100%!important;border:none!important;border-radius:0!important;box-shadow:none!important;background:var(--sheet)!important}
+  & .studio-pool-panel :is(div,aside) {background:transparent!important;color:var(--ink)!important;border-color:var(--rule)!important;box-shadow:none!important}
+  & .studio-pool-panel input {width:100%!important}
+  & .studio-pool-row {border-radius:0!important;min-width:0;overflow-wrap:anywhere}
+  & .studio-pool-row[data-selected=true] {box-shadow:inset 3px 0 var(--accent)!important}
+  & button[role=checkbox] > span {display:grid;place-items:center;border:1px solid var(--muted)!important}
+  & button[aria-checked=true] > span {background:var(--accent)!important}
+  & button[aria-checked=true] > span > span {border-color:var(--sheet)!important}
+  & button[aria-label^="Delete"] {color:var(--accent)!important}
+  @media(max-width:540px) {
+    & .studio-pool-row {display:grid!important;grid-template-columns:36px minmax(0,1fr)!important;gap:4px!important}
+    & .studio-pool-row>div:last-child {grid-column:2;justify-content:start!important}
+  }
+}
+#root dialog.studio-dialog [role=radiogroup][aria-label="Preset rating"] {
+  background:var(--sheet)!important;color:var(--ink)!important;border:1px solid var(--rule)!important;box-shadow:0 6px 22px #101f3024!important;
+  & button[role=radio] {padding:2px!important;width:30px!important}
+  & [aria-checked=true] {color:var(--accent)!important}
+  & button span {color:inherit!important;text-shadow:none!important}
+}

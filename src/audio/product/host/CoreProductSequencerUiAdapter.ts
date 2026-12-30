@@ -75,7 +75,7 @@ export function reconcileCoreProductSequencerUiState(options: CoreProductSequenc
       if (manualDice) options.completeManualSynthDice(laneIndex);
     } else {
       const manualDice = diceChange && options.consumeManualDrumDice(laneIndex);
-      reconcileDrumSequencerLane(options, laneIndex, lane, shouldNotify, diceChange);
+      reconcileDrumSequencerLane(options, laneIndex, lane, shouldNotify, diceChange, manualDice);
       if (manualDice) options.captureLaneHome('drum', laneIndex);
     }
   }
@@ -113,6 +113,7 @@ function reconcileDrumSequencerLane(
   lane: CoreProductSequencerLaneUiState,
   notify: boolean,
   denseStepValues = false,
+  manualDiceHome = false,
 ): void {
   reconcileLaneCache(options.cache, 'drum', laneIndex, lane, denseStepValues);
   const includeEmpty = lane.mutationFlags === 0;
@@ -125,6 +126,7 @@ function reconcileDrumSequencerLane(
     baseMidi,
     includeEmpty,
   );
+  if (manualDiceHome) payload.manualDiceHome = true;
   options.publish('drumEvolveOverrides', laneIndex, payload);
 }
 

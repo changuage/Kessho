@@ -1,3 +1,6 @@
+import { studioPrompt } from '../shared/studioPrompt';
+import { DEFAULT_STATE } from '../state';
+import { getVersionData } from '../../presets/codec';
 // Earth preset and slider controller. EarthStudio owns layout and focus.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import '../cutPaper/earthPatchExact.css';
@@ -427,7 +430,7 @@ export default function EarthPage({
     const currentOption = waterPresetOptions.find((option) => option.value === selectedWaterPreset);
     const defaultName = currentOption?.label || WATER_PRESETS[currentId] || 'Water Preset';
 
-    const targetName = window.prompt('Name this Water preset', defaultName)?.trim();
+    const targetName = await studioPrompt('Name this Water preset',defaultName+' copy','Save copy',currentOption?.library==='user'?defaultName:undefined);
     if (!targetName) return;
 
     const metadata = collectPresetDualMetadata(WATER_PRESET_DUAL_KEYS);
@@ -499,6 +502,20 @@ export default function EarthPage({
     onParamChange('insects2Motion', defaults.motion);
   }, [onParamChange]);
 
+  const previewInsects = async (second:boolean,value:string):Promise<SliderState> => {
+    const option=(second?insects2PresetOptions:insects1PresetOptions).find(item=>item.value===value);
+    const entry=option?.presetName && await (second?loadInsects2Preset:loadInsects1Preset)(option.presetName);
+    const data=entry && getVersionData(entry);
+    const next={...DEFAULT_STATE,padEnabled:false,insectsMasterEnabled:true,insectsEnabled:!second,insects2Enabled:second,
+      insectsLevel:.7,insects2Level:.7};
+    if(data)return {...next,...data};
+    const prefix=second?'insects2':'insects';
+    const defaults=option?.stockIndex!=null && INSECT_ENGINE_DEFAULTS[option.stockIndex];
+    if(!defaults)throw new Error('Insects preset unavailable.');
+    return {...next,[prefix+'Engine']:option?.stockIndex,...Object.fromEntries(Object.entries(defaults)
+      .map(([k,v])=>[prefix+k.charAt(0).toUpperCase()+k.slice(1),v]))};
+  };
+
   const handleInsectsPresetLoad = useCallback(async (scope: 'insects1' | 'insects2', value: string) => {
     const options = scope === 'insects1' ? insects1PresetOptions : insects2PresetOptions;
     const option = options.find((entry) => entry.value === value);
@@ -544,7 +561,7 @@ export default function EarthPage({
     const options = scope === 'insects1' ? insects1PresetOptions : insects2PresetOptions;
     const currentOption = options.find((option) => option.value === selectedValue);
     const defaultName = currentOption?.label || `${scope === 'insects1' ? 'Insects 1' : 'Insects 2'} Preset`;
-    const targetName = window.prompt(`Name this ${scope === 'insects1' ? 'Insects 1' : 'Insects 2'} preset`, defaultName)?.trim();
+    const targetName = await studioPrompt(`Name this ${scope === 'insects1' ? 'Insects 1' : 'Insects 2'} preset`,defaultName+' copy','Save copy',currentOption?.library==='user'?defaultName:undefined);
     if (!targetName) return;
 
     const savePreset = scope === 'insects1' ? saveInsects1Preset : saveInsects2Preset;
@@ -633,6 +650,8 @@ export default function EarthPage({
       getEarthTextureDebugState={getEarthTextureDebugState}
       textureDebugAvailable={textureDebugAvailable}
       water={{
+        read:async value=>({...DEFAULT_STATE,...morphWaterPresets(Number(value),Number(value),0),
+          padEnabled:false,waterEnabled:true,waterLevel:.8,waterMorphA:Number(value),waterMorphB:Number(value),waterMorph:0}),
         value: selectedWaterPreset,
         options: waterPresetOptions,
         load: handleWaterPresetLoad,
@@ -642,6 +661,7 @@ export default function EarthPage({
       }}
       insects={[
         {
+          read:value=>previewInsects(false,value),
           value: selectedInsects1Preset,
           options: insects1PresetOptions,
           load: value => handleInsectsPresetLoad('insects1', value),
@@ -649,6 +669,7 @@ export default function EarthPage({
           rate: (option, rating) => handleInsectsPresetRate('insects1', option, rating),
         },
         {
+          read:value=>previewInsects(true,value),
           value: selectedInsects2Preset,
           options: insects2PresetOptions,
           load: value => handleInsectsPresetLoad('insects2', value),

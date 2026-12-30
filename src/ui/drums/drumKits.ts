@@ -1,13 +1,24 @@
 import { normalizeFlux, type Flux } from './flux';
 import type { GrooveAxisKey } from '../../native/midi/midiMappableParams';
-import { DEFAULT_GROOVE, patternPrint, moveStyle, normalizeGroove, normalizePrint, type DrumPrint, type KitHit, type Groove } from '../../audio/groove';
+import { DEFAULT_GROOVE, moveStyle, normalizeGroove, normalizePrint, type DrumPrint, type KitHit, type Groove } from '../../audio/groove';
 import { DRUM_EUCLIDEAN_LANE_COUNT } from '../../audio/sequencerLaneCounts';
 import type { SequencerVariationId } from '../sequencer/SequencerVariationRail';
 
+import type { SerializedStepOverrides } from '../state';
+import type { SerializedSequenceLanePresetState } from '../sequencer/sequencePresetLane';
+import { deserializeStepOverrides, serializeStepOverrides } from '../sequencer/stepOverrideSerialization';
 import { TAKE_DESTINATIONS } from '../sequencer/takeDestination';
 export const KIT_VARIATIONS = TAKE_DESTINATIONS;
 export type VoiceSteps = Readonly<Record<number, number>>;
+export interface DrumVariationLane {
+  shape: {preset: string; steps: number; hits: number; rotation: number};
+  overrides: SerializedStepOverrides;
+  sequence: SerializedSequenceLanePresetState;
+}
 export interface DrumKit {
+  // Flux writes the full authored step lane into a destination, not a Groove program.
+  // Stored lane snapshots make changing those A–D destinations non-destructive.
+  authoredLanes?: Partial<Record<SequencerVariationId, DrumVariationLane>>;
   selected: SequencerVariationId;
   mode?: 'groove' | 'flux';
   flux?: Flux;
@@ -46,6 +57,16 @@ export function normalizeDrumKits(value: unknown): DrumKits {
       if (raw.mode === 'groove') kit.mode = 'groove';
     }
     for (const id of KIT_VARIATIONS) {
+      const saved = raw.authoredLanes?.[id];
+      if (saved && typeof saved === 'object' && saved.shape && saved.sequence && saved.overrides
+        && Number.isInteger(saved.shape.steps) && saved.shape.steps >= 1 && saved.shape.steps <= 64
+        && Number.isInteger(saved.shape.hits) && saved.shape.hits >= 0 && saved.shape.hits <= saved.shape.steps
+        && Number.isInteger(saved.shape.rotation) && typeof saved.shape.preset === 'string') {
+        try {
+          const cleaned = serializeStepOverrides(deserializeStepOverrides(saved.overrides));
+          (kit.authoredLanes ??= {})[id] = {...saved, overrides: cleaned ?? {}};
+        } catch { /* malformed imported snapshots stay absent */ }
+      }
       const print = normalizePrint(raw.prints?.[id]);
       if (print) (kit.prints ??= {})[id] = print;
     }
@@ -53,14 +74,9 @@ export function normalizeDrumKits(value: unknown): DrumKits {
   });
 }
 
-// The two-player workspace imports older generators as Step variations.
-// Never overwrite an authored variation when all four slots are in use.
+// Opening a legacy preset must preserve its selected generator and variations.
 export function restoreDrumKits(value: unknown): DrumKits {
-  return normalizeDrumKits(value).map(kit => {
-    if (kit.mode !== 'groove' || !kit.groove) return kit;
-    const target = KIT_VARIATIONS.find(id => !kit.variations[id] && !kit.prints?.[id]);
-    return target ? commitDrumPrint(kit, target, patternPrint(kit.groove)) : { ...kit, mode: undefined };
-  });
+  return normalizeDrumKits(value);
 }
 
 export function selectKitVariation(kit: DrumKit, selected: SequencerVariationId): DrumKit {
@@ -70,6 +86,26 @@ export function selectKitVariation(kit: DrumKit, selected: SequencerVariationId)
   const print = kit.prints?.[kit.selected];
   return { ...kit, selected, variations: { ...kit.variations, [selected]: kit.variations[kit.selected] ?? {} },
     ...(print ? { prints: { ...kit.prints, [selected]: print } } : {}) };
+}
+
+// Keep the generator and all untouched destination snapshots. Existing voice-only
+// variations share the current Steps lane until independently authored.
+export function storeFluxPrint(kit: DrumKit, target: SequencerVariationId, before: DrumVariationLane, printed: DrumVariationLane): DrumKit {
+  const authoredLanes = {...kit.authoredLanes};
+  for (const id of KIT_VARIATIONS) {
+    if (kit.variations[id] && !authoredLanes[id]) authoredLanes[id] = before;
+  }
+  authoredLanes[kit.selected] = before;
+  authoredLanes[target] = printed;
+  return {...kit, mode: undefined, selected: target, authoredLanes,
+    variations: {...kit.variations, [target]: {}}, prints: {...kit.prints, [target]: undefined}};
+}
+
+export function recallDrumVariation(kit: DrumKit, target: SequencerVariationId, before: DrumVariationLane) {
+  const next = selectKitVariation(kit, target);
+  if (!kit.authoredLanes || target === kit.selected) return {kit: next, lane: undefined};
+  const lane = kit.authoredLanes[target] ?? before;
+  return {kit: {...next, authoredLanes: {...kit.authoredLanes, [kit.selected]: before, [target]: lane}}, lane};
 }
 
 export function setKitStep(kit: DrumKit, step: number, voices: number | null): DrumKit {
@@ -130,7 +166,9 @@ export function kitVoiceBytes(kit?: DrumKit): Uint8Array | undefined {
 }
 
 export function commitDrumPrint(kit: DrumKit, selected: SequencerVariationId, take: DrumPrint): DrumKit {
-  return { ...kit, mode: undefined, selected, variations: { ...kit.variations, [selected]: {} },
+  const authoredLanes = kit.authoredLanes ? {...kit.authoredLanes} : undefined;
+  if (authoredLanes) delete authoredLanes[selected];
+  return { ...kit, ...(authoredLanes ? {authoredLanes}:{}), mode: undefined, selected, variations: { ...kit.variations, [selected]: {} },
     prints: { ...kit.prints, [selected]: take } };
 }
 

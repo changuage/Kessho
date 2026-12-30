@@ -338,6 +338,8 @@ export function loadCoreProductHostHarness(options = {}) {
       this.ensureStartedCount = 0;
       this.outputGainChanges = [];
       this.variationBankCommits = [];
+      this.preparedCreativeFlags = 0; // the simulated render port begins with Legacy prepared
+      this.creativeFlags = 0;
       runtimeInstances.push(this);
     }
 
@@ -355,6 +357,11 @@ export function loadCoreProductHostHarness(options = {}) {
       this.visualTelemetryActive = active;
     }
 
+    configureCreativeFx(flags) {
+      if (flags !== this.preparedCreativeFlags) throw new Error('Harness renderer flags require explicit stopped replacement');
+      this.creativeFlags = flags;
+    }
+    syncDelayStudio(state) { this.delayStudioState = state; }
     async ensureStarted() { this.ensureStartedCount += 1; }
     async resume() {}
     async suspend() {}
@@ -1372,6 +1379,14 @@ Object.assign(globalThis, {
   CoreProductJourneyMorphClock,
 });`, context, { filename: journeyMorphClockPath });
 
+  // Execute the actual engine-state projector used by the harmony bridge.
+  // Keep the other guard functions isolated from the existing transport fixture.
+  const runtimeGuardsPath = 'src/audio/CoreProductHostRuntimeGuards.ts';
+  const runtimeGuardsContext = {};
+  vm.runInNewContext(`${transpileForVm(stripImportsAndExports(readProjectFile(runtimeGuardsPath)), resolve(root, runtimeGuardsPath))}
+Object.assign(globalThis, { createCoreProductEngineState });`, runtimeGuardsContext, { filename: runtimeGuardsPath });
+  context.createCoreProductEngineState = runtimeGuardsContext.createCoreProductEngineState;
+
   const harmonyStateBridgePath = 'src/audio/product/host/CoreProductHarmonyStateBridge.ts';
   const harmonyStateBridgeSource = stripImportsAndExports(readProjectFile(harmonyStateBridgePath));
   const harmonyStateBridgeJs = transpileForVm(harmonyStateBridgeSource, resolve(root, harmonyStateBridgePath));
@@ -1629,6 +1644,7 @@ Object.assign(globalThis, {
     ['src/audio/grooveCapture.ts', 'receiveGrooveCapture'],
     ['src/audio/product/host/synthPartMove.ts', 'synthPartOrder, moveSynthAdapterState, moveSynthPartCaches'],
     ['src/audio/product/host/CoreProductSynthSequenceVariationSynchronizer.ts', 'CoreProductSynthSequenceVariationSynchronizer'],
+    ['src/audio/coreProductCreativeFx.ts', 'creativeFlags, creativeFxFromSliderState, creativeFxEqual, encodeCreativeFx'],
     ['src/audio/product/host/CoreProductHostStateApplyCoordinator.ts', 'CoreProductHostStateApplyCoordinator'],
   ]) {
     const helperSource = stripImportsAndExports(readProjectFile(helperPath));

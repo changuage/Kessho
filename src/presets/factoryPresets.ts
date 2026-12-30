@@ -26,7 +26,8 @@ import {
 import { extractDynamicsEqContent, extractSaturatorContent } from './sharedComponentPools';
 import { EQUALIZER_SCOPE, SATURATOR_SCOPE } from './presetScopeAliases';
 
-const FACTORY_LOADED_KEY = 'preset:factory-loaded:v29';
+const studioBank = import.meta.env?.VITE_KESSHO_CREATIVE_FX_PREVIEW === 'true';
+const FACTORY_LOADED_KEY = studioBank ? 'preset:factory-loaded:studio-v1' : 'preset:factory-loaded:v29';
 
 function canUseLocalStorage(): boolean {
   try {
@@ -219,7 +220,15 @@ async function loadDrumFactory(): Promise<PresetEntry[]> {
 
 // ─── Reverb character presets ───────────────────────────────────────────────
 
+export async function studioReverbFactory(): Promise<PresetEntry[]> {
+  const { characterVoices } = await import('../ui/creativeFx/creativeControlValues');
+  const { calibratedCharacter } = await import('../audio/coreProductCreativeFx');
+  return characterVoices.map((name,id)=>makeFactory('source',name,
+    {reverbCharacterV1:calibratedCharacter(id)}, {source:'reverb',tags:['reverb','studio']}));
+}
+
 async function loadReverbFactory(): Promise<PresetEntry[]> {
+  if (studioBank) return studioReverbFactory();
   const entries: PresetEntry[] = [];
   try {
     const { REVERB_CHARACTER_PRESETS } = await import('../ui/reverb/ReverbPage');

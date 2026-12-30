@@ -1,3 +1,4 @@
+import { studioOnly, newStudioSession } from './creativeFx/studioSession';
 import { useEffect, useMemo, useState } from 'react';
 import { isMobileDevice } from '../platform';
 import {
@@ -32,7 +33,9 @@ export function resolveProductRuntimeModeInitialState({
 }: ResolveProductRuntimeModeInitialStateOptions): SliderState {
   const urlState = readProductRuntimeSwitchState() ?? decodeStateFromUrl(window.location.search);
   const mobileDefaultState = isMobileDevice() || window.innerWidth < 768;
-  return normalizeState(urlState || (mobileDefaultState ? MOBILE_STATE : DEFAULT_STATE));
+  if (urlState) return normalizeState(urlState);
+  const initial = normalizeState(mobileDefaultState ? MOBILE_STATE : DEFAULT_STATE);
+  return studioOnly ? newStudioSession(initial) : initial;
 }
 
 export function useProductRuntimeModeSession() {

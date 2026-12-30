@@ -1,3 +1,5 @@
+import { PresetPicker } from '../../presets/PresetPicker';
+import { studioPrompt } from '../shared/studioPrompt';
 import './RandomSlotVisualization.css';
 import type { EvolvedOverrideDelivery, EvolvedSequencerPatch, SequencerHomeCaptureRequest } from '../sequencer/evolvedLaneInbox';
 import { usePerformanceSession, useSynthChordTarget } from '../performanceSession';
@@ -2818,17 +2820,12 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
 
     return (
       <div className="sc-preset-loader">
-        <select
-          value={resolvedPresetId}
-          onChange={(e) => {
-            handleLoaderSelectChange(e.target.value);
-            blurSelectAfterChange(e.currentTarget);
-          }}
-          className="sc-preset-loader-select"
-          title="Select preset"
-        >
-          {renderLeadPresetOptions(leadPooledPresetOptions, resolvedPresetId)}
-        </select>
+        <PresetPicker current={resolvedPresetId} tab={{
+          label:'Lead', scope:slots[0]?.slotKey.startsWith('lead2')?'lead2':'lead1',
+          items:leadPooledPresetOptions.filter(o=>!o.runtime||o.id===resolvedPresetId),
+          read:async id=>previewStateForLeadPoolSlot(state,slots[0]?.slotKey??'lead1PresetA',id),
+          load:handleLoaderSelectChange,
+        }} />
         {selectedOption && (
           <PresetRatingStars
             value={leadLocalRatings[ratingKey] ?? selectedSummary?.rating ?? 0}
@@ -3130,43 +3127,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     state,
   ]);
 
-  const renderPadPresetOptions = useCallback((options: PadPresetOption[]) => {
-    const sorted = [...options].sort((left, right) => left.name.localeCompare(right.name));
-
-    return (
-      <>
-        {sorted.map((option) => (
-          <option key={`${option.library}:${option.id}`} value={option.id}>{option.name}</option>
-        ))}
-      </>
-    );
-  }, []);
-
-  const renderLeadPresetOptions = useCallback((options: LeadPresetOption[], selectedId?: string) => {
-    const sorted = [...options].sort((left, right) => left.name.localeCompare(right.name));
-    const selectedPresetId = selectedId?.trim();
-    const selectedExists = selectedPresetId
-      ? sorted.some((option) => option.id === selectedPresetId)
-      : true;
-
-    return (
-      <>
-        {selectedPresetId && !selectedExists && (
-          <option value={selectedPresetId}>{selectedPresetId}</option>
-        )}
-        {sorted.map((option) => (
-          <option
-            key={`${option.library}:${option.id}`}
-            value={option.id}
-            hidden={option.runtime && option.id !== selectedPresetId}
-          >
-            {option.name}
-          </option>
-        ))}
-      </>
-    );
-  }, []);
-
   const handlePadSlotSave = useCallback(async (
     scope: 'pad1' | 'pad2',
     slotKey: 'padPresetA' | 'padPresetB' | 'pad2PresetA' | 'pad2PresetB',
@@ -3179,16 +3139,9 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     const refreshPresetList = scope === 'pad1' ? refreshPad1Presets : refreshPad2Presets;
     const defaultName = currentOption?.name || `${scope === 'pad1' ? 'Pad 1' : 'Pad 2'} Preset`;
 
-    let targetName = defaultName;
-    if (!currentOption) {
-      if (typeof window === 'undefined' || typeof window.prompt !== 'function') return;
-      const requestedName = window.prompt(
-        `Name this ${scope === 'pad1' ? 'Pad 1' : 'Pad 2'} preset`,
-        defaultName,
-      );
-      if (!requestedName?.trim()) return;
-      targetName = requestedName.trim();
-    }
+    const targetName = await studioPrompt('Save Pad preset',defaultName+' copy','Save copy',
+      currentOption?.library==='user'?defaultName:undefined);
+    if (!targetName) return;
 
     await savePreset(
       targetName,
@@ -3233,7 +3186,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     savePad2Preset,
     state,
   ]);
-  void handlePadSlotSave;
+
 
   const handleLeadSlotSave = useCallback(async (
     slotKey: 'lead1PresetA' | 'lead1PresetB' | 'lead2PresetC' | 'lead2PresetD',
@@ -3243,16 +3196,9 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     const currentOption = findLeadPresetOption(currentId);
     const defaultName = currentOption?.name || fallbackName;
 
-    let targetName = defaultName;
-    if (!currentOption) {
-      if (typeof window === 'undefined' || typeof window.prompt !== 'function') return;
-      const requestedName = window.prompt(
-        `Name this ${fallbackName} preset`,
-        defaultName,
-      );
-      if (!requestedName?.trim()) return;
-      targetName = requestedName.trim();
-    }
+    const targetName = await studioPrompt('Save Lead preset',defaultName+' copy','Save copy',
+      currentOption?.library==='user'?defaultName:undefined);
+    if (!targetName) return;
 
     const currentPreset = await loadLead4opFMPresetVerified(currentId, LEAD_PRESET_SLOT_FALLBACKS[slotKey]);
     await saveUserLead4opFMPreset(
@@ -3278,7 +3224,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       handlePresetEndpointSelectChange(slotKey, runtimeId as SliderState[typeof slotKey]);
     }
   }, [findLeadPresetOption, handlePresetEndpointSelectChange, refreshLeadFmPresets, resolveLeadPresetRuntimeId, state]);
-  void handleLeadSlotSave;
+
 
   // ── Euclidean Sequencer Hook (reuses same hook as DrumPage) ──
   const seq = useEuclideanSequencer({
@@ -3592,7 +3538,7 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
       <PresetDropdown
         key={`synth-sequence-${laneIdx}`}
         level="engine"
-        scope="euclideanPattern"
+        scope="euclideanPattern" patternKind="synth"
         state={state}
         currentName={euclidPresetNames[laneIdx]}
         onLoad={(entry: PresetEntry, data: Record<string, unknown>) => handleEuclidSequenceLoad(laneIdx, entry, data)}
@@ -4213,16 +4159,9 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     onSelectChange(sourceKey, value as SliderState[keyof SliderState]);
     if (nextSource === 'pad1' || nextSource === 'pad2') onParamChange(voiceMaskKey, mask);
     const laneEnabledKey = SYNTH_LANE_ENABLED_KEYS[laneIdx] ?? SYNTH_LANE_ENABLED_KEYS[0];
-    if (state.synthEuclideanMasterEnabled && state[laneEnabledKey] === true) {
-      const startPatch = enableSourceValueForPlayback(value);
-      if (!isRunning) {
-        const playbackPatch: Partial<SliderState> = {
-          ...startPatch,
-          synthEuclideanMasterEnabled: true,
-        };
-        playbackPatch[laneEnabledKey] = true;
-        onRequestPlaybackStart?.(playbackPatch);
-      }
+    // A route edit while stopped must not accidentally restart an armed arrangement.
+    if (isRunning && state.synthEuclideanMasterEnabled && state[laneEnabledKey] === true) {
+      enableSourceValueForPlayback(value);
     }
   }, [
     defaultLaneVoiceMask,
@@ -4231,7 +4170,6 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     getVoiceMaskKey,
     isRunning,
     onParamChange,
-    onRequestPlaybackStart,
     onSelectChange,
     state,
   ]);
@@ -4856,8 +4794,9 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
     seq,
   ]);
 
+  const synthClockPlaying = isRunning && state.synthEuclideanMasterEnabled;
   const toggleSynthSequencerTransport = useCallback(() => {
-    const plan = planSynthSequencerTransportToggle(state, seq.activeTab);
+    const plan = planSynthSequencerTransportToggle(state, seq.activeTab, isRunning);
     applySequencerTransportPlan(plan, onSelectChange, !isRunning ? onRequestPlaybackStart : undefined);
   }, [
     isRunning,
@@ -5649,33 +5588,21 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
               <div className="sc-morph-row">
                 <span className="sc-morph-tag" style={{ color: '#4a9eff' }}>A</span>
                 <div className="sc-preset-slot">
-                  <select
-                    value={state.padPresetA}
-                    onChange={(e) => {
-                      handlePresetEndpointSelectChange('padPresetA' as keyof SliderState, e.target.value);
-                      blurSelectAfterChange(e.currentTarget);
-                    }}
-                    className="sc-preset-select"
-                    style={{ borderColor: 'rgba(74,158,255,0.3)' }}
-                  >
-                    {renderPadPresetOptions(pad1PooledPresetOptions)}
-                  </select>
+                  <PresetPicker current={state.padPresetA} tab={{
+                      label:'Pad 1 · A',scope:'pad1',items:pad1PooledPresetOptions,
+                      read:async id=>previewStateForPadPoolSlot(state,'padPresetA',id),
+                      load:id=>handlePresetEndpointSelectChange('padPresetA',id)
+                    }} tools={<button type="button" onClick={()=>void handlePadSlotSave('pad1','padPresetA')}>Save slot A</button>} />
                 </div>
                 <div className="sc-morph-slider">
                   <Slider label="" value={pad1MorphValue} paramKey="padMorph" onChange={handlePresetMorphSliderChange} {...sliderProps('padMorph')} disabled={pad1MorphSequencerLocked} />
                 </div>
                 <div className="sc-preset-slot">
-                  <select
-                    value={state.padPresetB}
-                    onChange={(e) => {
-                      handlePresetEndpointSelectChange('padPresetB' as keyof SliderState, e.target.value);
-                      blurSelectAfterChange(e.currentTarget);
-                    }}
-                    className="sc-preset-select"
-                    style={{ borderColor: 'rgba(139,92,246,0.3)' }}
-                  >
-                    {renderPadPresetOptions(pad1PooledPresetOptions)}
-                  </select>
+                  <PresetPicker current={state.padPresetB} tab={{
+                      label:'Pad 1 · B',scope:'pad1',items:pad1PooledPresetOptions,
+                      read:async id=>previewStateForPadPoolSlot(state,'padPresetB',id),
+                      load:id=>handlePresetEndpointSelectChange('padPresetB',id)
+                    }} tools={<button type="button" onClick={()=>void handlePadSlotSave('pad1','padPresetB')}>Save slot B</button>} />
                 </div>
                 <span className="sc-morph-tag" style={{ color: '#8b5cf6' }}>B</span>
               </div>
@@ -6319,33 +6246,21 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
               <div className="sc-morph-row">
                 <span className="sc-morph-tag" style={{ color: '#8b5cf6' }}>A</span>
                 <div className="sc-preset-slot">
-                  <select
-                    value={state.pad2PresetA}
-                    onChange={(e) => {
-                      handlePresetEndpointSelectChange('pad2PresetA' as keyof SliderState, e.target.value);
-                      blurSelectAfterChange(e.currentTarget);
-                    }}
-                    className="sc-preset-select"
-                    style={{ borderColor: 'rgba(139,92,246,0.3)' }}
-                  >
-                    {renderPadPresetOptions(pad2PooledPresetOptions)}
-                  </select>
+                  <PresetPicker current={state.pad2PresetA} tab={{
+                      label:'Pad 2 · A',scope:'pad2',items:pad2PooledPresetOptions,
+                      read:async id=>previewStateForPadPoolSlot(state,'pad2PresetA',id),
+                      load:id=>handlePresetEndpointSelectChange('pad2PresetA',id)
+                    }} tools={<button type="button" onClick={()=>void handlePadSlotSave('pad2','pad2PresetA')}>Save slot A</button>} />
                 </div>
                 <div className="sc-morph-slider">
                   <Slider label="" value={pad2MorphValue} paramKey="pad2Morph" onChange={handlePresetMorphSliderChange} {...sliderProps('pad2Morph')} disabled={pad2MorphSequencerLocked} />
                 </div>
                 <div className="sc-preset-slot">
-                  <select
-                    value={state.pad2PresetB}
-                    onChange={(e) => {
-                      handlePresetEndpointSelectChange('pad2PresetB' as keyof SliderState, e.target.value);
-                      blurSelectAfterChange(e.currentTarget);
-                    }}
-                    className="sc-preset-select"
-                    style={{ borderColor: 'rgba(236,72,153,0.3)' }}
-                  >
-                    {renderPadPresetOptions(pad2PooledPresetOptions)}
-                  </select>
+                  <PresetPicker current={state.pad2PresetB} tab={{
+                      label:'Pad 2 · B',scope:'pad2',items:pad2PooledPresetOptions,
+                      read:async id=>previewStateForPadPoolSlot(state,'pad2PresetB',id),
+                      load:id=>handlePresetEndpointSelectChange('pad2PresetB',id)
+                    }} tools={<button type="button" onClick={()=>void handlePadSlotSave('pad2','pad2PresetB')}>Save slot B</button>} />
                 </div>
                 <span className="sc-morph-tag" style={{ color: '#ec4899' }}>B</span>
               </div>
@@ -7001,33 +6916,21 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
               <div className="sc-morph-row">
                 <span className="sc-morph-tag" style={{ color: '#f59e0b' }}>A</span>
                 <div className="sc-preset-slot">
-                  <select
-                    value={resolveLeadPresetSelectionId(state.lead1PresetA)}
-                    onChange={(e) => {
-                      handlePresetEndpointSelectChange('lead1PresetA' as keyof SliderState, e.target.value);
-                      blurSelectAfterChange(e.currentTarget);
-                    }}
-                    className="sc-preset-select"
-                    style={{ borderColor: 'rgba(245,158,11,0.3)' }}
-                  >
-                    {renderLeadPresetOptions(leadPooledPresetOptions, resolveLeadPresetSelectionId(state.lead1PresetA))}
-                  </select>
+                  <PresetPicker current={resolveLeadPresetSelectionId(state.lead1PresetA)} tab={{
+                      label:'Lead 1 · A',scope:'lead1',items:leadPooledPresetOptions.filter(option=>!option.runtime || option.id===resolveLeadPresetSelectionId(state.lead1PresetA)),
+                      read:async id=>previewStateForLeadPoolSlot(state,'lead1PresetA',id),
+                      load:id=>handlePresetEndpointSelectChange('lead1PresetA',id)
+                    }} tools={<button type="button" onClick={()=>void handleLeadSlotSave('lead1PresetA','Lead 1')}>Save slot A</button>} />
                 </div>
                 <div className="sc-morph-slider">
                   <Slider label="" value={lead1MorphValue} paramKey="lead1Morph" onChange={handlePresetMorphSliderChange} {...sliderProps('lead1Morph')} disabled={lead1MorphSequencerLocked} />
                 </div>
                 <div className="sc-preset-slot">
-                  <select
-                    value={resolveLeadPresetSelectionId(state.lead1PresetB)}
-                    onChange={(e) => {
-                      handlePresetEndpointSelectChange('lead1PresetB' as keyof SliderState, e.target.value);
-                      blurSelectAfterChange(e.currentTarget);
-                    }}
-                    className="sc-preset-select"
-                    style={{ borderColor: 'rgba(139,92,246,0.3)' }}
-                  >
-                    {renderLeadPresetOptions(leadPooledPresetOptions, resolveLeadPresetSelectionId(state.lead1PresetB))}
-                  </select>
+                  <PresetPicker current={resolveLeadPresetSelectionId(state.lead1PresetB)} tab={{
+                      label:'Lead 1 · B',scope:'lead1',items:leadPooledPresetOptions.filter(option=>!option.runtime || option.id===resolveLeadPresetSelectionId(state.lead1PresetB)),
+                      read:async id=>previewStateForLeadPoolSlot(state,'lead1PresetB',id),
+                      load:id=>handlePresetEndpointSelectChange('lead1PresetB',id)
+                    }} tools={<button type="button" onClick={()=>void handleLeadSlotSave('lead1PresetB','Lead 1')}>Save slot B</button>} />
                 </div>
                 <span className="sc-morph-tag" style={{ color: '#8b5cf6' }}>B</span>
               </div>
@@ -7167,33 +7070,21 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
                 <div className="sc-morph-row">
                   <span className="sc-morph-tag" style={{ color: '#06b6d4' }}>C</span>
                   <div className="sc-preset-slot">
-                    <select
-                      value={resolveLeadPresetSelectionId(state.lead2PresetC)}
-                      onChange={(e) => {
-                        handlePresetEndpointSelectChange('lead2PresetC' as keyof SliderState, e.target.value);
-                        blurSelectAfterChange(e.currentTarget);
-                      }}
-                      className="sc-preset-select"
-                      style={{ borderColor: 'rgba(6,182,212,0.3)' }}
-                    >
-                      {renderLeadPresetOptions(leadPooledPresetOptions, resolveLeadPresetSelectionId(state.lead2PresetC))}
-                    </select>
+                    <PresetPicker current={resolveLeadPresetSelectionId(state.lead2PresetC)} tab={{
+                      label:'Lead 2 · C',scope:'lead2',items:leadPooledPresetOptions.filter(option=>!option.runtime || option.id===resolveLeadPresetSelectionId(state.lead2PresetC)),
+                      read:async id=>previewStateForLeadPoolSlot(state,'lead2PresetC',id),
+                      load:id=>handlePresetEndpointSelectChange('lead2PresetC',id)
+                    }} tools={<button type="button" onClick={()=>void handleLeadSlotSave('lead2PresetC','Lead 2')}>Save slot C</button>} />
                   </div>
                   <div className="sc-morph-slider">
                     <Slider label="" value={lead2MorphValue} paramKey="lead2Morph" onChange={handlePresetMorphSliderChange} {...sliderProps('lead2Morph')} disabled={lead2MorphSequencerLocked} />
                   </div>
                   <div className="sc-preset-slot">
-                    <select
-                      value={resolveLeadPresetSelectionId(state.lead2PresetD)}
-                      onChange={(e) => {
-                        handlePresetEndpointSelectChange('lead2PresetD' as keyof SliderState, e.target.value);
-                        blurSelectAfterChange(e.currentTarget);
-                      }}
-                      className="sc-preset-select"
-                      style={{ borderColor: 'rgba(167,139,250,0.3)' }}
-                    >
-                      {renderLeadPresetOptions(leadPooledPresetOptions, resolveLeadPresetSelectionId(state.lead2PresetD))}
-                    </select>
+                    <PresetPicker current={resolveLeadPresetSelectionId(state.lead2PresetD)} tab={{
+                      label:'Lead 2 · D',scope:'lead2',items:leadPooledPresetOptions.filter(option=>!option.runtime || option.id===resolveLeadPresetSelectionId(state.lead2PresetD)),
+                      read:async id=>previewStateForLeadPoolSlot(state,'lead2PresetD',id),
+                      load:id=>handlePresetEndpointSelectChange('lead2PresetD',id)
+                    }} tools={<button type="button" onClick={()=>void handleLeadSlotSave('lead2PresetD','Lead 2')}>Save slot D</button>} />
                   </div>
                   <span className="sc-morph-tag" style={{ color: '#a78bfa' }}>D</span>
                 </div>
@@ -7287,13 +7178,15 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
           {/* Local sequencer transport is distinct from app audio transport. */}
           <div className="seq-transport cp-local-transport">
             <button
-              className={`seq-play-btn${state.synthEuclideanMasterEnabled ? ' playing' : ''}`}
+              className={`seq-play-btn${synthClockPlaying ? ' playing' : ''}`}
               data-sequencer-transport="synth"
-              aria-label={state.synthEuclideanMasterEnabled ? 'Stop sequencer' : 'Start sequencer'}
+              aria-label={synthClockPlaying ? 'Stop sequencer' : 'Start sequencer'}
+              title={synthClockPlaying ? 'Stop Pattern, Walker and Orbit' : 'Start Pattern, Walker and Orbit'}
+              aria-pressed={synthClockPlaying}
               onClick={toggleSynthSequencerTransport}
               {...bindHelp('synthSeqPlayToggle')}
             >
-              {state.synthEuclideanMasterEnabled ? '\u25A0' : '\u25B6'}
+              {synthClockPlaying ? '\u25A0' : '\u25B6'}
             </button>
             {activeSequencerMode==='euclid'&&<button type="button" className="cp-keys-toggle" aria-pressed={notesSelection.length>0} onClick={()=>notesSelection.length?closeNotesEditor():selectNotesCell(0,false)}>Keys</button>}
             {seq.viewMode === 'part' && !take.busy && take.controls}
@@ -7315,6 +7208,12 @@ const SynthPage: React.FC<SynthPageProps> = (props) => {
             </div>
           </div>
 
+          </div>
+          <div className="cp-sequencer-status-strip">
+            <span className="cp-sequencer-transport-status" aria-live="polite">
+              {state.synthEuclideanMasterEnabled ? (isRunning ? 'Pattern clock on' : 'Pattern clock armed') : 'Pattern clock off'}
+              {randomSlotRunning && <span> · Random lanes {isRunning ? 'enabled' : 'armed'}</span>}
+            </span>
           </div>
           {seq.viewMode === 'part' && take.busy && takePanel}
           {!isMobile && showKeyboard && !takingKeys && (

@@ -4,7 +4,9 @@ import { isCloudEnabled } from '../cloud/config';
 // When enabled, presets use the cloud store as the single source of truth,
 // and all saves are public.
 
-export const SHARED_PRESET_TEST_MODE = true;
+// Studio saves live on this device. Do not grant the cloud curator's
+// overwrite/delete privileges to users browsing the bundled stock bank.
+export const SHARED_PRESET_TEST_MODE = import.meta.env?.VITE_KESSHO_CREATIVE_FX_PREVIEW !== 'true';
 
 // Shared mode still needs manual cleanup while the preset library is curated
 // by one maintainer.

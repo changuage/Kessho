@@ -45,6 +45,7 @@ export interface ColumnDragState {
 }
 export type DragState = CellDragState | ColumnDragState;
 export interface RoutingMatrixProps {
+  studioSetup?: import('../creativeFx/studioSession').StudioSetup;
   state: SliderState; isMobile: boolean;
   onParamChange: (key: keyof SliderState, value: number) => void;
   onColumnParamChange?: (key: keyof SliderState, value: number) => void;

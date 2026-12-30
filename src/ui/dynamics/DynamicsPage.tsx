@@ -652,6 +652,7 @@ const DynamicsPage: React.FC<DynamicsPageProps> = ({
   if (studio) {
     // Use the same pools, lane-specific hydration and loaded names as Original.
     const loader = (
+      previewScope: string,
       label: string,
       level: 'kit' | 'engine' | 'source',
       scope: string,
@@ -660,7 +661,7 @@ const DynamicsPage: React.FC<DynamicsPageProps> = ({
       presetOptions?: UsePresetsOptions,
     ) => (
       <PresetDropdown
-        key={label}
+        key={label} previewScope={previewScope}
         selectLabel={label + ' preset'}
         {...{ level, scope, state, currentName, onLoad, onStateChange, presetOptions }}
         compact
@@ -674,20 +675,20 @@ const DynamicsPage: React.FC<DynamicsPageProps> = ({
         enable={setModuleEnabled}
         render={renderDynamicsSlider}
         presets={{
-          driftEnabled: loader('Drift', 'kit', 'degradeDrift', driftPresetName, handleDriftPresetLoad, driftPresetOptions),
-          erosionEnabled: loader('Erosion', 'kit', 'degradeErosion', erosionPresetName, handleErosionPresetLoad, erosionPresetOptions),
-          dynamicsEq1Enabled: loader('EQ 1', 'engine', EQUALIZER_SCOPE, eq1PresetName, handleEq1PresetLoad, eq1PresetOptions),
-          dynamicsEq2Enabled: loader('EQ 2', 'engine', EQUALIZER_SCOPE, eq2PresetName, handleEq2PresetLoad, eq2PresetOptions),
-          sidechainEnabled: loader('Sidechain', 'engine', 'dynamicsSidechain', sidechainPresetName, handleSidechainPresetLoad, sidechainPresetOptions),
-          endCompEnabled: loader('Compressor', 'engine', 'dynamicsEndChain', endChainPresetName, handleEndChainPresetLoad, endChainPresetOptions),
-          dynamicsSaturationEnabled: loader('Saturator', 'engine', SATURATOR_SCOPE, saturationPresetName, handleSaturationPresetLoad, saturationPresetOptions),
-          masterSaturationEnabled: loader('Master sat', 'engine', SATURATOR_SCOPE, masterSaturationPresetName, handleMasterSaturationPresetLoad, masterSaturationPresetOptions),
+          driftEnabled: loader('driftEnabled', 'Drift', 'kit', 'degradeDrift', driftPresetName, handleDriftPresetLoad, driftPresetOptions),
+          erosionEnabled: loader('erosionEnabled', 'Erosion', 'kit', 'degradeErosion', erosionPresetName, handleErosionPresetLoad, erosionPresetOptions),
+          dynamicsEq1Enabled: loader('dynamicsEq1Enabled', 'EQ 1', 'engine', EQUALIZER_SCOPE, eq1PresetName, handleEq1PresetLoad, eq1PresetOptions),
+          dynamicsEq2Enabled: loader('dynamicsEq2Enabled', 'EQ 2', 'engine', EQUALIZER_SCOPE, eq2PresetName, handleEq2PresetLoad, eq2PresetOptions),
+          sidechainEnabled: loader('sidechainEnabled', 'Sidechain', 'engine', 'dynamicsSidechain', sidechainPresetName, handleSidechainPresetLoad, sidechainPresetOptions),
+          endCompEnabled: loader('endCompEnabled', 'Compressor', 'engine', 'dynamicsEndChain', endChainPresetName, handleEndChainPresetLoad, endChainPresetOptions),
+          dynamicsSaturationEnabled: loader('dynamicsSaturationEnabled', 'Saturator', 'engine', SATURATOR_SCOPE, saturationPresetName, handleSaturationPresetLoad, saturationPresetOptions),
+          masterSaturationEnabled: loader('masterSaturationEnabled', 'Master sat', 'engine', SATURATOR_SCOPE, masterSaturationPresetName, handleMasterSaturationPresetLoad, masterSaturationPresetOptions),
         }}
         groupPresets={{
-          Degrade: <>{loader('Degrade', 'source', 'degrade', degradePresetName, handleDegradePresetLoad)}
+          Degrade: <>{loader('degrade', 'Degrade', 'source', 'degrade', degradePresetName, handleDegradePresetLoad)}
             {degradePresetDescription === 'Stop playback to change Texture renderer.' && <small role="status">{degradePresetDescription}</small>}</>,
-          Dynamics: loader('Dynamics', 'source', 'dynamicsBus', dynamicsBusPresetName, handleDynamicsBusPresetLoad),
-          Master: loader('Master FX', 'source', 'masterFx', masterFxPresetName, handleMasterFxPresetLoad, masterFxPresetOptions),
+          Dynamics: loader('dynamicsBus', 'Dynamics', 'source', 'dynamicsBus', dynamicsBusPresetName, handleDynamicsBusPresetLoad),
+          Master: loader('masterFx', 'Master FX', 'source', 'masterFx', masterFxPresetName, handleMasterFxPresetLoad, masterFxPresetOptions),
         }}
       />
     );

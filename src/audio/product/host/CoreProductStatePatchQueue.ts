@@ -7,6 +7,8 @@ export type CoreProductStateApplyOptions = {
   commitReason?: string;
   triggerCritical?: boolean;
   applyMode?: ProductResolvedStateApplyMode;
+  /** Explicit trigger-critical legacy group-start commit; never infer from merged authored state. */
+  sequencerTransportStartIntent?: boolean;
   /** Internal lifecycle fence, not part of a persisted Product commit. */
   isCurrent?: () => boolean;
 };

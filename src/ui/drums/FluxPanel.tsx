@@ -138,7 +138,7 @@ export function FluxPanel({
         </div>
         <div className="flux-tools">
           {children}
-          <button className="flux-print" onClick={print} title="Replace this part’s Steps with the current cycle">
+          <button className="flux-print" onClick={print} title="Review current projected cycle and choose a destination">
             Print to Steps
           </button>
         </div>

@@ -1,3 +1,4 @@
+import { DRUM_EUCLIDEAN_LANE_COUNT, SYNTH_EUCLIDEAN_LANE_COUNT } from './sequencerLaneCounts';
 import {
   CORE_PRODUCT_STEP_TOGGLE_FLAGS,
   CORE_PRODUCT_STEP_VALUE_FIELDS,
@@ -85,7 +86,7 @@ function mergePitchSubLaneState(
 }
 
 function homeLaneArray<T>(value: T, laneIndex: number): (T | null)[] {
-  const lanes: (T | null)[] = [null, null, null, null];
+  const lanes: (T | null)[] = Array.from({ length: DRUM_EUCLIDEAN_LANE_COUNT }, () => null);
   if (laneIndex >= 0 && laneIndex < lanes.length) lanes[laneIndex] = value;
   return lanes;
 }
@@ -183,7 +184,7 @@ export function coreProductSequencerHomePayload(
   pitchSettings?: unknown,
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = { swing: state.swing };
-  const homePitchSettings = state.pitchSettings ? [null, null, null, null].map((_, index) => index === laneIndex ? { ...state.pitchSettings! } : null) : null;
+  const homePitchSettings = state.pitchSettings ? Array.from({ length: sequencer === 'drum' ? DRUM_EUCLIDEAN_LANE_COUNT : SYNTH_EUCLIDEAN_LANE_COUNT }, (_, index) => index === laneIndex ? { ...state.pitchSettings! } : null) : null;
   if (homePitchSettings) payload.pitchSettings = homePitchSettings;
   const toggles = new Map(state.toggles.map((entry) => [entry.step, entry.value] as const));
   payload.triggerToggles = sequencer === 'synth' ? toggles : homeLaneArray(toggles, laneIndex);

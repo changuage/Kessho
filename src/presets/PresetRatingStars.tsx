@@ -260,7 +260,8 @@ export const PresetRatingStars = React.memo(function PresetRatingStars({
           );
         })}
       </div>,
-      document.body,
+      // Outside a modal dialog all body siblings are inert, including portals.
+      buttonRef.current?.closest('dialog[open]') ?? document.body,
     )
     : null;
 
