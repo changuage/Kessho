@@ -34,10 +34,12 @@ export type JourneyPhase = 'idle' | 'playing' | 'morphing' | 'self-loop' | 'endi
 /**
  * A node in the journey - represents a preset with its play duration
  */
+export interface JourneySceneBinding {entryId:string;mode:'pinned'|'followLatest';versionId:string|null}
 export interface JourneyNode {
   id: string;                    // Unique identifier
   presetId: string;              // Reference to saved preset (empty string for center/empty slots)
   presetName: string;            // Display name (empty for empty slots)
+  sceneBinding?: JourneySceneBinding; // Present for the private V3 library
   phraseLength: number;          // Duration to play this preset (in phrases) - min value when in dual mode
   phraseLengthMax?: number;      // Max value when in dual mode (undefined = single mode)
   position: DiamondPosition;     // Cardinal position in diamond layout
@@ -62,6 +64,7 @@ export interface JourneyConnection {
 export interface JourneyConfig {
   id: string;                    // Unique identifier
   name: string;                  // Journey name
+  studioJourneyRef?: {entryId:string;versionId:string};
   nodes: JourneyNode[];          // All nodes (2-4)
   connections: JourneyConnection[]; // All connections between nodes
   autoAdvance: boolean;          // Auto-advance to next node or wait at end
@@ -140,7 +143,8 @@ export function createJourneyNode(
 ): JourneyNode {
   return {
     id: generateJourneyId(),
-    presetId: preset?.name ?? '',
+    presetId: preset?.id ?? preset?.name ?? '',
+    ...(preset?.id?.startsWith('studio-v3:')?{sceneBinding:{entryId:preset.id.slice('studio-v3:'.length),mode:'pinned' as const,versionId:preset.studioVersionId??null}}:{}),
     presetName: preset?.name ?? '',
     phraseLength: JOURNEY_DEFAULTS.phraseLength,
     position,

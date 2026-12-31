@@ -202,6 +202,7 @@ export function decodeJourneyPresetData(
       id: generateJourneyId(),
       presetId: isCenter ? CENTER_PRESET_ID : (ref?.id ?? ref?.name ?? fallbackPresetId ?? ''),
       presetName: isCenter ? 'START/END' : (ref?.name ?? fallbackPresetName),
+      ...(ref?.id?.startsWith('studio-v3:')&&ref.studioBindingMode?{sceneBinding:{entryId:ref.id.slice(10),mode:ref.studioBindingMode,versionId:ref.studioVersionId??null}}:{}),
       phraseLength: normalizePositiveNumber(override?.phraseLength, isCenter ? 0 : 1),
       phraseLengthMax: isFiniteNumber(override?.phraseLengthMax)
         ? Math.max(normalizePositiveNumber(override?.phraseLength, isCenter ? 0 : 1), override.phraseLengthMax)

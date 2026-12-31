@@ -160,3 +160,17 @@
     padding-left:max(6px, env(safe-area-inset-left))!important;
   }
 }
+
+/* Recall and playback of Original FX remain possible; this notice only
+   describes the new authoring boundary. It never intercepts transport touch. */
+#root .studio-launch .studio-authoring-status {
+  flex: 0 0 auto; align-self: stretch; min-width: 0; margin: 0 12px 4px;
+  padding: 5px 8px; border: 1px solid var(--cp-line,currentColor); border-radius: 6px;
+  color: var(--cp-ink,currentColor); font-size: 11px; line-height: 1.35;
+  overflow-wrap: anywhere; pointer-events: none;
+}
+#root .studio-launch .studio-authoring-status strong { font-weight: 600; }
+#root .studio-launch .studio-save-compatibility {
+  color: var(--cp-ink,currentColor); padding: 8px; border: 1px solid var(--cp-line,currentColor);
+  border-radius: 6px; font-size: 13px; overflow-wrap: anywhere;
+}

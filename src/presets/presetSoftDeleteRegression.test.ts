@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { extractCascade, extractParams, getVersionData } from './codec';
 import { HybridPresetStore } from './HybridPresetStore';
 import { LocalStoragePresetStore, PresetMetadataConflictError, type IPresetStore } from './PresetStore';
-import { evictPresetPayloadCacheV2, hashCanonicalJson } from './presetStorageV2';
+import { collectPresetPayloadHashesV2, evictPresetPayloadCacheV2, hashCanonicalJson } from './presetStorageV2';
 import { SupabasePresetStore } from './SupabasePresetStore';
 import { PresetCommandService } from './presetCommands';
 import type { PresetEntry, PresetLevel, PresetSummary } from './types';
@@ -1488,6 +1488,20 @@ function findPresetRow(
   return row;
 }
 
+// The old fake generator uses non-UUID IDs. Explicit ID recall uses the real
+// Supabase UUID shape, so remap only the selected fixture identity.
+function useRealUuidInFixture(client: FakeSupabaseClient, row: FakePresetV2Row): string {
+  const prior = row.id;
+  row.id = crypto.randomUUID();
+  for (const version of client.tables.preset_versions_v2) {
+    if (version.preset_id === prior) version.preset_id = row.id;
+  }
+  for (const ref of client.tables.preset_version_refs_v2) {
+    if (ref.target_preset_id === prior) ref.target_preset_id = row.id;
+  }
+  return row.id;
+}
+
 function latestRefTarget(client: FakeSupabaseClient, parent: FakePresetV2Row, slot: string): FakePresetV2Row | null {
   const ref = client.tables.preset_version_refs_v2.find(candidate => (
     candidate.version_id === parent.latest_version_id
@@ -2814,7 +2828,8 @@ async function testLoadReportsRecoveryWarningForMissingSelectedCache(): Promise<
   assert.ok(latest, 'expected latest version to exist');
   latest.resolved_hash = null;
 
-  const loaded = await store.load('engine', 'Recovered Missing Cache', 'pad1');
+  await assert.rejects(store.load('engine', 'Recovered Missing Cache', 'pad1'), /incomplete/i);
+  const loaded = await store.loadRecoveryPreviewById(useRealUuidInFixture(client, row));
   assert.ok(loaded, 'preset with a missing selected resolved cache should still load');
   assert.equal(
     loaded.recoveryWarnings?.some(warning => (
@@ -2887,7 +2902,8 @@ async function testMissingChildPayloadLoadsSilentFallback(): Promise<void> {
   assert.ok(reverbTarget, 'expected state preset to reference a reverb child');
   reverbTarget.latest_resolved_hash = null;
 
-  const loaded = await store.load('state', 'Recovered Missing Reverb', 'global');
+  await assert.rejects(store.load('state', 'Recovered Missing Reverb', 'global'), /incomplete/i);
+  const loaded = await store.loadRecoveryPreviewById(useRealUuidInFixture(client, stateRow));
   assert.ok(loaded, 'state with missing reverb child payload should still load');
   const loadedData = getVersionData(loaded);
   assert.ok(loadedData, 'loaded state should expose materialized data');
@@ -3345,7 +3361,8 @@ async function testMissingDerivedEndpointFallsBackWithWarning(): Promise<void> {
   client.tables.preset_payloads_v2.splice(index, 1);
   evictPresetPayloadCacheV2(String(endpointRef.content_hash));
 
-  const loaded = await store.load('state', name, 'global');
+  await assert.rejects(store.load('state', name, 'global'), /incomplete/i);
+  const loaded = await store.loadRecoveryPreviewById(useRealUuidInFixture(client, preset));
   const restored = loaded ? getVersionData(loaded) : null;
   assert.equal(restored?.padOscAWave, DEFAULT_STATE.padOscAWave, 'legacy selector fallback should restore missing endpoint data');
   assert.ok(loaded?.recoveryWarnings?.some(warning => (
@@ -3353,6 +3370,211 @@ async function testMissingDerivedEndpointFallsBackWithWarning(): Promise<void> {
   )));
 }
 
+async function testSharedSceneSaveDoesNotRepairHealthyChildren(): Promise<void> {
+  evictPresetPayloadCacheV2();
+  const client = new FakeSupabaseClient();
+  const store = new SupabasePresetStore(client as never, { sharedPresetTestMode: true });
+  const userId = '56565656-5656-4656-8656-565656565656';
+  client.authUserId = userId;
+  store.setUserId(userId);
+  const fixed = structuredClone(DEFAULT_STATE.synthSequencerFaces);
+  const sceneData = (rootNote: number, delayATime: number) => extractOptimizedStatePresetData({
+    ...DEFAULT_STATE, synthSequencerFaces: fixed, masterVolume: 0.43,
+    rootNote, delayATime, synthEuclid1Steps: 13, synthEuclid1Hits: 8, tension: 0.61,
+  });
+  const a = sceneData(9, 321);
+  const b = sceneData(5, 321);
+  await store.save(makePresetEntry('state', 'global', 'shared A', a));
+  const childVersionsBefore = client.tables.preset_versions_v2.length;
+  client.rpcCalls.splice(0);
+  await store.save(makePresetEntry('state', 'global', 'shared B', b));
+  const writes = client.rpcCalls.filter(call => call.functionName === 'kessho_save_preset_v2');
+  const rootWrites = writes.filter(call => (call.args.identity_payload as FakeRow).type === 'state');
+  assert.equal(rootWrites.length, 1, 'one new scene root');
+  assert.equal(writes.length, 1, 'same sounds must not be repaired or rewritten');
+  assert.equal(client.tables.preset_versions_v2.length, childVersionsBefore + 1);
+  const first = findPresetRow(client, 'state', 'global', 'shared A');
+  const second = findPresetRow(client, 'state', 'global', 'shared B');
+  const edges = (row: FakePresetV2Row) => client.tables.preset_version_refs_v2
+    .filter(ref => ref.version_id === row.latest_version_id)
+    .map(ref => [ref.ref_slot, ref.target_preset_id]).sort();
+  assert.equal(edges(first).length, 9);
+  assert.deepEqual(edges(first), edges(second), 'share actual nine direct child identities');
+  for (const [name, root] of [['shared A', 9], ['shared B', 5]] as const) {
+    evictPresetPayloadCacheV2();
+    const loaded = await store.load('state', name, 'global');
+    assert.ok(loaded);
+    const data = getVersionData(loaded);
+    assert.ok(data);
+    assert.equal(data.rootNote, root);
+    assert.equal(data.delayATime, 321);
+    assert.equal(data.masterVolume, 0.43);
+    assert.equal(loaded.recoveryWarnings?.length ?? 0, 0);
+  }
+  console.log('Shared scene reuse: one root version, nine exact child identities, no repair writes.');
+}
+
+async function testPayloadHashBatchNeverDropsWarmHitsOrTail(): Promise<void> {
+  const client = new FakeSupabaseClient();
+  const store = new SupabasePresetStore(client as never);
+  const userId = '56565656-5656-4656-8656-565656565656';
+  client.authUserId = userId;
+  store.setUserId(userId);
+  evictPresetPayloadCacheV2();
+  const expected = new Map<string, Record<string, unknown>>();
+  for (let i = 0; i < 153; i += 1) {
+    const payload = { testValue: i, nested: { toggle: i % 2 === 0 } };
+    const hash = await hashCanonicalJson(payload);
+    expected.set(hash, payload);
+    client.tables.preset_payloads_v2.push({
+      hash, payload_kind: 'content', payload, payload_bytes: JSON.stringify(payload).length,
+      created_at: '2026-05-19T12:00:00.000Z', last_seen_at: '2026-05-19T12:00:00.000Z',
+    });
+  }
+  const hashes = [...expected.keys()];
+  assert.equal(collectPresetPayloadHashesV2([...hashes, hashes[0], 'bad']).length, 153);
+  const calls: string[][] = [];
+  const rpc = client.rpc.bind(client);
+  let legacyFallback = false;
+  client.rpc = async (fn, args) => {
+    if (fn === 'kessho_get_missing_preset_payloads_v2' || fn === 'kessho_get_preset_payloads_v2') {
+      const requested = args.target_hashes as string[];
+      calls.push(requested);
+      assert.ok(requested.length <= 100, 'each RPC honors the actual server limit');
+      if (legacyFallback && fn === 'kessho_get_missing_preset_payloads_v2') {
+        return { data: null, error: { message: 'Unsupported fake RPC kessho_get_missing_preset_payloads_v2' } };
+      }
+    }
+    return rpc(fn, args);
+  };
+  const fetchPayloads = store['fetchPayloadMapV2'].bind(store);
+  const fetchExisting = store['fetchExistingPayloadHashesForInsertV2'].bind(store);
+  assert.deepEqual(await fetchPayloads(hashes.slice(0, 3)), new Map([...expected.entries()].slice(0, 3)));
+  legacyFallback = true;
+  calls.length = 0;
+  const got = await fetchPayloads(hashes);
+  assert.deepEqual(got, expected, 'warm hits and both cold chunks survive fallback');
+  assert.deepEqual(new Set(calls.flat()), new Set(hashes.slice(3)), 'request each cold hash');
+  assert.deepEqual([...await fetchExisting(hashes)].sort(), [...hashes].sort(), 'save probe also keeps every hash');
+  console.log('Payload read and save probe: all 153 hashes, two bounded batches, warm fallback intact.');
+}
+
+async function testMissingRequiredOverrideFailsWithoutDefaulting(): Promise<void> {
+  const client = new FakeSupabaseClient();
+  const store = new SupabasePresetStore(client as never);
+  const userId = '56565656-5656-4656-8656-565656565656';
+  client.authUserId = userId;
+  store.setUserId(userId);
+  const data = extractOptimizedStatePresetData({ ...DEFAULT_STATE, masterVolume: 0.43 });
+  const name = 'Missing required scene override';
+  await store.save(makePresetEntry('state', 'global', name, data));
+  const row = findPresetRow(client, 'state', 'global', name);
+  const version = client.tables.preset_versions_v2.find(v => v.id === row.latest_version_id)!;
+  assert.ok(version.override_hash);
+  assert.equal((client.tables.preset_payloads_v2.find(x => x.hash === version.override_hash)?.payload as FakeRow).masterVolume, 0.43);
+  client.tables.preset_payloads_v2 = client.tables.preset_payloads_v2.filter(x => x.hash !== version.override_hash);
+  evictPresetPayloadCacheV2();
+  await assert.rejects(store.load('state', name, 'global'), /incomplete.*override/i);
+  await assert.rejects(store.load('state', name, 'global', 1), /incomplete.*override/i);
+}
+
+async function testConcurrentWriterCannotReturnWrongCommittedSound(): Promise<void> {
+  const client = new FakeSupabaseClient();
+  const store = new SupabasePresetStore(client as never);
+  const userId = '56565656-5656-4656-8656-565656565656';
+  client.authUserId = userId;
+  store.setUserId(userId);
+  const leaf = (v: number, attack: number) => makePresetEntry('engine', 'pad1', 'Concurrent exact edit', {}, [
+    { v, data: { ...extractParams(DEFAULT_STATE, 1, 'pad1'), padModEnvAttack: attack } },
+  ]);
+  await store.save(leaf(1, 0.2));
+  const service = new PresetCommandService(store);
+  const save = store.save.bind(store);
+  let race = true;
+  store.save = async entry => {
+    if (race) {
+      race = false;
+      await save(leaf(2, 0.3));
+    }
+    await save(entry);
+  };
+  await assert.rejects(service.save({
+    type: 'engine', scope: 'pad1', name: 'Concurrent exact edit',
+    expectedVersion: 1, data: leaf(2, 0.4).versions[0]!.data,
+  }), /conflict|changed elsewhere|already exists/i);
+  const winner = await store.load('engine', 'Concurrent exact edit', 'pad1');
+  assert.ok(winner);
+  assert.equal(getVersionData(winner)?.padModEnvAttack, 0.3);
+  assert.equal(winner.currentVersion, 2);
+}
+
+async function testScopedPayloadCacheAndLateOwnerChange(): Promise<void> {
+  const a = '11111111-1111-4111-8111-111111111111', b = '22222222-2222-4222-8222-222222222222';
+  const client = new FakeSupabaseClient();
+  const store = new SupabasePresetStore(client as never, {sharedPresetTestMode:false});
+  client.authUserId=a;store.setUserId(a);
+  const body={privateSound:'A only',precision:.37}; const hash=await hashCanonicalJson(body);
+  const rpc=client.rpc.bind(client);
+  let requested=0;let defer=false;let release!:()=>void;let entered!:()=>void;
+  const gate=new Promise<void>(r=>release=r), ready=new Promise<void>(r=>entered=r);
+  client.rpc=async(fn,args)=>{
+    if(fn==='kessho_get_missing_preset_payloads_v2'||fn==='kessho_get_preset_payloads_v2'){
+      requested++;const allowed=client.authUserId===a;
+      if(defer){entered();await gate;}
+      return {data:allowed?[{hash,payload:body}]:[],error:null};
+    }
+    return rpc(fn,args);
+  };
+  const fetch=store['fetchPayloadMapV2'].bind(store);
+  assert.deepEqual((await fetch([hash])).get(hash),body);
+  assert.deepEqual((await fetch([hash])).get(hash),body);assert.equal(requested,1,'same authorized session reuses body');
+  const otherClient=new FakeSupabaseClient(); const otherStore=new SupabasePresetStore(otherClient as never,{sharedPresetTestMode:false});
+  otherStore.setUserId(a); assert.equal((await otherStore['fetchPayloadMapV2']([hash])).has(hash),false,'same owner ID in distinct project/store cannot reuse private body');
+  client.authUserId=b;store.setUserId(b);
+  assert.equal((await fetch([hash])).has(hash),false,'second owner cannot reuse known private body');
+  client.authUserId=a;store.setUserId(a);defer=true;
+  const pending=fetch([hash]);await ready;client.authUserId=b;store.setUserId(b);release();
+  await assert.rejects(pending,/authenticated preset session changed/);
+  defer=false;assert.equal((await fetch([hash])).has(hash),false,'late response never warms the new owner');
+  console.log('Private cache: same-session warm hit, cross-project and owner misses, stale response rejected.');
+}
+
+async function testStudioOnlyOrdinaryAuthoringV2Omission():Promise<void>{
+  const {completeCanonicalPresetState}=await import('./presetStateCompatibility');
+  const client=new FakeSupabaseClient(),store=new SupabasePresetStore(client as never,{sharedPresetTestMode:false});
+  const owner='19191919-1919-4191-8191-191919191919';client.authUserId=owner;store.setUserId(owner);
+  const original=extractCascade(completeCanonicalPresetState({...DEFAULT_STATE,granularEnabled:true,reverbEnabled:true,delayAEnabled:true,granularDelayEnabled:true,degradeEnabled:true,driftEnabled:true,erosionEnabled:true,reverbDecay:8.12345,delayATime:1234,granularV1Slice:321,driftDepth:.54321,erosionWow:.6789}),4,'global');
+  const legacy=makePresetEntry('state','global','Original V2 retained scene',original);legacy.visibility='private';await store.save(legacy);
+  const before=JSON.stringify(client.tables),service=new PresetCommandService(store,true);
+  await assert.rejects(service.save({type:'state',scope:'global',name:'Blocked Original authoring',data:original}),/Cannot save Original FX settings/);assert.equal(JSON.stringify(client.tables),before);
+  const originalRow=structuredClone(findPresetRow(client,'state','global',legacy.name));
+  const disabled={...original,granularEnabled:false,reverbEnabled:false,delayAEnabled:false,granularDelayEnabled:false,degradeEnabled:false,driftEnabled:false,erosionEnabled:false};
+  const result=await service.save({type:'state',scope:'global',name:'New omitted legacy V2 scene',data:disabled,identity:{visibility:'private'},createOnly:true});assert.equal(result.version,1);
+  const loaded=await store.load('state','New omitted legacy V2 scene','global');assert.ok(loaded);const data=getVersionData(loaded)!;
+  for(const key of ['reverbDecay','delayATime','granularV1Slice','driftDepth','erosionWow','textureModel'])assert.ok(!(key in data),key);
+  for(const key of ['granularEnabled','reverbEnabled','delayAEnabled','granularDelayEnabled','degradeEnabled','driftEnabled','erosionEnabled','delayBGranularLinked'])assert.equal(data[key],false,key);
+  assert.deepEqual(findPresetRow(client,'state','global',legacy.name),originalRow);
+  const old=await store.load('state',legacy.name,'global');assert.ok(old);assert.equal(getVersionData(old)?.reverbDecay,8.12345);assert.equal(getVersionData(old)?.delayATime,1234);
+  const oldSource=extractCascade({...DEFAULT_STATE,delayATime:1234,delayAFeedback:.371,delayAEnabled:true,drumDelayNoteL:'1/8',drumDelayNoteR:'1/4',pad1DelayASend:.63,drumDelayASend:.39},3,'synth');
+  const retained=makePresetEntry('source','synth','Retained Original synth delay audition',oldSource);retained.visibility='private';await store.save(retained);
+  const sourceRow=structuredClone(findPresetRow(client,'source','synth',retained.name));
+  for(const scope of ['synth','drums'] as const){
+    const source=extractCascade({...DEFAULT_STATE,delayATime:1234,delayAEnabled:true,drumDelayNoteL:'1/8',drumDelayNoteR:'1/4',pad1DelayASend:.63,drumDelayASend:.39},3,scope);
+    const authored=await service.save({type:'source',scope,name:`New standalone Studio source ${scope}`,data:source,identity:{visibility:'private'},createOnly:true});
+    const fresh=getVersionData(authored.entry)!;for(const key of ['delayAEnabled','delayATime','delayAFeedback','drumDelayNoteL','drumDelayNoteR'])assert.ok(!(key in fresh),`${scope}:${key}`);
+    const send=scope==='synth'?'pad1DelayASend':'drumDelayASend';assert.equal(fresh[send],source[send]);
+  }
+  assert.deepEqual(findPresetRow(client,'source','synth',retained.name),sourceRow);
+  const retainedSource=await store.load('source',retained.name,'synth');assert.equal(getVersionData(retainedSource!)?.delayATime,1234);
+  console.log('Studio-only ordinary V2 authoring: active legacy blocked with zero writes, sparse disabled graph recalled with exact off state, standalone source independent Delay omitted, historical original retained.');
+}
+
+await testStudioOnlyOrdinaryAuthoringV2Omission();
+await testScopedPayloadCacheAndLateOwnerChange();
+await testConcurrentWriterCannotReturnWrongCommittedSound();
+await testMissingRequiredOverrideFailsWithoutDefaulting();
+await testPayloadHashBatchNeverDropsWarmHitsOrTail();
+await testSharedSceneSaveDoesNotRepairHealthyChildren();
 await testSupabaseDeleteMovesPresetToRecycleBin();
 await testSupabaseMetadataUpdateUsesExactTimestampCas();
 await testSignatureEqualIdentityUsesCasAndNoteCreatesVersion();

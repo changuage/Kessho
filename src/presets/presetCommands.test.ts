@@ -43,6 +43,7 @@ class MemoryStore implements Pick<
     if (this.entry && this.entry.name.trim().toLowerCase() !== name.trim().toLowerCase()) return null;
     return this.entry ? structuredClone(this.entry) : null;
   }
+  async loadById(id:string){return this.entry&&(this.entry.remoteId??this.entry.id)===id?structuredClone(this.entry):null;}
   async save(entry: PresetEntry): Promise<void> {
     this.events.push(`save:start:${entry.name}`);
     if (this.saveGate) await this.saveGate;
@@ -472,4 +473,20 @@ test('lazy local compaction cannot overwrite a queued save', async () => {
     store.entry && store.entry.versions[store.entry.versions.length - 1]?.data.padOscAWave,
     'triangle',
   );
+});
+
+test('save planner treats a sub-micro authored parameter edit as a distinct retained version',()=>{
+  const first=buildPresetSavePlan(null,baseCommand({data:{padOscAPitch:.12345671}}));
+  const second=buildPresetSavePlan(first.entry,baseCommand({data:{padOscAPitch:.12345672}}));
+  assert.equal(second.versionChanged,true);
+  assert.equal(second.entry.versions.length,2);
+});
+
+test('private exact stable-ID edit token and create-only conflicts retain the draft and old listing',async()=>{
+  const store=new MemoryStore(),service=new PresetCommandService(store);
+  store.entry={...buildPresetSavePlan(null,baseCommand()).entry,id:'private-one',updatedAtRevision:'current-token'};
+  const before=structuredClone(store.entry),draft=baseCommand({data:{padOscAWave:'triangle'},targetId:'private-one',expectedVersion:1,expectedEditToken:'stale-token'});
+  await assert.rejects(service.save(draft),/edited elsewhere/);await assert.rejects(service.save({...draft,targetId:'missing',expectedEditToken:'current-token'}),/identity changed/);await assert.rejects(service.save(baseCommand({createOnly:true})),/already exists/);
+  assert.deepEqual(store.entry,before);assert.equal(store.saves,0);
+  const saved=await service.save({...draft,expectedEditToken:'current-token'});assert.equal(saved.version,2);assert.equal(saved.entry.id,'private-one');assert.equal(store.saves,1);
 });

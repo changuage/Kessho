@@ -1,8 +1,6 @@
-import pigmentUrl from './native-paper-pigments.svg';
-const sourceMarks: Record<string, [number,string]> = { pad1:[1,'#bf5d3d'],lead1:[3,'#cb8c26'],pad2:[0,'#b38548'],lead2:[4,'#936685'],sample1:[5,'#507a90'],sample2:[2,'#7a8964'] };
-export function NativePigment({source, className = ''}:{source:string; className?:string}) {
- const [mark,color] = sourceMarks[source] ?? sourceMarks.pad1!;
- return <svg className={'cp-native-pigment '+className} viewBox="0 0 100 100" aria-hidden="true"><use href={pigmentUrl+'#pig'+mark} fill={color}/></svg>;
+import { CutIcon } from '../cutPaper/CutIcon';
+export function NativePigment({source,className=''}:{source:string;className?:string}){
+ return <CutIcon id={source} className={'cp-native-pigment '+className}/>;
 }
 /** Timed authored envelope, not synthesized audio or runtime telemetry. */
 export function NativeEnvelope({attack,decay,sustain,hold,release,color='#bf5d3d'}:{attack:number;decay:number;sustain:number;hold:number;release:number;color?:string}) {

@@ -319,6 +319,7 @@ export type CoreProductVisualTelemetrySnapshot = Pick<
   | 'interactionEventOverflowCount'
   | 'transportRunning'
   | 'absoluteSampleTime'
+  | 'beatPosition'
   | 'transportBpm'
   | 'transportBeatsPerBar'
   | 'transportBarsPerPhrase'

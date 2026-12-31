@@ -11,27 +11,27 @@ import { getEffectiveSequencerBpm } from '../audio/transport';
 import { getPresetStore } from './PresetStore';
 import { getVersionData } from './codec';
 import { statePresetEntryToSavedPreset } from './statePresetRuntime';
+import {prepareJourneySceneSnapshot} from './journeySceneSnapshot';
+import type {JourneyConfig} from '../audio/journeyTypes';
 import { decodeJourneyPresetData } from './journeyPresetCodec';
 import { previewPlan } from './previewPlan';
 
 export async function compositionState(preset: SavedPreset): Promise<SliderState> {
   if (!preset.deferred && preset.state) return preset.state;
-  const entry = await getPresetStore().load('state',preset.name,'global');
+  const store=getPresetStore();const entry=preset.id?await store.loadById(preset.id):await store.load('state',preset.name,'global');
   const resolved = entry && statePresetEntryToSavedPreset(entry);
   if (!resolved) throw new Error('Composition unavailable.');
   return resolved.state;
 }
 
 export async function journeyStart(name: string, presets: SavedPreset[]) {
-  const entry = await getPresetStore().load('journey',name);
+  const store=getPresetStore();const entry=name.startsWith('@id:')?await store.loadById(name.slice(4)):await store.load('journey',name);
   const data = entry && getVersionData(entry);
-  if (entry && data) {
-    const version = entry.versions.find(v=>v.v===entry.currentVersion);
-    const config = decodeJourneyPresetData(data,version?.refs,name);
-    for (const node of config.nodes) {
-      const match = presets.find(p=>p.name===node.presetName);
-      if (match) return compositionState(match);
-    }
+  if (entry && entry.type==='journey' && data) {
+    const version = entry.versions.find(v=>v.v===entry.currentVersion) as (typeof entry.versions[number]&{studioJourneyConfig?:JourneyConfig})|undefined;
+    const config = version?.studioJourneyConfig??decodeJourneyPresetData(data,version?.refs,entry.name);
+    const snapshot=await prepareJourneySceneSnapshot(config,(key)=>{const matches=presets.filter(p=>p.name===key);return Promise.resolve(matches.length===1?matches[0]!:null);});
+    for(const node of config.nodes){const match=snapshot.nodes.get(node.id);if(match)return match.state;}
   }
   throw new Error('No playable composition in this Journey.');
 }

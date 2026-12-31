@@ -12,7 +12,8 @@
 //   LFO:     UI helper presets                      → deferred; no matching ParamRegistry scope
 
 import type { PresetEntry } from './types';
-import { getPresetStore } from './PresetStore';
+import { getPresetStore, LocalStoragePresetStore } from './PresetStore';
+import { privateStudioCloudRequested } from '../cloud/config';
 import { morphWaterPresets, WATER_PRESETS } from '../audio/waterPresets';
 import { isSharedPresetCloudOnlyMode, SHARED_PRESET_TEST_MODE } from './sharedMode';
 import { normalizeResolvedVersionData } from './presetStorageV2';
@@ -26,8 +27,8 @@ import {
 import { extractDynamicsEqContent, extractSaturatorContent } from './sharedComponentPools';
 import { EQUALIZER_SCOPE, SATURATOR_SCOPE } from './presetScopeAliases';
 
-const studioBank = import.meta.env?.VITE_KESSHO_CREATIVE_FX_PREVIEW === 'true';
-const FACTORY_LOADED_KEY = studioBank ? 'preset:factory-loaded:studio-v1' : 'preset:factory-loaded:v29';
+const studioBank = import.meta.env?.VITE_KESSHO_CREATIVE_FX_PREVIEW === 'true'||privateStudioCloudRequested();
+const FACTORY_LOADED_KEY = studioBank ? 'preset:factory-loaded:studio-v2-distinct' : 'preset:factory-loaded:v29';
 
 function canUseLocalStorage(): boolean {
   try {
@@ -228,7 +229,6 @@ export async function studioReverbFactory(): Promise<PresetEntry[]> {
 }
 
 async function loadReverbFactory(): Promise<PresetEntry[]> {
-  if (studioBank) return studioReverbFactory();
   const entries: PresetEntry[] = [];
   try {
     const { REVERB_CHARACTER_PRESETS } = await import('../ui/reverb/ReverbPage');
@@ -242,6 +242,21 @@ async function loadReverbFactory(): Promise<PresetEntry[]> {
     console.warn('Failed to load reverb factory presets:', e);
   }
   return entries;
+}
+
+/** Explicit independent Studio copies. Original records remain unmodified. */
+export async function studioFormFactory(legacy?:PresetEntry[]):Promise<PresetEntry[]> {
+  const {createStudioFormFactoryCopy}=await import('../ui/creativeFx/formPresets');
+  return (legacy??await loadGranularFactory()).flatMap(e=>{const copy=createStudioFormFactoryCopy(e);return copy?[copy]:[];});
+}
+export async function studioDelayFactory():Promise<PresetEntry[]> {
+  const {presetNames,makeSlot,fromState}=await import('../audio/delayStudio.js');
+  const {DEFAULT_STATE}=await import('../ui/state');
+  return presetNames.map(name=>{const doc=fromState(DEFAULT_STATE);doc.pair=[makeSlot(name),makeSlot(name)];doc.pos=0;
+    return makeFactory('source','Studio Delay · '+name,{delayStudioV1:JSON.stringify(doc)},{source:'delay',tags:['delay','studio']});});
+}
+export async function loadStudioFxFactoryCatalog():Promise<PresetEntry[]> {
+  const [reverb,form,delay]=await Promise.all([studioReverbFactory(),studioFormFactory(),studioDelayFactory()]);return [...reverb,...form,...delay];
 }
 
 // ─── Water presets (index-based → named) ────────────────────────────────────
@@ -572,7 +587,8 @@ async function loadAllFactoryEntries(): Promise<PresetEntry[]> {
     loadStateFactory(),
   ]);
 
-  for (const entry of [...pad, ...drum, ...reverb, ...water, ...delay, ...dynamics, ...drumsSource, ...synthSource, ...earth, ...lfo, ...granular, ...euclideanPattern, ...state]) {
+  const studio=studioBank?await loadStudioFxFactoryCatalog():[];
+  for (const entry of [...pad, ...drum, ...reverb, ...water, ...delay, ...dynamics, ...drumsSource, ...synthSource, ...earth, ...lfo, ...granular, ...euclideanPattern, ...state,...studio]) {
     addFactoryEntry(all, seen, entry);
   }
 
@@ -598,7 +614,8 @@ export async function loadFactoryPresetV2Phases(): Promise<FactoryPresetV2Phases
 export async function loadFactoryPresets(): Promise<number> {
   if (isFactoryLoaded()) return 0;
 
-  const store = getPresetStore();
+  // The new private backend never seeds the shared cloud catalog as a side effect.
+  const store = privateStudioCloudRequested()?new LocalStoragePresetStore():getPresetStore();
   const all = await loadAllFactoryEntries();
 
   let savedCount = 0;

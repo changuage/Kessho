@@ -111,7 +111,7 @@ export const RandomSlotSurface: React.FC<RandomSlotSurfaceProps> = ({
                 Split pads
               </button>
             ) : null}
-            <button
+            {isPadSource && <button
               type="button"
               className={`sc-toggle-btn small${settings.FitEnvelope ? ' on' : ''}`}
               aria-pressed={settings.FitEnvelope}
@@ -119,7 +119,7 @@ export const RandomSlotSurface: React.FC<RandomSlotSurfaceProps> = ({
               onClick={() => setSelect('FitEnvelope', !settings.FitEnvelope)}
             >
               Fit chord
-            </button>
+            </button>}
           </div>
           <Slider
             label="Wave Spread"

@@ -1,4 +1,4 @@
-import pigmentUrl from '../../cutPaper/native-paper-pigments.svg';
+import {CutIcon} from '../../cutPaper/CutIcon';
 /** Authored source-shape summary. The graphic is driven by source controls;
  * it is not represented as a signal scope or generated playback. */
 export function PaperEarthPlot({kind,density,intensity,tone=.5,accent,active=true,compact=false}:{
@@ -23,7 +23,6 @@ export function PaperEarthPlot({kind,density,intensity,tone=.5,accent,active=tru
  </svg>;
 }
 
-export function PaperEarthGlyph({family,kind,className='cp-earth-glyph'}:{family:string;kind?:string;className?:string}){
- const mark=family==='Water'?(kind==='channels'?4:kind==='surf'?5:1):family==='Nature'?3:family==='Insects'?0:2;
- return <svg className={className} viewBox="0 0 100 100" aria-hidden="true"><use href={pigmentUrl+'#pig'+mark}/></svg>;
+export function PaperEarthGlyph({family,className='cp-earth-glyph'}:{family:string;kind?:string;className?:string}){
+ return <CutIcon id={family.toLowerCase()} className={className}/>;
 }

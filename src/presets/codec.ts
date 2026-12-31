@@ -5,7 +5,7 @@ import { PARAM_REGISTRY, type ParamLevel } from './ParamRegistry';
 export type { ParamLevel } from './ParamRegistry';
 import type { PresetEntry } from './types';
 import type { SliderState } from '../ui/state';
-import { presetValuesEqual } from './contentCanonicalization';
+import { exactPresetValuesEqual } from './presetExactEncoding';
 import { normalizeDynamicsErosionAliases, normalizeDynamicsQualityFields } from '../audio/dynamicsModel';
 import { canonicalizePresetScope } from './presetScopeAliases';
 import { readDelay } from '../audio/delayStudio.js';
@@ -357,15 +357,13 @@ export function applyCascade(
 // v1 stores full snapshot. v2+ store only keys that differ from v1.
 // On load, reconstitute by merging v1 base + delta.
 
-const MAX_VERSIONS = 5;
-
 /**
  * Given a full data snapshot and the base (v1) data, returns only the keys that differ.
  */
 function computeDelta(base: Record<string, unknown>, full: Record<string, unknown>): Record<string, unknown> {
   const delta: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(full)) {
-    if (!(key in base) || !presetValuesEqual(base[key], value)) {
+    if (!(key in base) || !exactPresetValuesEqual(base[key], value)) {
       delta[key] = value;
     }
   }
@@ -386,8 +384,8 @@ export function reconstitute(base: Record<string, unknown>, delta: Record<string
 
 /**
  * Compress an entry's versions array:
- * - Cap at MAX_VERSIONS (keep v1 + latest N-1)
- * - v1 stays full, v2+ become deltas against v1
+ * - Retain every available version; history display limits are not retention.
+ * - v1 stays full, v2+ become deltas only when reconstructible without loss.
  */
 export function compressVersions(entry: PresetEntry): void {
   if (entry.versions.length <= 1) return;
@@ -395,23 +393,13 @@ export function compressVersions(entry: PresetEntry): void {
   const v1 = entry.versions[0];
   if (!v1 || !v1.data) return;
 
-  // Cap total versions: keep v1 + latest (MAX_VERSIONS - 1)
-  if (entry.versions.length > MAX_VERSIONS) {
-    const keepers = [v1, ...entry.versions.slice(-(MAX_VERSIONS - 1))];
-    entry.versions = keepers;
-    // Ensure currentVersion points to a kept version
-    if (!entry.versions.some(v => v.v === entry.currentVersion)) {
-      const latestKept = entry.versions[entry.versions.length - 1];
-      if (latestKept) {
-        entry.currentVersion = latestKept.v;
-      }
-    }
-  }
-
   // Delta-compress v2+ against v1
   for (let i = 1; i < entry.versions.length; i++) {
     const ver = entry.versions[i];
     if (!ver?.data || ver._isDelta) continue;
+    // The existing delta format has no general deletion sentinel. A full
+    // snapshot is safer than reviving an ordinary key removed by this edit.
+    if (Object.keys(v1.data).some(key => !(key in ver.data) && !OPTIONAL_CREATIVE_KEYS.has(key))) continue;
     ver.data = computeDelta(v1.data, ver.data);
     ver._isDelta = true;
   }

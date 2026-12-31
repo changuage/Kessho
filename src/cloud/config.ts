@@ -40,9 +40,11 @@ function readPublicSupabaseEnvValue(
   return null;
 }
 
+export function privateStudioCloudRequested():boolean {return import.meta.env?.VITE_KESSHO_STUDIO_CLOUD_PRESETS==='true'&&import.meta.env?.VITE_KESSHO_STUDIO_GRAPH_V3==='true';}
+
 export function getPublicSupabaseConfig(): { url: string | null; anonKey: string | null } {
   // This separately hosted listening preview uses only its own browser storage.
-  if (import.meta.env?.VITE_KESSHO_CREATIVE_FX_PREVIEW === 'true') return { url: null, anonKey: null };
+  if (import.meta.env?.VITE_KESSHO_CREATIVE_FX_PREVIEW === 'true' && !privateStudioCloudRequested()) return { url: null, anonKey: null };
   return {
     url: readPublicSupabaseEnvValue(SUPABASE_URL_ENV_NAMES),
     anonKey: readPublicSupabaseEnvValue(SUPABASE_ANON_KEY_ENV_NAMES),

@@ -1,9 +1,11 @@
 import { decodeCurrentPresetEntry } from './currentPresetSchema';
 import { compressVersions, getVersionData } from './codec';
 import { extractPresetVersionMetadata, presetValuesEqual } from './presetUtils';
+import { exactPresetValuesEqual } from './presetExactEncoding';
 import { normalizePresetTags } from './presetPool';
 import { canonicalizePresetScope } from './presetScopeAliases';
 import type { IPresetStore } from './PresetStore';
+import { projectStudioAuthoringData,projectStudioAuthoringMetadata,studioAuthoringEnabled,type StudioAuthoringFx } from './studioAuthoringCompatibility';
 import type {
   PresetEntry,
   PresetIdentityMetadata,
@@ -30,6 +32,11 @@ export interface PresetSaveCommand {
   forkReadOnly?: boolean;
   /** Reject a stale write when the loaded entry is not at this version. */
   expectedVersion?: number;
+  targetId?:string;
+  expectedEditToken?:string;
+  createOnly?:boolean;
+  /** Live context for shared lower-level renderer values, never persisted. */
+  authoringState?:Record<string,unknown>;
   /** Injectable clock for deterministic callers/tests. */
   now?: number;
 }
@@ -41,6 +48,8 @@ export interface PresetSavePlan {
   versionChanged: boolean;
   version: number;
   kind: PresetSaveKind;
+  /** Transient save-only removal of named legacy renderer bindings. */
+  studioAuthoringOmissions?:readonly StudioAuthoringFx[];
 }
 
 export interface PresetCommandResult extends PresetSavePlan {}
@@ -69,7 +78,7 @@ export function getPresetCommandErrorMessage(error: unknown): string {
 type PresetStoreWritePort = Pick<
   IPresetStore,
   'load' | 'save' | 'rename' | 'updateMetadata' | 'delete'
->;
+> & Partial<Pick<IPresetStore,'loadById'>>;
 
 const IDENTITY_KEYS: readonly (keyof PresetIdentityMetadata)[] = [
   'creator',
@@ -181,14 +190,18 @@ function logicalKey(type: PresetLevel, scope: string | undefined, name: string):
 export function buildPresetSavePlan(
   existing: PresetEntry | null,
   command: PresetSaveCommand,
+  authoringPolicy=false,
 ): PresetSavePlan {
   const name = command.name.trim();
   if (!name) throw new Error('Preset name is required.');
 
   const now = command.now ?? Date.now();
-  const data = normalizeData(command.data);
+  const originalData=normalizeData(command.data);
+  const projection=authoringPolicy?projectStudioAuthoringData(command.type,command.scope,originalData,command.authoringState):{data:originalData,omitted:[]};
+  const data=projection.data;
+  const omissions=projection.omitted;
   const tags = command.tags === undefined ? undefined : normalizePresetTags(command.tags);
-  const nextMetadata = normalizeMetadata(stripInternalDerivedRefs(command.metadata));
+  const nextMetadata = normalizeMetadata(projectStudioAuthoringMetadata(stripInternalDerivedRefs(command.metadata),omissions,command.type,command.scope));
 
   if (existing) {
     const source = decodeCurrentPresetEntry(cloneJson(existing));
@@ -204,10 +217,10 @@ export function buildPresetSavePlan(
     const previousMetadata = normalizeMetadata(stripInternalDerivedRefs(
       extractPresetVersionMetadata(currentVersion),
     )) ?? {};
-    const mergedMetadata = normalizeMetadata({ ...previousMetadata, ...(nextMetadata ?? {}) }) ?? {};
-    const metadataChanged = !presetValuesEqual(previousMetadata, mergedMetadata);
+    const mergedMetadata = normalizeMetadata(projectStudioAuthoringMetadata({ ...previousMetadata, ...(nextMetadata ?? {}) },omissions,command.type,command.scope)) ?? {};
+    const metadataChanged = !exactPresetValuesEqual(previousMetadata, mergedMetadata);
     const tagsChanged = tags !== undefined && !presetValuesEqual(source.tags ?? [], tags);
-    const dataChanged = !presetValuesEqual(currentData, data);
+    const dataChanged = !exactPresetValuesEqual(currentData, data);
     const noteChanged = Boolean(command.note?.trim());
     const identityChanged = hasIdentityChanges(source, command.identity);
 
@@ -218,7 +231,7 @@ export function buildPresetSavePlan(
         changed: false,
         versionChanged: false,
         version: immutable.currentVersion,
-        kind: 'noop',
+        kind: 'noop',studioAuthoringOmissions:omissions,
       };
     }
 
@@ -237,7 +250,7 @@ export function buildPresetSavePlan(
         changed: true,
         versionChanged: false,
         version: decoded.currentVersion,
-        kind: 'update',
+        kind: 'update',studioAuthoringOmissions:omissions,
       };
     }
 
@@ -259,7 +272,7 @@ export function buildPresetSavePlan(
       changed: true,
       versionChanged: true,
       version: nextVersion,
-      kind: 'update',
+      kind: 'update',studioAuthoringOmissions:omissions,
     };
   }
 
@@ -294,7 +307,7 @@ export function buildPresetSavePlan(
     updatedAt: now,
   };
   const decoded = decodeCurrentPresetEntry(omitUndefined(next));
-  return { entry: decoded, changed: true, versionChanged: true, version: 1, kind: 'create' };
+  return { entry: decoded, changed: true, versionChanged: true, version: 1, kind: 'create',studioAuthoringOmissions:omissions };
 }
 
 /**
@@ -305,7 +318,7 @@ export class PresetCommandService {
   private readonly tails = new Map<string, Promise<void>>();
   private readonly catalogListeners = new Set<{ type: PresetLevel; scope?: string; listener: () => void }>();
 
-  constructor(private readonly store: PresetStoreWritePort) {}
+  constructor(private readonly store: PresetStoreWritePort,private readonly authoringPolicy=studioAuthoringEnabled) {}
 
   /** Mounted catalog surfaces share the same command service, not just its queue. */
   subscribeCatalog(type: PresetLevel, scope: string | undefined, listener: () => void): () => void {
@@ -314,6 +327,7 @@ export class PresetCommandService {
     return () => { this.catalogListeners.delete(subscription); };
   }
 
+  invalidateCatalogs():void {for(const subscription of [...this.catalogListeners]){try{subscription.listener();}catch(e){console.warn('Preset catalog refresh listener failed:',e);}}}
   private notifyCatalog(type: PresetLevel, scope: string | undefined): void {
     const canonicalScope = canonicalizePresetScope(scope);
     for (const subscription of [...this.catalogListeners]) {
@@ -384,7 +398,13 @@ export class PresetCommandService {
 
   save(command: PresetSaveCommand): Promise<PresetCommandResult> {
     return this.runExclusive(command.type, command.scope, command.name, async () => {
-      const existing = await this.store.load(command.type, command.name.trim(), command.scope);
+      // Reject before even looking up an existing entry or attempting a write.
+      if(this.authoringPolicy)projectStudioAuthoringData(command.type,command.scope,command.data,command.authoringState);
+      if(command.targetId&&!this.store.loadById)throw new PresetCommandConflictError('Exact stable preset identity is unavailable.');
+      const existing = command.targetId?await this.store.loadById!(command.targetId):await this.store.load(command.type, command.name.trim(), command.scope);
+      if(command.createOnly&&existing)throw new PresetCommandConflictError('A preset with this name already exists; choose a different name for the copy.');
+      if(command.targetId&&(!existing||(existing.remoteId??existing.id)!==command.targetId||existing.name!==command.name.trim()||existing.type!==command.type))throw new PresetCommandConflictError('The selected preset identity changed; keep the draft and reload it.');
+      if(command.expectedVersion!==undefined&&existing?.currentVersion!==command.expectedVersion||command.expectedEditToken!==undefined&&existing?.updatedAtRevision!==command.expectedEditToken)throw new PresetCommandConflictError('The selected preset was edited elsewhere. Your draft is unchanged.');
       const writableExisting = command.forkReadOnly
         && existing
         && (existing.author === 'factory' || existing.library === 'stock')
@@ -407,7 +427,7 @@ export class PresetCommandService {
         ...command,
         identity: forkIdentity,
         tags: command.tags ?? (writableExisting ? undefined : existing?.tags),
-      });
+      },this.authoringPolicy);
       let persistedByMetadataUpdate = false;
       if (plan.changed && !plan.versionChanged && writableExisting) {
         const metadataPatch = buildIdentityMetadataPatch(command, plan.entry);
@@ -426,10 +446,10 @@ export class PresetCommandService {
           persistedByMetadataUpdate = true;
         }
       }
-      if (plan.changed && !persistedByMetadataUpdate) await this.store.save(cloneJson(plan.entry));
+      const confirmed = plan.changed && !persistedByMetadataUpdate ? await this.store.save(cloneJson(plan.entry),plan.studioAuthoringOmissions?.length?{studioAuthoringOmissions:plan.studioAuthoringOmissions}:undefined) : undefined;
       if (plan.changed) {
         this.notifyCatalog(command.type, command.scope);
-        const canonical = await this.store.load(command.type, plan.entry.name, command.scope);
+        const canonical = confirmed ?? (command.targetId?await this.store.loadById!(command.targetId):await this.store.load(command.type, plan.entry.name, command.scope));
         if (canonical) {
           return {
             ...plan,
@@ -448,9 +468,9 @@ export class PresetCommandService {
     return this.runExclusive(imported.type, scope, imported.name, async () => {
       const existing = await this.store.load(imported.type, imported.name, scope);
       if (!existing) {
-        await this.store.save(cloneJson(imported));
+        const confirmed = await this.store.save(cloneJson(imported));
         this.notifyCatalog(imported.type, scope);
-        return await this.store.load(imported.type, imported.name, scope) ?? imported;
+        return confirmed ?? await this.store.load(imported.type, imported.name, scope) ?? imported;
       }
 
       const importedVersion = imported.versions.find(version => version.v === imported.currentVersion)
@@ -480,11 +500,9 @@ export class PresetCommandService {
         },
         forkReadOnly: true,
       });
-      if (plan.changed) {
-        await this.store.save(cloneJson(plan.entry));
-        this.notifyCatalog(imported.type, scope);
-      }
-      return await this.store.load(imported.type, plan.entry.name, scope) ?? plan.entry;
+      const confirmed=plan.changed?await this.store.save(cloneJson(plan.entry)):undefined;
+      if(plan.changed)this.notifyCatalog(imported.type,scope);
+      return confirmed ?? await this.store.load(imported.type, plan.entry.name, scope) ?? plan.entry;
     });
   }
 
@@ -525,11 +543,12 @@ export class PresetCommandService {
     type: PresetLevel,
     name: string,
     scope?: string,
-    beforeRemove?: () => Promise<boolean>,
+    beforeRemove?: () => Promise<boolean|'handled'>,
   ): Promise<boolean> {
     return this.runExclusive(type, scope, name, async () => {
-      if (beforeRemove && !(await beforeRemove())) return false;
-      await this.store.delete(type, name, scope);
+      const decision=beforeRemove?await beforeRemove():true;
+      if(!decision)return false;
+      if(decision!=='handled')await this.store.delete(type,name,scope);
       this.notifyCatalog(type, scope);
       return true;
     });

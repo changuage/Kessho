@@ -1,4 +1,6 @@
-import type { PresetSummary } from '../../presets/types';
+import { CutIcon } from '../cutPaper/CutIcon';
+import { useValues } from '../cutPaper/EffectControls';
+import { characterDiagramSize, characterDiagramTarget, editCharacterDiagram, shiftCharacterDiagramRange, type CharacterDiagramField } from './characterDiagram';
 import { getTransportMetrics } from '../../audio/transport';
 import { canEnableFxRoute } from '../../audio/fxRoutingGraph';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -33,7 +35,6 @@ import {
   type FormState,
   type FormLayerKey,
 } from '../../audio/coreProductCreativeFx';
-import { resolveFormPreset } from './formPresets';
 import { reverbTargetTrace } from './characterTrace';
 import { automaticSpeeds, characterVoiceId, characterVoices } from './creativeControlValues';
 import { TailDiagram } from '../cutPaper/PaperReverb';
@@ -295,6 +296,7 @@ export function CreativeReverbPanel({
   spectralDetails?: React.ReactNode;
 }) {
   const c = state.reverbCharacterV1!;
+  const ordinaryValue = useValues({state, sliderProps, onParamChange, SliderComponent: Slider}, ['reverbShimmer']);
   const [traceFocus, setTraceFocus] = useState('character');
   const choice = useMemo(() => characterVoiceId(c), [c]);
   const [advanced, setAdvanced] = useState<
@@ -316,8 +318,8 @@ export function CreativeReverbPanel({
         characterRangeSpecs.map((k) => {
           const p = sliderProps(k.key as keyof SliderState),
             v = getRuntimeSliderPosition(k.key, p.mode);
-          return p.mode !== 'single' && p.dualRange && v !== undefined
-            ? p.dualRange.min + (p.dualRange.max - p.dualRange.min) * v
+          return p.mode !== 'single' && p.dualRange
+            ? p.dualRange.min + (p.dualRange.max - p.dualRange.min) * (v ?? p.walkPosition ?? .5)
             : null;
         }),
       ),
@@ -472,6 +474,19 @@ export function CreativeReverbPanel({
     );
   };
   const resolved = resolveCharacter(effective,bpm);
+  const diagramSize = characterDiagramSize(effective, bpm);
+  const diagramEdit = (field: CharacterDiagramField, v: number) => {
+    setTraceFocus(field === 'early' ? 'distance' : field);
+    const { spec } = characterDiagramTarget(field, v);
+    const key = spec.key as keyof SliderState;
+    const runtime = sliderProps(key);
+    if (runtime.mode !== 'single' && runtime.dualRange) {
+      const range = shiftCharacterDiagramRange(field, v, runtime.dualRange);
+      if (range) runtime.onDualRangeChange?.(key, range.min, range.max);
+      return;
+    }
+    edit(s => editCharacterDiagram(s, field, v, bpm));
+  };
   const inverseOpen = resolved.blend > 0;
   const adv = (j: number) => {
     if (j === 4 && !inverseOpen)
@@ -504,7 +519,7 @@ export function CreativeReverbPanel({
     <section className="creative-fx-page" aria-label="Character reverb">
       <div className="creative-fx-header">
         <div className="fx-page-header">
-          <h2 className="fx-page-title">⊞ Reverb FX</h2>
+          <h2 className="fx-page-title"><CutIcon id="reverb"/> Reverb FX</h2>
           <div className="fx-page-actions">
             <button
               type="button"
@@ -576,11 +591,10 @@ export function CreativeReverbPanel({
             level="source"
             scope="reverb"
             state={state}
-            includePreset={studio ? isStudioReverbPreset : undefined}
             currentName={name ?? (studio ? characterVoices[choice] : undefined)}
             onLoad={(entry, data) => {
               if (!validCharacter(data.reverbCharacterV1)) {
-                setNotice('This preset has no Studio Character settings.');
+                setNotice(data.reverbCharacterV1 == null ? 'This preset uses Original Reverb. Stop playback, open Compatibility and use Original controls, then recall it.' : 'This preset has invalid Character settings.');
                 return false;
               }
               setNotice('');
@@ -595,12 +609,11 @@ export function CreativeReverbPanel({
       <div className={studio ? 'cp-fx-composition studio' : 'cp-fx-composition'}>
       <div className="cp-fx-composition-plot">
       {studio ? <div className="cp-fx cp-fx-character">
-        <TailDiagram character compact={isMobile} pre={resolved.macro[6]!/100} size={resolved.macro[0]!/100}
-          sizeLabel={Math.round(resolved.macro[0]!)+'%'} decayLabel={resolved.macro[1]!.toFixed(2)+' s'}
+        <TailDiagram character compact={isMobile} pre={resolved.macro[6]!/100} size={diagramSize.value}
+          sizeLabel={diagramSize.label} decayLabel={resolved.macro[1]!.toFixed(2)+' s'}
           decay={Math.log(resolved.macro[1]!/.4)/Math.log(300)} early={1-resolved.macro[2]!/100}
-          width={resolved.advanced[2]!/100} diffusion={resolved.advanced[0]!/100} shimmer={0} damping={1-resolved.advanced[5]!}
-          onEdit={(field,v)=>edit(s=>field==='decay'?holdCharacter(s,'decay',Math.min(120,.4*300**v)):
-            field==='early'?holdCharacter(s,'distance',Math.round((1-v)*100)):holdCharacter(s,field,Math.round(v*100)))}/>
+          width={resolved.advanced[2]!/100} diffusion={resolved.advanced[0]!/100} shimmer={ordinaryValue('reverbShimmer')} damping={1-resolved.advanced[5]!}
+          onEdit={diagramEdit}/>
       </div> : <CharacterShape
         state={effective}
         bpm={bpm}
@@ -1005,7 +1018,7 @@ export function CreativeGranularPanel({
     <section className="creative-fx-page" aria-label="Granular Form">
       <div className="creative-fx-header">
         <div className="fx-page-header">
-          <h2 className="fx-page-title">⊞ Granular FX</h2>
+          <h2 className="fx-page-title"><CutIcon id="granular"/> Granular FX</h2>
           <div className="fx-page-actions">
             <button
               type="button"
@@ -1039,7 +1052,6 @@ export function CreativeGranularPanel({
           <PresetDropdown
             {...presetBehavior}
             behaviorKeys={formBehaviorKeys}
-            presetOptions={{ resolveEntry: resolveFormPreset }}
             level="source"
             scope="granular"
             state={state}
@@ -1047,7 +1059,7 @@ export function CreativeGranularPanel({
             onLoad={(entry, data) => {
               if (!validForm(data.granularFormV1)) {
                 setNotice(data.granularFormV1 == null
-                  ? 'This preset has no Studio Form settings.'
+                  ? 'This preset uses Original Granular. Stop playback, open Compatibility and use Original controls, then recall it.'
                   : 'This preset has invalid Form settings.');
                 return false;
               }
@@ -1077,7 +1089,7 @@ export function CreativeGranularPanel({
             })}/>
           {monitor}
         </div> : bufferView}
-        <small>{liveCount} active readers</small>
+        <small>{studioBuffer ? (studioBuffer.live ? `${liveCount} active readers` : 'Live reader monitoring off') : liveCount > 0 ? `${liveCount} active readers` : 'Live reader monitoring off'}</small>
       </div>
       </div>
       <div className="cp-fx-composition-controls">
@@ -1261,10 +1273,4 @@ export function CreativeGranularPanel({
       )}
     </section>
   );
-}
-
-// Older local libraries retain the original renderer's factory bank. Show
-// only the calibrated factory voices here, leaving personal patches intact.
-function isStudioReverbPreset(preset:PresetSummary) {
-  return preset.library !== 'stock' || characterVoices.some(name=>name===preset.name);
 }

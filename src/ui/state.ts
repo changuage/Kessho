@@ -329,6 +329,8 @@ export interface SerializedPitchSettings {
  * Saved preset structure
  */
 export interface SavedPreset {
+  studioVersionId?: string; // Exact immutable private V3 scene revision
+  studioEditToken?:string;
   id?: string;
   name: string;
   timestamp: string;
@@ -5933,6 +5935,13 @@ export function decodeStateFromUrl(search: string): SliderState | null {
   if (!search) return null;
 
   const params = new URLSearchParams(search);
+  // Navigation/feature query flags are not authored state. Preserve all
+  // historical URL migration inputs, including old per-pad send aliases.
+  const hasAuthoredState = STATE_KEYS.some(key => params.has(key) || params.has(LEGACY_STATE_KEY_FALLBACKS[key] ?? ''))
+    || RETIRED_STATE_KEYS.some(key => params.has(key))
+    || ['padDelayASend', 'padDelayBSend', 'synthReverbSend'].some(key => params.has(key))
+    || Array.from(params.keys()).some(isLegacyFxRoutingKey);
+  if (!hasAuthoredState) return null;
   const state = { ...DEFAULT_STATE };
 
   try {

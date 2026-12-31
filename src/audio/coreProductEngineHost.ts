@@ -1,3 +1,4 @@
+import { CoreProductAutoStopDeadline } from './product/host/CoreProductAutoStopDeadline';
 import { creativeFlags, creativeFxFromSliderState } from './coreProductCreativeFx';
 import type { DynamicsVisualTelemetrySnapshot, ManualSynthNoteOptions } from './engineSharedTypes';
 import type { LaneDirection } from './sequencerLaneDirection';
@@ -6,7 +7,7 @@ import type { KesshoMidiMessage } from '../native/capacitorMidiRouting';
 import type { ProductLiveNoteEvent } from './product/liveNoteEvents';
 import type { DecodedCoreProductAsset } from './coreProductAssets';
 import type { CoreProductSnapshot } from './coreProductSnapshot';
-import { CORE_PRODUCT_SEQUENCER_IDS, CORE_PRODUCT_STEP_TOGGLE_FLAGS, type CoreProductEvent, type CoreProductStepValueField, createCoreProductJourneyEvent, createCoreProductJourneyStateEvent, createCoreProductSequencerDiceEvent, createCoreProductSequencerPitchSettingEvents, createCoreProductSequencerResetHomeEvent } from './coreProductEvents';
+import { CORE_PRODUCT_SEQUENCER_IDS, CORE_PRODUCT_STEP_TOGGLE_FLAGS, type CoreProductEvent, type CoreProductStepValueField, createCoreProductAutoStopEvent, createCoreProductJourneyEvent, createCoreProductJourneyStateEvent, createCoreProductSequencerDiceEvent, createCoreProductSequencerPitchSettingEvents, createCoreProductSequencerResetHomeEvent } from './coreProductEvents';
 import { type CoreProductAnchorWalkerVisualLaneState, type CoreProductOrbitVisualLaneState, type CoreProductTelemetrySnapshot, type CoreProductVisualTelemetrySnapshot } from './coreProductTelemetry';
 import type { RuntimeFallbackClassification } from './CoreProductFallbackDiagnostics';
 import { shouldForwardCoreProductRngDiffs, type SnapshotReloadReason } from './CoreProductRuntimeAdapter';
@@ -524,7 +525,15 @@ class CoreProductEngineHost {
     runtime.setTelemetryTransportRunning?.(this.running);
   }
 
+  private readonly autoStopDeadline = new CoreProductAutoStopDeadline();
+  private autoStopExpiryCallback: (() => void) | null = null;
+  setAutoStopExpiryCallback(callback: (() => void) | null): void { this.autoStopExpiryCallback = callback; }
+
   private postRuntimeProductEvent(event: CoreProductEvent): void {
+    this.autoStopDeadline.command(event, this.latestTelemetry);
+    if (event.eventKind === KESSHO_PRODUCT_EVENT_IDS.Stop) {
+      this.productEventBatcher.post(createCoreProductAutoStopEvent(null));
+    }
     this.latestTelemetry = this.generatedSequencerCaptureTelemetryHistory.clearForEvent(event, this.latestTelemetry);
     this.productEventBatcher.post(event);
   }
@@ -813,6 +822,10 @@ class CoreProductEngineHost {
   private handleTelemetry(telemetry: CoreProductTelemetrySnapshot): void {
     const hostTelemetry = this.generatedSequencerCaptureTelemetryHistory.withHistory(this.withHostDiagnostics(telemetry));
     this.latestTelemetry = hostTelemetry;
+    if (this.autoStopDeadline.observe(telemetry, this.running)) {
+      if (this.autoStopExpiryCallback) this.autoStopExpiryCallback();
+      else void this.stop();
+    }
     if (this.journeyMorphClock.running && typeof hostTelemetry.journeyMorphPhase === 'number') {
       this.adapterState = {
         ...this.adapterState,

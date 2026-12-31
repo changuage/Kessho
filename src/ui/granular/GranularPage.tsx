@@ -16,6 +16,7 @@ import { SliderState, formatIndexedDelayDivision, getParamInfo, getSliderNumeric
 import type { ClockDivision } from '../../audio/drumSeqTypes';
 import type { CoreProductGranularVisualEvent } from '../../audio/coreProductTelemetry';
 import type { DynamicsAnalyserKey, DynamicsVisualTelemetrySnapshot } from '../../audio/engineSharedTypes';
+import { validForm } from '../../audio/coreProductCreativeFx';
 import { computeGranularMacroModel } from '../../audio/granularMacroModel';
 import { resolveEffectiveSliderValue } from '../sliderSystem/effectiveValue';
 import type { SliderRendererProps, SliderRuntimeRendererProps } from '../sliderSystem';
@@ -423,7 +424,7 @@ const GranularPage: React.FC<GranularPageProps> = ({
   const [sceneNotice, setSceneNotice] = useState('');
   const handleScenePresetLoad = useCallback((entry: PresetEntry, data: Record<string, unknown>) => {
     if (data.granularFormV1 != null) {
-      setSceneNotice('This preset uses Form. Stop playback and select Form to load it.');
+      setSceneNotice(validForm(data.granularFormV1) ? 'This preset uses Studio Form. Stop playback, set up Studio, then recall it.' : 'This preset has invalid Form settings.');
       return false;
     }
     setSceneNotice('');
@@ -720,7 +721,7 @@ const GranularPage: React.FC<GranularPageProps> = ({
   ]);
 
   const data = { waveform: bufferWaveform, events:grainEvents, head:writeHeadPosition, positions:voicePositions,
-    live: monitorBuffer, compact:isMobile };
+    live: monitorBuffer && liveBufferTelemetryAvailable, compact:isMobile, bufferSeconds:Number(state.granularBufferSeconds)||16 };
   const monitor = liveBufferTelemetryAvailable && <button type="button" className="cp-fx-choice" aria-pressed={visualizerEnabled}
     onClick={()=>liveBufferVisualizerToggle.setEnabled(!visualizerEnabled)}>Live buffer</button>;
   const studioPreset = (
@@ -739,8 +740,8 @@ const GranularPage: React.FC<GranularPageProps> = ({
       {sceneNotice && <small role="status">{sceneNotice}</small>}
     </>
   );
-  if (studio && !state.granularFormV1) return <PaperGranular preset={studioPreset} {...{data,monitor,state,onSelectChange,onParamChange,SliderComponent}} sliderProps={sliderWithGhost}/>;
-  if (state.granularFormV1) return <CreativeGranularPanel studioBuffer={studio?data:undefined} monitor={monitor} presetBehavior={creativePresetBehavior} state={state} isMobile={isMobile} onParamChange={onParamChange} onStateChange={onStateChange} sliderProps={sliderProps} SliderComponent={SliderComponent} liveCount={activeGrainCount} bufferView={liveBufferTelemetryAvailable && visualizerEnabled ? (
+  if (studio && !validForm(state.granularFormV1)) return <PaperGranular preset={studioPreset} {...{data,monitor,state,onSelectChange,onParamChange,SliderComponent}} sliderProps={sliderWithGhost}/>;
+  if (validForm(state.granularFormV1)) return <CreativeGranularPanel studioBuffer={studio?data:undefined} monitor={monitor} presetBehavior={creativePresetBehavior} state={state} isMobile={isMobile} onParamChange={onParamChange} onStateChange={onStateChange} sliderProps={sliderProps} SliderComponent={SliderComponent} liveCount={activeGrainCount} bufferView={liveBufferTelemetryAvailable && visualizerEnabled ? (
     <GranularBufferCanvas height={128} isRunning={isRunning} voices={bufferVoiceVisuals as CanvasVoiceVisual[]} writeHeadPosition={writeHeadPosition} activeGrainCount={activeGrainCount} grainEvents={grainEvents} bufferWaveform={bufferWaveform} bufferSeconds={(state.granularBufferSeconds as number)||16} isFrozen={Boolean(state.granularFreeze)} activeSlices={activeSlices} numSlices={NUM_SLICES} visualDetail={state.granularVisualDetail??'basic'}/>
   ) : liveBufferTelemetryAvailable ? <button type="button" onClick={liveBufferVisualizerToggle.show}>Enable live buffer visualizer</button> : <small>Live buffer telemetry unavailable</small>}/>;
 

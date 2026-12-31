@@ -12,7 +12,7 @@ import { getPresetScope } from './presetUtils';
 import { decodeCurrentPresetEntry } from './currentPresetSchema';
 import { getPresetCommandService } from './presetCommands';
 import { isSharedPresetCloudOnlyMode } from './sharedMode';
-import { stableStringifyContent } from './contentCanonicalization';
+import { encodeExactPresetJson } from './presetExactEncoding';
 import type {
   JourneyPresetPreview,
   PresetEntry,
@@ -94,6 +94,8 @@ function getBackupVersion(entry: PresetEntry): PresetVersion | undefined {
 
 function versionToConfig(entry: PresetEntry, version?: PresetVersion): JourneyConfig | null {
   if (!version) return null;
+  const exact=(version as PresetVersion&{studioJourneyConfig?:JourneyConfig}).studioJourneyConfig;
+  if(exact)return {...structuredClone(exact),name:entry.name};
   const data = getVersionData(entry, version.v);
   if (!data) return null;
   return {
@@ -199,7 +201,7 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-function capJourneyVersions(
+function appendJourneyVersion(
   existing: PresetEntry | null,
   name: string,
   data: Record<string, unknown>,
@@ -207,20 +209,16 @@ function capJourneyVersions(
   note: string,
 ): PresetEntry {
   const now = Date.now();
-  const previousVersion = existing ? getCurrentVersion(existing) : undefined;
-  const previous = existing && previousVersion
-    ? materializeVersion(existing, previousVersion)
-    : undefined;
   const nextCurrent: PresetVersion = {
-    v: previous ? previous.v + 1 : 1,
+    v: existing ? Math.max(...existing.versions.map(v=>v.v))+1 : 1,
     note,
     timestamp: now,
     data,
     ...(refs ? { refs } : {}),
   };
-  const nextVersions = previous
-    ? [{ ...previous }, nextCurrent]
-    : [nextCurrent];
+  // Keep the entire retained history. The existing Undo UI still selects
+  // the immediately previous revision, but does not delete older revisions.
+  const nextVersions=existing?[...existing.versions.map(v=>materializeVersion(existing,v)),nextCurrent]:[nextCurrent];
 
   return {
     ...(existing ?? {
@@ -254,7 +252,7 @@ export function coerceJourneyPresetEntry(
   refs: Record<string, PresetRef> | undefined,
   note = 'Saved journey graph',
 ): PresetEntry {
-  return decodeCurrentPresetEntry(capJourneyVersions(existing, name, data, refs, note));
+  return decodeCurrentPresetEntry(appendJourneyVersion(existing, name, data, refs, note));
 }
 
 /** Factory and stock Journey entries are immutable regardless of backing store. */
@@ -290,7 +288,8 @@ interface JourneyPresetSavePlan {
   description: string | undefined;
 }
 
-type JourneyPresetStoreWritePort = Pick<IPresetStore, 'load' | 'save' | 'updateMetadata'>;
+type JourneyPresetStoreWritePort = Pick<IPresetStore, 'load' | 'save' | 'updateMetadata'> & Partial<Pick<IPresetStore,'loadById'|'loadStudioSceneVersion'>>;
+type JourneyReferenceStore=Pick<IPresetStore,'load'>&Partial<Pick<IPresetStore,'loadById'|'loadStudioSceneVersion'>>;
 type JourneyMetadataSummary = Pick<PresetSummary, 'id' | 'remoteId' | 'updatedAtRevision'>;
 
 function normalizeJourneyDescription(value: string | undefined): string | undefined {
@@ -326,8 +325,12 @@ export function isCurrentJourneyPayload(
   const current = getCurrentVersion(existing);
   const currentData = current ? getVersionData(existing, current.v) : null;
   if (!currentData) return false;
-  return stableStringifyContent({ data: currentData, refs: current?.refs ?? {} })
-    === stableStringifyContent({ data, refs: refs ?? {} });
+  if(existing.id?.startsWith('studio-journey-v3:')){
+    const authored=(x:Record<string,unknown>,r:Record<string,PresetRef>)=>({data:{...x,name:'',nodes:Array.isArray(x.nodes)?x.nodes.map((n:any)=>{const {presetId:_,presetName:__,...rest}=n;return rest;}):x.nodes},refs:Object.fromEntries(Object.entries(r).map(([k,v])=>[k,Object.fromEntries(Object.entries({id:v.id,version:v.version,scope:v.scope,studioBindingMode:v.studioBindingMode,studioVersionId:v.studioVersionId}).filter(([,value])=>value!==undefined))]))});
+    return encodeExactPresetJson(authored(currentData,current?.refs??{}))===encodeExactPresetJson(authored(data,refs??{}));
+  }
+  return encodeExactPresetJson({ data: currentData, refs: current?.refs ?? {} })
+    === encodeExactPresetJson({ data, refs: refs ?? {} });
 }
 
 export function buildJourneyPresetSavePlan(
@@ -383,8 +386,17 @@ export function getJourneyMetadataUpdateOptions(
 
 export async function resolveJourneyStatePresetRef(
   node: JourneyNode,
-  store: Pick<IPresetStore, 'load'> = getPresetStore(),
+  store: JourneyReferenceStore = getPresetStore(),
 ): Promise<PresetRef> {
+  if(node.sceneBinding||node.presetId.startsWith('studio-v3:')){
+    const binding=node.sceneBinding??{entryId:node.presetId.slice(10),mode:'pinned' as const,versionId:null};
+    if(!store.loadStudioSceneVersion)throw new Error('Exact private scene backend unavailable');
+    const entry=await store.loadStudioSceneVersion(binding.entryId,binding.mode==='pinned'?binding.versionId:null);
+    const version=entry?.versions.find(v=>v.v===entry.currentVersion);
+    if(!entry||!version?.id||(binding.mode==='pinned'&&binding.versionId&&binding.versionId!==version.id))throw new Error('Exact Journey scene revision unavailable');
+    return {id:'studio-v3:'+binding.entryId,name:entry.name,version:binding.mode==='followLatest'?'latest':version.v,scope:'global',studioBindingMode:binding.mode,studioVersionId:binding.mode==='followLatest'?null:version.id};
+  }
+  if(node.presetId!==node.presetName&&store.loadById){const entry=await store.loadById(node.presetId);if(!entry)throw new Error('Selected Journey scene stable ID unavailable');return {id:entry.id,name:entry.name,version:'latest',scope:getPresetScope(entry,'state')??JOURNEY_STATE_PRESET_SCOPE};}
   try {
     const entry = await store.load('state', node.presetName, JOURNEY_STATE_PRESET_SCOPE);
     if (entry) {
@@ -407,12 +419,12 @@ export async function resolveJourneyStatePresetRef(
 }
 
 function journeyStatePresetRefKey(node: JourneyNode): string {
-  return `${node.presetId.trim().toLowerCase()}:${node.presetName.trim().toLowerCase()}`;
+  return `${node.presetId.trim().toLowerCase()}:${node.presetName.trim().toLowerCase()}:${node.sceneBinding?.mode??'legacy'}:${node.sceneBinding?.versionId??''}`;
 }
 
 export async function buildJourneyPresetPayload(
   config: JourneyConfig,
-  store: Pick<IPresetStore, 'load'> = getPresetStore(),
+  store: JourneyReferenceStore = getPresetStore(),
 ): Promise<{
   data: Record<string, unknown>;
   refs?: Record<string, PresetRef>;
@@ -489,8 +501,11 @@ export async function persistJourneyPreset(
   const preview = buildJourneyPresetPreview(nextConfig);
   const current = getCurrentVersion(entry);
   if (current && preview) current.journeyPreview = preview;
-  await store.save(entry);
-  return { entry, kind: 'content', preview: preview ?? null };
+  if(current&&config.nodes.some(n=>n.sceneBinding||n.presetId.startsWith('studio-v3:'))){
+    (current as PresetVersion&{studioJourneyConfig?:JourneyConfig}).studioJourneyConfig={...structuredClone(nextConfig),nodes:nextConfig.nodes.map(n=>{const ref=payload.refs?.[`node:${n.position}`];return ref?.studioBindingMode&&ref.id?.startsWith('studio-v3:')?{...n,sceneBinding:{entryId:ref.id.slice(10),mode:ref.studioBindingMode,versionId:ref.studioVersionId??null}}:n;})};
+  }
+  const confirmed=await store.save(entry);
+  return { entry:confirmed??entry, kind: 'content', preview: preview ?? null };
 }
 
 export function useJourneyPresets(): UseJourneyPresetsResult {
@@ -568,9 +583,10 @@ export function useJourneyPresets(): UseJourneyPresetsResult {
     void refresh();
   }, [refresh]);
 
+  useEffect(()=>getPresetCommandService(store).subscribeCatalog('journey',undefined,()=>{void refresh();}),[store,refresh]);
   const load = useCallback(async (name: string): Promise<LoadedJourneyPreset | null> => {
-    const entry = await store.load('journey', name);
-    if (!entry) return null;
+    const entry = name.startsWith('@id:')?await store.loadById(name.slice(4)):await store.load('journey', name);
+    if (!entry||entry.type!=='journey') return null;
     const current = getCurrentVersion(entry);
     const config = versionToConfig(entry, current);
     if (!config) return null;

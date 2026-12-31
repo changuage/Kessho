@@ -111,10 +111,9 @@ function buildCleanedJourneyEntry(
 
   return {
     ...entry,
-    // Journey saves deliberately retain only the immediately prior graph as an
-    // undo target. Keep that contract instead of collapsing history to v1.
+    // A user-confirmed legacy graph edit appends a version; all old graphs remain.
     versions: [
-      materializeVersion(entry, version),
+      ...entry.versions.map(v=>materializeVersion(entry,v)),
       {
         v: nextVersionNumber,
         note: `Removed deleted state preset "${statePreset.name}"`,

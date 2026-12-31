@@ -12,7 +12,7 @@
  * - Drag-to-connect between nodes
  * - Curved Bezier paths around center
  * - Inline editing popups (no side panel)
- * - Visual feedback: node shrinking, morph dots, probability thickness
+ * - Visual feedback: phrase-synced paper, travelling light, probability thickness
  */
 
 import React, { useState, useRef, useCallback, useMemo, useEffect, useLayoutEffect } from 'react';
@@ -29,6 +29,9 @@ import {
   generateJourneyId,
 } from '../audio/journeyTypes';
 import { SavedPreset } from './state';
+import { JourneyArrows, JourneyPaper, JourneyPaperDefs, JourneySnowflake } from './JourneyPaper';
+import { journeyBreath, journeyPaperOpacity } from './journeyMotion';
+import journeyFibres from './cutPaper/journey-fibres.png';
 import { PHRASE_LENGTH } from '../audio/harmony';
 import {
   axisToNormalized,
@@ -42,9 +45,7 @@ import { useRafCoalescedEmitter } from './sliderSystem/useRafCoalescedEmitter';
 
 const DIAMOND_RADIUS_RATIO = 0.27;  // Diamond radius as ratio of container size (reduced for nav spacing)
 const NODE_BASE_SIZE = 52;          // Base node size in pixels (slightly larger)
-const NODE_MIN_SIZE = 20;           // Minimum node size when phrase almost complete
 const CENTER_NODE_SIZE = 64;        // Center START/END node size (larger for prominence)
-const DOT_SIZE = 4;                 // Size of dots along arc
 const GLOW_BLUR = 12;               // Blur radius for glow effects
 
 // Refined color palette - warm, organic tones inspired by Snowflake UI
@@ -61,7 +62,7 @@ const COLORS = {
   // Connection colors
   connection: 'var(--cp-rail, rgba(232, 220, 196, 0.5))',  // Warm cream
   connectionActive: 'var(--cp-ink, #E8DCC4)',
-  morphingConnection: '#B8E0FF',     // Icy snowflake blue for morphing
+  morphingConnection: 'var(--cp-ochre, #d19856)',
   startConnection: '#7B9A6D',        // Sage green for START
   endConnection: 'var(--cp-soft, rgba(220, 235, 255, 0.7))',  // Icy blue for END - matches snowflake
   endingConnection: 'var(--cp-ink, rgba(220, 235, 255, 0.8))', // Icy blue for fadeout
@@ -133,8 +134,7 @@ function getNodeInitial(name: string): string {
 }
 
 function getProbabilityWidth(probability: number): number {
-  // Scale line width from 1.5 to 4 based on probability (thinner for elegance)
-  return 1.5 + probability * 2.5;
+  return 1 + probability * 1.6;
 }
 
 function getEventClientPoint(event: PointerLikeEvent): { x: number; y: number } | null {
@@ -162,7 +162,10 @@ interface DiamondNodeProps {
   y: number;
   size: number;
   isPlaying: boolean;
-  isMorphingTo: boolean;
+  preset?: SavedPreset;
+  breath: number;
+  paperOpacity: number;
+  maxRadius: number;
   phraseProgress: number;
   isEmpty: boolean;
   isValidDropTarget: boolean;
@@ -178,7 +181,10 @@ const DiamondNode: React.FC<DiamondNodeProps> = ({
   y,
   size,
   isPlaying,
-  isMorphingTo,
+  preset,
+  breath,
+  paperOpacity,
+  maxRadius,
   phraseProgress,
   isEmpty,
   isValidDropTarget: _isValidDropTarget,
@@ -191,11 +197,17 @@ const DiamondNode: React.FC<DiamondNodeProps> = ({
   const [draggingSpike, setDraggingSpike] = useState<number | null>(null);
   const [hoveringSpike, setHoveringSpike] = useState<number | null>(null);
   const spikeStartRef = useRef<{ phraseLength: number; phraseMax?: number; clientX: number; clientY: number } | null>(null);
-  // Shrink node as phrase progresses
-  const effectiveSize = isPlaying 
-    ? NODE_MIN_SIZE + (size - NODE_MIN_SIZE) * (1 - phraseProgress)
-    : size;
-  
+  // Keep the pointer targets fixed. Only the paper and the printed glyph breathe.
+  const length = node.phraseLengthMax ?? node.phraseLength;
+  const radius = Math.min(maxRadius, 39 + 0.19 * length);
+  const labelOffset = radius * 1.48 + 11;
+  const labelX = node.position === 'left' ? -radius * .49 : node.position === 'right' ? radius * .49 : 0;
+  const loaded = preset?.state && !preset.deferred;
+  const highlighted = draggingSpike ?? hoveringSpike;
+  const dye = node.color || COLORS.filledNode;
+  const limit = maxRadius < 35 ? 10 : 15;
+  const label = node.presetName.length > limit ? node.presetName.slice(0, limit - 1) + '…' : node.presetName;
+
   // Track if this was a drag or a click
   const dragStartPos = useRef<{ x: number; y: number } | null>(null);
   const dragStarted = useRef(false);
@@ -282,255 +294,36 @@ const DiamondNode: React.FC<DiamondNodeProps> = ({
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
-      {/* Outer glow ring for playing/morphing nodes */}
-      {(isPlaying || isMorphingTo) && (
-        <>
-          <circle
-            cx={x}
-            cy={y}
-            r={effectiveSize / 2 + 12}
-            fill="none"
-            stroke={isPlaying ? COLORS.activeNodeGlow : `${COLORS.morphingConnection}88`}
-            strokeWidth={2}
-            filter="url(#glow)"
-            style={{ opacity: 0.6 }}
-          />
-          <circle
-            cx={x}
-            cy={y}
-            r={effectiveSize / 2 + 6}
-            fill="none"
-            stroke={isPlaying ? COLORS.activeNode : COLORS.morphingConnection}
-            strokeWidth={1.5}
-            style={{
-              animation: isPlaying ? 'pulse 2s ease-in-out infinite' : undefined,
-            }}
-          />
-        </>
-      )}
-      
-      {/* Node background glow - hexagon for filled, circle for empty */}
+      <title>{node.presetName || 'Add preset'}</title>
+      <circle cx={x} cy={y} r={isEmpty ? 21 : radius} fill={isEmpty ? COLORS.emptySlot : COLORS.textDark}
+        stroke={isEmpty ? COLORS.emptySlotBorder : _isValidDropTarget ? COLORS.centerNode : 'none'}
+        strokeDasharray={isEmpty ? '3 5' : undefined} strokeWidth={1.5} />
       {!isEmpty && (
-        <polygon
-          points={[0, 1, 2, 3, 4, 5].map(i => {
-            const angle = (i * 60 - 90) * Math.PI / 180;
-            const r = effectiveSize / 2 - 4;
-            return `${x + r * Math.cos(angle)},${y + r * Math.sin(angle)}`;
-          }).join(' ')}
-          fill="none"
-          stroke={node.color || COLORS.filledNode}
-          strokeWidth={1}
-          style={{
-            opacity: isDragSource ? 0.3 : 0.4,
-            filter: 'blur(3px)',
-          }}
-        />
+        <g transform={`translate(${x} ${y})`} pointerEvents="none" opacity={isDragSource ? .45 : 1}>
+          <JourneyPaper radius={radius} color={dye} breath={breath} opacity={paperOpacity}/>
+          {loaded && draggingSpike === null &&
+            <g transform={`scale(${radius * (1 + .058 * breath) / 300})`}
+              style={{color: paperOpacity >= .45 ? '#142332' : COLORS.text,
+                '--journey-paper': paperOpacity >= .45 ? dye : COLORS.textDark} as React.CSSProperties}>
+              <JourneySnowflake preset={preset}/>
+            </g>}
+          {node.phraseLengthMax !== undefined && <circle
+            r={radius*(39+.19*node.phraseLength)/(39+.19*node.phraseLengthMax)}
+            fill="none" stroke={COLORS.textMuted} strokeDasharray="1 4" opacity=".55"/>}
+          {isPlaying && <circle r={radius} fill="none" stroke="#283c49"
+            strokeWidth={2} pathLength={1} strokeDasharray={`${phraseProgress} 1`} transform="rotate(-90)"/>}
+          {highlighted !== null && <circle r={3.5} cy={-radius} transform={`rotate(${highlighted * 60})`}
+            fill={COLORS.centerNode} stroke={COLORS.textDark}/>}
+          <text x={labelX} y={node.position === 'top' ? -labelOffset : labelOffset} fill={COLORS.text}
+            fontSize={12} fontWeight={500} textAnchor="middle" dominantBaseline="central"
+            stroke={COLORS.textDark} strokeWidth={4} paintOrder="stroke">{label}</text>
+        </g>
       )}
-      
-      {/* Node shape - hexagon for filled presets, circle for empty slots */}
-      {isEmpty ? (
-        <circle
-          cx={x}
-          cy={y}
-          r={effectiveSize / 2 - 8}
-          fill={COLORS.emptySlot}
-          stroke={COLORS.emptySlotBorder}
-          strokeWidth={1.5}
-          strokeDasharray="3,5"
-          style={{
-            transition: 'opacity 0.2s ease-out, fill 0.2s ease-out, stroke 0.2s ease-out',
-            opacity: isDragSource ? 0.5 : 1,
-          }}
-        />
-      ) : (
-        <polygon
-          points={[0, 1, 2, 3, 4, 5].map(i => {
-            const angle = (i * 60 - 90) * Math.PI / 180;
-            const r = effectiveSize / 2 - 8;
-            return `${x + r * Math.cos(angle)},${y + r * Math.sin(angle)}`;
-          }).join(' ')}
-          fill={`${node.color || COLORS.filledNode}22`}
-          stroke={isPlaying ? COLORS.activeNode : node.color || COLORS.filledNode}
-          strokeWidth={isPlaying ? 2 : 1.5}
-          style={{
-            transition: 'opacity 0.2s ease-out, fill 0.2s ease-out, stroke 0.2s ease-out, stroke-width 0.2s ease-out',
-            opacity: isDragSource ? 0.5 : 1,
-          }}
-        />
-      )}
-      
-      {/* Crystalline hexagonal inner pattern - smaller */}
-      {!isEmpty && (
-        <polygon
-          points={[0, 1, 2, 3, 4, 5].map(i => {
-            const angle = (i * 60 - 90) * Math.PI / 180;
-            const r = effectiveSize / 2 - 12;
-            return `${x + r * Math.cos(angle)},${y + r * Math.sin(angle)}`;
-          }).join(' ')}
-          fill="none"
-          stroke={isPlaying ? COLORS.activeNode : node.color || COLORS.filledNode}
-          strokeWidth={0.5}
-          style={{ opacity: 0.35 }}
-        />
-      )}
-      
-      {/* Snowflake-style frost branches - like SnowflakeUI with recursive sub-branches */}
-      {!isEmpty && (() => {
-        const nodeColor = isPlaying ? COLORS.activeNode : node.color || COLORS.filledNode;
-        const phraseMin = node.phraseLength;
-        const phraseMax = node.phraseLengthMax ?? node.phraseLength;
-        const isDualMode = node.phraseLengthMax !== undefined;
-        
-        // When playing, shrink branches based on phraseProgress (1 -> 0 as progress goes 0 -> 1)
-        const playScale = isPlaying ? (1 - phraseProgress * 0.7) : 1; // Shrink to 30% at end of phrase
-        
-        // Main spike (stem) length based on phrase count (10-40 pixels for 1-100 phrases)
-        const minSpikeLen = (10 + ((phraseMin - 1) / 99) * 30) * playScale;
-        const maxSpikeLen = (10 + ((phraseMax - 1) / 99) * 30) * playScale;
-        const innerR = effectiveSize / 2 - 8; // Start from hexagon edge (already shrinks with effectiveSize)
-        
-        // Complexity based on spike length - scaled to allow sub-branches at all lengths
-        // Use original (unscaled) spike length for complexity so branch count stays consistent
-        const originalMaxSpikeLen = 10 + ((phraseMax - 1) / 63) * 30;
-        const complexity = 0.5 + (originalMaxSpikeLen - 10) / 60; // 0.5 to 1.0
-        const maxDepth = Math.floor(1.5 + complexity); // 2-3 depth levels (always has some sub-branches)
-        
-        // Generate branches for each of 6 directions
-        return [0, 1, 2, 3, 4, 5].map(i => {
-          const baseAngle = (i * 60 - 90) * Math.PI / 180;
-          const isHighlighted = hoveringSpike === i || draggingSpike === i;
-          
-          // Start point on node edge
-          const startX = x + innerR * Math.cos(baseAngle);
-          const startY = y + innerR * Math.sin(baseAngle);
-          
-          // End point of main spike (use max for dual mode)
-          const spikeLen = isDualMode ? maxSpikeLen : minSpikeLen;
-          const endX = startX + spikeLen * Math.cos(baseAngle);
-          const endY = startY + spikeLen * Math.sin(baseAngle);
-          
-          // Min end point for dual mode
-          const minEndX = startX + minSpikeLen * Math.cos(baseAngle);
-          const minEndY = startY + minSpikeLen * Math.sin(baseAngle);
-          
-          // Generate recursive sub-branches (true fractal snowflake pattern)
-          const numMainShoots = Math.max(1, Math.floor(complexity * 3)); // 1-3 main shoots
-          const allBranches: JSX.Element[] = [];
-          
-          // Recursive function to generate DOUBLE-SIDED branch hierarchy
-          const generateBranch = (
-            bx: number, by: number, 
-            angle: number, 
-            length: number, 
-            width: number, 
-            depth: number,
-            keyPrefix: string
-          ) => {
-            if (depth > maxDepth || length < 2) return;
-            
-            const bendX = bx + Math.cos(angle) * length;
-            const bendY = by + Math.sin(angle) * length;
-            
-            // Draw branch line
-            allBranches.push(
-              <line
-                key={`${keyPrefix}-line`}
-                x1={bx} y1={by} x2={bendX} y2={bendY}
-                stroke={isHighlighted ? nodeColor : nodeColor}
-                strokeWidth={Math.max(0.5, width)}
-                strokeLinecap="round"
-                style={{ 
-                  opacity: isHighlighted ? 0.9 - depth * 0.12 : 0.7 - depth * 0.12,
-                  pointerEvents: 'none',
-                  filter: isHighlighted ? `drop-shadow(0 0 2px ${nodeColor})` : undefined,
-                }}
-              />
-            );
-            
-            // Add DOUBLE-SIDED sub-branches (reduced density - 30% fewer)
-            if (depth < maxDepth) {
-              const numSub = Math.floor(1 + complexity); // Reduced from 2 + complexity*1.5
-              for (let s = 0; s < numSub; s++) {
-                const t = 0.35 + (s / Math.max(1, numSub)) * 0.4; // Position at 35%-75% of branch (more spread)
-                const subX = bx + Math.cos(angle) * length * t;
-                const subY = by + Math.sin(angle) * length * t;
-                const subLen = length * (0.65 - s * 0.08); // Longer sub-branches
-                const subAngle = 0.85 + s * 0.1; // ~50-60 degrees (wider spread)
-                
-                // Branch on BOTH sides for true fractal symmetry
-                generateBranch(
-                  subX, subY,
-                  angle + subAngle,
-                  subLen,
-                  width * 0.55,
-                  depth + 1,
-                  `${keyPrefix}-subR${s}`
-                );
-                generateBranch(
-                  subX, subY,
-                  angle - subAngle,
-                  subLen,
-                  width * 0.55,
-                  depth + 1,
-                  `${keyPrefix}-subL${s}`
-                );
-              }
-            }
-          };
-          
-          // Generate main shoots along the stem - BOTH SIDES (spread from near hexagon to tip)
-          for (let m = 0; m < numMainShoots; m++) {
-            const t = 0.15 + (m / Math.max(1, numMainShoots - 1)) * 0.7; // 15%-85% of stem (wider spread, starts closer to hexagon)
-            const shootX = startX + spikeLen * t * Math.cos(baseAngle);
-            const shootY = startY + spikeLen * t * Math.sin(baseAngle);
-            const shootLen = spikeLen * (0.55 - m * 0.06); // Longer shoots
-            const shootAngle = 0.9 + m * 0.06; // ~52-58 degrees
-            
-            // Right side shoot with double-sided sub-branches
-            generateBranch(shootX, shootY, baseAngle + shootAngle, shootLen, 1.0, 1, `${i}-mr-${m}`);
-            // Left side shoot with double-sided sub-branches  
-            generateBranch(shootX, shootY, baseAngle - shootAngle, shootLen, 1.0, 1, `${i}-ml-${m}`);
-          }
-          
-          return (
-            <g key={i}>
-              {/* Main stem */}
-              <line
-                x1={startX} y1={startY} x2={endX} y2={endY}
-                stroke={nodeColor}
-                strokeWidth={isHighlighted ? 2.5 : 1.8}
-                strokeLinecap="round"
-                style={{ 
-                  opacity: isHighlighted ? 1 : 0.8,
-                  pointerEvents: 'none',
-                  filter: isHighlighted ? `drop-shadow(0 0 3px ${nodeColor})` : undefined,
-                }}
-              />
-              
-              {/* Dual mode: show min marker as thicker inner stem */}
-              {isDualMode && (
-                <line
-                  x1={startX} y1={startY}
-                  x2={minEndX}
-                  y2={minEndY}
-                  stroke={nodeColor}
-                  strokeWidth={3}
-                  strokeLinecap="round"
-                  style={{ opacity: 0.95, pointerEvents: 'none' }}
-                />
-              )}
-              
-              {/* All sub-branches */}
-              {allBranches}
-            </g>
-          );
-        });
-      })()}
-      
+
       {/* Invisible interaction wedges for spike dragging - covers area outside circle */}
       {!isEmpty && (() => {
-        const innerR = effectiveSize / 2 - 8;
-        const outerR = effectiveSize / 2 + 45; // Generous interaction area
+        const innerR = size / 2 - 8;
+        const outerR = Math.min(size / 2 + 45, radius + 14);
         
         // Handler functions for spike dragging
         const handleWedgePointerDown = (spikeIndex: number, e: React.PointerEvent) => {
@@ -613,13 +406,13 @@ const DiamondNode: React.FC<DiamondNodeProps> = ({
         });
       })()}
       
-      {/* Node label - shows phrase count when dragging spikes */}
+      {(isEmpty || !loaded || draggingSpike !== null) && (
       <text
         x={x}
         y={y}
         textAnchor="middle"
         dominantBaseline="central"
-        fill={isEmpty ? COLORS.textMuted : (draggingSpike !== null ? node.color || COLORS.filledNode : COLORS.text)}
+        fill={isEmpty ? COLORS.textMuted : paperOpacity >= .45 ? '#142332' : COLORS.text}
         fontSize={isEmpty ? 18 : (draggingSpike !== null ? 16 : 13)}
         fontFamily="'Avenir', 'Avenir Next', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
         fontWeight="bold"
@@ -628,7 +421,7 @@ const DiamondNode: React.FC<DiamondNodeProps> = ({
         {draggingSpike !== null 
           ? (node.phraseLengthMax !== undefined ? node.phraseLengthMax : node.phraseLength)
           : getNodeInitial(node.presetName)}
-      </text>
+      </text>)}
     </g>
   );
 };
@@ -869,7 +662,6 @@ const CenterNode: React.FC<CenterNodeProps> = ({
               stroke={isPlaying ? dynamicColor : COLORS.centerNode}
               strokeWidth={1}
               style={{
-                animation: isPlaying ? 'pulse 2s ease-in-out infinite' : undefined,
                 opacity: isPlaying ? 1 : 0.7,
                 transition: isMorphing ? 'none' : 'stroke 0.3s ease-out, opacity 0.3s ease-out',
               }}
@@ -909,7 +701,7 @@ const CenterNode: React.FC<CenterNodeProps> = ({
             stroke={COLORS.endGlow}
             strokeWidth={1}
             filter="url(#glow)"
-            style={{ opacity: 0.6, animation: 'pulse 1.5s ease-in-out infinite' }}
+            opacity={0.6}
           />
           <circle
             cx={x}
@@ -1108,7 +900,7 @@ const ConnectionArc: React.FC<ConnectionArcProps> = ({
       
       {/* Main connection path - solid line, no dashes */}
       <path
-        ref={pathRef}
+        ref={pathRef} pointerEvents="none"
         d={pathD}
         fill="none"
         stroke={connectionColor}
@@ -1120,124 +912,10 @@ const ConnectionArc: React.FC<ConnectionArcProps> = ({
         }}
       />
       
-      {/* Snowflake-style frost branches along the path - complexity based on morph duration */}
-      {pathLength > 0 && pathRef.current && (() => {
-        // Number of branch points based on morph duration (more = longer morph)
-        // 1-100 phrases maps to 2-6 branch points
-        const numBranchPoints = Math.max(2, Math.min(6, Math.floor(avgMorph / 10) + 2));
-        const complexity = avgMorph / 100; // 0 to 1
-        const maxDepth = Math.floor(1 + complexity * 2); // 1-3 depth levels
-        const branchElements: JSX.Element[] = [];
-        
-        for (let i = 0; i < numBranchPoints; i++) {
-          // Distribute along 15%-85% of path
-          const t = numBranchPoints === 1 ? 0.5 : 0.15 + (i / (numBranchPoints - 1)) * 0.7;
-          const point = pathRef.current!.getPointAtLength(pathLength * t);
-          
-          // Get direction perpendicular to path
-          const t2 = Math.min(1, t + 0.01);
-          const point2 = pathRef.current!.getPointAtLength(pathLength * t2);
-          const dx = point2.x - point.x;
-          const dy = point2.y - point.y;
-          const len = Math.sqrt(dx * dx + dy * dy) || 1;
-          const perpX = -dy / len;
-          const perpY = dx / len;
-          
-          // Main spike length based on morph duration (6-18 pixels)
-          const spikeLen = 6 + complexity * 12;
-          const branchOpacity = (isMorphing || isEnding) ? 0.75 : 0.45;
-          
-          // Path direction (normalized) - branches angle backward from flow direction
-          const pathDirX = dx / len;
-          const pathDirY = dy / len;
-          
-          // Recursive branch generator
-          const generateBranch = (
-            bx: number, by: number,
-            dirX: number, dirY: number,
-            length: number,
-            width: number,
-            depth: number,
-            keyPrefix: string
-          ) => {
-            if (depth > maxDepth || length < 2) return;
-            
-            const endX = bx + dirX * length;
-            const endY = by + dirY * length;
-            
-            // Draw branch line
-            branchElements.push(
-              <line
-                key={`${keyPrefix}-line`}
-                x1={bx} y1={by} x2={endX} y2={endY}
-                stroke={connectionColor}
-                strokeWidth={Math.max(0.4, width)}
-                strokeLinecap="round"
-                style={{ opacity: branchOpacity - depth * 0.15 }}
-              />
-            );
-            
-            // Add sub-branches on BOTH sides (true snowflake fractal pattern)
-            if (depth < maxDepth) {
-              const numSub = Math.floor(1 + complexity * 2); // 1-3 sub-branches per side
-              for (let s = 0; s < numSub; s++) {
-                const subT = 0.3 + (s / Math.max(1, numSub)) * 0.45;
-                const subX = bx + dirX * length * subT;
-                const subY = by + dirY * length * subT;
-                const subLen = length * (0.55 - s * 0.12);
-                const subAngle = 0.5 + s * 0.15; // ~30-45 degrees
-                
-                // Rotate direction for sub-branch - LEFT side
-                const cosA = Math.cos(subAngle);
-                const sinA = Math.sin(subAngle);
-                const subDirLeftX = dirX * cosA - dirY * sinA;
-                const subDirLeftY = dirY * cosA + dirX * sinA;
-                
-                generateBranch(
-                  subX, subY,
-                  subDirLeftX, subDirLeftY,
-                  subLen,
-                  width * 0.6,
-                  depth + 1,
-                  `${keyPrefix}-L${s}`
-                );
-                
-                // RIGHT side (mirror angle)
-                const subDirRightX = dirX * cosA + dirY * sinA;
-                const subDirRightY = dirY * cosA - dirX * sinA;
-                
-                generateBranch(
-                  subX, subY,
-                  subDirRightX, subDirRightY,
-                  subLen,
-                  width * 0.6,
-                  depth + 1,
-                  `${keyPrefix}-R${s}`
-                );
-              }
-            }
-          };
-          
-          // Angle branches backward from flow direction (~45 degrees)
-          // This creates an arrow-like pattern showing morph direction
-          const branchAngle = 0.7; // ~40 degrees from perpendicular
-          const cosB = Math.cos(branchAngle);
-          const sinB = Math.sin(branchAngle);
-          
-          // Right side - angle backward (against flow)
-          const rightDirX = perpX * cosB - pathDirX * sinB;
-          const rightDirY = perpY * cosB - pathDirY * sinB;
-          generateBranch(point.x, point.y, rightDirX, rightDirY, spikeLen, 0.9, 1, `${i}-r`);
-          
-          // Left side - also angled backward (against flow)
-          const leftDirX = -perpX * cosB - pathDirX * sinB;
-          const leftDirY = -perpY * cosB - pathDirY * sinB;
-          generateBranch(point.x, point.y, leftDirX, leftDirY, spikeLen, 0.9, 1, `${i}-l`);
-        }
-        
-        return branchElements;
-      })()}
-      
+      {pathLength > 0 && pathRef.current &&
+        <JourneyArrows path={pathRef.current} length={pathLength} duration={avgMorph}
+          color={isMorphing || isEnding ? connectionColor : COLORS.textMuted}
+          progress={isMorphing || isEnding ? morphProgress : undefined}/>}
       {/* Drag label - show phrase count while dragging */}
       {isDragging && dragValue !== null && pathLength > 0 && pathRef.current && (() => {
         const midpoint = pathRef.current!.getPointAtLength(pathLength * 0.5);
@@ -1269,19 +947,6 @@ const ConnectionArc: React.FC<ConnectionArcProps> = ({
         );
       })()}
       
-      {/* Morph progress indicator - traveling dot */}
-      {isMorphing && pathLength > 0 && pathRef.current && (() => {
-        const point = pathRef.current!.getPointAtLength(pathLength * morphProgress);
-        return (
-          <circle
-            cx={point.x}
-            cy={point.y}
-            r={DOT_SIZE + 1}
-            fill={COLORS.morphingConnection}
-            filter="url(#glow)"
-          />
-        );
-      })()}
     </g>
   );
 };
@@ -1408,7 +1073,7 @@ const SelfLoopArc: React.FC<SelfLoopArcProps> = ({
       
       {/* Main connection path */}
       <path
-        ref={pathRef}
+        ref={pathRef} pointerEvents="none"
         d={pathD}
         fill="none"
         stroke={connectionColor}
@@ -1420,81 +1085,10 @@ const SelfLoopArc: React.FC<SelfLoopArcProps> = ({
         }}
       />
       
-      {/* Snowflake-style frost branches along the path */}
-      {pathLength > 0 && pathRef.current && (() => {
-        const numBranchPoints = Math.max(2, Math.min(5, Math.floor(avgMorph / 12) + 2));
-        const complexity = avgMorph / 100;
-        const maxDepth = Math.floor(1 + complexity * 2);
-        const branchElements: JSX.Element[] = [];
-        
-        for (let i = 0; i < numBranchPoints; i++) {
-          const t = numBranchPoints === 1 ? 0.5 : 0.15 + (i / (numBranchPoints - 1)) * 0.7;
-          const point = pathRef.current!.getPointAtLength(pathLength * t);
-          
-          const t2 = Math.min(1, t + 0.01);
-          const point2 = pathRef.current!.getPointAtLength(pathLength * t2);
-          const pdx = point2.x - point.x;
-          const pdy = point2.y - point.y;
-          const plen = Math.sqrt(pdx * pdx + pdy * pdy) || 1;
-          const bperpX = -pdy / plen;
-          const bperpY = pdx / plen;
-          
-          const spikeLen = 5 + complexity * 10;
-          const branchOpacity = (isMorphing || isEnding) ? 0.75 : 0.45;
-          
-          const generateBranch = (
-            ox: number, oy: number,
-            dirX: number, dirY: number,
-            length: number,
-            depth: number,
-            side: number
-          ): JSX.Element[] => {
-            if (depth > maxDepth || length < 3) return [];
-            
-            const angleOffset = side * 0.7;
-            const bDx = Math.cos(Math.atan2(dirY, dirX) + angleOffset);
-            const bDy = Math.sin(Math.atan2(dirY, dirX) + angleOffset);
-            
-            const ex = ox + bDx * length;
-            const ey = oy + bDy * length;
-            const elements: JSX.Element[] = [
-              <line
-                key={`branch-${i}-${depth}-${side}-${ox.toFixed(1)}`}
-                x1={ox} y1={oy} x2={ex} y2={ey}
-                stroke={connectionColor}
-                strokeWidth={Math.max(0.5, 1.5 - depth * 0.4)}
-                strokeLinecap="round"
-                style={{ opacity: branchOpacity * (1 - depth * 0.2), pointerEvents: 'none' }}
-              />
-            ];
-            
-            if (depth < maxDepth) {
-              elements.push(...generateBranch(ex, ey, bDx, bDy, length * 0.55, depth + 1, 1));
-              elements.push(...generateBranch(ex, ey, bDx, bDy, length * 0.55, depth + 1, -1));
-            }
-            return elements;
-          };
-          
-          branchElements.push(...generateBranch(point.x, point.y, bperpX, bperpY, spikeLen, 0, 1));
-          branchElements.push(...generateBranch(point.x, point.y, bperpX, bperpY, spikeLen, 0, -1));
-        }
-        
-        return branchElements;
-      })()}
-      
-      {/* Morph progress indicator */}
-      {isMorphing && pathLength > 0 && pathRef.current && (() => {
-        const point = pathRef.current!.getPointAtLength(pathLength * morphProgress);
-        return (
-          <circle
-            cx={point.x}
-            cy={point.y}
-            r={DOT_SIZE + 1}
-            fill={COLORS.morphingConnection}
-            filter="url(#glow)"
-          />
-        );
-      })()}
+      {pathLength > 0 && pathRef.current &&
+        <JourneyArrows path={pathRef.current} length={pathLength} duration={avgMorph}
+          color={isMorphing || isEnding ? connectionColor : COLORS.textMuted}
+          progress={isMorphing || isEnding ? morphProgress : undefined}/>}
     </g>
   );
 };
@@ -1814,6 +1408,7 @@ interface NodePopupProps {
   onChangePhraseMax: (phrases: number) => void;
   onTogglePhraseDual: () => void;
   onChangePreset: () => void;
+  onToggleFollowLatest?:()=>void;
   onRemove: () => void;
   onConnectionClick?: (connection: JourneyConnection, screenX: number, screenY: number) => void;
   onRectChange?: (rect: DOMRect) => void;
@@ -1829,6 +1424,7 @@ const NodePopup: React.FC<NodePopupProps> = ({
   onChangePhraseMax,
   onTogglePhraseDual,
   onChangePreset,
+  onToggleFollowLatest,
   onRemove,
   onConnectionClick,
   onRectChange,
@@ -1961,6 +1557,9 @@ const NodePopup: React.FC<NodePopupProps> = ({
       }}>
         {node.presetName}
       </div>
+      {node.sceneBinding&&onToggleFollowLatest&&<button type="button" aria-pressed={node.sceneBinding.mode==='followLatest'} aria-label="Follow latest scene version" onClick={onToggleFollowLatest} style={{width:'100%',minHeight:36,marginBottom:8,background:'transparent',color:COLORS.text,border:`1px solid ${COLORS.popupBorder}`,borderRadius:6,fontSize:10,cursor:'pointer'}}>
+        {node.sceneBinding.mode==='followLatest'?'Follow latest · at session start':'Pinned · fixed scene version'}
+      </button>}
       
       <div style={{ marginBottom: isMobile ? 8 : 14 }}>
         <div style={{ 
@@ -2843,6 +2442,24 @@ export const DiamondJourneyUI: React.FC<DiamondJourneyUIProps> = ({
     currentY: 0,
   });
   
+  const [reduceMotion, setReduceMotion] = useState(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true);
+  useEffect(() => {
+    const query = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined;
+    if (!query) return;
+    const update = () => setReduceMotion(query.matches);
+    query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, []);
+  const breath = reduceMotion ? 0 : journeyBreath(state);
+  const presetMap = useMemo(() => {
+    const byId = new Map<string, SavedPreset>();
+    for (const preset of presets) {
+      byId.set(preset.name, preset);
+      if (preset.id) byId.set(preset.id, preset);
+    }
+    return byId;
+  }, [presets]);
+
   // Compute dynamic halo color based on playing state
   const haloGradient = useMemo(() => {
     // Get current and next node colors
@@ -3478,8 +3095,9 @@ export const DiamondJourneyUI: React.FC<DiamondJourneyUIProps> = ({
           n.id === existingNode.id 
             ? { 
                 ...n, 
-                presetId: preset.name, 
+                presetId: preset.id??preset.name, 
                 presetName: preset.name,
+                sceneBinding:preset.id?.startsWith('studio-v3:')?{entryId:preset.id.slice(10),mode:'pinned' as const,versionId:preset.studioVersionId??null}:undefined,
                 color: JOURNEY_NODE_COLORS[colorIndex % JOURNEY_NODE_COLORS.length] ?? JOURNEY_NODE_COLORS[0]!
               } 
             : n
@@ -3894,28 +3512,6 @@ export const DiamondJourneyUI: React.FC<DiamondJourneyUIProps> = ({
         );
       })()}
       
-      {/* Ambient halo gradient background */}
-      <div
-        style={{
-          position: 'absolute',
-          width: dimensions.width,
-          height: dimensions.height,
-          borderRadius: '50%',
-          background: `radial-gradient(circle at center, 
-            ${haloGradient.inner} 0%, 
-            ${haloGradient.mid} 25%, 
-            ${haloGradient.outer} 45%,
-            rgba(24, 32, 64, 0.4) 60%,
-            rgba(16, 24, 40, 0.2) 75%,
-            rgba(10, 10, 24, 0.1) 85%,
-            transparent 100%)`,
-          filter: 'blur(25px)',
-          opacity: state.phase === 'playing' || state.phase === 'morphing' || state.phase === 'self-loop' ? 0.8 : 0.4,
-          transition: (state.phase === 'morphing' || state.phase === 'ending') ? 'opacity 1.5s ease-in-out' : 'opacity 1.5s ease-in-out, background 2s ease-in-out',
-          pointerEvents: 'none',
-        }}
-      />
-      
       <svg
         ref={svgRef}
         width={dimensions.width}
@@ -3961,23 +3557,13 @@ export const DiamondJourneyUI: React.FC<DiamondJourneyUIProps> = ({
             <stop offset="100%" stopColor="transparent" stopOpacity="0" />
           </radialGradient>
           
-          {/* Animations */}
-          <style>
-            {`
-              @keyframes pulse {
-                0%, 100% { opacity: 0.5; }
-                50% { opacity: 1; }
-              }
-              @keyframes breathe {
-                0%, 100% { transform: scale(1); opacity: 0.3; }
-                50% { transform: scale(1.02); opacity: 0.5; }
-              }
-              @keyframes rotate {
-                from { transform: rotate(0deg); }
-                to { transform: rotate(360deg); }
-              }
-            `}
-          </style>
+          <JourneyPaperDefs texture={journeyFibres} />
+          <style>{`
+            .journey-print { --cut-override: currentColor }
+            .journey-print [data-paper-arm] { color: inherit }
+            .journey-core [data-reverb-base] path { fill: currentColor }
+            .journey-core [data-return] { stroke: currentColor; stroke-width: 7 }
+          `}</style>
         </defs>
         
         {/* Outer decorative ring */}
@@ -4028,18 +3614,13 @@ export const DiamondJourneyUI: React.FC<DiamondJourneyUIProps> = ({
           />
         ))}
         
-        {/* Center halo - subtle glow behind center node */}
-        <circle
-          cx={centerX}
-          cy={centerY}
-          r={radius * 0.5}
-          fill="url(#centerHalo)"
-          style={{ 
-            opacity: state.phase === 'playing' || state.phase === 'morphing' || state.phase === 'self-loop' ? 0.8 : 0.4,
-            transition: 'opacity 1s ease-in-out',
-          }}
-        />
-        
+        <rect width="100%" height="100%" pointerEvents="none" fill="url(#journey-fibres)" opacity=".07"/>
+        <g transform={`translate(${centerX} ${centerY})`} pointerEvents="none">
+          <circle r={radius * (.55 + .31 * breath)} fill="url(#centerHalo)" opacity={.35 + .35 * breath}/>
+          <JourneyPaper center radius={radius*.36} color={activeNodeColor || DEFAULT_HALO_COLOR}
+            breath={breath} opacity={isPlaying ? .8 : .3}/>
+        </g>
+
         {/* Connection arcs */}
         {config?.connections.map((conn) => {
           const fromNode = config.nodes.find(n => n.id === conn.fromNodeId);
@@ -4163,7 +3744,7 @@ export const DiamondJourneyUI: React.FC<DiamondJourneyUIProps> = ({
           // Node is "playing" during playing phase OR during self-loop (same preset continues)
           const isPlaying = state.currentNodeId === node.id && 
             (state.phase === 'playing' || state.phase === 'self-loop');
-          const isMorphingTo = state.nextNodeId === node.id && state.phase === 'morphing';
+          const preset = presetMap.get(node.presetId) ?? presetMap.get(node.presetName);
           const isValidDropTarget = dragState.isDragging && 
             dragState.fromPosition !== position && 
             !isEmpty;
@@ -4177,7 +3758,10 @@ export const DiamondJourneyUI: React.FC<DiamondJourneyUIProps> = ({
               y={coords.y}
               size={NODE_BASE_SIZE}
               isPlaying={isPlaying}
-              isMorphingTo={isMorphingTo}
+              preset={preset}
+              paperOpacity={journeyPaperOpacity(state, node.id)}
+              breath={isPlaying ? breath : 0}
+              maxRadius={Math.max(26, radius*.32)}
               phraseProgress={isPlaying ? state.phraseProgress : 0}
               isEmpty={isEmpty}
               isValidDropTarget={isValidDropTarget}
@@ -4253,6 +3837,7 @@ export const DiamondJourneyUI: React.FC<DiamondJourneyUIProps> = ({
             onChangePhraseMin={(phrases) => handleChangePhraseMin(popupNode.id, phrases)}
             onChangePhraseMax={(phrases) => handleChangePhraseMax(popupNode.id, phrases)}
             onTogglePhraseDual={() => handleTogglePhraseDual(popupNode.id)}
+            onToggleFollowLatest={popupNode.sceneBinding?()=>{if(!config)return;onConfigChange({...config,studioJourneyRef:undefined,nodes:config.nodes.map(n=>n.id===popupNode.id&&n.sceneBinding?{...n,sceneBinding:{...n.sceneBinding,mode:n.sceneBinding.mode==='followLatest'?'pinned' as const:'followLatest' as const,versionId:null}}:n)});}:undefined}
             onChangePreset={() => {
               // Close node popup and open preset picker at same position
               const currentX = popup.x;

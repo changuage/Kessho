@@ -17,6 +17,7 @@ import type { SliderMode } from '../ui/state';
 import { buildPresetVersionMetadata, getPresetVersionSnapshot } from './versionMetadataHelpers';
 import { blurSelectAfterChange } from '../ui/shared/selectFocus';
 import { getPresetVersionDiffKeys, getSemanticPresetDiffKeys } from './presetDiffSemantics';
+import { studioAuthoringUiStatus } from './studioAuthoringUi';
 
 const MAX_CHILDREN = 10;
 const FAMILY_TREE_SELECTION_STORAGE_PREFIX = 'preset-family-tree:selected:';
@@ -445,8 +446,9 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
     () => (customExtract ? { customExtract } : undefined),
     [customExtract],
   );
-  const { presets, families, save, load, loadById, remove, rename, updateMetadata } = usePresets(level, scope, presetOptions);
+  const { presets, families, save, load, loadById, loadHistory, restoreStudioVersion, remove, rename, updateMetadata } = usePresets(level, scope, presetOptions);
   const selectionStorageKey = useMemo(() => getFamilyTreeSelectionStorageKey(level, scope), [level, scope]);
+  const authoring = studioAuthoringUiStatus(level, scope, state);
 
   // Optimistic local rating state (keyed by preset name)
   const [localRatings, setLocalRatings] = useState<Record<string, number>>({});
@@ -638,6 +640,7 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
   // Execute save (overwrite)
   const handleSaveOverwrite = useCallback(async () => {
     if (!saveDialog) return;
+    if (authoring.blocked) { setSaveError(authoring.message); return; }
     setSaveError('');
     setSaveBusy(true);
     try {
@@ -654,7 +657,7 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
     } finally {
       setSaveBusy(false);
     }
-  }, [saveDialog, save, saveTags, state, getCurrentSaveMetadata]);
+  }, [authoring.blocked,authoring.message,saveDialog, save, saveTags, state, getCurrentSaveMetadata]);
 
   const handleRename = useCallback(async () => {
     if (!saveDialog || !saveAsName.trim()) return;
@@ -706,6 +709,7 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
     newName: string,
     targetName: string,
   ) => {
+    if (authoring.blocked) { setSaveError(authoring.message); return; }
     setSaveError('');
     setSaveBusy(true);
     try {
@@ -747,11 +751,12 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
     } finally {
       setSaveBusy(false);
     }
-  }, [save, saveTags, load, state, level, scope, getCurrentSaveMetadata]);
+  }, [authoring.blocked,authoring.message,save, saveTags, load, state, level, scope, getCurrentSaveMetadata]);
 
   // Execute save as
   const handleSaveAs = useCallback(async () => {
     if (!saveDialog || !saveAsName.trim()) return;
+    if (authoring.blocked) { setSaveError(authoring.message); return; }
     const newName = saveAsName.trim();
 
     let targetName = newName;
@@ -774,7 +779,7 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
     }
 
     await doSaveAs(saveDialog, newName, targetName);
-  }, [saveDialog, saveAsName, presets, doSaveAs]);
+  }, [authoring.blocked,authoring.message,saveDialog, saveAsName, presets, doSaveAs]);
 
   // Delete preset (with confirmation)
   const requestDelete = useCallback((name: string) => {
@@ -809,6 +814,7 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
   // Save child
   const handleSaveChild = useCallback(async () => {
     if (!childModifier.trim() || !selectedParentName) return;
+    if (authoring.blocked) { setSaveError(authoring.message); return; }
 
     setSaveError('');
     setSaveBusy(true);
@@ -839,7 +845,7 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
     } finally {
       setSaveBusy(false);
     }
-  }, [childModifier, childDescription, childTags, selectedParentName, load, save, state, level, scope, getCurrentSaveMetadata]);
+  }, [authoring.blocked,authoring.message,childModifier, childDescription, childTags, selectedParentName, load, save, state, level, scope, getCurrentSaveMetadata]);
 
   // Update (resave) — now goes through confirmation
   const handleUpdateChild = useCallback((name: string) => {
@@ -847,54 +853,52 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
   }, [requestSave]);
 
   // ─── Version expand logic ─────────────────────────────────────────────
+  const exactHistorySummary = useCallback((name:string)=>{
+    const matches=presets.filter(p=>p.name===name);if(matches.length!==1)throw new Error('Choose a unique preset identity before browsing its history.');return matches[0]!;
+  },[presets]);
+  const loadVersionPage = useCallback(async (name:string,older=false)=>{
+    try{
+      const summary=exactHistorySummary(name);const previous=older?versionEntries[name]:null;
+      const before=previous?.versions.length?Math.min(...previous.versions.map(v=>v.v)):null;
+      const page=summary.id&&loadHistory?await loadHistory(summary.id,before,5):await load(name);
+      if(!page)throw new Error('Retained version history unavailable.');
+      if(previous&&before!==null&&(page.currentVersion!==previous.currentVersion||page.versions.some(v=>v.v>=before)))throw new Error('Historical page did not return the requested older revisions.');
+      const merged=new Map((previous?.versions??[]).map(v=>[v.v,v]));for(const v of page.versions)merged.set(v.v,v);
+      const versions=[...merged.values()].sort((a,b)=>a.v-b.v);
+      setVersionEntries(prev=>({...prev,[name]:{...page,versions}}));
+    }catch(error){surfacePresetMutationFailure(getPresetCommandErrorMessage(error));}
+  },[exactHistorySummary,loadHistory,load,versionEntries]);
   const toggleVersionExpand = useCallback(async (name: string) => {
-    setExpandedVersions(prev => {
-      const next = new Set(prev);
-      if (next.has(name)) { next.delete(name); return next; }
-      next.add(name);
-      return next;
-    });
-    // Load entry if not already cached
-    if (!versionEntries[name]) {
-      const entry = await load(name);
-      if (entry) setVersionEntries(prev => ({ ...prev, [name]: entry }));
-    }
-  }, [load, versionEntries]);
+    const next=new Set(expandedVersions);if(next.has(name)){next.delete(name);setExpandedVersions(next);return;}
+    next.add(name);setExpandedVersions(next);await loadVersionPage(name);
+  }, [expandedVersions,loadVersionPage]);
 
-  // Load a specific version into a slot
+  // A historical audition always asks for the explicit stable ID/revision,
+  // not the cached listing/head or a similarly named preset.
   const requestLoadVersion = useCallback((
-    name: string,
-    versionNum: number,
-    slot: 'A' | 'B',
+    name: string, versionNum: number, slot: 'A' | 'B',
     slotCb: (entry: PresetEntry, data: Record<string, unknown>) => SlotLoadResult,
   ) => {
-    setConfirmAction({
-      message: `Load "${name}" v${versionNum} to Slot ${slot}?`,
-      onConfirm: async () => {
-        const entry = versionEntries[name] || await load(name);
-        if (!entry) return;
-        const data = getVersionData(entry, versionNum);
-        if (!data) return;
-        await slotCb({ ...entry, currentVersion: versionNum }, data);
-      },
+    setConfirmAction({message:`Load "${name}" v${versionNum} to Slot ${slot}?`,
+      onConfirm: async () => {try{
+        const summary=exactHistorySummary(name);const entry=summary.id?await loadById(summary.id,versionNum):await load(name,versionNum);
+        const data=entry&&getVersionData(entry,versionNum);if(!entry||!data)throw new Error('Exact retained revision unavailable.');
+        await slotCb({...entry,currentVersion:versionNum},data);
+      }catch(error){surfacePresetMutationFailure(getPresetCommandErrorMessage(error));}},
     });
-  }, [load, versionEntries]);
+  }, [load,loadById,exactHistorySummary]);
 
-  // Promote a version: save its data as a new top version
+  // Private restore copies the historic definition and provenance as a NEW
+  // revision under a CAS, rather than recreating the historical graph from UI.
   const requestPromoteVersion = useCallback((name: string, versionNum: number) => {
-    setConfirmAction({
-      message: `Restore v${versionNum} of "${name}" as latest?`,
-      onConfirm: async () => {
-        const entry = versionEntries[name] || await load(name);
-        if (!entry) return;
-        const snapshot = getPresetVersionSnapshot(entry, versionNum);
-        if (!snapshot) return;
-        // Save the selected version's full snapshot and metadata as the new latest version.
-        const updated = await save(name, snapshot.data as unknown as SliderState, undefined, undefined, snapshot.metadata, undefined);
-        if (updated) setVersionEntries(prev => ({ ...prev, [name]: updated }));
-      },
-    });
-  }, [load, save, versionEntries]);
+    setConfirmAction({message:`Restore v${versionNum} of "${name}" as latest?`,onConfirm: async () => {try{
+        const summary=exactHistorySummary(name);
+        if(summary.id?.startsWith('studio-v3:')){if(!restoreStudioVersion)throw new Error('Exact history restore unavailable');await restoreStudioVersion(summary.id,versionNum);}
+        else {const entry=summary.id?await loadById(summary.id,versionNum):await load(name,versionNum);const snapshot=entry&&getPresetVersionSnapshot(entry,versionNum);if(!snapshot)throw new Error('Exact retained revision unavailable.');
+          await save(name,snapshot.data as unknown as SliderState,undefined,undefined,snapshot.metadata,undefined);}
+        await loadVersionPage(name);
+      }catch(error){surfacePresetMutationFailure(getPresetCommandErrorMessage(error));}}});
+  }, [load,loadById,save,exactHistorySummary,restoreStudioVersion,loadVersionPage]);
 
   // Helper: humanize a camelCase param key
   const humanize = useCallback((key: string) => {
@@ -913,8 +917,8 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
     const targetIdx = sorted.findIndex(v => v.v === versionNum);
     if (targetIdx < 0) return { fromV1: [], fromPrev: [] };
 
-    const v1 = sorted[0];
-    const prev = targetIdx > 0 ? sorted[targetIdx - 1] : null;
+    const v1 = sorted.find(v=>v.v===1);
+    const prev = sorted.find(v=>v.v===versionNum-1);
     const fromV1 = v1 ? getPresetVersionDiffKeys(entry, v1.v, versionNum).map(humanize) : [];
     const fromPrev = prev ? getPresetVersionDiffKeys(entry, prev.v, versionNum).map(humanize) : [];
 
@@ -927,8 +931,8 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
     if (!entry || !expandedVersions.has(name)) return null;
 
     const sorted = [...entry.versions].sort((a, b) => a.v - b.v);
-    // Show last 3 versions (most recent)
-    const shown = sorted.slice(-3);
+    // The initial page is five exact revisions; explicit older pages are appended.
+    const shown = sorted;
 
     // "Current" snapshot: live state as preset data (not saved)
     const paramLevel = level === 'state' ? 4 : level === 'source' ? 3 : level === 'kit' ? 2 : 1;
@@ -977,7 +981,7 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
                 onClick={() => requestLoadVersion(name, ver.v, 'B', onLoadSlotB)}
                 title={`Load v${ver.v} \u2192 Slot B`}
               >B</button>
-              {ver.v > 1 && (
+              {ver.v !== entry.currentVersion && (
                 <button
                   style={{ ...treeStyles.expandBtn, fontSize: '0.5rem' }}
                   onClick={() => requestPromoteVersion(name, ver.v)}
@@ -987,11 +991,8 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
             </div>
           );
         })}
-        {sorted.length > 3 && (
-          <div style={{ fontSize: '0.55rem', color: '#555', marginTop: 2 }}>
-            {sorted.length} versions total (showing last 3)
-          </div>
-        )}
+        {shown.length>0&&shown[0]!.v>1&&<button style={{...treeStyles.expandBtn,padding:'4px 8px',minHeight:32}} onClick={()=>void loadVersionPage(name,true)}>Load 5 older versions</button>}
+        <div style={{fontSize:'0.55rem',color:'#777',marginTop:2}}>{entry.currentVersion} retained revisions · {shown.length} loaded</div>
         {/* Current (unsaved live state) */}
         <div style={{ ...treeStyles.versionRow, borderTop: '1px solid rgba(255,255,255,0.08)', marginTop: 2, paddingTop: 4 }}>
           <span style={{ ...treeStyles.versionLabel, color: '#a5c4d4', fontStyle: 'italic' }}>now</span>
@@ -1036,7 +1037,7 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
         </div>
       </div>
     );
-  }, [versionEntries, expandedVersions, getVersionDiffs, requestLoadVersion, requestPromoteVersion, onLoadSlotA, onLoadSlotB, state, level, scope, humanize, sliderModes, dualSliderRanges]);
+  }, [versionEntries, expandedVersions, loadVersionPage, getVersionDiffs, requestLoadVersion, requestPromoteVersion, onLoadSlotA, onLoadSlotB, state, level, scope, humanize, sliderModes, dualSliderRanges]);
 
   // Tooltip handlers
   const handleChildMouseEnter = useCallback((e: React.MouseEvent, description: string) => {
@@ -1265,11 +1266,13 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
             <div style={treeStyles.parentLabel}>
               Current: <strong style={{ color: '#a5c4d4' }}>{saveDialog.originalName}</strong>
             </div>
+            {authoring.blocked && <p role="alert" className="studio-save-compatibility">{authoring.message}</p>}
+            {authoring.omissionMessage && <p role="status" className="studio-save-compatibility">{authoring.omissionMessage}</p>}
 
             {/* Save (overwrite) */}
             <button
               onClick={handleSaveOverwrite}
-              disabled={saveBusy}
+              disabled={saveBusy || authoring.blocked}
               style={{
                 ...treeStyles.dialogBtn,
                 background: 'rgba(184,224,255,0.14)',
@@ -1359,7 +1362,7 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
               </button>
               <button
                 onClick={handleSaveAs}
-                disabled={!saveAsName.trim() || saveBusy}
+                disabled={!saveAsName.trim() || saveBusy || authoring.blocked}
                 style={{
                   ...treeStyles.dialogBtn,
                   background: saveAsName.trim() ? 'rgba(159,215,170,0.14)' : 'rgba(255,255,255,0.04)',
@@ -1394,6 +1397,8 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
             <div style={treeStyles.dialogTitle}>
               Save Child Preset
             </div>
+            {authoring.blocked && <p role="alert" className="studio-save-compatibility">{authoring.message}</p>}
+            {authoring.omissionMessage && <p role="status" className="studio-save-compatibility">{authoring.omissionMessage}</p>}
             <div style={treeStyles.parentLabel}>
               Parent: <strong style={{ color: '#a5c4d4' }}>{selectedParentName}</strong>
             </div>
@@ -1450,7 +1455,7 @@ export const PresetFamilyTree: React.FC<PresetFamilyTreeProps> = ({
               </button>
               <button
                 onClick={handleSaveChild}
-                disabled={!childModifier.trim() || saveBusy}
+                disabled={!childModifier.trim() || saveBusy || authoring.blocked}
                 style={{
                   ...treeStyles.dialogBtn,
                   background: childModifier.trim() ? 'rgba(159,215,170,0.14)' : 'rgba(255,255,255,0.04)',

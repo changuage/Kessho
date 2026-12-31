@@ -171,28 +171,28 @@ function assertTextIncludes(filePath, text, token, message = `missing required e
 {
   const { filePath, text } = readRepoFile('src/presets/presetStorageV2.ts');
   for (const token of [
-    'export async function hashCanonicalJsonText(canonicalJson: string)',
+    'hashCanonicalContentText as hashCanonicalJsonText',
     'const PRESET_PAYLOAD_CACHE_TOUCH_THROTTLE_MS = 5 * 60_000',
     'const PRESET_PAYLOAD_CACHE_PRUNE_THROTTLE_MS = 60_000',
     'let presetPayloadPersistentCacheLastPrunedAt = 0',
     'const PRESET_PAYLOAD_HASH_PATTERN = /^[0-9a-f]{64}$/',
-    'export function collectPresetPayloadHashesV2(hashes: readonly unknown[], maxHashes = 100): string[]',
-    'return hashCanonicalContentText(canonicalJson)',
-    'return hashCanonicalContent(value)',
-    'export function readPresetPayloadCacheV2(hash: string): unknown | undefined',
-    'export async function readVerifiedPresetPayloadCacheV2(hash: string): Promise<unknown | undefined>',
+    'export function collectPresetPayloadHashesV2(hashes: readonly unknown[]): string[]',
+    'hashCanonicalContent as hashCanonicalJson',
+    'export function readPresetPayloadCacheV2(hash: string, scope?: string): unknown | undefined',
+    'export async function readVerifiedPresetPayloadCacheV2(hash: string, scope?: string): Promise<unknown | undefined>',
     'const presetPayloadSessionVerifiedHashes = new Set<string>()',
     'interface PresetPayloadCacheWriteOptions',
     'options?: PresetPayloadCacheWriteOptions',
-    'const payloadJson = options?.verifiedCanonicalJson ?? stableStringifyCanonical(payload)',
+    'const payloadJson = options?.verifiedCanonicalJson ?? stableStringifyContent(payload)',
     'if (options?.verifiedCanonicalJson === undefined)',
-    'const computedHash = await hashCanonicalJsonText(payloadJson)',
-    'return contentUtf8ByteLength(payloadJson)',
+    'const computedHash = await hashCanonicalContentText(payloadJson)',
+    'const bytes = contentUtf8ByteLength(payloadJson)',
   ]) {
     assertTextIncludes(filePath, text, token);
   }
 
-  const hashBody = functionBody(text, 'hashCanonicalJson');
+  const canonicalModule = readRepoFile('src/presets/contentCanonicalization.ts').text;
+  const hashBody = functionBody(canonicalModule, 'hashCanonicalContent');
   if (!hashBody) {
     fail(filePath, findLine(text, 'hashCanonicalJson'), 'hashCanonicalJson body not found for CPU guard');
   } else {
@@ -207,7 +207,7 @@ function assertTextIncludes(filePath, text, token, message = `missing required e
     }
   }
 
-  const hashTextBody = functionBody(text, 'hashCanonicalJsonText');
+  const hashTextBody = functionBody(canonicalModule, 'hashCanonicalContentText');
   if (!hashTextBody) {
     fail(filePath, findLine(text, 'hashCanonicalJsonText'), 'hashCanonicalJsonText body not found for CPU guard');
   } else if (hashTextBody.includes('Array.from(new Uint8Array(digest))')) {
@@ -218,10 +218,10 @@ function assertTextIncludes(filePath, text, token, message = `missing required e
   if (!cacheWriteBody) {
     fail(filePath, findLine(text, 'writePresetPayloadCacheV2'), 'writePresetPayloadCacheV2 body not found for cache CPU guard');
   } else {
-    const stringifyIndex = cacheWriteBody.indexOf('const payloadJson = options?.verifiedCanonicalJson ?? stableStringifyCanonical(payload)');
+    const stringifyIndex = cacheWriteBody.indexOf('const payloadJson = options?.verifiedCanonicalJson ?? stableStringifyContent(payload)');
     const verifiedBranchIndex = cacheWriteBody.indexOf('if (options?.verifiedCanonicalJson === undefined)');
-    const hashIndex = cacheWriteBody.indexOf('const computedHash = await hashCanonicalJsonText(payloadJson)');
-    const bytesIndex = cacheWriteBody.indexOf('const bytes = getPayloadCacheBytes(payloadJson)');
+    const hashIndex = cacheWriteBody.indexOf('const computedHash = await hashCanonicalContentText(payloadJson)');
+    const bytesIndex = cacheWriteBody.indexOf('const bytes = contentUtf8ByteLength(payloadJson)');
     if (!(stringifyIndex >= 0 && stringifyIndex < verifiedBranchIndex && verifiedBranchIndex < hashIndex && hashIndex < bytesIndex)) {
       fail(filePath, findLine(text, 'writePresetPayloadCacheV2'), 'writePresetPayloadCacheV2 must reuse verified canonical text or hash one canonical string before byte accounting');
     }
@@ -235,7 +235,7 @@ function assertTextIncludes(filePath, text, token, message = `missing required e
     fail(filePath, findLine(text, 'readVerifiedPresetPayloadCacheV2'), 'readVerifiedPresetPayloadCacheV2 body not found for verified cache read guard');
   } else {
     for (const token of [
-      'const computedHash = await hashCanonicalJsonText(canonicalJson)',
+      'const computedHash = await hashCanonicalContentText(canonicalJson)',
       'if (computedHash !== hash)',
       'parsed.lastAccess + PRESET_PAYLOAD_CACHE_TOUCH_THROTTLE_MS > now',
       'return entry.payload',
@@ -273,27 +273,34 @@ function assertTextIncludes(filePath, text, token, message = `missing required e
     }
   }
 
-  const canonicalizeBody = functionBody(text, 'canonicalizeJson');
+  const canonicalizeBody = functionBody(canonicalModule, 'canonicalizeContentJson');
   if (!canonicalizeBody) {
     fail(filePath, findLine(text, 'canonicalizeJson'), 'canonicalizeJson body not found for CPU guard');
   } else if (canonicalizeBody.includes('Object.fromEntries') || canonicalizeBody.includes('Object.entries(value)')) {
     fail(filePath, findLine(text, 'canonicalizeJson'), 'canonicalizeJson must avoid entry tuple allocation in the storage hash hot path');
   }
 
+  const chunkBody = functionBody(text.replace('function* chunkPresetPayloadHashesV2', 'function chunkPresetPayloadHashesV2'), 'chunkPresetPayloadHashesV2');
+  if (!chunkBody || !chunkBody.includes('offset += PRESET_PAYLOAD_RPC_MAX_HASHES') || !chunkBody.includes('hashes.slice(offset, offset + PRESET_PAYLOAD_RPC_MAX_HASHES)') || !text.includes('PRESET_PAYLOAD_RPC_MAX_HASHES = 100')) {
+    fail(filePath, findLine(text, 'chunkPresetPayloadHashesV2'), 'bound individual RPC batches at 100 without truncating the complete manifest');
+  }
+  if (!cacheReadBody?.includes('if (scope || !isPresetPayloadCacheHash(hash)') || !cacheWriteBody?.includes('if (options?.scope || !canUsePresetPayloadPersistentCache()) return')) {
+    fail(filePath, findLine(text, 'readVerifiedPresetPayloadCacheV2'), 'private session-scoped bodies must never access persistent unscoped storage');
+  }
   const collectHashesBody = functionBody(text, 'collectPresetPayloadHashesV2');
   if (!collectHashesBody) {
     fail(filePath, findLine(text, 'collectPresetPayloadHashesV2'), 'collectPresetPayloadHashesV2 body not found for hash collection CPU guard');
   } else {
     for (const token of [
       'new Set<string>()',
-      'if (unique.size >= maxHashes) break',
+      'unique.add(hash)',
       'return [...unique]',
     ]) {
       if (!collectHashesBody.includes(token)) {
-        fail(filePath, findLine(text, 'collectPresetPayloadHashesV2'), `collectPresetPayloadHashesV2 missing bounded collection token: ${token}`);
+        fail(filePath, findLine(text, 'collectPresetPayloadHashesV2'), `collectPresetPayloadHashesV2 missing complete-set collection token: ${token}`);
       }
     }
-    if (collectHashesBody.includes('.filter(') || collectHashesBody.includes('.slice(')) {
+    if (collectHashesBody.includes('.filter(') || collectHashesBody.includes('.slice(') || collectHashesBody.includes('break;')) {
       fail(filePath, findLine(text, 'collectPresetPayloadHashesV2'), 'collectPresetPayloadHashesV2 must avoid filter/slice allocation before hash fetches');
     }
   }
@@ -334,8 +341,8 @@ function assertTextIncludes(filePath, text, token, message = `missing required e
     'const metadataPayloadJson = JSON.stringify(metadataPayload)',
     'hashCanonicalJsonText(resolvedPayloadJson)',
     'hashCanonicalJsonText(metadataPayloadJson)',
-    'writePresetPayloadCacheV2(resolvedHash, resolvedPayload, { verifiedCanonicalJson: resolvedPayloadJson })',
-    'writePresetPayloadCacheV2(metadataHash, metadataPayload, { verifiedCanonicalJson: metadataPayloadJson })',
+    'chunkPresetPayloadHashesV2(uniqueHashes)',
+    'decodeVerifiedPresetPayloadRowV2(row, requested)',
     'const ownerKey = `public:${session.id}`',
     'owner_key: ownerKey',
     'owner_user_id: session.id',
@@ -375,8 +382,8 @@ function assertTextIncludes(filePath, text, token, message = `missing required e
     for (const token of [
       "const functionName = 'kessho_get_preset_latest_manifest_v2'",
       'fetchMissingPresetPayloadsV2(client, requiredHashes)',
-      'readVerifiedPresetPayloadCacheV2(hash)',
-      'writePresetPayloadCacheV2(row.hash, row.payload)',
+      'chunkPresetPayloadHashesV2(uniqueHashes)',
+      'decodeVerifiedPresetPayloadRowV2(row, requested)',
     ]) {
       if (!fetchLatestV2Body.includes(token) && !text.includes(token)) {
         fail(filePath, findLine(text, 'fetchPresetByIdLatestV2Rpc'), `latest V2 read path missing ${token}`);
@@ -387,6 +394,9 @@ function assertTextIncludes(filePath, text, token, message = `missing required e
     }
   }
 
+  if (text.includes('readVerifiedPresetPayloadCacheV2') || text.includes('writePresetPayloadCacheV2')) {
+    fail(filePath, 1, 'generic share endpoint may read owner-private data and must not use a global body cache');
+  }
   const fetchLegacyBody = functionBody(text, 'fetchPresetByIdRpc');
   if (!fetchLegacyBody) {
     fail(filePath, findLine(text, 'fetchPresetByIdRpc'), 'fetchPresetByIdRpc body not found for legacy compatibility guard');
@@ -464,8 +474,9 @@ function assertTextIncludes(filePath, text, token, message = `missing required e
     'const payloadMap = preloadedPayloadMap ?? await this.payloadRowsToMapV2(bundle.payloads)',
     'return hashCanonicalJsonText(JSON.stringify(normalized))',
     'hash: await hashCanonicalJsonText(JSON.stringify(normalized))',
-    'const payloadJson = JSON.stringify(payload)',
-    'await writePresetPayloadCacheV2(hash, payload, { verifiedCanonicalJson: payloadJson })',
+    'verifiedCanonicalJson: verified.canonicalJson, scope:session',
+    'evictPresetPayloadScopeV2(this.sessionScope)',
+    'this.assertSession(session)',
     'rename_payload: this.buildRenamePayload(nextName, identity)',
     'readPresetListSessionCache(key, now)',
     'writePresetListSessionCache(key, summaries)',
@@ -533,7 +544,7 @@ function assertTextIncludes(filePath, text, token, message = `missing required e
   } else {
     for (const token of [
       'const payloadMap = await this.fetchPayloadMapV2(requiredHashes)',
-      '}, undefined, payloadMap)',
+      '}, undefined, payloadMap, recoveryPreview)',
     ]) {
       if (!materializeLatestBody.includes(token)) {
         fail(filePath, findLine(text, 'materializeLatestManifestV2'), `latest manifest materialization missing direct payload-map token: ${token}`);
@@ -547,10 +558,10 @@ function assertTextIncludes(filePath, text, token, message = `missing required e
   const fetchPayloadMapBody = functionBody(text, 'fetchPayloadMapV2');
   if (!fetchPayloadMapBody) {
     fail(filePath, findLine(text, 'fetchPayloadMapV2'), 'fetchPayloadMapV2 body not found for payload-cache CPU guard');
-  } else if (!fetchPayloadMapBody.includes('await readVerifiedPresetPayloadCacheV2(hash)')) {
-    fail(filePath, findLine(text, 'fetchPayloadMapV2'), 'fetchPayloadMapV2 must verify persistent payload cache entries before issuing missing-hash RPCs');
+  } else if (!fetchPayloadMapBody.includes('await readVerifiedPresetPayloadCacheV2(hash, session)')) {
+    fail(filePath, findLine(text, 'fetchPayloadMapV2'), 'fetchPayloadMapV2 must verify session-scoped payload cache entries before issuing missing-hash RPCs');
   } else if (!fetchPayloadMapBody.includes('collectPresetPayloadHashesV2(hashes)')) {
-    fail(filePath, findLine(text, 'fetchPayloadMapV2'), 'fetchPayloadMapV2 must use bounded hash collection before cache/RPC lookup');
+    fail(filePath, findLine(text, 'fetchPayloadMapV2'), 'fetchPayloadMapV2 must collect complete deduplicated hashes before bounded RPC chunks');
   } else if (fetchPayloadMapBody.includes('hashes.filter') || fetchPayloadMapBody.includes('new Set(hashes')) {
     fail(filePath, findLine(text, 'fetchPayloadMapV2'), 'fetchPayloadMapV2 must not allocate filter/set/slice hash lists inline');
   } else if (fetchPayloadMapBody.includes('const hash = await hashCanonicalJson(payload)')) {

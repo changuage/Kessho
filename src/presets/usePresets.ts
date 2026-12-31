@@ -13,11 +13,12 @@ import type {
   PresetSummary,
   PresetVersionMetadata,
 } from './types';
-import { getPresetStore, PresetMetadataConflictError, subscribePresetStore } from './PresetStore';
+import { getPresetStore, loadPresetHistoryPage, PresetMetadataConflictError, subscribePresetStore } from './PresetStore';
 import { extractParams, applyParams, extractCascade, applyCascade } from './codec';
 import { buildPresetFamilies } from './catalog';
 import { normalizePresetTags } from './presetPool';
 import { getPresetCommandService } from './presetCommands';
+import { assertStudioAuthoringCompatible,studioAuthoringEnabled } from './studioAuthoringCompatibility';
 import { PRESET_DELETE_ENABLED, SHARED_PRESET_TEST_MODE, isSharedPresetCloudOnlyMode } from './sharedMode';
 import type { ParamLevel } from './ParamRegistry';
 import type { SliderState } from '../ui/state';
@@ -80,6 +81,7 @@ async function chooseDuplicatePresetNameAction(
   return null;
 }
 
+export type PresetSaveIntent={targetId?:string;expectedVersion?:number;expectedEditToken?:string;createOnly?:boolean};
 export interface UsePresetsResult {
   /** List of preset summaries for the current level/engine */
   presets: PresetSummary[];
@@ -95,11 +97,14 @@ export interface UsePresetsResult {
     tags?: string[],
     metadata?: PresetVersionMetadata,
     identity?: PresetSaveIdentity,
+    intent?:PresetSaveIntent,
   ) => Promise<PresetEntry | null>;
   /** Load a preset by name, returns the full entry */
   load: (name: string, version?: number) => Promise<PresetEntry | null>;
   /** Load a preset by stable id, returns the full entry */
   loadById: (id: string, version?: number) => Promise<PresetEntry | null>;
+  loadHistory?: (id:string,before?:number|null,limit?:number)=>Promise<PresetEntry|null>;
+  restoreStudioVersion?: (id:string,revision:number)=>Promise<PresetEntry>;
   /** Delete a preset by name (only user presets) */
   remove: (name: string) => Promise<boolean>;
   /** Rename a preset in place without creating a new preset id/version */
@@ -260,11 +265,13 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
     tags?: string[],
     metadata?: PresetVersionMetadata,
     identity?: PresetSaveIdentity,
+    intent?:PresetSaveIntent,
   ): Promise<PresetEntry | null> => {
     const requestedName = name.trim();
     if (!requestedName) return null;
+    if(studioAuthoringEnabled)assertStudioAuthoringCompatible(type,scope,state as unknown as Record<string,unknown>);
     const nameConflict = findActiveNameConflict(presets, requestedName);
-    const targetName = nameConflict
+    const targetName = intent?requestedName:nameConflict
       ? await chooseDuplicatePresetNameAction(requestedName, nameConflict.name, presets)
       : requestedName;
     if (!targetName) return null;
@@ -277,6 +284,7 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
       scope: storeScope,
       name: targetName,
       data,
+      authoringState:state as unknown as Record<string,unknown>,
       note,
       tags,
       metadata,
@@ -287,6 +295,7 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
           : {}),
       },
       forkReadOnly: !SHARED_PRESET_TEST_MODE,
+      ...intent,
     });
     if (result.changed) await refresh();
     return result.entry;
@@ -325,6 +334,8 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
     return entry && resolveEntry ? resolveEntry(entry) : entry;
   }, [store, commandService, resolveEntry]);
 
+  const loadHistory=useCallback(async(id:string,before:number|null=null,limit=5)=>{const entry=await loadPresetHistoryPage(getPresetStore(),id,before,limit);return entry&&resolveEntry?resolveEntry(entry):entry;},[store,resolveEntry]);
+  const restoreStudioVersion=useCallback(async(id:string,revision:number)=>{const active=getPresetStore();if(!active.restoreStudioVersion)throw new Error('Exact immutable history restore unavailable');const restored=await active.restoreStudioVersion(id,revision);await refresh();return restored;},[store,refresh]);
   const remove = useCallback(async (name: string): Promise<boolean> => {
     if (!PRESET_DELETE_ENABLED) return false;
     let refreshRequired = false;
@@ -334,6 +345,14 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
         if (!entry) return false;
         if (!SHARED_PRESET_TEST_MODE && (entry.library === 'stock' || entry.author === 'factory')) return false;
 
+        if(type==='state'&&entry.id?.startsWith('studio-v3:')){
+          if(!store.getStudioSceneJourneyUsage||!store.pinStudioJourneysAndTrashScene||!entry.updatedAtRevision){studioNotice('Private Journey preservation capability is unavailable. Nothing was deleted.');return false;}
+          const sceneId=entry.id.slice(10),usage=await store.getStudioSceneJourneyUsage(sceneId);
+          if(usage.length){const confirmed=await studioConfirm(`Move "${name}" to Trash?\n\n${usage.map(u=>u.name).join('\n')}\n\nThese Journeys follow this scene. Pin its current exact version in all of them and move only the listing to Trash? All sounds and historical versions are retained.`);if(!confirmed)return false;
+            await store.pinStudioJourneysAndTrashScene(sceneId,entry.updatedAtRevision,usage.map(u=>({entryId:u.entryId,expectedHeadVersionId:u.headVersionId,expectedEditToken:u.editToken})));refreshRequired=true;return 'handled' as const;}
+          if(!store.trashStudioEntry)throw new Error('Exact private Trash route unavailable');await store.trashStudioEntry(entry.id,entry.updatedAtRevision);refreshRequired=true;return 'handled' as const;
+        }
+        if(entry.id?.startsWith('studio-v3:')){if(!store.trashStudioEntry||!entry.updatedAtRevision)throw new Error('Exact private Trash route unavailable');await store.trashStudioEntry(entry.id,entry.updatedAtRevision);refreshRequired=true;return 'handled' as const;}
         if (type === 'state') {
           const impacts = await findJourneyPresetsReferencingStatePreset(entry, store);
           if (impacts.length > 0) {
@@ -372,6 +391,7 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
       return removed;
     } catch (error) {
       console.warn('Failed to delete preset:', error);
+      if(error instanceof Error)studioNotice(error.message);
       await refresh();
       return false;
     }
@@ -461,5 +481,5 @@ export function usePresets(type: PresetLevel, scope?: string, options?: UsePrese
     }
   }, [type, storeScope, commandService, presets, refresh]);
 
-  return { presets, families, loading, save, load, loadById, remove, rename, refresh, extract, apply, updateMetadata };
+  return { presets, families, loading, save, load, loadById, loadHistory, restoreStudioVersion, remove, rename, refresh, extract, apply, updateMetadata };
 }

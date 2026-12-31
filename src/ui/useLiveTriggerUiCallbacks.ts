@@ -1,3 +1,4 @@
+import { pulseBranch } from './snowflakeV2/pulse';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import {
   clearRuntimeFlashKeys,
@@ -108,6 +109,11 @@ export function useLiveTriggerUiCallbacks({
     let lastLeadMorph = 0;
     setLeadMorphCallback((morph) => {
       if (morph.lead1 < 0 && morph.lead2 < 0) return;
+      if (uiMode === 'snowflake') {
+        if (morph.lead1 >= 0) pulseBranch('lead1', morph.lead1);
+        if (morph.lead2 >= 0) pulseBranch('lead2', morph.lead2);
+        return;
+      }
       if (uiMode !== 'advanced' || document.visibilityState !== 'visible') return;
       const now = performance.now();
       if (now - lastLeadMorph < 66) return;
@@ -136,6 +142,7 @@ export function useLiveTriggerUiCallbacks({
     let lastPad1Morph = 0;
     setPadMorphTriggerCallback((morphPosition: number) => {
       if (morphPosition < 0) return;
+      if (uiMode === 'snowflake') return pulseBranch('pad1', morphPosition);
       if (uiMode !== 'advanced' || document.visibilityState !== 'visible') return;
       const now = performance.now();
       if (now - lastPad1Morph < 66) return;
@@ -159,6 +166,7 @@ export function useLiveTriggerUiCallbacks({
     let lastPad2Morph = 0;
     setPad2MorphTriggerCallback((morphPosition: number) => {
       if (morphPosition < 0) return;
+      if (uiMode === 'snowflake') return pulseBranch('pad2', morphPosition);
       if (uiMode !== 'advanced' || document.visibilityState !== 'visible') return;
       const now = performance.now();
       if (now - lastPad2Morph < 66) return;
@@ -192,6 +200,11 @@ export function useLiveTriggerUiCallbacks({
     const commitDistance = (key: typeof distanceKeys[number], value: number) => {
       const currentUiMode = uiModeRef.current;
       const currentActiveTab = activeTabRef.current;
+      if (currentUiMode === 'snowflake') {
+        if (key === 'sample1Distance' || key === 'pianoDistance') pulseBranch('sample1', value);
+        if (key === 'sample2Distance') pulseBranch('sample2', value);
+        return;
+      }
       if (currentUiMode !== 'advanced' || document.visibilityState !== 'visible') return;
       const now = performance.now();
       if (now - lastDistanceUpdate[key] < 66) return;

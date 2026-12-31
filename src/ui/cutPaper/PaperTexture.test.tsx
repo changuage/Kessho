@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DEFAULT_STATE } from '../state';
-import { PaperTexture, TextureCompatibility } from './PaperTexture';
+import { PaperTexture, TextureCompatibility, OriginalTextureAuthoringNotice } from './PaperTexture';
 import { EROSION_MOD_MATRIX_KEYS } from '../dynamics/dynamicsPresets';
 
 const presets = {
@@ -110,19 +110,9 @@ test('each engine print uses one to three cuts and is stable across power change
   const prints = (html: string) => [...html.matchAll(/<span class="cp-print".*?<\/span>/gs)].map((m) => m[0]);
   const all = prints(render(engines));
   assert.deepEqual(prints(render([])), all);
-  assert.deepEqual(
-    all.map((print) => [...print.matchAll(/data-cut="(.*?)"/g)].map((m) => m[1])),
-    [
-      ['wave'],
-      ['wave', 'wave'],
-      ['leaf', 'leaf', 'leaf'],
-      ['leaf', 'leaf', 'leaf'],
-      ['boat', 'drop', 'boat'],
-      ['drop', 'wave'],
-      ['ribbon'],
-      ['ribbon', 'ribbon'],
-    ],
-  );
+  assert.deepEqual(all.map(print => print.match(/data-cut-icon="(.*?)"/)?.[1]),
+    ['drift','erosion','eq1','eq2','compressor','sidechain','creativeSaturation','masterSat']);
+  assert.deepEqual(all.map(print => print.match(/<path/g)?.length), [1,1,3,3,2,2,1,2]);
 });
 
 test('stereo renderer is explicit and preserves legacy choice; analog hides digital-only controls',()=>{
@@ -166,4 +156,16 @@ test('Studio keeps original compatibility secondary and only available while sto
  assert.match(live,/Stop playback to change renderer/);
  assert.equal(renderCompatibility(true,true,false),'');
  assert.equal(renderCompatibility(false,false,false),'');
+});
+
+
+test('original Texture has a discoverable explicit stopped-only Studio setup', () => {
+  const notice = (studioMode:boolean,legacy:boolean,running:boolean) => renderToStaticMarkup(
+    <OriginalTextureAuthoringNotice {...{studioMode,legacy,running}} chooseStudio={()=>{}} />);
+  assert.match(notice(true,true,false), /Original Texture compatibility/);
+  assert.match(notice(true,true,false), /<button type="button">Set up Studio Texture<\/button>/);
+  assert.match(notice(true,true,true), /<button type="button" disabled="">Set up Studio Texture<\/button>/);
+  assert.match(notice(true,true,true), /Stop playback/);
+  assert.equal(notice(true,false,false),'');
+  assert.equal(notice(false,true,false),'');
 });

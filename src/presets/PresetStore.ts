@@ -21,6 +21,10 @@ import {
   parsePresetKey,
 } from './presetUtils';
 import { decodeCurrentPresetEntry } from './currentPresetSchema';
+import {privateStudioCloudRequested} from '../cloud/config';
+import {isLocalPresetStoreOverride} from './sharedMode';
+import type {StudioJourneySessionV3} from './studioJourneyV3';
+import type {StudioAuthoringFx} from './studioAuthoringCompatibility';
 
 const PREFIX = 'preset:';
 const LIBRARY_SORT_ORDER = {
@@ -39,6 +43,28 @@ export class PresetMetadataConflictError extends Error {
   }
 }
 
+/** The requested immutable version slot was occupied by a different edit. */
+export class PresetVersionConflictError extends Error {
+  readonly code = 'PRESET_VERSION_CONFLICT';
+
+  constructor(message = 'Preset version conflict: changed elsewhere. Keep your draft and reload or Save Copy.') {
+    super(message);
+    this.name = 'PresetVersionConflictError';
+  }
+}
+
+/** An authorized preset exists but its required authored data is incomplete.
+ * Never reinterpret this as a not-found result or silently load same-name stock.
+ */
+export class PresetDataIntegrityError extends Error {
+  readonly code = 'PRESET_DATA_INTEGRITY';
+
+  constructor(slots: readonly string[]) {
+    super(`Preset data is incomplete (${[...new Set(slots)].join(', ')}). Playback was not changed; the original is preserved.`);
+    this.name = 'PresetDataIntegrityError';
+  }
+}
+
 function getBrowserPresetStorage(): Storage | null {
   if (typeof localStorage === 'undefined') return null;
   return localStorage;
@@ -46,10 +72,20 @@ function getBrowserPresetStorage(): Storage | null {
 
 // ─── Interface ──────────────────────────────────────────────────────────────
 
+export interface StudioTrashListing {id:string;name:string;level:number;scope:string;editToken:string;trashedAt:string}
+export interface PresetArchiveRestoreOptions {nameOverrides?:{entryId:string;name:string}[];journeyNameOverrides?:{entryId:string;name:string}[]}
+export interface PresetStoreSaveOptions {studioAuthoringOmissions?:readonly StudioAuthoringFx[]}
 export interface IPresetStore {
-  save(entry: PresetEntry): Promise<void>;
+  save(entry: PresetEntry,options?:PresetStoreSaveOptions): Promise<void | PresetEntry>;
   load(type: PresetLevel, name: string, scope?: string, version?: number): Promise<PresetEntry | null>;
   loadById(id: string, version?: number): Promise<PresetEntry | null>;
+  /** Explicit retained history; normal recall remains a single exact revision. */
+  loadHistoryPage?(id:string,before?:number|null,limit?:number):Promise<PresetEntry|null>;
+  restoreStudioVersion?(id:string,revision:number):Promise<PresetEntry>;
+  loadStudioSceneVersion?(entryId:string,versionId:string|null):Promise<PresetEntry | null>;
+  resolveStudioJourneySession?(entryId:string,versionId:string):Promise<StudioJourneySessionV3>;
+  getStudioSceneJourneyUsage?(sceneEntryId:string):Promise<{entryId:string;name:string;headVersionId:string;editToken:string;slots:string[]}[]>;
+  pinStudioJourneysAndTrashScene?(sceneEntryId:string,expectedEditToken:string,journeys:{entryId:string;expectedHeadVersionId:string;expectedEditToken:string}[]):Promise<void>;
   list(type: PresetLevel, scope?: string): Promise<PresetSummary[]>;
   /** Rename a preset in place, preserving its stable id/versions */
   rename(type: PresetLevel, name: string, nextName: string, scope?: string, identity?: PresetRenameIdentity): Promise<PresetEntry | null>;
@@ -71,6 +107,9 @@ export interface IPresetStore {
     targetId: string | undefined,
     targetName: string,
   ): Promise<PresetReferenceCandidate[]>;
+  trashStudioEntry?(id:string,expectedEditToken:string):Promise<void>;
+  listStudioTrash?():Promise<StudioTrashListing[]>;
+  restoreStudioTrash?(id:string,expectedEditToken:string,options:{name?:string;pinTrashedTargets?:boolean}):Promise<void>;
   getStorageUsed(): Promise<{ bytes: number; count: number }>;
   /** Export all presets as a single JSON blob */
   exportAll(): Promise<Blob>;
@@ -78,7 +117,17 @@ export interface IPresetStore {
    * Administrative bulk restore. It rejects active logical-key collisions;
    * interactive file import uses PresetCommandService.importEntry instead.
    */
-  importAll(json: string): Promise<number>;
+  importAll(json: string,options?:PresetArchiveRestoreOptions): Promise<number>;
+}
+
+/** Local compressed history is materialized before it is paged; never
+ * reinterpret a partial delta page as the original full body. */
+export async function loadPresetHistoryPage(store:IPresetStore,id:string,before:number|null=null,limit=5):Promise<PresetEntry|null>{
+  if(store.loadHistoryPage)return store.loadHistoryPage(id,before,limit);
+  const loaded=await store.loadById(id);if(!loaded)return null;
+  const versions=loaded.versions.filter(v=>before===null||v.v<before).sort((a,b)=>a.v-b.v).slice(-limit).map(v=>{
+    const data=getVersionData(loaded,v.v);if(!data)throw new PresetDataIntegrityError(['Retained version body unavailable']);return {...v,data,_isDelta:false};});
+  return {...loaded,versions};
 }
 
 // ─── Key helpers ────────────────────────────────────────────────────────────
@@ -450,12 +499,18 @@ export class LocalStoragePresetStore implements IPresetStore {
 
 // ─── Singleton ──────────────────────────────────────────────────────────────
 
+/** Explicit cloud mode must not pretend a failed connection saved locally.
+ * Device storage is an independent user-selected route. */
+function unavailablePrivateStore():IPresetStore {
+  const unavailable=async():Promise<never>=>{throw new PresetDataIntegrityError(['Private Studio cloud is not connected. Your draft is unchanged. Choose the device library explicitly if needed.']);};
+  return {save:unavailable,load:unavailable,loadById:unavailable,list:unavailable,rename:unavailable,updateMetadata:unavailable,delete:unavailable,exists:unavailable,findReferences:unavailable,findCurrentReferenceCandidates:unavailable,getStorageUsed:unavailable,exportAll:unavailable,importAll:unavailable};
+}
 let _store: IPresetStore | null = null;
 const _storeListeners = new Set<() => void>();
 
 export function getPresetStore(): IPresetStore {
   if (!_store) {
-    _store = new LocalStoragePresetStore();
+    _store = privateStudioCloudRequested()&&!isLocalPresetStoreOverride()?unavailablePrivateStore():new LocalStoragePresetStore();
   }
   return _store;
 }

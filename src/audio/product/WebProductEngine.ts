@@ -496,6 +496,14 @@ export class WebProductEngine implements ProductEnginePort {
   }
 
   private async startRuntime(): Promise<void> {
+    coreProductRuntimeHostPort.setAutoStopExpiryCallback(() => {
+      if (this.lifecycleState !== 'running') return;
+      void this.stop().then(() => {
+        if (this.lifecycleState === 'stopped' && typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('kessho:terminal-playback-stop'));
+        }
+      }).catch(error => console.warn('Native timer stop failed:', error));
+    });
     const options = this.pendingStartOptions;
     this.pendingStartOptions = undefined;
     await coreProductRuntimeHostPort.start(options?.initialState);

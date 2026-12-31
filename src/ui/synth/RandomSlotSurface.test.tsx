@@ -64,6 +64,7 @@ test('chords on a non-pad source hide the pad-only controls', () => {
   const html = render({ ...DEFAULT_STATE, synthEuclid5RandomMode: 'chords' }, 5, false);
   assert.doesNotMatch(html, /voice-mask-btn/);
   assert.doesNotMatch(html, /Split pads/);
+  assert.doesNotMatch(html, /Fit chord/);
 });
 
 test('a Random Notes slot brings its source up and stops when the source goes away', () => {

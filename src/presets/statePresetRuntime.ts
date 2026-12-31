@@ -101,12 +101,14 @@ export function statePresetEntryToSavedPreset(entry: PresetEntry, versionSelecti
     try {
       stateRecord.synthSequenceVariationBanks = normalizeSynthSequenceVariationBanks(metadata.synthSequenceVariationBanks, SYNTH_EUCLIDEAN_LANE_COUNT);
     } catch {
+      if(currentEntry.id?.startsWith('studio-v3:'))throw new Error('Exact authored Studio variation content is invalid; the preset was not applied.');
       // Preserve the canonical state when optional authored variation content is malformed.
     }
   } else if (Object.prototype.hasOwnProperty.call(stateRecord, 'synthSequenceVariationBanks')) {
     try {
       stateRecord.synthSequenceVariationBanks = normalizeSynthSequenceVariationBanks(stateRecord.synthSequenceVariationBanks, SYNTH_EUCLIDEAN_LANE_COUNT);
     } catch {
+      if(currentEntry.id?.startsWith('studio-v3:'))throw new Error('Exact authored Studio variation content is invalid; the preset was not applied.');
       stateRecord.synthSequenceVariationBanks = DEFAULT_STATE.synthSequenceVariationBanks;
     }
   }
@@ -119,6 +121,7 @@ export function statePresetEntryToSavedPreset(entry: PresetEntry, versionSelecti
 
   return {
     id: currentEntry.id,
+    ...(currentEntry.id?.startsWith('studio-v3:')&&version.id?{studioVersionId:version.id,studioEditToken:currentEntry.updatedAtRevision}:{}),
     name: currentEntry.name,
     timestamp: new Date(version.timestamp).toISOString(),
     state,
@@ -130,7 +133,7 @@ export function statePresetEntryToSavedPreset(entry: PresetEntry, versionSelecti
     variantId: currentEntry.variantId,
     variantName: currentEntry.variantName ?? currentEntry.name,
     variantRank: currentEntry.variantRank,
-    versionCount: currentEntry.versions.length,
+    versionCount: (currentEntry as typeof currentEntry & {studioGraphV3?:{entry:{headRevision:number}}}).studioGraphV3?.entry.headRevision??currentEntry.versions.length,
     currentVersion: currentEntry.currentVersion,
   };
 }

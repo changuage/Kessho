@@ -697,3 +697,58 @@ test('a move follows the selected part, clears the queued display and rejects la
     await cleanup();
   }
 });
+
+test('stopped Print waits for actual accepted playback, failed startup restores setup and retry captures', async () => {
+  const base = autoPrintSynthSequenceVariation({
+    baseLane: { overrides: {}, state: { clockDiv: '1/8' } }, phraseBeats: 4, targetVariation: 'A', bank: null,
+    notes: [{ onsetBeats: 0, durationBeats: 0.5, pitch: 60, velocity: 1 }],
+  }).bank!;
+  const faces = createDefaultSynthSequencerFaceState();
+  faces.slots[5]!.mode = 'random';
+  let state = { synthSequencerFaces: faces, synthEuclid6RandomMode: 'notes', transportBeatsPerBar: 4,
+    synthSequenceVariationBanks: [null, null, null, null, null, base] } as SliderState;
+  const controls: RecordedNoteCaptureStartRequest[] = [];
+  let running = false, attempts = 0;
+  let rerender!: () => void;
+  let take!: ReturnType<typeof useSynthTake>;
+  type Options = Parameters<typeof useSynthTake>[0];
+  const props = {
+    recordedNoteCaptureAvailable: true,
+    onRequestPlaybackStart: async () => {
+      attempts++;
+      if (attempts === 1) return false;
+      running = true; rerender();
+      return true;
+    },
+    subscribeRecordedNoteCapture: () => () => undefined,
+    setRecordedNoteCapture: (control: RecordedNoteCaptureStartRequest) => controls.push(control),
+    commitSynthSequenceVariationBank: async () => true,
+    onStateChange: (update: React.SetStateAction<SliderState>) => {
+      state = typeof update === 'function' ? update(state) : update; rerender();
+    },
+  };
+  function Probe() {
+    [, rerender] = React.useReducer(n => n + 1, 0);
+    return <SynthTakeSession {...props} isRunning={running} state={state} getRecordedNoteCaptureClockBeat={() => null}><Editor /></SynthTakeSession>;
+  }
+  function Editor() {
+    take = useSynthTake({
+      seq: { activeTab: 5, viewMode: 'part', setActiveTab: (_lane: React.SetStateAction<number>) => {} } as Options['seq'],
+      selected: ['A', 'A', 'A', 'A', 'A', 'A'], snapshotLane: () => base, onApplied: () => {},
+    });
+    return null;
+  }
+  const cleanup = await mountProbe(Probe);
+  try {
+    await clickTake(take.controls, 'Print');
+    await clickTake(take.controls, 'Start');
+    assert.equal(controls.filter(control => control.action === 'start').length, 0);
+    assert.doesNotMatch(renderToStaticMarkup(take.controls), /Starting…/);
+    await clickTake(take.controls, 'Start');
+    const starts = controls.filter(control => control.action === 'start');
+    assert.equal(starts.length, 1);
+    assert.equal(starts[0]!.source, 'randomNotes');
+    assert.equal(starts[0]!.sourceLaneIndex, 5);
+    assert.equal(attempts, 2);
+  } finally { await cleanup(); }
+});

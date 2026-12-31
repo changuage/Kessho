@@ -8,6 +8,8 @@ import type { SliderMode, SliderState } from './state';
 import { collectMorphEndpointStates } from './morphEndpointAssets';
 import { prepareSpectralFreezeCaptureForMorph } from './spectralFreezeGesture';
 import { USER_PREFERENCE_KEYS } from './presetUtils';
+import type { JourneyConfig,JourneyNode } from '../audio/journeyTypes';
+import type { JourneySceneSnapshot } from '../presets/journeySceneSnapshot';
 
 type JourneyMorphCoFViz = {
   isMorphing: boolean;
@@ -57,6 +59,7 @@ type UseJourneyMorphRuntimeSurfaceOptions<TPreset extends JourneyMorphPreset> = 
   effectiveRoot?: number;
   paused?: boolean;
   resolveSavedPresetByName: (presetName: string) => Promise<TPreset | null>;
+  prepareJourneySnapshot?: (config:JourneyConfig)=>Promise<JourneySceneSnapshot<TPreset>>;
   handleLoadPresetFromList: (
     preset: TPreset,
     options: {
@@ -95,8 +98,8 @@ type JourneyMorphRuntimeSurface = {
   ) => void;
   commitJourneyRuntimeState: () => void;
   stopJourneyMorphPlayback: (commitRuntimeState?: boolean) => void;
-  handleJourneyLoadPreset: (presetName: string, isCurrent: () => boolean) => Promise<void>;
-  handleJourneyMorphTo: (targetPresetName: string, durationPhrases: number, durationMs: number, getProgress: () => number) => Promise<void>;
+  handleJourneyLoadPreset: (presetName: string, isCurrent: () => boolean,node?:JourneyNode,config?:JourneyConfig) => Promise<void>;
+  handleJourneyMorphTo: (targetPresetName: string, durationPhrases: number, durationMs: number, getProgress: () => number,node?:JourneyNode) => Promise<void>;
 };
 
 export function continueJourneyRoot(startRoot: number, targetRoot: number, from: number, to: number, position: number) {
@@ -131,6 +134,7 @@ export function useJourneyMorphRuntimeSurface<TPreset extends JourneyMorphPreset
   effectiveRoot,
   paused = false,
   resolveSavedPresetByName,
+  prepareJourneySnapshot,
   handleLoadPresetFromList,
   lastAppliedPresetLoadRef,
   prepareMorphSceneAssets,
@@ -212,9 +216,12 @@ export function useJourneyMorphRuntimeSurface<TPreset extends JourneyMorphPreset
     [commitJourneyRuntimeState, stopJourneyMorphClock],
   );
 
+  const sessionSnapshotRef=useRef<JourneySceneSnapshot<TPreset>|null>(null);
   const handleJourneyLoadPreset = useCallback(
-    async (presetName: string, isCurrent: () => boolean) => {
-      const preset = await resolveSavedPresetByName(presetName);
+    async (presetName: string, isCurrent: () => boolean,node?:JourneyNode,config?:JourneyConfig) => {
+      sessionSnapshotRef.current=null;
+      if(config&&node&&prepareJourneySnapshot){const snapshot=await prepareJourneySnapshot(config);if(!isCurrent())return;if(!snapshot.isCurrent())throw new Error('Authenticated Journey session changed');sessionSnapshotRef.current=snapshot;}
+      const preset = node&&sessionSnapshotRef.current?structuredClone(sessionSnapshotRef.current.nodes.get(node.id)):await resolveSavedPresetByName(presetName);
       if (!isCurrent()) return;
       if (!preset) throw new Error(`Journey preset not found: ${presetName}`);
 
@@ -266,6 +273,7 @@ export function useJourneyMorphRuntimeSurface<TPreset extends JourneyMorphPreset
       journeyPresetBRef,
       lastAppliedPresetLoadRef,
       resolveSavedPresetByName,
+      prepareJourneySnapshot,
       setIsJourneyPlaying,
       setMorphPosition,
       setMorphPresetB,
@@ -277,11 +285,13 @@ export function useJourneyMorphRuntimeSurface<TPreset extends JourneyMorphPreset
   );
 
   const handleJourneyMorphTo = useCallback(
-    async (targetPresetName: string, durationPhrases: number, durationMs: number, getProgress: () => number) => {
+    async (targetPresetName: string, durationPhrases: number, durationMs: number, getProgress: () => number,node?:JourneyNode) => {
       stopJourneyMorphPlayback(false);
       const generation = morphGenerationRef.current;
       try {
-        const preset = await resolveSavedPresetByName(targetPresetName);
+        const snapshot=sessionSnapshotRef.current;
+        if(snapshot&&!snapshot.isCurrent())throw new Error('Authenticated Journey session changed');
+        const preset = node&&snapshot?structuredClone(snapshot.nodes.get(node.id)):await resolveSavedPresetByName(targetPresetName);
         if (!preset) throw new Error(`Journey target preset not found: ${targetPresetName}`);
 
         if (generation !== morphGenerationRef.current) return;

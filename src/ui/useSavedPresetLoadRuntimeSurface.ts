@@ -1,5 +1,5 @@
 import { studioNotice } from '../ui/shared/studioPrompt';
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { isAtEndpoint0 } from '../audio/morphUtils';
 import type { DualSliderRange } from './DualSlider';
 import { applyPreset, type ApplyPresetOptions } from './presetUtils';
@@ -122,24 +122,28 @@ export function useSavedPresetLoadRuntimeSurface<TPreset extends SavedPreset>({
     }, 100);
   }, [checkPresetCompatibility]);
 
+  const loadGenerationRef = useRef(0);
   const handleLoadPresetFromList = useCallback(
     async (preset: TPreset, options?: LoadPresetOptions): Promise<boolean> => {
-      if (!options?.skipJourneyOverridePrompt && !(await confirmOverrideArmedJourneyForStatePreset(preset.name))) {
+      const generation = ++loadGenerationRef.current;
+      const isCurrent = () => generation === loadGenerationRef.current && (options?.isCurrent?.() ?? true);
+      // Resolve and validate authored state/assets before interrupting an active
+      // performance, including the confirmation that would stop a Journey.
+      if (!isCurrent()) return false;
+      const resolvedPreset = await resolveSavedPresetForLoad(preset);
+      if (!resolvedPreset || !isCurrent()) return false;
+      await prepareMorphSceneAssets?.(collectMorphEndpointStates(resolvedPreset, options?.isCurrent ? null : morphPresetB));
+      if (!isCurrent()) return false;
+      if (!options?.skipJourneyOverridePrompt && !(await confirmOverrideArmedJourneyForStatePreset(resolvedPreset.name))) {
         return false;
       }
-
-      if (options?.isCurrent && !options.isCurrent()) return false;
+      if (!isCurrent()) return false;
       if (!options?.skipFade) {
-        await fadeOutAndStopForPresetLoad(Boolean(options?.isCurrent), options?.isCurrent);
-        if (options?.isCurrent && !options.isCurrent()) return false;
+        await fadeOutAndStopForPresetLoad(Boolean(options?.isCurrent), isCurrent);
+        if (!isCurrent()) return false;
       }
-
       lastAppliedPresetLoadRef.current = null;
-      const resolvedPreset = await resolveSavedPresetForLoad(preset);
-      if (!resolvedPreset || (options?.isCurrent && !options.isCurrent())) return false;
 
-      await prepareMorphSceneAssets?.(collectMorphEndpointStates(resolvedPreset, options?.isCurrent ? null : morphPresetB));
-      if (options?.isCurrent && !options.isCurrent()) return false;
       invalidateMorphInputs();
 
       if (!snowflakeActivated) setSnowflakeActivated(true);
@@ -165,7 +169,7 @@ export function useSavedPresetLoadRuntimeSurface<TPreset extends SavedPreset>({
           resetCofDrift: false,
         });
         await syncCoreProductAppliedPreset(result.state);
-        if (options?.isCurrent && !options.isCurrent()) return false;
+        if (!isCurrent()) return false;
         skipNextPresetLoadEngineSync();
         setMorphPresetA(result.preset as TPreset);
         lastAppliedPresetLoadRef.current = {

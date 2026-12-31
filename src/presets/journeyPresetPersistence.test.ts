@@ -317,9 +317,9 @@ test('a Journey description-only save uses metadata CAS without creating a versi
   });
 });
 
-test('a real Journey graph change still appends and keeps only the one-step undo pair', async () => {
+test('a real Journey graph change appends while retaining all older history and the one-step undo target', async () => {
   const store = new MemoryJourneySaveStore();
-  const name = 'Capped Journey';
+  const name = 'Retained Journey';
   const graphA = journeyConfig(name, true);
   const graphB = journeyConfig(name, false);
   const graphC = journeyConfig(name, true, false);
@@ -331,7 +331,8 @@ test('a real Journey graph change still appends and keeps only the one-step undo
   assert.equal(result?.kind, 'content');
   assert.equal(store.contentSaveCalls, 3);
   const stored = store.snapshot();
-  assert.deepStrictEqual(stored.versions.map((version) => version.v), [2, 3]);
+  assert.deepStrictEqual(stored.versions.map((version) => version.v), [1, 2, 3]);
+  assert.equal(getVersionData(stored, 1)?.autoAdvance, true, 'A remains historical, not deleted');
   assert.equal(stored.currentVersion, 3);
   assert.equal(getVersionData(stored, 2)?.autoAdvance, false, 'B remains the undo backup');
   assert.equal(getVersionData(stored, 3)?.loopEnabled, false, 'C is the appended current graph');

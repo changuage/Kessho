@@ -3,7 +3,7 @@ import type { CapacitorAudioSessionRemoteCommand } from './useCapacitorAudioSess
 
 type ProductRuntimeRemoteCommandPlaybackOptions = {
   playbackIsRunning: boolean;
-  startPlayback: () => void | Promise<void>;
+  startPlayback: () => void | Promise<unknown>;
   stopPlayback: () => void;
 };
 

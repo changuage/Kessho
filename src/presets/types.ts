@@ -135,6 +135,8 @@ export interface PresetRef {
   name: string;
   version: number | 'latest';
   scope?: string;
+  studioBindingMode?: 'pinned'|'followLatest';
+  studioVersionId?: string|null;
 }
 
 export type PresetRecoveryWarningReason =

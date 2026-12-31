@@ -1,7 +1,7 @@
 import { studioNotice } from '../ui/shared/studioPrompt';
 import { useCallback, useMemo } from 'react';
 
-type ProductRuntimePlaybackAction = () => void | Promise<void>;
+type ProductRuntimePlaybackAction = () => void | Promise<unknown>;
 
 type ProductRuntimeJourneyPlaybackOptions = {
   activeJourneyPresetName: string;

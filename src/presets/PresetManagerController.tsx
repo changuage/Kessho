@@ -11,7 +11,7 @@ import { getPresetVersionDiffKeys } from './presetDiffSemantics';
 
 export type PresetManagerRepository = Pick<
   UsePresetsResult,
-  'presets' | 'save' | 'load' | 'remove' | 'rename' | 'updateMetadata'
+  'presets' | 'save' | 'load' | 'loadHistory' | 'remove' | 'rename' | 'updateMetadata'
 >;
 
 export interface PresetManagerOption {
@@ -85,6 +85,7 @@ export interface PresetManagerController {
   setConfirm: (confirm: { message: string; onConfirm: () => void | Promise<void> } | null) => void;
   openSaveDialog: () => void;
   toggleVersions: () => void;
+  loadOlderVersions: () => void;
   loadToSlot: (slot: 'A' | 'B') => void;
   saveOverwrite: () => Promise<void>;
   saveAs: () => Promise<void>;
@@ -117,6 +118,7 @@ export function usePresetManagerController({
   const [mutationBusy, setMutationBusy] = useState(false);
   const [mutationError, setMutationError] = useState('');
   const mutationBusyRef = useRef(false);
+  const historyGeneration = useRef(0);
 
   const selectedOption = useMemo(
     () => options.find(option => option.value === selectedValue) ?? null,
@@ -148,6 +150,7 @@ export function usePresetManagerController({
     setMutationError('');
   }, [initialValue, scopeKey]);
 
+  useEffect(()=>{historyGeneration.current++;setVersionEntry(null);setShowVersions(false);},[selectedValue,scopeKey]);
   const runMutation = useCallback(async (operation: () => Promise<void>): Promise<boolean> => {
     if (mutationBusyRef.current) return false;
     mutationBusyRef.current = true;
@@ -169,8 +172,8 @@ export function usePresetManagerController({
     const sorted = [...entry.versions].sort((left, right) => left.v - right.v);
     const targetIndex = sorted.findIndex(version => version.v === versionNum);
     if (targetIndex < 0) return { fromV1: [], fromPrev: [] };
-    const v1 = sorted[0];
-    const previous = targetIndex > 0 ? sorted[targetIndex - 1] : undefined;
+    const v1 = sorted.find(v=>v.v===1);
+    const previous = sorted.find(v=>v.v===versionNum-1);
     const fromV1 = v1 ? getPresetVersionDiffKeys(entry, v1.v, versionNum).map(humanize) : [];
     const fromPrev = previous ? getPresetVersionDiffKeys(entry, previous.v, versionNum).map(humanize) : [];
     return { fromV1, fromPrev };
@@ -235,17 +238,22 @@ export function usePresetManagerController({
     });
   }, [adapter, repository, runMutation, saveAsName, saveDialog, saveTags]);
 
+  const fetchHistory=useCallback(async(older=false)=>{
+    const generation=++historyGeneration.current;
+    try{const id=selectedSummary?.id;const prior=older?versionEntry:null;const before=prior?.versions.length?Math.min(...prior.versions.map(v=>v.v)):null;
+      const entry=id&&repository.loadHistory?await repository.loadHistory(id,before,5):await repository.load(selectedEntryName);
+      if(generation!==historyGeneration.current)return;
+      if(!entry)throw new Error('Retained version history unavailable');
+      if(prior&&before!==null&&(entry.currentVersion!==prior.currentVersion||entry.versions.some(v=>v.v>=before)))throw new Error('Historical page did not contain requested older revisions');
+      const versions=new Map((prior?.versions??[]).map(v=>[v.v,v]));for(const v of entry.versions)versions.set(v.v,v);
+      setVersionEntry({...entry,versions:[...versions.values()].sort((a,b)=>a.v-b.v)});setShowVersions(true);
+    }catch(error){if(generation===historyGeneration.current)setMutationError(getPresetCommandErrorMessage(error));}
+  },[repository,selectedSummary,selectedEntryName,versionEntry]);
   const toggleVersions = useCallback(async () => {
-    if (showVersions) {
-      setShowVersions(false);
-      return;
-    }
-    if (!selectedEntryName) return;
-    const entry = await repository.load(selectedEntryName);
-    if (entry) setVersionEntry(entry);
-    setShowVersions(true);
-  }, [repository, selectedEntryName, showVersions]);
-
+    if (showVersions) {historyGeneration.current++;setShowVersions(false);return;}
+    if(selectedEntryName)await fetchHistory();
+  }, [selectedEntryName,showVersions,fetchHistory]);
+  const loadOlderVersions=useCallback(()=>{void fetchHistory(true);},[fetchHistory]);
   const loadToSlot = useCallback((slot: 'A' | 'B') => {
     if (selectedOption) adapter.applyToSlot(slot, selectedOption.value);
   }, [adapter, selectedOption]);
@@ -288,7 +296,7 @@ export function usePresetManagerController({
   }, [selectedEntryName, selectedSummary?.tags]);
 
   const lastVersions = useMemo(
-    () => (versionEntry ? [...versionEntry.versions].sort((left, right) => left.v - right.v).slice(-3) : []),
+    () => (versionEntry ? [...versionEntry.versions].sort((left, right) => left.v - right.v) : []),
     [versionEntry],
   );
 
@@ -318,6 +326,7 @@ export function usePresetManagerController({
     setConfirm,
     openSaveDialog,
     toggleVersions,
+    loadOlderVersions,
     loadToSlot,
     saveOverwrite,
     saveAs,
@@ -461,6 +470,7 @@ export function PresetManagerPanel({
           {version.v > 1 && diffs.fromV1.length > 0 && <div style={{ ...s.diffSummary, color: '#555' }}>vs v1: {diffs.fromV1.slice(0, 5).join(', ')}{diffs.fromV1.length > 5 && ` +${diffs.fromV1.length - 5}`}</div>}
         </React.Fragment>;
       })}
+      {controller.showVersions&&controller.lastVersions.length>0&&controller.lastVersions[0]!.v>1&&<button style={s.expandBtn} onClick={controller.loadOlderVersions}>Load 5 older versions</button>}
       {controller.mutationError && <div role="alert" style={s.mutationError}>{controller.mutationError}</div>}
       {controller.saveDialog && (
         <div style={s.overlay} onClick={() => { if (!controller.mutationBusy) controller.setSaveDialog(null); }}>

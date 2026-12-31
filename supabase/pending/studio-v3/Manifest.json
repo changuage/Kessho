@@ -1,0 +1,54 @@
+{
+  "status": "STAGED ONLY: do not auto-apply",
+  "priorAlreadyApplied": "35b338bb3b92b0ad09a821166c2629e7d587d7c1e4c5a4615607ffd742396c53",
+  "order": [
+    {
+      "path": "01-PreservationPhase1.ObservedR5.sql",
+      "sha256": "6c1b20abc0afa54c366119b7708580c058a14ee8e10dfd332839944b65fb6604",
+      "bytes": 54350,
+      "purpose": "Phase1 observed preservation R5"
+    },
+    {
+      "path": "02-StudioGraphV3.R3.sql",
+      "sha256": "6db975a808f22f8b8d553d5ab9a210fa9ea5a33133692b5fe7d64947f3e82299",
+      "bytes": 66320,
+      "purpose": "Graph R3"
+    },
+    {
+      "path": "03-StudioArchiveV3.R1.sql",
+      "sha256": "5ba5d35942427da0c8eb10b986953aabe61228c0676aa554009c3c889d61559f",
+      "bytes": 27295,
+      "purpose": "Archive R1"
+    },
+    {
+      "path": "04-StudioConvenienceV3.R1.sql",
+      "sha256": "152143cea4e6702771c460055524bc33052825a24e59636d9d2d6378bd0f9543",
+      "bytes": 22382,
+      "purpose": "Convenience R1"
+    },
+    {
+      "path": "05-StudioMigrationV3.R4.sql",
+      "sha256": "585a29669e68f8bb725b3fc199a6e1e4546ad9e0f72a56d9b5d8099263c3a581",
+      "bytes": 39427,
+      "purpose": "Legacy mapping R4"
+    },
+    {
+      "path": "06-StudioJourneyV3.R1.sql",
+      "sha256": "598b9b769b38f612df38e957660ef096dca1226d8e6df3366891975d83a7ad93",
+      "bytes": 68904,
+      "purpose": "Journey R1"
+    },
+    {
+      "path": "07-StudioFullArchiveV3.R1.sql",
+      "sha256": "6e8ae01218fbea48dcb61cb36a8cde745c6304ac85a093f45a05e20adfa9860f",
+      "bytes": 34302,
+      "purpose": "Full archive R1"
+    },
+    {
+      "path": "08-StudioRetentionReportV3.R1.sql",
+      "sha256": "33b4ab94725a6075d1249e1102e7302493dbadb23fdb4db0687c4b1ad714d3a8",
+      "bytes": 8935,
+      "purpose": "Read-only retention report R1"
+    }
+  ]
+}

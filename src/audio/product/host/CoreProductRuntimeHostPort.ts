@@ -198,6 +198,10 @@ export const coreProductRuntimeHostPort = {
     return callCoreProductHost<ProductRuntimeCapabilityReport>('getCapabilityReport');
   },
 
+  setAutoStopExpiryCallback(callback: (() => void) | null): void {
+    callCoreProductHost<void>('setAutoStopExpiryCallback', callback);
+  },
+
   setStateChangeCallback(callback: ((state: ProductEngineState) => void) | null): void {
     setCoreProductRuntimeCallback('stateChange', callback);
   },

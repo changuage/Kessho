@@ -4,8 +4,7 @@ import type { PresetEntry } from '../../presets/types';
 import { GRANULAR_PRESET_OPTIONS } from '../granular/granularPresets';
 import { DEFAULT_STATE } from '../state';
 
-// Form and Legacy share the factory catalog and voice settings. Give each
-// factory sound its own Form controls only when recalled from the Form panel.
+// Explicit authored Form factory copies. Never convert an original preset at recall.
 type Recipe = Pick<FormState, 'form' | 'variant' | 'timeMs' | 'activity' | 'repeats' | 'shape' | 'space' | 'filter'>;
 const recipes: Record<string, Recipe> = {
   classic_cloud:   { form: .5,  variant: 5, timeMs: 125, activity: .58, repeats: .32, shape: .74, space: .38, filter: 0 },
@@ -25,20 +24,21 @@ const recipes: Record<string, Recipe> = {
   polyrhythm:      { form: .28, variant: 5, timeMs: 90,  activity: .82, repeats: .59, shape: .34, space: .32, filter: .02 },
 };
 
-export function resolveFormPreset(entry: PresetEntry): PresetEntry {
+export function createStudioFormFactoryCopy(entry: PresetEntry): PresetEntry | null {
   if (entry.type !== 'source' || (entry.scope ?? entry.source) !== 'granular' ||
-      entry.library !== 'stock' || entry.author !== 'factory') return entry;
+      entry.library !== 'stock' || entry.author !== 'factory') return null;
   const stored = getVersionData(entry);
-  if (!stored || 'granularFormV1' in stored) return entry;
+  if (!stored || 'granularFormV1' in stored) return null;
   const option = GRANULAR_PRESET_OPTIONS.find(item => item.name === entry.name);
   const recipe = option && recipes[option.id];
-  if (!recipe) return entry;
+  if (!recipe) return null;
 
   // Fill missing voice fields consistently across successive recalls. Keep
   // global mix, sends and other engines out of this source preset.
   const data = extractCascade(applyCascade(DEFAULT_STATE, stored, 3, 'granular'), 3, 'granular');
   data.granularFormV1 = { ...createForm(), ...recipe };
-  const versions = entry.versions.map(version =>
-    version.v === entry.currentVersion ? { ...version, data, _isDelta: false } : version);
-  return { ...entry, versions };
+  const selected=entry.versions.find(v=>v.v===entry.currentVersion)!;
+  const name='Studio Form · '+entry.name;
+  return { ...entry,id:undefined,remoteId:undefined,name,familyName:name,variantName:name,tags:[...new Set([...(entry.tags??[]),'studio','form'])],
+    currentVersion:1,versions:[{...selected,v:1,id:undefined,note:'Authored Studio Form factory preset',data,_isDelta:false}] };
 }

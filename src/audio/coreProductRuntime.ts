@@ -1,3 +1,4 @@
+import { constrainDawOutputRouting, DAW_OUTPUT_MAX_CHANNELS } from './dawOutputRouting';
 import { patternAttackBankSignature } from './product/patternAttackBankSignature';
 import { getEffectiveSequencerBpm } from './transport';
 import { controlFrame, readDelay } from './delayStudio.js';
@@ -262,6 +263,8 @@ export class CoreProductRuntime {
   private granularWaveformTelemetryActive = false;
   private perfMonitorEnabled = false;
   private nativeTelemetryInFlight = false;
+  private workletOutputChannelCount = 2;
+  private dawOutputDeviceReady = true;
   private dawOutputRouting: DawOutputRoutingConfig = createDefaultDawOutputRoutingConfig();
   private dawOutputDeviceId: string | null = null;
   private readonly pendingSnapshotReceipts = new Map<number, PendingSnapshotReceipt>();
@@ -788,11 +791,16 @@ export class CoreProductRuntime {
   setDawOutputRouting(config: DawOutputRoutingConfig): void {
     this.dawOutputRouting = sanitizeDawOutputRoutingConfig(config);
     this.configureBrowserSinkChannelCount();
+    if (this.outputGain) this.configureOutputNode(this.outputGain);
     this.postDawOutputRouting();
   }
 
   async setDawOutputDeviceId(deviceId: string | null): Promise<boolean> {
     this.dawOutputDeviceId = deviceId && deviceId !== 'default' ? deviceId : null;
+    this.dawOutputDeviceReady = !this.dawOutputDeviceId;
+    this.configureBrowserSinkChannelCount();
+    if (this.outputGain) this.configureOutputNode(this.outputGain);
+    this.postDawOutputRouting();
     return this.applyDawOutputDeviceId();
   }
 
@@ -1208,7 +1216,8 @@ export class CoreProductRuntime {
       ...(this.creativeFxFlags ? { creativeFxFlags: this.creativeFxFlags } : {}),
     };
 
-    if (isIOSLikeDevice() || !this.dawOutputRouting.enabled) {
+    this.workletOutputChannelCount = 2;
+    if (isIOSLikeDevice()) {
       return new AudioWorkletNode(context, 'kessho-core-product', {
         numberOfInputs: 0,
         numberOfOutputs: 1,
@@ -1220,7 +1229,7 @@ export class CoreProductRuntime {
       });
     }
 
-    const channelCount = this.dawOutputRouting.channelCount;
+    const channelCount = DAW_OUTPUT_MAX_CHANNELS;
     const multichannelOptions: AudioWorkletNodeOptions = {
       numberOfInputs: 0,
       numberOfOutputs: 1,
@@ -1232,7 +1241,9 @@ export class CoreProductRuntime {
     };
 
     try {
-      return new AudioWorkletNode(context, 'kessho-core-product', multichannelOptions);
+      const node = new AudioWorkletNode(context, 'kessho-core-product', multichannelOptions);
+      this.workletOutputChannelCount = channelCount;
+      return node;
     } catch (error) {
       console.warn('Core Product multichannel output unavailable; falling back to stereo output.', error);
       return new AudioWorkletNode(context, 'kessho-core-product', {
@@ -1247,7 +1258,8 @@ export class CoreProductRuntime {
   }
 
   private configureOutputNode(node: AudioNode): void {
-    const channelCount = this.dawOutputRouting.enabled ? this.dawOutputRouting.channelCount : 2;
+    const config = this.effectiveDawRouting();
+    const channelCount = config.enabled ? config.channelCount : 2;
     try {
       node.channelCount = channelCount;
     } catch {
@@ -1270,8 +1282,13 @@ export class CoreProductRuntime {
     const contextWithSink = context as AudioContextWithSinkId;
     if (typeof contextWithSink.setSinkId !== 'function') return false;
     try {
-      await contextWithSink.setSinkId(this.dawOutputDeviceId ?? '');
+      const requestedDevice = this.dawOutputDeviceId;
+      await contextWithSink.setSinkId(requestedDevice ?? '');
+      if (requestedDevice !== this.dawOutputDeviceId) return false;
+      this.dawOutputDeviceReady = true;
       this.configureBrowserSinkChannelCount(context);
+      if (this.outputGain) this.configureOutputNode(this.outputGain);
+      this.postDawOutputRouting();
       return true;
     } catch (error) {
       console.warn('Core Product DAW output device selection failed:', error);
@@ -1279,10 +1296,19 @@ export class CoreProductRuntime {
     }
   }
 
+  private effectiveDawRouting(includeActualSinkCount = true): DawOutputRoutingConfig {
+    const destination = this.context?.destination;
+    const capacity = isIOSLikeDevice() || !this.dawOutputDeviceReady ? 2 : Math.min(
+      destination?.maxChannelCount ?? 2,
+      includeActualSinkCount ? destination?.channelCount ?? 2 : DAW_OUTPUT_MAX_CHANNELS,
+    );
+    return constrainDawOutputRouting(this.dawOutputRouting, capacity, this.workletOutputChannelCount);
+  }
+
   private postDawOutputRouting(): void {
     this.node?.port.postMessage({
       type: 'daw-output-routing',
-      config: this.dawOutputRouting,
+      config: this.effectiveDawRouting(),
     });
   }
 
@@ -1298,19 +1324,15 @@ export class CoreProductRuntime {
       return;
     }
     this.configureBrowserSinkChannelCount(context);
+    this.configureOutputNode(output);
     output.connect(context.destination);
   }
 
   private configureBrowserSinkChannelCount(context: AudioContext | null = this.context): void {
     if (!context || isIOSLikeDevice()) return;
     const destination = context.destination;
-    const desiredChannelCount = this.dawOutputRouting.enabled
-      ? this.dawOutputRouting.channelCount
-      : 2;
-    const maxChannelCount = Number.isFinite(destination.maxChannelCount)
-      ? Math.max(2, destination.maxChannelCount)
-      : desiredChannelCount;
-    const channelCount = Math.max(2, Math.min(desiredChannelCount, maxChannelCount));
+    const config = this.effectiveDawRouting(false);
+    const channelCount = config.enabled ? config.channelCount : 2;
 
     try {
       destination.channelCount = channelCount;

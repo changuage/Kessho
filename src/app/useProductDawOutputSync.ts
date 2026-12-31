@@ -27,36 +27,13 @@ export function useProductDawOutputSync({
   dawOutputDevice,
 }: ProductDawOutputSyncOptions): void {
   const productRuntimeActive = productRuntimeCore;
+  // The registry owns source-enable predicates, including Earth family
+  // masters and new slots. Compare its resulting stable ID list rather than
+  // duplicating a field dependency list that silently becomes stale.
+  const activeSourceKey = productRuntimeActive ? getActiveDawOutputSourceIds(state).join('|') : '';
   const activeDawOutputSources = useMemo(
-    () => productRuntimeActive ? getActiveDawOutputSourceIds(state) as DawOutputSourceId[] : [],
-    [
-      productRuntimeActive,
-      state.padEnabled,
-      state.pad2Enabled,
-      state.leadEnabled,
-      state.lead2Enabled,
-      state.sample1Enabled,
-      state.sample2Enabled,
-      state.drumEnabled,
-      state.granularEnabled,
-      state.oceanSampleEnabled,
-      state.waterEnabled,
-      state.insectsEnabled,
-      state.insects2Enabled,
-      state.birdsEnabled,
-      state.birds2Enabled,
-      state.frogsEnabled,
-      state.delayAEnabled,
-      state.granularDelayEnabled,
-      state.degradeEnabled,
-      state.driftEnabled,
-      state.erosionEnabled,
-      state.dynamicsSaturationEnabled,
-      state.degradeReverbSend,
-      state.reverbDegradeSend,
-      state.reverbEnabled,
-      state.dynamicsEnabled,
-    ],
+    () => activeSourceKey ? activeSourceKey.split('|') as DawOutputSourceId[] : [],
+    [activeSourceKey],
   );
 
   useEffect(() => {

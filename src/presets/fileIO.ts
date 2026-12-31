@@ -9,6 +9,8 @@ import { decodeCurrentPresetEntry, UnsupportedPresetVersionError } from './curre
 import type { ParamLevel } from './ParamRegistry';
 import type { SliderState } from '../ui/state';
 import { canonicalizeStoredPresetEntry } from './storedPresetCompatibility';
+import {privateStudioCloudRequested} from '../cloud/config';
+import {makeStudioShareFile,readStudioShareFile} from './studioShare';
 
 const APP_VERSION = '1.0.0';
 
@@ -41,7 +43,8 @@ export async function exportPresetToFile(entry: PresetEntry): Promise<void> {
     entry: normalized,
   };
 
-  const blob = new Blob([JSON.stringify(envelope, null, 2)], {
+  const file=privateStudioCloudRequested()&&entry.type!=='journey'?await makeStudioShareFile(entry):envelope;
+  const blob = new Blob([JSON.stringify(file, null, 2)], {
     type: 'application/json',
   });
 
@@ -94,6 +97,7 @@ export function importPresetFromFile(): Promise<PresetEntry | null> {
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.kesshoPreset !== true) {
           throw new UnsupportedPresetVersionError('Preset file is not a current Kessho preset envelope');
         }
+        if(parsed.formatVersion===3){resolve(await readStudioShareFile(parsed));return;}
         if (parsed.formatVersion !== 1) {
           throw new UnsupportedPresetVersionError(`Unsupported preset file format version: ${String(parsed.formatVersion)}`);
         }

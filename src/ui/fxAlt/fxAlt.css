@@ -454,3 +454,11 @@
     max-width: calc(100% - 16px);
   }
 }
+
+/* Explicit compatibility is an in-flow secondary action, including on touch. */
+.studio-renderer-compatibility{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;padding:7px 10px;color:var(--cp-soft,currentColor)}
+.studio-renderer-compatibility>summary{cursor:pointer;min-height:32px;align-content:center}
+.studio-renderer-compatibility:not([open])>summary{display:list-item}
+.studio-renderer-compatibility>button{min-height:34px;padding:5px 10px;border:1px solid var(--cp-line,currentColor);border-radius:8px;color:var(--cp-ink,currentColor);background:transparent;touch-action:manipulation}
+.studio-renderer-compatibility>button:disabled{opacity:.55}
+@media (pointer:coarse){.studio-renderer-compatibility>summary,.studio-renderer-compatibility>button{min-height:44px}}

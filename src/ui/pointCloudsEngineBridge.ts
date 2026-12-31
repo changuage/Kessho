@@ -63,7 +63,7 @@ type PointCloudsRuntime = {
     sliderModes?: Record<string, SliderMode>,
     dualSliderConfigs?: SavedPreset['dualSliderConfigs'],
   ) => void;
-  handleStart: (state?: SliderState) => Promise<void>;
+  handleStart: (state?: SliderState) => Promise<boolean>;
   handleStop: () => void;
   loadBundledPresetByName: (name: string) => Promise<SavedPreset | null>;
   loadCloudAutoStartPresetStrict: () => Promise<SavedPreset>;

@@ -31,7 +31,8 @@ import {
 import { projectFxTerminalView, terminalDestinationOptions, viewConnectionId } from './fxTerminalView';
 import './routing.css';
 import '../cutPaper/earthPatchExact.css';
-import pigmentUrl from '../cutPaper/native-paper-pigments.svg';
+import { CutIcon } from '../cutPaper/CutIcon';
+
 
 const LABELS = FX_ROUTING_NODE_LABELS;
 const NODE_HALF_WIDTH = 50;
@@ -51,8 +52,7 @@ const paperNodeColor:Partial<Record<FxRoutingNodeId,string>>={delayA:'#507b8c',d
 const paperOutline=(w:number,h:number)=>`M${-w} ${-h*.82} L${-w*.28} ${-h} L${w*.43} ${-h*.94} L${w} ${-h*.64} L${w*.99} ${h*.8} L${w*.3} ${h} L${-w*.43} ${h*.92} L${-w*.99} ${h*.73} Z`;
 const paperFxOutline=(w:number,h:number)=>`M${-w} 0 L${-w*.86} ${-h*.74} L${-w*.3} ${-h} L${w*.42} ${-h*.9} L${w*.84} ${-h*.7} L${w} 0 L${w*.84} ${h*.81} L${w*.31} ${h} L${-w*.4} ${h*.85} L${-w*.89} ${h*.72} Z`;
 function PaperMark({id,x,y}:{id:string;x:number;y:number}){
- const mark=id==='pad1'||id==='sample1'||id==='water'||id==='reverb'?1:id==='pad2'||id==='insects'||id==='delayA'?0:id==='lead1'||id==='delayB'||id==='lead2'?3:id==='drums'||id==='degrade'?4:id==='granular'||id==='creativeSaturation'?5:2;
- return <g className="cp-patch-glyph" transform={`translate(${x-9} ${y-9}) scale(.18)`} aria-hidden="true"><use href={pigmentUrl+'#pig'+mark}/></g>;
+ return <CutIcon id={id} x={x-11} y={y-11} size={22}/>;
 }
 const MODE_ORDER: SliderMode[] = ['single', 'shape', 'walk', 'sampleHold'];
 
@@ -93,11 +93,6 @@ const hexVertices = (width: number, height: number): Point[] => [
 ];
 const hexPoints = (width: number, height: number): string => hexVertices(width, height)
   .map(({ x, y }) => `${x},${y}`).join(' ');
-const sourceSymbol = (source: RoutingSourceDef): string => {
-  if (source.id === 'drums') return '⋮';
-  if (['water', 'insects', 'nature'].includes(source.id)) return '≈';
-  return '∿';
-};
 const sourceTargets = (
   source: RoutingSourceDef,
   state: SliderState,
@@ -1280,7 +1275,7 @@ export default function FxRoutingGraphView({
               {readOnly?<><rect className="halo" x={-SOURCE_WIDTH / 2 - 6} y={-SOURCE_HEIGHT / 2 - 5} width={SOURCE_WIDTH + 12} height={SOURCE_HEIGHT + 10} rx={(SOURCE_HEIGHT + 10) / 2} />
 <rect className="shell" x={-SOURCE_WIDTH / 2} y={-SOURCE_HEIGHT / 2} width={SOURCE_WIDTH} height={SOURCE_HEIGHT} rx={SOURCE_HEIGHT / 2} />
 <rect className="core" x={-SOURCE_WIDTH / 2 + 9} y={-SOURCE_HEIGHT / 2 + 7} width={SOURCE_WIDTH - 18} height={SOURCE_HEIGHT - 14} rx={(SOURCE_HEIGHT - 14) / 2} />
-<text className="icon" x={-SOURCE_WIDTH / 2 + 25} y="5" textAnchor="middle">{sourceSymbol(source)}</text></>:<><path className="shell" d={paperOutline(SOURCE_WIDTH/2,SOURCE_HEIGHT/2)}/><PaperMark id={source.id} x={-SOURCE_WIDTH/2+17} y={0}/></>}
+<PaperMark id={source.id} x={-SOURCE_WIDTH/2+25} y={0}/></>:<><path className="shell" d={paperOutline(SOURCE_WIDTH/2,SOURCE_HEIGHT/2)}/><PaperMark id={source.id} x={-SOURCE_WIDTH/2+17} y={0}/></>}
               <text className="name" x={-SOURCE_WIDTH / 2 + 45} y="-3">{source.label}</text>
               <text className="value" x={-SOURCE_WIDTH / 2 + 45} y="14">
                 <LiveParamValue paramKey={source.levelKey} value={level} runtime={runtime} />{!readOnly&&"%"}
@@ -1331,7 +1326,7 @@ export default function FxRoutingGraphView({
               }}
               >
               <polygon className="glow" points={hexPoints(NODE_HALF_WIDTH + 5, NODE_HALF_HEIGHT + 4)} />
-              {readOnly?<polygon className="body" points={hexPoints(NODE_HALF_WIDTH, NODE_HALF_HEIGHT)}/>:<><path className="body" d={paperFxOutline(NODE_HALF_WIDTH,NODE_HALF_HEIGHT)}/><PaperMark id={node} x={-NODE_HALF_WIDTH+17} y={0}/></>}
+              {readOnly?<><polygon className="body" points={hexPoints(NODE_HALF_WIDTH, NODE_HALF_HEIGHT)}/><PaperMark id={node} x={-NODE_HALF_WIDTH+17} y={0}/></>:<><path className="body" d={paperFxOutline(NODE_HALF_WIDTH,NODE_HALF_HEIGHT)}/><PaperMark id={node} x={-NODE_HALF_WIDTH+17} y={0}/></>}
               <polygon className="inner" points={hexPoints(NODE_HALF_WIDTH - 9, NODE_HALF_HEIGHT - 8)} />
               {(incomingIds.length > 0 ? incomingIds : [`${node}:empty-in`]).map((id) => {
                 const port = mobile

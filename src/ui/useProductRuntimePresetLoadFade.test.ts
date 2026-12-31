@@ -51,6 +51,8 @@ test('cancelled Journey loads cannot stop newer audio or restore its output afte
       const loading = load.handleLoadPresetFromList(preset, {
         skipJourneyOverridePrompt: true, isCurrent: () => current,
       });
+      await Promise.resolve();
+      await Promise.resolve();
       assert.deepEqual(events, ['fade:0']);
       if (cancelAt === 'fade') current = false;
       release();
@@ -70,4 +72,33 @@ test('cancelled Journey loads cannot stop newer audio or restore its output afte
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
     else Reflect.deleteProperty(globalThis, 'window');
   }
+});
+
+test('failed or incomplete preset resolution does not fade, stop, or change playback', async () => {
+  const events: string[] = [];
+  const noop = () => undefined;
+  const ref = <T,>(current: T) => ({ current });
+  const preset = { name: 'Incomplete', timestamp: '', state: DEFAULT_STATE };
+  let load!: ReturnType<typeof useSavedPresetLoadRuntimeSurface<typeof preset>>;
+  function Probe() {
+    load = useSavedPresetLoadRuntimeSurface({
+      state: DEFAULT_STATE, sliderModes: {}, dualSliderRanges: {}, morphPresetB: null,
+      morphPosition: 0, snowflakeActivated: true, setSnowflakeActivated: noop,
+      hasLoadedPresetRef: ref(false), lastAppliedPresetLoadRef: ref(null),
+      morphCapturedStateRef: ref(null), morphCapturedDualRangesRef: ref(null), morphCapturedSliderModesRef: ref(null),
+      setMorphPresetA: () => events.push('morph'), setMorphSlotAName: noop,
+      setState: () => events.push('state'), setStatePresetName: noop,
+      resolveSavedPresetForLoad: async () => null,
+      fadeOutAndStopForPresetLoad: async () => { events.push('fade'); },
+      confirmOverrideArmedJourneyForStatePreset: async () => true, checkPresetCompatibility: () => [],
+      presetEngineUpdateOptions: { updateEngine: false, resetCofDrift: false },
+      syncCoreProductAppliedPreset: () => { events.push('sync'); }, skipNextPresetLoadEngineSync: noop,
+      prepareMorphSceneAssets: async () => { events.push('assets'); }, invalidateMorphInputs: noop,
+      applyDualRangesFromPreset: noop, restoreEvolveConfigs: noop,
+    });
+    return null;
+  }
+  renderToStaticMarkup(createElement(Probe));
+  assert.equal(await load.handleLoadPresetFromList(preset, { skipJourneyOverridePrompt: true }), false);
+  assert.deepEqual(events, []);
 });

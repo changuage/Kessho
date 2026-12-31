@@ -2986,6 +2986,7 @@ class KesshoCoreProductProcessor extends AudioWorkletProcessor {
       schemaHash: this.view.getUint32(ptr, true),
       transportRunning: this.view.getUint32(ptr + 20, true) !== 0,
       absoluteSampleTime: this.readUint64Number(ptr + 24),
+      beatPosition: this.view.getFloat64(ptr + 32, true),
       transportBpm: this.view.getFloat32(ptr + 14076, true),
       transportBeatsPerBar: this.view.getUint32(ptr + 14080, true),
       transportBarsPerPhrase: this.view.getUint32(ptr + 14084, true),

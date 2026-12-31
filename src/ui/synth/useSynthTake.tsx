@@ -136,7 +136,9 @@ function useTakeController(props: TakeRuntime) {
   const available = recordedNoteCaptureAvailable && Boolean(onStateChange);
   const [arm, setArm] = useState<Arm | null>(null);
   const started = useRef<Arm | null>(null);
+  const startup = useRef(0);
   const [waiting, setWaiting] = useState(false);
+  const [startupAccepted, setStartupAccepted] = useState(false);
   const [pending, setPending] = useState(false);
   const cursor = usePerformanceSession()?.synth;
   const applied = useRef<Options['onApplied'] | null>(null);
@@ -177,6 +179,7 @@ function useTakeController(props: TakeRuntime) {
     if (!reloaded && !ownerChanged) return;
     previousPreset.current = presetVersion;
     serial.current++;
+    startup.current++;
     request.current = null;
     cancel();
     setWaiting(false);
@@ -185,7 +188,7 @@ function useTakeController(props: TakeRuntime) {
     setArm(null);
     setError(reloaded ? '' : 'Take cancelled because the part moved or changed player.');
   }, [presetVersion, ownerChanged, cancel]);
-  useEffect(() => () => { request.current = null; }, []);
+  useEffect(() => () => { request.current = null; startup.current++; }, []);
 
   const canStart = available && (isRunning || Boolean(onRequestPlaybackStart));
   const open = (laneIndex: number, { selected, snapshotLane, seq }: Options) => {
@@ -208,17 +211,30 @@ function useTakeController(props: TakeRuntime) {
   };
 
   useEffect(() => {
-    if (!waiting || !arm || !isRunning || ownerChanged || !available || started.current === arm) return;
+    if (!waiting || !startupAccepted || !arm || !isRunning || ownerChanged || !available || started.current === arm) return;
     started.current = arm;
     setWaiting(false);
     start({
       sourceLaneIndex: arm.laneIndex, targetLaneIndex: arm.laneIndex, source: arm.source,
       mode: 'replace', policy: 'fixed', durationBeats: arm.durationBeats, gridSteps: arm.gridSteps,
     });
-  }, [waiting, arm, ownerChanged, isRunning, available, start]);
+  }, [waiting, startupAccepted, arm, ownerChanged, isRunning, available, start]);
+
+  useEffect(() => {
+    if (!waiting) return;
+    const token = startup.current;
+    const deadline = window.setTimeout(() => {
+      if (startup.current !== token) return;
+      startup.current++;
+      setWaiting(false);
+      setError('Playback did not reach a running state. Try again.');
+    }, 8000);
+    return () => window.clearTimeout(deadline);
+  }, [waiting]);
 
   const discard = () => {
     if (request.current) return;
+    startup.current++;
     cancel();
     setWaiting(false);
     setArm(null);
@@ -292,7 +308,7 @@ function useTakeController(props: TakeRuntime) {
       target: arm.target, before: arm.before, after: result.bank }, false);
   };
 
-  const begin = () => {
+  const begin = async () => {
     if (!arm || !canStart || pending) return;
     if (active) {
       cancel();
@@ -300,9 +316,22 @@ function useTakeController(props: TakeRuntime) {
     }
     setError('');
     setWaiting(true);
+    setStartupAccepted(isRunning);
+    const token = ++startup.current;
     const patch = planSynthTakePlayback(state, arm.laneIndex, arm.mode);
     if (Object.keys(patch).length) onStateChange?.(current => ({ ...current, ...patch }));
-    if (!isRunning) onRequestPlaybackStart?.(patch);
+    if (!isRunning) {
+      try {
+        const accepted = await onRequestPlaybackStart?.(patch);
+        if (startup.current !== token) return;
+        if (accepted !== true) throw new Error('Playback did not start. Try again.');
+        setStartupAccepted(true);
+      } catch (reason) {
+        if (startup.current !== token) return;
+        setWaiting(false);
+        setError(reason instanceof Error ? reason.message : String(reason));
+      }
+    }
   };
 
   const phase = active?.recorder.phase;

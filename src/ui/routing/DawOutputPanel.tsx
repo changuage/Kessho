@@ -1,7 +1,8 @@
+import { isIOSLikeDevice } from '../../platform';
 import React from 'react';
 import {
   DAW_OUTPUT_CHANNEL_COUNT_OPTIONS,
-  DAW_OUTPUT_MAX_CHANNELS,
+  effectiveDawOutputChannelCount,
   DAW_OUTPUT_SOURCE_DEFS,
   createDawOutputRoute,
   createDefaultDawOutputRoutesForSources,
@@ -81,14 +82,22 @@ async function playDawOutputTestTone(leftChannel: number, sinkId: string): Promi
 
   try {
     const contextWithSink = context as AudioContextWithSinkId;
+    if (sinkId && typeof contextWithSink.setSinkId !== 'function') throw new Error('Selected output is unavailable');
     if (sinkId && typeof contextWithSink.setSinkId === 'function') {
       await contextWithSink.setSinkId(sinkId);
       routed = true;
     }
 
+    const channels = effectiveDawOutputChannelCount(leftChannel + 1, context.destination.maxChannelCount);
+    if (channels < leftChannel + 1) throw new Error('This stereo pair is unavailable on the selected output');
+    context.destination.channelCount = channels;
+    context.destination.channelInterpretation = 'discrete';
+    if (context.destination.channelCount !== channels) throw new Error('Output rejected the requested channel count');
+    if (context.state !== 'running') await context.resume();
+    if (context.state !== 'running') throw new Error('Audio context did not start');
     const oscillator = context.createOscillator();
     const gain = context.createGain();
-    const merger = context.createChannelMerger(DAW_OUTPUT_MAX_CHANNELS);
+    const merger = context.createChannelMerger(channels);
     const now = context.currentTime + 0.02;
     oscillator.type = 'sine';
     oscillator.frequency.value = 330 + leftChannel * 55;
@@ -157,6 +166,30 @@ export default function DawOutputPanel({
   const [requestingDevice, setRequestingDevice] = React.useState(false);
   const [testingPair, setTestingPair] = React.useState<number | null>(null);
   const [setupMessage, setSetupMessage] = React.useState('');
+  const [availableChannels, setAvailableChannels] = React.useState(2);
+  const mobileStereo = typeof navigator !== 'undefined' && isIOSLikeDevice();
+  React.useEffect(() => {
+    let cancelled = false;
+    setAvailableChannels(2);
+    if (mobileStereo) return;
+    const Ctor = getAudioContextConstructor();
+    if (!Ctor) return;
+    const probe = async () => {
+      let context: AudioContext | undefined;
+      try {
+        context = new Ctor({ latencyHint: 'interactive' });
+        if (deviceSelection.deviceId) {
+          const selected = context as AudioContextWithSinkId;
+          if (!selected.setSinkId) return;
+          await selected.setSinkId(deviceSelection.deviceId);
+        }
+        if (!cancelled) setAvailableChannels(effectiveDawOutputChannelCount(32, context.destination.maxChannelCount));
+      } catch { /* fail closed to stereo */ }
+      finally { if (context && context.state !== 'closed') await context.close().catch(() => undefined); }
+    };
+    void probe();
+    return () => { cancelled = true; };
+  }, [deviceSelection.deviceId, mobileStereo]);
   const sinkSupported = React.useMemo(() => canSetAudioContextSink(), []);
   const outputPickerSupported = React.useMemo(() => canUseAudioOutputPicker(), []);
   const sanitizedConfig = React.useMemo(() => sanitizeDawOutputRoutingConfig(config), [config]);
@@ -168,12 +201,9 @@ export default function DawOutputPanel({
     () => activeSources.map((source) => source.sourceId),
     [activeSources],
   );
-  const activeSourceKey = activeSourceIds.join('|');
   const routeMap = React.useMemo(() => routeBySource(sanitizedConfig.routes), [sanitizedConfig.routes]);
-  const pairOptions = React.useMemo(
-    () => getDawOutputStereoPairOptions(sanitizedConfig.channelCount),
-    [sanitizedConfig.channelCount],
-  );
+  const effectiveCount = effectiveDawOutputChannelCount(sanitizedConfig.channelCount, availableChannels);
+  const pairOptions = React.useMemo(() => getDawOutputStereoPairOptions(effectiveCount), [effectiveCount]);
   const assignedByChannel = React.useMemo(() => {
     const assigned = new Map<number, DawOutputSourceId>();
     for (const route of sanitizedConfig.routes) {
@@ -227,14 +257,6 @@ export default function DawOutputPanel({
   }, [deviceSelection.deviceId, deviceSelection.label, onDeviceSelectionChange]);
 
   React.useEffect(() => {
-    const activeSet = new Set(activeSourceIds);
-    const activeRoutes = sanitizedConfig.routes.filter((route) => activeSet.has(route.sourceId));
-    if (activeRoutes.length !== sanitizedConfig.routes.length) {
-      onChange({ ...sanitizedConfig, routes: activeRoutes });
-    }
-  }, [activeSourceKey, activeSourceIds, onChange, sanitizedConfig]);
-
-  React.useEffect(() => {
     void refreshOutputDevices();
   }, [refreshOutputDevices]);
 
@@ -244,10 +266,10 @@ export default function DawOutputPanel({
 
   const setEnabled = React.useCallback((enabled: boolean) => {
     const routes = enabled && sanitizedConfig.routes.length === 0
-      ? createDefaultDawOutputRoutesForSources(activeSourceIds, sanitizedConfig.channelCount)
+      ? createDefaultDawOutputRoutesForSources(activeSourceIds, effectiveCount)
       : sanitizedConfig.routes;
     commitConfig({ ...sanitizedConfig, enabled, routes });
-  }, [activeSourceIds, commitConfig, sanitizedConfig]);
+  }, [activeSourceIds, commitConfig, sanitizedConfig, effectiveCount]);
 
   const setChannelCount = React.useCallback((channelCount: number) => {
     commitConfig({ ...sanitizedConfig, channelCount });
@@ -257,9 +279,16 @@ export default function DawOutputPanel({
     commitConfig({
       ...sanitizedConfig,
       enabled: true,
-      routes: createDefaultDawOutputRoutesForSources(activeSourceIds, sanitizedConfig.channelCount),
+      routes: [
+        ...sanitizedConfig.routes.filter(route => !activeSourceIds.includes(route.sourceId)),
+        ...activeSourceIds.flatMap((sourceId, index) => {
+          const pair = pairOptions.filter(channel => !sanitizedConfig.routes.some(route => !activeSourceIds.includes(route.sourceId) && route.channel === channel))[index];
+          const route = pair === undefined ? null : createDawOutputRoute(sourceId, pair);
+          return route ? [route] : [];
+        }),
+      ],
     });
-  }, [activeSourceIds, commitConfig, sanitizedConfig]);
+  }, [activeSourceIds, commitConfig, sanitizedConfig, effectiveCount, pairOptions]);
 
   const setRouteChannel = React.useCallback((sourceId: DawOutputSourceId, channel: number) => {
     if (channel <= 0) {
@@ -270,6 +299,7 @@ export default function DawOutputPanel({
       return;
     }
 
+    if (!pairOptions.includes(channel)) return;
     const route = createDawOutputRoute(sourceId, channel);
     if (!route) return;
     const routes = [
@@ -280,7 +310,7 @@ export default function DawOutputPanel({
     ].sort((left, right) => activeSourceIds.indexOf(left.sourceId) - activeSourceIds.indexOf(right.sourceId));
 
     commitConfig({ ...sanitizedConfig, routes });
-  }, [activeSourceIds, commitConfig, sanitizedConfig]);
+  }, [activeSourceIds, commitConfig, sanitizedConfig, pairOptions]);
 
   const chooseOutputDevice = React.useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices) {
@@ -327,28 +357,30 @@ export default function DawOutputPanel({
   const playTestPair = React.useCallback(async (leftChannel: number) => {
     setTestingPair(leftChannel);
     try {
-      const routed = await playDawOutputTestTone(leftChannel, sinkSupported ? deviceSelection.deviceId : '');
+      const routed = await playDawOutputTestTone(leftChannel, deviceSelection.deviceId);
       const target = routed === 'selected' ? selectedOutputLabel || 'selected output' : 'system output';
       setSetupMessage(`Test ${pairLabel(leftChannel)} sent to ${target}.`);
     } catch (error) {
       console.warn('DAW output test tone failed:', error);
-      setSetupMessage('Test tone failed.');
+      setSetupMessage(error instanceof Error ? error.message : 'Test tone failed.');
     } finally {
       setTestingPair(null);
     }
-  }, [deviceSelection.deviceId, selectedOutputLabel, sinkSupported]);
+  }, [deviceSelection.deviceId, selectedOutputLabel]);
 
+  if (mobileStereo) return <section className="routing-card daw-output-card"><div className="routing-card-title">DAW Output</div><p>Separate DAW channels are unavailable on iOS. Stereo playback is available.</p></section>;
   return (
     <section className="routing-card daw-output-card">
       <div className="routing-card-header daw-output-header">
         <span className="routing-card-title">DAW Output</span>
-        <span className={`daw-output-status${sanitizedConfig.enabled ? ' active' : ''}`}>
-          {sanitizedConfig.enabled ? 'On' : 'Off'}
+        <span className={`daw-output-status${sanitizedConfig.enabled && effectiveCount > 2 ? ' active' : ''}`}>
+          {sanitizedConfig.enabled && effectiveCount > 2 ? 'On' : effectiveCount <= 2 ? 'Stereo only' : 'Off'}
         </span>
         <div className="daw-output-actions">
           <button
             type="button"
             className={sanitizedConfig.enabled ? 'active' : ''}
+            disabled={availableChannels <= 2}
             onClick={() => setEnabled(!sanitizedConfig.enabled)}
           >
             {sanitizedConfig.enabled ? 'Output On' : 'Output Off'}
@@ -356,15 +388,15 @@ export default function DawOutputPanel({
           <label className="daw-output-channel-select">
             <span>Channels</span>
             <select
-              value={sanitizedConfig.channelCount}
+              value={effectiveCount}
               onChange={(event) => setChannelCount(Number(event.currentTarget.value))}
             >
-              {DAW_OUTPUT_CHANNEL_COUNT_OPTIONS.map((channelCount) => (
+              {[...new Set([...DAW_OUTPUT_CHANNEL_COUNT_OPTIONS.filter(n => n <= availableChannels), effectiveCount])].sort((a,b) => a-b).map((channelCount) => (
                 <option key={channelCount} value={channelCount}>{channelCount}</option>
               ))}
             </select>
           </label>
-          <button type="button" onClick={autoAssign} disabled={activeSourceIds.length === 0}>
+          <button type="button" onClick={autoAssign} disabled={activeSourceIds.length === 0 || effectiveCount <= 2}>
             Auto
           </button>
         </div>
@@ -403,6 +435,7 @@ export default function DawOutputPanel({
                 ))}
               </select>
             </label>
+            {!sinkSupported && deviceSelection.deviceId && <button type="button" onClick={() => setSelectedOutputDevice('')}>Use system output</button>}
             <button type="button" onClick={refreshOutputDevices} disabled={refreshingDevices}>
               {refreshingDevices ? 'Scanning' : 'Refresh'}
             </button>
@@ -420,7 +453,7 @@ export default function DawOutputPanel({
               <button
                 key={leftChannel}
                 type="button"
-                disabled={testingPair !== null || leftChannel + 1 > sanitizedConfig.channelCount}
+                disabled={testingPair !== null || leftChannel + 1 > effectiveCount}
                 onClick={() => playTestPair(leftChannel)}
               >
                 {testingPair === leftChannel ? 'Playing' : pairLabel(leftChannel)}
@@ -455,11 +488,12 @@ export default function DawOutputPanel({
               </div>
               <select
                 value={route?.channel ?? 0}
-                disabled={!sanitizedConfig.enabled}
+                disabled={!sanitizedConfig.enabled || effectiveCount <= 2}
                 onChange={(event) => setRouteChannel(source.sourceId, Number(event.currentTarget.value))}
                 aria-label={`${source.label} DAW output pair`}
               >
                 <option value={0}>Off</option>
+                {route && !pairOptions.includes(route.channel) && <option value={route.channel} disabled>{pairLabel(route.channel)} (unavailable)</option>}
                 {pairOptions.map((channel) => {
                   const assignedSource = assignedByChannel.get(channel);
                   const assignedElsewhere = Boolean(assignedSource && assignedSource !== source.sourceId);

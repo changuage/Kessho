@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {findUnavailableLegacyReferenceSlots} from './legacyHistoricalReadIntegrity';
+import {SupabasePresetStore} from './SupabasePresetStore';
+import {getVersionData} from './codec';
+import {PresetDataIntegrityError} from './PresetStore';
+import {hashCanonicalContentText} from './contentCanonicalization';
+import type {PresetV2Row,PresetVersionV2Row,PresetVersionRefV2Row} from './presetStorageV2';
+const a='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',b='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',t='2026-01-01T00:00:00Z';
+const parent=(id:string,type:PresetV2Row['type'],scope:string,latest:number,hash:string|null):PresetV2Row=>({id,owner_key:'public',owner_user_id:null,type,scope,name:id===a?'Archived composition':'Current child',author:'user',library:'cloud',creator:null,description:null,tags:[],visibility:'public',family_name:null,variant_name:null,variant_rank:null,forked_from:null,latest_version_no:latest,latest_version_id:id+'-'+latest,latest_resolved_hash:hash,latest_metadata_hash:null,play_count:0,rating:null,archived:false,deleted_at:null,deleted_by:null,created_at:t,updated_at:t});
+const version=(p:PresetV2Row,n:number,hash:string|null=null):PresetVersionV2Row=>({id:p.id+'-'+n,preset_id:p.id,version_no:n,created_by:null,parent_version_id:n>1?p.id+'-'+(n-1):null,storage_mode:'checkpoint',note:'',override_hash:null,metadata_hash:null,patch_from_prev_hash:null,resolved_hash:hash,is_checkpoint:true,created_at:t});
+const ref=(p:PresetVersionV2Row,live:boolean,target:number|null,slot='reverb'):PresetVersionRefV2Row=>({version_id:p.id,ref_slot:slot,target_preset_id:b,target_version_no:target,follow_latest:live,override_hash:null,created_at:t});
+test('historical normalized scene and old pinned target may not resolve the current child, while ordinary current and stored resolved bodies remain exact',async()=>{
+ const data={reverbDecay:.375},h=await hashCanonicalContentText(JSON.stringify(data)),p=parent(a,'state','global',2,null),c=parent(b,'source','reverb',2,h),v1=version(p,1),v2=version(p,2);
+ const bundle={preset:p,versions:[v1,v2],refs:[ref(v1,true,null),ref(v2,true,null)],contentRefs:[],targetPresets:[c],payloads:[{hash:h,payload_kind:'resolved',payload:data,payload_bytes:JSON.stringify(data).length,created_at:t,last_seen_at:t}]};
+ assert.deepEqual(findUnavailableLegacyReferenceSlots(bundle,1),['reverb']);assert.deepEqual(findUnavailableLegacyReferenceSlots(bundle,2),[]);
+ assert.deepEqual(findUnavailableLegacyReferenceSlots({...bundle,refs:[ref(v2,false,1)]},2),['reverb']);
+ assert.deepEqual(findUnavailableLegacyReferenceSlots({...bundle,refs:[ref(v2,false,2)]},2),[]);
+ assert.deepEqual(findUnavailableLegacyReferenceSlots({...bundle,versions:[{...v1,resolved_hash:h},v2]},1),[]);
+ assert.deepEqual(findUnavailableLegacyReferenceSlots({...bundle,preset:{...p,type:'journey'}},1),[]);
+ const client={from:()=>({select:()=>({limit:async()=>({data:[{id:a}],error:null})})}),rpc:async(name:string)=>({data:name==='kessho_lookup_preset_rows_v2'?[p]:name==='kessho_get_preset_detail_v2'?bundle:null,error:null})};
+ const store=new SupabasePresetStore(client as never,{sharedPresetTestMode:false,preserveVisibleIdentities:true});
+ await assert.rejects(store.loadById(a,1),e=>e instanceof PresetDataIntegrityError&&e.message.includes('unresolved historical reference: reverb'));
+ const current=await store.loadById(a,2);assert.equal(current?.currentVersion,2);assert.deepEqual(current?.versions.map(v=>v.v),[2]);assert.equal(current&&getVersionData(current)?.reverbDecay,.375);
+});
+test('patch ancestry cannot hide an unresolved historical dependency',()=>{
+ const p=parent(a,'state','global',3,null),c=parent(b,'source','reverb',2,'a'.repeat(64)),v1=version(p,1),v2=version(p,2),v3={...version(p,3),storage_mode:'patch' as const,patch_from_prev_hash:'b'.repeat(64)};
+ const bundle={preset:p,versions:[v1,v2,v3],refs:[ref(v2,true,null)],targetPresets:[c]};
+ assert.deepEqual(findUnavailableLegacyReferenceSlots(bundle,3),['reverb']);
+ assert.deepEqual(findUnavailableLegacyReferenceSlots({...bundle,versions:[v1,v3]},3),['legacy patch lineage']);
+});

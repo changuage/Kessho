@@ -1,3 +1,7 @@
+import {ENGINE_GROUPS} from './engineGroups';
+import {destinations} from './fan';
+import {ROUTING_SOURCE_REGISTRY} from '../routing';
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React,{act} from 'react';
@@ -80,4 +84,48 @@ test('Snowflake existing level keyboard still commits authored midpoint and rang
   assert.equal(calls,1);assert.equal(Number(((range.min+range.max)/2).toFixed(4)),.41);
   assert.ok(Math.abs(state[key]-.41)<1e-12);
  }finally{await host.restore();}
+});
+
+test('tap, drag and keyboard route all 72 source and return controls by their registry keys', async () => {
+  const host = installHookHost();
+  let api: SnowflakeV2State;
+  const state = { ...DEFAULT_STATE, insectsEnabled: true, nature1Enabled: true };
+  const changes: string[] = [];
+  function Probe() {
+    api = useSnowflakeV2(state, (k) => changes.push(k));
+    return null;
+  }
+  try {
+    for (const engine of ENGINE_GROUPS) {
+      for (const other of ENGINE_GROUPS) Object.assign(state, { [other.levelKey]: 0 });
+      Object.assign(state, {
+        [engine.levelKey]: 0.7,
+        ...(engine.enabledKey ? { [engine.enabledKey]: true } : {}),
+      });
+      await act(async () => host.root.render(<Probe />));
+      const arm = api!.arms.find((a) => !a.isMirror && a.engine.id === engine.id);
+      assert.ok(arm, engine.id);
+      const slot = arm.slot;
+      await act(async () => {
+        api.onLevelDragStart(slot, { currentTarget: {}, clientX: 60, clientY: 100 } as React.PointerEvent);
+        api.onLevelDragEnd();
+      });
+      assert.ok(api!.stars[slot]?.isOpen);
+      const row = ROUTING_SOURCE_REGISTRY.find((r) => r.id === engine.id)!;
+      for (const { key } of destinations) {
+        const target = row.sends[key];
+        const start = changes.length;
+        await act(async () => {
+          api.onStarKeyChange(slot, key, 0.44);
+          api.onStarPointPointerDown(slot, key, 80, 80);
+          api.onStarDrag(80, 76, 1);
+          api.onStarDragEnd();
+        });
+        assert.deepEqual(changes.slice(start), target ? [target, target] : []);
+      }
+    }
+    assert.equal(changes.length, 144);
+  } finally {
+    await host.restore();
+  }
 });

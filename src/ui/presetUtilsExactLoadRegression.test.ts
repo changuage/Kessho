@@ -33,6 +33,16 @@ assert.deepEqual(resolvePartTiming(decodedTiming, 'drum', 5), { source: 'localBe
 assert.equal(decodedTiming.drumEuclid5ResumeQuantization, 'immediate');
 assert.equal(decodeStateFromUrl('?synthEuclid1ClockSource=globalPhrase')?.synthEuclid1ClockSource, 'inherit');
 
+// A device-only or advanced navigation URL is not an Original preset.
+for (const query of ['', '?', '?localPresets=1', '?localPresets=1&advanced=1&engineState=missing', '?audioEngine=product-core&parity=1&uiMode=advanced', '?utm_source=test']) {
+  assert.equal(decodeStateFromUrl(query), null, query);
+}
+assert.deepEqual(decodeStateFromUrl('?localPresets=1&reverbEnabled=true'), decodeStateFromUrl('?reverbEnabled=true'));
+assert.equal(decodeStateFromUrl('?localPresets=1&reverbEnabled=true')?.reverbCharacterV1, DEFAULT_STATE.reverbCharacterV1);
+assert.equal(decodeStateFromUrl('?localPresets=1&padDelayASend=0.25')?.pad1DelayASend, .25);
+assert.deepEqual(decodeStateFromUrl('?localPresets=1&leadRandomEnabled=true&leadRandomSource=lead2'), decodeStateFromUrl('?leadRandomEnabled=true&leadRandomSource=lead2'));
+
+
 const maximalSixLanePreset = makePreset({
   drumEnabled: true,
   drumLevel: 0,

@@ -3,6 +3,7 @@
 // Reads the current V2 normalized schema only. Legacy row helpers remain isolated
 // for explicit maintenance tooling; normal store operations never decode legacy rows.
 
+import {findUnavailableLegacyReferenceSlots} from './legacyHistoricalReadIntegrity';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   isSupabaseEgressListRefreshPaused,
@@ -14,7 +15,7 @@ import {
   buildDrumEuclideanStateFromPatternData,
   buildSynthEuclideanStateFromPatternData,
 } from './euclideanPatternBank';
-import { PresetMetadataConflictError, type IPresetStore } from './PresetStore';
+import { PresetDataIntegrityError, PresetMetadataConflictError, PresetVersionConflictError, type IPresetStore, type PresetStoreSaveOptions } from './PresetStore';
 import {
   extractPresetVersionMetadata,
   getPresetScope,
@@ -33,15 +34,17 @@ import {
   planRoutingMuteGroupMetadataStorage,
   reconstructRoutingMuteGroupMetadata,
   routingMuteGroupLegacySceneRefSlot,
-  ROUTING_MUTE_GROUP_SCENE_CONTENT_TYPE,
 } from './routingMuteGroupPresetStorage';
 import {
   applyRecordPatch,
   buildMissingChildFallbackData,
   canonicalizeRecord,
   collectPresetPayloadHashesV2,
+  chunkPresetPayloadHashesV2,
+  decodeVerifiedPresetPayloadRowV2,
   computeRecordPatch,
   getPresetChildSpecs,
+  getV2AuthoredChildSpecs,
   getResolvedVersionSnapshot,
   hashCanonicalJson,
   hashCanonicalJsonText,
@@ -49,6 +52,8 @@ import {
   normalizeResolvedVersionData,
   presetVersionStorageSignaturesEqual,
   readVerifiedPresetPayloadCacheV2,
+  evictPresetPayloadScopeV2,
+  retireUnscopedPresetPayloadCacheV2,
   type PresetPayloadKind,
   type PresetPayloadV2Row,
   type PresetV2Row,
@@ -123,6 +128,7 @@ import type {
   PresetRecoveryWarning,
   PresetRef,
   PresetSummary,
+  PresetVersion,
   PresetVersionMetadata,
 } from './types';
 import { preparePresetVersionMetadataForV2Storage } from './versionMetadataHelpers';
@@ -455,18 +461,6 @@ function makeDerivedPresetName(scope: string, resolvedHash: string): string {
   return `__derived__/${canonicalizePresetScope(scope) ?? scope}/${resolvedHash.slice(0, 12)}`;
 }
 
-function mergeEntriesByLogicalKey(entries: PresetEntry[]): PresetEntry[] {
-  const merged = new Map<string, PresetEntry>();
-  for (const entry of entries) {
-    const key = `${entry.type}:${getPresetScope(entry, entry.type) ?? ''}:${normalizeNameKey(entry.name)}`;
-    const existing = merged.get(key);
-    if (!existing || (existing.updatedAt ?? 0) < (entry.updatedAt ?? 0)) {
-      merged.set(key, entry);
-    }
-  }
-  return [...merged.values()];
-}
-
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -551,27 +545,27 @@ function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
-let sharedV2SchemaAvailable: boolean | null = null;
-let sharedV2ProbeInFlight: Promise<boolean> | null = null;
-let sharedReadCircuitOpenUntil = 0;
-let sharedDetailRpcAvailable: boolean | null = null;
-let sharedLatestManifestRpcAvailable: boolean | null = null;
-let sharedMissingPayloadRpcAvailable: boolean | null = null;
-let sharedRuntimeReadRpcAvailable: boolean | null = null;
-let sharedJourneyReferrerRpcAvailable: boolean | null = null;
-
-function isSharedReadCircuitOpen(now = Date.now()): boolean {
-  return sharedReadCircuitOpenUntil > now || isSupabaseEgressQuotaCircuitOpen(now);
-}
-
-function openSharedReadCircuitIfTerminal(error: unknown): void {
-  if (!isTerminalSupabaseListError(error)) return;
-  sharedReadCircuitOpenUntil = Math.max(sharedReadCircuitOpenUntil, Date.now() + PRESET_LIST_ERROR_CIRCUIT_MS);
-}
+let nextPresetCacheScope = 0;
 
 export class SupabasePresetStore implements IPresetStore {
   private client: SupabaseClient;
+  private sharedV2SchemaAvailable: boolean | null = null;
+  private sharedV2ProbeInFlight: Promise<boolean> | null = null;
+  private sharedReadCircuitOpenUntil = 0;
+  private sharedDetailRpcAvailable: boolean | null = null;
+  private sharedLatestManifestRpcAvailable: boolean | null = null;
+  private sharedMissingPayloadRpcAvailable: boolean | null = null;
+  private sharedRuntimeReadRpcAvailable: boolean | null = null;
+  private sharedJourneyReferrerRpcAvailable: boolean | null = null;
+  private isSharedReadCircuitOpen(now = Date.now()): boolean {
+    return this.sharedReadCircuitOpenUntil > now || isSupabaseEgressQuotaCircuitOpen(now);
+  }
+  private openSharedReadCircuitIfTerminal(error: unknown): void {
+    if(isTerminalSupabaseListError(error)) this.sharedReadCircuitOpenUntil=Math.max(this.sharedReadCircuitOpenUntil,Date.now()+PRESET_LIST_ERROR_CIRCUIT_MS);
+  }
+
   private readonly sharedPresetTestMode: boolean;
+  private readonly preserveVisibleIdentities:boolean;
   private userId: string | null = null;
   private isAnonymous = false;
   private v2SchemaAvailable: boolean | null = null;
@@ -579,10 +573,31 @@ export class SupabasePresetStore implements IPresetStore {
   private listCache = new Map<string, CachedPresetList>();
   private listInFlight = new Map<string, Promise<PresetSummary[]>>();
   private listCircuitOpenUntil = 0;
+  private sessionScope = `session-${++nextPresetCacheScope}`;
+  private listGeneration = 0;
+  private activeMutation: { scope: string; count: number } | null = null;
 
-  constructor(client: SupabaseClient, options: { sharedPresetTestMode?: boolean } = {}) {
+  private assertSession(scope:string):void {
+    if(scope!==this.sessionScope) throw new PresetDataIntegrityError(['authenticated preset session changed; retry in the current account']);
+  }
+  private assertActiveMutation():void {
+    if(this.activeMutation) this.assertSession(this.activeMutation.scope);
+  }
+  private async inMutation<T>(action:()=>Promise<T>):Promise<T> {
+    const scope=this.sessionScope;
+    if(this.activeMutation) this.assertSession(this.activeMutation.scope);
+    else this.activeMutation={scope,count:0};
+    const active=this.activeMutation;active.count++;
+    try {const result=await action();this.assertSession(scope);return result;}
+    finally {if(--active.count===0&&this.activeMutation===active)this.activeMutation=null;}
+  }
+
+  constructor(client: SupabaseClient, options: { sharedPresetTestMode?: boolean;preserveVisibleIdentities?:boolean } = {}) {
+    this.preserveVisibleIdentities=options.preserveVisibleIdentities===true;
     this.client = client;
     this.sharedPresetTestMode = options.sharedPresetTestMode ?? SHARED_PRESET_TEST_MODE;
+    retireUnscopedPresetPayloadCacheV2();
+    clearPresetListSessionCache();
   }
 
   /** Set the authenticated user ID. Call after auth state changes. */
@@ -590,7 +605,13 @@ export class SupabasePresetStore implements IPresetStore {
     const ownerChanged = this.userId !== userId || this.isAnonymous !== anonymous;
     this.userId = userId;
     this.isAnonymous = anonymous;
-    if (ownerChanged) this.clearListCache();
+    if (ownerChanged) {
+      evictPresetPayloadScopeV2(this.sessionScope);
+      this.sessionScope=`session-${++nextPresetCacheScope}`;
+      this.knownPayloadHashesV2.clear();
+      this.listCircuitOpenUntil=0;
+      this.clearListCache();
+    }
   }
 
   private getOwnerKey(): string {
@@ -599,10 +620,11 @@ export class SupabasePresetStore implements IPresetStore {
   }
 
   private getListCacheKey(type: PresetLevel, scope?: string): string {
-    return `${this.getOwnerKey()}:${type}:${canonicalizePresetScope(scope) ?? ''}`;
+    return `${this.sessionScope}:${this.getOwnerKey()}:${type}:${canonicalizePresetScope(scope) ?? ''}`;
   }
 
   private clearListCache(): void {
+    this.listGeneration++;
     this.listCache.clear();
     this.listInFlight.clear();
     clearPresetListSessionCache();
@@ -610,7 +632,7 @@ export class SupabasePresetStore implements IPresetStore {
 
   private openListCircuitIfTerminal(error: unknown): void {
     if (!isTerminalSupabaseListError(error)) return;
-    openSharedReadCircuitIfTerminal(error);
+    this.openSharedReadCircuitIfTerminal(error);
     this.listCircuitOpenUntil = Math.max(this.listCircuitOpenUntil, Date.now() + PRESET_LIST_ERROR_CIRCUIT_MS);
   }
 
@@ -619,12 +641,14 @@ export class SupabasePresetStore implements IPresetStore {
     args: Record<string, unknown>,
     label: string,
   ): Promise<T | undefined> {
-    if (sharedRuntimeReadRpcAvailable === false) return undefined;
+    if (this.sharedRuntimeReadRpcAvailable === false) return undefined;
 
+    const session=this.sessionScope;
     const { data, error } = await this.client.rpc(functionName, args);
+    this.assertSession(session);
     if (error) {
       if (isMissingRpcError(error, functionName)) {
-        sharedRuntimeReadRpcAvailable = false;
+        this.sharedRuntimeReadRpcAvailable = false;
         return undefined;
       }
       if (this.markV2UnavailableIfMissing(error)) return undefined;
@@ -632,7 +656,7 @@ export class SupabasePresetStore implements IPresetStore {
       throw new Error(`${label} failed: ${error.message}`);
     }
 
-    sharedRuntimeReadRpcAvailable = true;
+    this.sharedRuntimeReadRpcAvailable = true;
     return data as T;
   }
 
@@ -643,7 +667,7 @@ export class SupabasePresetStore implements IPresetStore {
   private markV2UnavailableIfMissing(error: unknown): boolean {
     if (isMissingRelationError(error)) {
       this.v2SchemaAvailable = false;
-      sharedV2SchemaAvailable = false;
+      this.sharedV2SchemaAvailable = false;
       return true;
     }
     return false;
@@ -651,20 +675,20 @@ export class SupabasePresetStore implements IPresetStore {
 
   private async supportsV2(): Promise<boolean> {
     if (this.v2SchemaAvailable !== null) return this.v2SchemaAvailable;
-    if (sharedV2SchemaAvailable !== null) {
-      this.v2SchemaAvailable = sharedV2SchemaAvailable;
-      return sharedV2SchemaAvailable;
+    if (this.sharedV2SchemaAvailable !== null) {
+      this.v2SchemaAvailable = this.sharedV2SchemaAvailable;
+      return this.sharedV2SchemaAvailable;
     }
-    if (isSharedReadCircuitOpen()) {
+    if (this.isSharedReadCircuitOpen()) {
       return true;
     }
-    if (sharedV2ProbeInFlight) {
-      const supported = await sharedV2ProbeInFlight;
+    if (this.sharedV2ProbeInFlight) {
+      const supported = await this.sharedV2ProbeInFlight;
       this.v2SchemaAvailable = supported;
       return supported;
     }
 
-    sharedV2ProbeInFlight = (async () => {
+    this.sharedV2ProbeInFlight = (async () => {
       const { error } = await this.client
         .from('preset_summaries_v2')
         .select('id')
@@ -672,24 +696,24 @@ export class SupabasePresetStore implements IPresetStore {
 
       if (error) {
         if (this.markV2UnavailableIfMissing(error)) return false;
-        openSharedReadCircuitIfTerminal(error);
-        sharedV2SchemaAvailable = true;
+        this.openSharedReadCircuitIfTerminal(error);
+        this.sharedV2SchemaAvailable = true;
         return true;
       }
 
-      sharedV2SchemaAvailable = true;
+      this.sharedV2SchemaAvailable = true;
       return true;
     })().finally(() => {
-      sharedV2ProbeInFlight = null;
+      this.sharedV2ProbeInFlight = null;
     });
 
-    const supported = await sharedV2ProbeInFlight;
+    const supported = await this.sharedV2ProbeInFlight;
     this.v2SchemaAvailable = supported;
     return supported;
   }
 
   private shouldSkipReadForCircuit(): boolean {
-    return isSharedReadCircuitOpen();
+    return this.isSharedReadCircuitOpen();
   }
 
   private buildRenamePayload(
@@ -789,6 +813,7 @@ export class SupabasePresetStore implements IPresetStore {
       'V2 preset lookup RPC',
     );
 
+    if(this.preserveVisibleIdentities)return [...new Map(((data??[]) as unknown as PresetV2Row[]).map(r=>[r.id,r])).values()];
     return dedupePreferredV2Rows(
       (data ?? []) as unknown as PresetV2Row[],
       this.sharedPresetTestMode ? null : this.userId,
@@ -888,6 +913,7 @@ export class SupabasePresetStore implements IPresetStore {
     }
     if (!target) return null;
 
+    this.assertActiveMutation();
     const { data, error } = await this.client.rpc('kessho_rename_preset_v2', {
       target_preset_id: target.id,
       rename_payload: this.buildRenamePayload(nextName, identity),
@@ -932,11 +958,17 @@ export class SupabasePresetStore implements IPresetStore {
       const targetSpec = this.getExplicitRefTargetSpec(parentType, parentScope, slot);
       if (!targetSpec) continue;
       if (isInternalDerivedRef(ref) && computedRefsBySlot?.has(slot)) continue;
+      if (ref.version !== 'latest') {
+        throw new PresetVersionConflictError(`Preset version conflict: this V2 store cannot persist the exact revision requested for "${slot}". Keep the draft until exact-revision storage is available.`);
+      }
       const targetType = targetSpec.type;
       let target: PresetV2Row | null = ref.id ? await this.findPresetRowByIdV2(ref.id) : null;
       if (target?.type !== targetType) target = null;
       if (excludePresetId && target?.id === excludePresetId) target = null;
 
+      if (!target && ref.id && isUuid(ref.id)) {
+        throw new Error(`V2 preset save failed: selected preset ID for "${slot}" is unavailable. Refusing a same-name substitute.`);
+      }
       if (!target) {
         const targetScope = ref.scope ?? targetSpec.scope ?? (targetType === 'state' ? 'global' : undefined);
         const targetRows = await this.queryPresetRowsV2(targetType, ref.name, targetScope, { scopeAliases: true });
@@ -1084,7 +1116,7 @@ export class SupabasePresetStore implements IPresetStore {
     if (depth > 4) return true;
 
     const rowScope = canonicalizePresetScope(row.scope);
-    const specs = getPresetChildSpecs(row.type, rowScope);
+    const specs = getV2AuthoredChildSpecs(row.type, rowScope);
     const expectedSpecs = specs.filter((spec) => Object.keys(spec.extract(data as unknown as never)).length > 0);
     if (!expectedSpecs.length) return true;
 
@@ -1312,12 +1344,15 @@ export class SupabasePresetStore implements IPresetStore {
     refsToInsert: PendingVersionRefV2[],
     contentRefsToInsert: PendingVersionContentRefV2[] = [],
   ): Promise<{ preset: PresetV2Row; version: PresetVersionV2Row }> {
+    this.assertActiveMutation();
+    const session=this.sessionScope;
     const uniquePayloads = dedupeStorablePayloadsByHashV2(payloads);
     const legacyPayloads = uniquePayloads.filter(payload => payload.payloadKind !== 'content');
     const contentPayloads = uniquePayloads.filter(payload => payload.payloadKind === 'content');
     const existingHashes = await this.fetchExistingPayloadHashesForInsertV2(
       legacyPayloads.map(payload => payload.hash),
     );
+    this.assertSession(session);
     for (const hash of existingHashes) this.knownPayloadHashesV2.add(hash);
 
     let payloadsToInsert = [
@@ -1325,9 +1360,10 @@ export class SupabasePresetStore implements IPresetStore {
       ...contentPayloads,
     ];
     const skippedConflictHashes = new Set<string>();
-    let useDirectContentRefs = contentRefsToInsert.length > 0;
+    const useDirectContentRefs = contentRefsToInsert.length > 0;
 
     while (true) {
+      this.assertSession(session); this.assertActiveMutation();
       const { data, error } = await this.client.rpc('kessho_save_preset_v2', {
         identity_payload: identityPayload,
         version_payload: versionPayload,
@@ -1354,15 +1390,10 @@ export class SupabasePresetStore implements IPresetStore {
         } : {}),
       });
 
+      this.assertSession(session);
       if (error) {
         if (useDirectContentRefs && isMissingRpcError(error, 'kessho_save_preset_v2')) {
-          if (contentRefsToInsert.some(ref => ref.contentType === ROUTING_MUTE_GROUP_SCENE_CONTENT_TYPE)) {
-            throw new Error(
-              'Supabase preset save requires the direct routing mute-scene content-ref migration.',
-            );
-          }
-          useDirectContentRefs = false;
-          continue;
+          throw new Error('Supabase preset save requires direct content-ref support. The draft is preserved.');
         }
         const conflictHash = getPayloadKindConflictHash(error);
         if (
@@ -1386,6 +1417,20 @@ export class SupabasePresetStore implements IPresetStore {
       if (!result?.preset || !result.version) {
         throw new Error('V2 atomic save failed: RPC returned no preset/version rows.');
       }
+      const saved = result.version;
+      if (saved.preset_id !== result.preset.id
+        || (identityPayload.id && identityPayload.id !== result.preset.id)
+        || result.preset.owner_key !== identityPayload.owner_key
+        || (result.preset.owner_user_id ?? null) !== (identityPayload.owner_user_id ?? null)
+        || saved.version_no !== versionPayload.version_no
+        || (saved.parent_version_id ?? null) !== (versionPayload.parent_version_id ?? null)
+        || saved.note !== (versionPayload.note ?? '')
+        || saved.resolved_hash !== (versionPayload.resolved_hash ?? null)
+        || saved.metadata_hash !== (versionPayload.metadata_hash ?? null)
+        || saved.override_hash !== (versionPayload.override_hash ?? null)
+        || saved.patch_from_prev_hash !== (versionPayload.patch_from_prev_hash ?? null)) {
+        throw new PresetVersionConflictError('Preset version conflict: server did not confirm the requested committed version. Keep your draft and reload or Save Copy.');
+      }
 
       for (const payload of uniquePayloads) {
         this.knownPayloadHashesV2.add(payload.hash);
@@ -1399,142 +1444,83 @@ export class SupabasePresetStore implements IPresetStore {
   }
 
   private async fetchExistingPayloadHashesForInsertV2(hashes: string[]): Promise<Set<string>> {
+    const session=this.sessionScope;
     const uniqueHashes = collectPresetPayloadHashesV2(hashes);
     const missingKnownHashes = uniqueHashes.filter(hash => !this.knownPayloadHashesV2.has(hash));
     const existingHashes = new Set(uniqueHashes.filter(hash => this.knownPayloadHashesV2.has(hash)));
-    if (!missingKnownHashes.length) return existingHashes;
-
-    const functionName = sharedMissingPayloadRpcAvailable === false
-      ? 'kessho_get_preset_payloads_v2'
-      : 'kessho_get_missing_preset_payloads_v2';
-    const { data, error } = await this.client.rpc(functionName, {
-      target_hashes: missingKnownHashes,
-    });
-    if (error) {
-      if (functionName === 'kessho_get_missing_preset_payloads_v2' && isMissingRpcError(error, functionName)) {
-        sharedMissingPayloadRpcAvailable = false;
-        return this.fetchExistingPayloadHashesForInsertV2(missingKnownHashes);
-      }
-      if (isMissingRpcError(error, functionName)) {
-        sharedRuntimeReadRpcAvailable = false;
-        return existingHashes;
-      }
-      if (this.markV2UnavailableIfMissing(error) || isPermissionDeniedError(error)) return existingHashes;
-      throw new Error(`V2 existing payload probe failed: ${error.message}`);
-    }
-    if (functionName === 'kessho_get_missing_preset_payloads_v2') {
-      sharedMissingPayloadRpcAvailable = true;
-    }
-
-    for (const row of (data ?? []) as unknown[]) {
-      if (isPlainObject(row) && typeof row.hash === 'string') {
-        if ('payload' in row) {
-          const normalizedPayload = isPlainObject(row.payload)
-            ? canonicalizeRecord(row.payload)
-            : row.payload;
-          const canonicalJson = isPlainObject(normalizedPayload)
-            ? JSON.stringify(normalizedPayload)
-            : undefined;
-          const computedHash = canonicalJson
-            ? await hashCanonicalJsonText(canonicalJson)
-            : null;
-          if (computedHash !== row.hash) continue;
-          existingHashes.add(row.hash);
-          await writePresetPayloadCacheV2(row.hash, normalizedPayload, {
-            verifiedCanonicalJson: canonicalJson,
-          });
-        } else {
-          existingHashes.add(row.hash);
-        }
+    for (const batch of chunkPresetPayloadHashesV2(missingKnownHashes)) {
+      const requested = new Set(batch);
+      for (const row of await this.fetchPayloadRowsV2(batch)) {
+        const verified = await decodeVerifiedPresetPayloadRowV2(row, requested);
+        this.assertSession(session);
+        if (!verified) continue;
+        existingHashes.add(verified.hash);
+        await writePresetPayloadCacheV2(verified.hash, verified.payload, {
+          verifiedCanonicalJson: verified.canonicalJson, scope:session,
+        });
       }
     }
-
+    this.assertSession(session);
     return existingHashes;
   }
 
-  private async fetchPayloadMapV2(hashes: string[]): Promise<Map<string, unknown>> {
-    const uniqueHashes = collectPresetPayloadHashesV2(hashes);
-    const payloadMap = new Map<string, unknown>();
-    if (!uniqueHashes.length) return payloadMap;
-
-    const missingHashes: string[] = [];
-    for (const hash of uniqueHashes) {
-      const cached = await readVerifiedPresetPayloadCacheV2(hash);
-      if (cached !== undefined) {
-        payloadMap.set(hash, cached);
-      } else {
-        missingHashes.push(hash);
-      }
-    }
-    if (!missingHashes.length) return payloadMap;
-
-    const functionName = sharedMissingPayloadRpcAvailable === false
+  private async fetchPayloadRowsV2(batch: string[]): Promise<unknown[]> {
+    const functionName = this.sharedMissingPayloadRpcAvailable === false
       ? 'kessho_get_preset_payloads_v2'
       : 'kessho_get_missing_preset_payloads_v2';
-    const { data, error } = await this.client.rpc(functionName, {
-      target_hashes: missingHashes,
-    });
+    const session=this.sessionScope;
+    const { data, error } = await this.client.rpc(functionName, { target_hashes: batch });
+    this.assertSession(session);
     if (error) {
       if (functionName === 'kessho_get_missing_preset_payloads_v2' && isMissingRpcError(error, functionName)) {
-        sharedMissingPayloadRpcAvailable = false;
-        return this.fetchPayloadMapV2(missingHashes);
+        this.sharedMissingPayloadRpcAvailable = false;
+        return this.fetchPayloadRowsV2(batch);
       }
       if (isMissingRpcError(error, functionName)) {
-        sharedRuntimeReadRpcAvailable = false;
-        return payloadMap;
+        this.sharedRuntimeReadRpcAvailable = false;
+        return [];
       }
-      if (this.markV2UnavailableIfMissing(error) || isPermissionDeniedError(error)) return payloadMap;
+      if (this.markV2UnavailableIfMissing(error) || isPermissionDeniedError(error)) return [];
       throw new Error(`V2 payload fetch RPC failed: ${error.message}`);
     }
     if (functionName === 'kessho_get_missing_preset_payloads_v2') {
-      sharedMissingPayloadRpcAvailable = true;
+      this.sharedMissingPayloadRpcAvailable = true;
     }
+    return Array.isArray(data) ? data : [];
+  }
 
-    for (const row of (data ?? []) as unknown[]) {
-      if (isPlainObject(row) && typeof row.hash === 'string' && 'payload' in row) {
-        const normalizedPayload = isPlainObject(row.payload)
-          ? canonicalizeRecord(row.payload)
-          : row.payload;
-        const canonicalJson = isPlainObject(normalizedPayload)
-          ? JSON.stringify(normalizedPayload)
-          : undefined;
-        const computedHash = canonicalJson
-          ? await hashCanonicalJsonText(canonicalJson)
-          : null;
-        if (computedHash !== row.hash) continue;
-        payloadMap.set(row.hash, normalizedPayload);
-        await writePresetPayloadCacheV2(row.hash, normalizedPayload, {
-          verifiedCanonicalJson: canonicalJson,
+  private async fetchPayloadMapV2(hashes: string[]): Promise<Map<string, unknown>> {
+    const session=this.sessionScope;
+    const uniqueHashes = collectPresetPayloadHashesV2(hashes);
+    const payloadMap = new Map<string, unknown>();
+    const missingHashes: string[] = [];
+    for (const hash of uniqueHashes) {
+      const cached = await readVerifiedPresetPayloadCacheV2(hash, session);
+      if (cached !== undefined) payloadMap.set(hash, cached);
+      else missingHashes.push(hash);
+    }
+    for (const batch of chunkPresetPayloadHashesV2(missingHashes)) {
+      const requested = new Set(batch);
+      for (const row of await this.fetchPayloadRowsV2(batch)) {
+        const verified = await decodeVerifiedPresetPayloadRowV2(row, requested);
+        this.assertSession(session);
+        if (!verified) continue;
+        payloadMap.set(verified.hash, verified.payload);
+        await writePresetPayloadCacheV2(verified.hash, verified.payload, {
+          verifiedCanonicalJson: verified.canonicalJson, scope:session,
         });
-        continue;
-      }
-      if (isPlainObject(row)) {
-        const payload = canonicalizeRecord(row);
-        const payloadJson = JSON.stringify(payload);
-        const hash = await hashCanonicalJsonText(payloadJson);
-        payloadMap.set(hash, payload);
-        await writePresetPayloadCacheV2(hash, payload, { verifiedCanonicalJson: payloadJson });
       }
     }
-
+    this.assertSession(session);
     return payloadMap;
   }
 
   private async payloadRowsToMapV2(rows: unknown[]): Promise<Map<string, unknown>> {
     const payloadMap = new Map<string, unknown>();
     for (const row of rows) {
-      if (isPlainObject(row) && typeof row.hash === 'string' && 'payload' in row) {
-        payloadMap.set(row.hash, row.payload);
-        await writePresetPayloadCacheV2(row.hash, row.payload);
-        continue;
-      }
-      if (isPlainObject(row)) {
-        const payload = canonicalizeRecord(row);
-        const payloadJson = JSON.stringify(payload);
-        const hash = await hashCanonicalJsonText(payloadJson);
-        payloadMap.set(hash, payload);
-        await writePresetPayloadCacheV2(hash, payload, { verifiedCanonicalJson: payloadJson });
-      }
+      const verified = await decodeVerifiedPresetPayloadRowV2(row);
+      if (!verified) continue;
+      payloadMap.set(verified.hash, verified.payload);
     }
     return payloadMap;
   }
@@ -1546,29 +1532,6 @@ export class SupabasePresetStore implements IPresetStore {
       'V2 stored version lookup RPC',
     );
     return (data ?? []) as unknown as PresetVersionV2Row[];
-  }
-
-  private async fetchExportRowsV2(): Promise<PresetV2Row[]> {
-    // ALLOW_WIDE_LOOKUP_FOR_EXPORT: explicit backup/export flow, not a hot play/list path.
-    const data = await this.callRuntimeReadRpc<PresetV2Row[] | null>(
-      'kessho_lookup_preset_rows_v2',
-      {
-        target_preset_id: null,
-        target_type: null,
-        target_name: null,
-        target_scopes: null,
-        target_scope_is_null: false,
-        target_resolved_hash: null,
-        exclude_preset_id: null,
-        include_deleted: false,
-        deleted_only: false,
-        include_internal_derived: false,
-        internal_derived_only: false,
-        max_rows: 1000,
-      },
-      'V2 export lookup RPC',
-    );
-    return (data ?? []) as unknown as PresetV2Row[];
   }
 
   private normalizeDetailBundleV2(data: unknown): PresetV2DetailBundle | null {
@@ -1614,16 +1577,18 @@ export class SupabasePresetStore implements IPresetStore {
   }
 
   private async fetchLatestManifestRpcV2(id: string): Promise<PresetV2LatestManifest | null | undefined> {
-    if (sharedLatestManifestRpcAvailable === false) return undefined;
+    if (this.sharedLatestManifestRpcAvailable === false) return undefined;
 
     const functionName = 'kessho_get_preset_latest_manifest_v2';
+    const session=this.sessionScope;
     const { data, error } = await this.client.rpc(functionName, {
       target_preset_id: id,
     });
 
+    this.assertSession(session);
     if (error) {
       if (isMissingRpcError(error, functionName)) {
-        sharedLatestManifestRpcAvailable = false;
+        this.sharedLatestManifestRpcAvailable = false;
         return undefined;
       }
       if (this.markV2UnavailableIfMissing(error)) return null;
@@ -1631,11 +1596,11 @@ export class SupabasePresetStore implements IPresetStore {
       throw new Error(`V2 latest preset manifest RPC failed: ${error.message}`);
     }
 
-    sharedLatestManifestRpcAvailable = true;
+    this.sharedLatestManifestRpcAvailable = true;
     return data === null ? null : this.normalizeLatestManifestV2(data);
   }
 
-  private async materializeLatestManifestV2(manifest: PresetV2LatestManifest): Promise<PresetEntry | null> {
+  private async materializeLatestManifestV2(manifest: PresetV2LatestManifest, recoveryPreview = false): Promise<PresetEntry | null> {
     const latestVersion = manifest.latest_version;
     const requiredHashes = [
       ...manifest.required_hashes,
@@ -1652,7 +1617,7 @@ export class SupabasePresetStore implements IPresetStore {
       contentRefs: manifest.content_refs,
       targetPresets: manifest.targetPresets ?? [],
       payloads: [],
-    }, undefined, payloadMap);
+    }, undefined, payloadMap, recoveryPreview);
   }
 
   private hydrateSequencerContentRefsV2(
@@ -1727,10 +1692,10 @@ export class SupabasePresetStore implements IPresetStore {
     return next;
   }
 
-  private async loadLatestManifestV2(id: string): Promise<PresetEntry | null | undefined> {
+  private async loadLatestManifestV2(id: string, recoveryPreview = false): Promise<PresetEntry | null | undefined> {
     const manifest = await this.fetchLatestManifestRpcV2(id);
     if (manifest === undefined) return undefined;
-    return manifest ? this.materializeLatestManifestV2(manifest) : null;
+    return manifest ? this.materializeLatestManifestV2(manifest, recoveryPreview) : null;
   }
 
   private async fetchDetailBundleRpcV2(options: {
@@ -1740,12 +1705,13 @@ export class SupabasePresetStore implements IPresetStore {
     scope?: string;
     version?: number;
   }): Promise<PresetV2DetailBundle | null | undefined> {
-    if (sharedDetailRpcAvailable === false) return undefined;
+    if (this.sharedDetailRpcAvailable === false) return undefined;
 
     const functionName = 'kessho_get_preset_detail_v2';
     const targetScopes = options.scope
       ? getPresetScopeReadCandidates(options.scope)
       : null;
+    const session=this.sessionScope;
     const { data, error } = await this.client.rpc(functionName, {
       target_preset_id: options.id ?? null,
       target_type: options.type ?? null,
@@ -1754,9 +1720,10 @@ export class SupabasePresetStore implements IPresetStore {
       target_version_no: options.version ?? null,
     });
 
+    this.assertSession(session);
     if (error) {
       if (isMissingRpcError(error, functionName)) {
-        sharedDetailRpcAvailable = false;
+        this.sharedDetailRpcAvailable = false;
         return undefined;
       }
       if (this.markV2UnavailableIfMissing(error)) return null;
@@ -1764,7 +1731,7 @@ export class SupabasePresetStore implements IPresetStore {
       throw new Error(`V2 preset detail RPC failed: ${error.message}`);
     }
 
-    sharedDetailRpcAvailable = true;
+    this.sharedDetailRpcAvailable = true;
     return data === null ? null : this.normalizeDetailBundleV2(data);
   }
 
@@ -1777,10 +1744,22 @@ export class SupabasePresetStore implements IPresetStore {
     bundle: PresetV2DetailBundle,
     version?: number,
     preloadedPayloadMap?: Map<string, unknown>,
+    recoveryPreview = false,
   ): Promise<PresetEntry | null> {
-    const restored = await this.reconstructDetailBundleV2(bundle, version, preloadedPayloadMap);
+    const selectedNo=version??bundle.preset.latest_version_no;
+    const unavailable=findUnavailableLegacyReferenceSlots(bundle,selectedNo);
+    if(unavailable.length&&!recoveryPreview)throw new PresetDataIntegrityError(unavailable.map(slot=>'unresolved historical reference: '+slot));
+    // A diagnostic recovery preview must also not substitute a current
+    // mutable child for an unverifiable historical sound.
+    const input=unavailable.length?{...bundle,refs:bundle.refs.filter(ref=>!unavailable.includes(ref.ref_slot))}:bundle;
+    const restored = await this.reconstructDetailBundleV2(input, version, preloadedPayloadMap);
     if (!restored) return null;
-    const entry = decodeCurrentPresetEntry(canonicalizeStoredPresetEntry(restored.raw));
+    if(unavailable.length)restored.recoveryWarnings.push(...unavailable.map(slot=>({slot,reason:'missing_ref' as const,fallback:'default' as const,version:selectedNo})));
+    if (!recoveryPreview && restored.recoveryWarnings.length) {
+      throw new PresetDataIntegrityError(restored.recoveryWarnings.map(warning => warning.slot));
+    }
+    const raw=this.preserveVisibleIdentities?{...restored.raw,versions:restored.raw.versions.filter(v=>v.v===selectedNo)}:restored.raw;
+    const entry = decodeCurrentPresetEntry(canonicalizeStoredPresetEntry(raw));
     if (restored.recoveryWarnings.length > 0) entry.recoveryWarnings = restored.recoveryWarnings;
     return entry;
   }
@@ -1814,15 +1793,26 @@ export class SupabasePresetStore implements IPresetStore {
 
     const materializedVersions: PresetEntry['versions'] = [];
     const targetVersionNo = version ?? row.latest_version_no;
+    if (!versionRows.some(candidate => candidate.version_no === targetVersionNo)) return null;
     const recoveryWarnings: PresetRecoveryWarning[] = [];
     let previousResolved: Record<string, unknown> | null = null;
     for (const versionRow of versionRows) {
       const versionRefs = refsByVersionId.get(versionRow.id) ?? [];
+      const selectedWarnings = versionRow.version_no === targetVersionNo ? recoveryWarnings : undefined;
+      const warnMissing = (slot: string, payload: unknown) => selectedWarnings?.push({
+        slot, reason: payload === undefined ? 'missing_payload' : 'invalid_payload_shape',
+        fallback: 'default', version: versionRow.version_no,
+      });
       const refMap: Record<string, PresetRef> = {};
       for (const versionRef of versionRefs) {
         if (isRoutingMuteGroupSceneRefSlotName(versionRef.ref_slot)) continue;
         const targetPreset = targetPresetMap.get(versionRef.target_preset_id);
-        if (!targetPreset) continue;
+        if (!targetPreset) {
+          selectedWarnings?.push({
+            slot: versionRef.ref_slot, reason: 'missing_child_preset', fallback: 'default', version: versionRow.version_no,
+          });
+          continue;
+        }
         refMap[versionRef.ref_slot] = {
           id: targetPreset.id,
           name: targetPreset.name,
@@ -1843,6 +1833,10 @@ export class SupabasePresetStore implements IPresetStore {
         versionRow.id === row.latest_version_id || versionRefs.length > 0,
       );
       const versionContentRefs = contentRefsByVersionId.get(versionRow.id) ?? [];
+      for (const ref of versionContentRefs) {
+        const body = payloadMap.get(ref.content_hash);
+        if (!isPlainObject(body)) warnMissing(ref.ref_slot, body);
+      }
       for (const slot of findMissingDerivedEndpointSlots(versionContentRefs, payloadMap)) {
         if (versionRow.version_no === targetVersionNo) recoveryWarnings.push({
           slot,
@@ -1871,6 +1865,7 @@ export class SupabasePresetStore implements IPresetStore {
         resolvedData = canonicalizeRecord(hydrateOptimizedStatePresetData(resolvedData));
       }
       const metadataPayload = versionRow.metadata_hash ? payloadMap.get(versionRow.metadata_hash) : undefined;
+      if (versionRow.metadata_hash && !isPlainObject(metadataPayload)) warnMissing('metadata', metadataPayload);
       const metadata = isPlainObject(metadataPayload) ? metadataPayload as PresetVersionMetadata : undefined;
       recordPresetLegacyContentRead({
         type: row.type,
@@ -2081,10 +2076,18 @@ export class SupabasePresetStore implements IPresetStore {
     }
 
     const overridePayload = row.override_hash ? payloadMap.get(row.override_hash) : null;
+    if (row.override_hash && !isPlainObject(overridePayload)) recoveryWarnings?.push({
+      slot: 'override', reason: overridePayload === undefined ? 'missing_payload' : 'invalid_payload_shape',
+      fallback: 'default', version: row.version_no,
+    });
     const override = isPlainObject(overridePayload) ? canonicalizeRecord(overridePayload) : {};
 
-    if (row.storage_mode === 'patch' && row.patch_from_prev_hash && previousResolved) {
+    if (row.storage_mode === 'patch' && row.patch_from_prev_hash) {
       const patchPayload = payloadMap.get(row.patch_from_prev_hash);
+      if (!previousResolved || !isPlainObject(patchPayload)) recoveryWarnings?.push({
+        slot: 'patch', reason: 'missing_payload', fallback: 'default', version: row.version_no,
+      });
+      if (!previousResolved || !isPlainObject(patchPayload)) return canonicalizeRecord({ ...mergedFromRefs, ...override, ...recoveryFallbackData });
       const patched = applyRecordPatch(previousResolved, isPlainObject(patchPayload) ? patchPayload as never : null);
       return canonicalizeRecord({ ...mergedFromRefs, ...patched, ...override, ...recoveryFallbackData });
     }
@@ -2092,21 +2095,21 @@ export class SupabasePresetStore implements IPresetStore {
     return canonicalizeRecord({ ...mergedFromRefs, ...override, ...recoveryFallbackData });
   }
 
-  private async loadV2ByRow(row: PresetV2Row, version?: number, tryRpc = true): Promise<PresetEntry | null> {
+  private async loadV2ByRow(row: PresetV2Row, version?: number, tryRpc = true, recoveryPreview = false): Promise<PresetEntry | null> {
     if (version === undefined && tryRpc) {
-      const latest = await this.loadLatestManifestV2(row.id);
+      const latest = await this.loadLatestManifestV2(row.id, recoveryPreview);
       if (latest !== undefined) return latest;
     }
 
     if (tryRpc) {
       const rpcBundle = await this.fetchDetailBundleRpcV2({ id: row.id, version });
       if (rpcBundle !== undefined) {
-        return rpcBundle ? this.materializeDetailBundleV2(rpcBundle, version) : null;
+        return rpcBundle ? this.materializeDetailBundleV2(rpcBundle, version, undefined, recoveryPreview) : null;
       }
     }
 
     const directBundle = await this.fetchDirectDetailBundleV2(row);
-    return directBundle ? this.materializeDetailBundleV2(directBundle, version) : null;
+    return directBundle ? this.materializeDetailBundleV2(directBundle, version, undefined, recoveryPreview) : null;
   }
 
   private async loadV2(type: PresetLevel, name: string, scope?: string, version?: number): Promise<PresetEntry | null> {
@@ -2130,37 +2133,24 @@ export class SupabasePresetStore implements IPresetStore {
 
   private async listV2(type: PresetLevel, scope?: string): Promise<PresetSummary[]> {
     const buildQuery = () => {
-      let query = this.client
-        .from('preset_summaries_v2')
-        .select(PRESET_V2_SUMMARY_SELECT)
-        .eq('type', type);
-
-      if (scope) {
-        const scopes = getPresetScopeReadCandidates(scope);
-        if (scopes.length > 1) query = query.in('scope', scopes);
-        else query = query.eq('scope', scopes[0] ?? scope);
-      }
-      query = query.is('deleted_at', null);
-
-      return query.order('updated_at', { ascending: false }).limit(PRESET_LIBRARY_INITIAL_PAGE_SIZE);
+      let query = this.client.from('preset_summaries_v2').select(PRESET_V2_SUMMARY_SELECT).eq('type', type);
+      if (scope) {const scopes=getPresetScopeReadCandidates(scope);query=scopes.length>1?query.in('scope',scopes):query.eq('scope',scopes[0]??scope);}
+      return query.is('deleted_at',null);
     };
-
-    const { data, error } = await buildQuery();
-
-    if (error) {
-      if (this.markV2UnavailableIfMissing(error)) return [];
-      this.openListCircuitIfTerminal(error);
-      console.error('SupabasePresetStore.listV2 error:', error);
-      return [];
+    let rows:PresetV2SummaryRow[]=[];
+    if(this.preserveVisibleIdentities){
+      const session=this.sessionScope;let after:string|null=null;const seen=new Set<string>();
+      for(;;){let q=buildQuery().order('id',{ascending:true}).limit(100);if(after)q=q.gt('id',after);
+        const {data,error}=await q;this.assertSession(session);if(error)throw error;const page=(data??[]) as unknown as PresetV2SummaryRow[];
+        for(const row of page){if(seen.has(row.id)||after!==null&&row.id<=after)throw new PresetDataIntegrityError(['Legacy catalog cursor did not advance']);seen.add(row.id);after=row.id;rows.push(row);}
+        if(page.length<100)break;
+      }
+    } else {
+      const {data,error}=await buildQuery().order('updated_at',{ascending:false}).limit(PRESET_LIBRARY_INITIAL_PAGE_SIZE);
+      if(error){if(this.markV2UnavailableIfMissing(error))return [];this.openListCircuitIfTerminal(error);console.error('SupabasePresetStore.listV2 error:',error);return [];}
+      rows=dedupePreferredV2Rows((data??[]) as unknown as PresetV2SummaryRow[],this.sharedPresetTestMode?null:this.userId,this.sharedPresetTestMode);
     }
-
-    const rows = dedupePreferredV2Rows(
-      (data ?? []) as unknown as PresetV2SummaryRow[],
-      this.sharedPresetTestMode ? null : this.userId,
-      this.sharedPresetTestMode,
-    )
-      .filter(isActivePresetV2Row)
-      .filter(row => !isInternalDerivedRow(row));
+    rows=rows.filter(isActivePresetV2Row).filter(row=>!isInternalDerivedRow(row));
     let journeyPreviewByMetadataHash: Map<string, NonNullable<PresetSummary['journeyPreview']>> | undefined;
     if (type === 'journey') {
       const metadataHashes: string[] = [];
@@ -2272,6 +2262,7 @@ export class SupabasePresetStore implements IPresetStore {
     const target = rows[0];
     if (!target) return;
 
+    this.assertActiveMutation();
     const { data, error } = await this.client.rpc('kessho_soft_delete_preset_v2', {
       target_preset_id: target.id,
     });
@@ -2293,7 +2284,8 @@ export class SupabasePresetStore implements IPresetStore {
     return rows.length > 0;
   }
 
-  private async saveV2(entry: PresetEntry): Promise<void> {
+  private async saveV2(entry: PresetEntry,options?:PresetStoreSaveOptions): Promise<void> {
+    this.assertActiveMutation();
     const normalized = decodeCurrentPresetEntry(entry);
 
     const scope = getPresetScope(normalized, normalized.type);
@@ -2338,6 +2330,24 @@ export class SupabasePresetStore implements IPresetStore {
       storedVersionRows = await this.fetchPresetVersionsV2(presetRow.id);
     }
     const storedVersionMap = new Map(storedVersionRows.map(candidate => [candidate.version_no, candidate]));
+    // An occupied version is not evidence that our edit was saved. The
+    // planner may have raced a writer in another tab/device after its read.
+    if (presetRow && storedVersionMap.has(normalized.currentVersion)) {
+      const current = await this.loadV2ByRow(presetRow, normalized.currentVersion);
+      const requested = getResolvedVersionSnapshot(normalized, normalized.currentVersion);
+      const actual = current && getResolvedVersionSnapshot(current, normalized.currentVersion);
+      const requestedVersion = normalized.versions.find(v => v.v === normalized.currentVersion);
+      const actualVersion = current?.versions.find(v => v.v === normalized.currentVersion);
+      const matches = requested && actual
+        && stableStringifyCanonical(requested.data) === stableStringifyCanonical(actual.data)
+        && stableStringifyCanonical(requested.metadata ?? {}) === stableStringifyCanonical(actual.metadata ?? {})
+        && (requestedVersion?.note ?? '') === (actualVersion?.note ?? '')
+        && Object.entries(requestedVersion?.refs ?? {}).every(([slot, ref]) => {
+          const saved = actualVersion?.refs?.[slot];
+          return saved && (!ref.id || saved.id === ref.id) && saved.name === ref.name && saved.version === ref.version;
+        });
+      if (!matches) throw new PresetVersionConflictError();
+    }
     let previousStoredVersionRow = storedVersionRows[storedVersionRows.length - 1] ?? null;
 
     let previousResolved = previousStoredVersionRow?.resolved_hash
@@ -2353,9 +2363,14 @@ export class SupabasePresetStore implements IPresetStore {
     let skippedEquivalentVersion = false;
 
     for (const version of versionsToPersist) {
+      this.assertActiveMutation();
       const snapshot = getResolvedVersionSnapshot(normalized, version.v);
       const rawResolvedData = snapshot?.data ?? getVersionData(normalized, version.v) ?? version.data;
-      const normalizedResolvedData = normalized.type === 'state' || internalDerived
+      // An ordinary newly-authored standalone source has no independent
+      // Delay A audition settings. Do not invent its old default child.
+      const sparseStudioSource = normalized.type==='source'&&(scope==='synth'||scope==='drums')
+        && version.v===normalized.currentVersion&&options?.studioAuthoringOmissions?.includes('delay');
+      const normalizedResolvedData = normalized.type === 'state' || internalDerived || sparseStudioSource
         ? canonicalizeRecord(rawResolvedData)
         : normalizeResolvedVersionData(normalized.type, scope, rawResolvedData);
       const isSoundOnlySource = normalized.type === 'source' && (scope === 'synth' || scope === 'drums');
@@ -2427,16 +2442,7 @@ export class SupabasePresetStore implements IPresetStore {
           }
         : preparedMetadata;
 
-      const childSpecs = getPresetChildSpecs(normalized.type, scope)
-        .filter((childSpec) => {
-          if (isSoundOnlySource && childSpec.slot === 'euclideanPattern') return false;
-          if (normalized.type === 'kit' && scope === 'granularKit' && /^granularVoice[1-4]$/.test(childSpec.slot)) return false;
-          if (normalized.type === 'source' && scope === 'dynamicsBus' && (childSpec.slot === 'eq1' || childSpec.slot === 'eq2')) return false;
-          if (normalized.type === 'source' && scope === 'masterFx' && childSpec.slot === 'saturation') return false;
-          if (normalized.type === 'kit' && scope === 'pad1Kit' && childSpec.slot === 'pad1') return false;
-          if (normalized.type === 'kit' && scope === 'pad2Kit' && childSpec.slot === 'pad2') return false;
-          return true;
-        });
+      const childSpecs = getV2AuthoredChildSpecs(normalized.type, scope);
       const childRefData: Record<string, Record<string, unknown>> = {};
       const refsToInsert: PendingVersionRefV2[] = [];
 
@@ -2601,15 +2607,28 @@ export class SupabasePresetStore implements IPresetStore {
     }
   }
 
-  async save(entry: PresetEntry): Promise<void> {
+  async save(entry: PresetEntry,options?:PresetStoreSaveOptions): Promise<void> {
+    return this.inMutation(async()=>{
+    if (entry.recoveryWarnings?.length) throw new PresetDataIntegrityError(entry.recoveryWarnings.map(warning => warning.slot));
     if (!(await this.supportsV2())) {
       throw new UnsupportedPresetVersionError('Current preset storage is unavailable; legacy cloud preset storage is disabled.');
     }
-    await this.saveV2(entry);
+    await this.saveV2(entry,options);
     this.clearListCache();
+    });
+  }
+
+  /** Exact stable ID before materializing a legacy graph; cutover can route
+   * mapped histories without first trying to reconstruct an old live child. */
+  async lookupStableIdForRead(type:PresetLevel,name:string,scope?:string):Promise<string|null>{
+    const session=this.sessionScope;if(!(await this.supportsV2()))throw new UnsupportedPresetVersionError('Current legacy preset catalog unavailable');
+    if(this.preserveVisibleIdentities){const rows=(await this.queryPresetRowsV2(type,name,scope,{scopeAliases:true})).filter(r=>!isInternalDerivedRow(r));this.assertSession(session);if(rows.length>1)throw new PresetDataIntegrityError(['More than one legacy preset has this name; choose its exact stable ID']);return rows[0]?.id??null;}
+    const id=await this.lookupPresetIdV2(type,name,scope);this.assertSession(session);return id??null;
   }
 
   async load(type: PresetLevel, name: string, scope?: string, version?: number): Promise<PresetEntry | null> {
+    if(this.preserveVisibleIdentities){const id=await this.lookupStableIdForRead(type,name,scope);return id?this.loadById(id,version):null;}
+    const session=this.sessionScope;
     if (this.shouldSkipReadForCircuit()) return null;
 
     try {
@@ -2617,7 +2636,7 @@ export class SupabasePresetStore implements IPresetStore {
         throw new UnsupportedPresetVersionError('Current preset storage is unavailable; legacy cloud preset storage is disabled.');
       }
       if (this.shouldSkipReadForCircuit()) return null;
-      return this.loadV2(type, name, scope, version);
+      const result=await this.loadV2(type,name,scope,version);this.assertSession(session);return result;
     } catch (error) {
       if (isTerminalSupabaseListError(error)) {
         this.openListCircuitIfTerminal(error);
@@ -2628,6 +2647,7 @@ export class SupabasePresetStore implements IPresetStore {
   }
 
   async loadById(id: string, version?: number): Promise<PresetEntry | null> {
+    const session=this.sessionScope;
     const targetId = id.trim();
     if (!targetId || this.shouldSkipReadForCircuit()) return null;
 
@@ -2637,7 +2657,7 @@ export class SupabasePresetStore implements IPresetStore {
       }
       if (this.shouldSkipReadForCircuit()) return null;
       const row = await this.findPresetRowByIdV2(targetId);
-      return row ? this.loadV2ByRow(row, version) : null;
+      const result=row?await this.loadV2ByRow(row,version):null;this.assertSession(session);return result;
     } catch (error) {
       if (isTerminalSupabaseListError(error)) {
         this.openListCircuitIfTerminal(error);
@@ -2647,7 +2667,24 @@ export class SupabasePresetStore implements IPresetStore {
     }
   }
 
+  async loadHistoryPage(id:string,before:number|null=null,limit=5):Promise<PresetEntry|null>{
+    const session=this.sessionScope;if(this.shouldSkipReadForCircuit()||!(await this.supportsV2()))throw new PresetDataIntegrityError(['Legacy retained history is unavailable; original saved data has not been changed']);
+    const row=await this.findPresetRowByIdV2(id);if(!row)return null;
+    const versions=(await this.fetchPresetVersionsV2(id)).filter(v=>before===null||v.version_no<before).sort((a,b)=>a.version_no-b.version_no).slice(-limit);
+    const head=await this.loadV2ByRow(row);if(!head)throw new PresetDataIntegrityError(['Legacy current revision unavailable']);
+    const loaded:PresetVersion[]=[];for(const version of versions){const selected=await this.loadV2ByRow(row,version.version_no);const data=selected&&getVersionData(selected,version.version_no),value=selected?.versions.find(v=>v.v===version.version_no);if(!value||!data)throw new PresetDataIntegrityError(['Legacy historical revision '+version.version_no+' cannot be reconstructed safely']);loaded.push({...value,data,_isDelta:false});}
+    this.assertSession(session);return {...head,versions:loaded};
+  }
+  /** Explicit diagnostic recovery preview only. Never called by normal recall. */
+  async loadRecoveryPreviewById(id: string, version?: number): Promise<PresetEntry | null> {
+    const session=this.sessionScope;
+    if (!(await this.supportsV2())) return null;
+    const row = await this.findPresetRowByIdV2(id);
+    const result=row?await this.loadV2ByRow(row,version,true,true):null;this.assertSession(session);return result;
+  }
+
   async list(type: PresetLevel, scope?: string): Promise<PresetSummary[]> {
+    const session=this.sessionScope, generation=this.listGeneration;
     const key = this.getListCacheKey(type, scope);
     const now = Date.now();
     let cached = this.listCache.get(key);
@@ -2662,18 +2699,20 @@ export class SupabasePresetStore implements IPresetStore {
       });
       return clonePresetSummaries(sessionCached.summaries);
     }
-    if (this.listCircuitOpenUntil > now || isSharedReadCircuitOpen(now) || isSupabaseEgressListRefreshPaused()) {
+    if (this.listCircuitOpenUntil > now || this.isSharedReadCircuitOpen(now) || isSupabaseEgressListRefreshPaused()) {
       cached = this.listCache.get(key);
       return cached ? clonePresetSummaries(cached.summaries) : [];
     }
 
     const inFlight = this.listInFlight.get(key);
     if (inFlight) {
-      return clonePresetSummaries(await inFlight);
+      const result=await inFlight;this.assertSession(session);return clonePresetSummaries(result);
     }
 
     const request = this.listUncached(type, scope)
       .then((summaries) => {
+        this.assertSession(session);
+        if(generation!==this.listGeneration) return summaries;
         this.listCache.set(key, {
           expiresAt: Date.now() + PRESET_LIST_MEMORY_CACHE_TTL_MS,
           summaries: clonePresetSummaries(summaries),
@@ -2688,10 +2727,10 @@ export class SupabasePresetStore implements IPresetStore {
         throw error;
       })
       .finally(() => {
-        this.listInFlight.delete(key);
+        if(this.listInFlight.get(key)===request)this.listInFlight.delete(key);
       });
     this.listInFlight.set(key, request);
-    return clonePresetSummaries(await request);
+    const result=await request;this.assertSession(session);return clonePresetSummaries(result);
   }
 
   async rename(
@@ -2701,6 +2740,7 @@ export class SupabasePresetStore implements IPresetStore {
     scope?: string,
     identity?: PresetRenameIdentity,
   ): Promise<PresetEntry | null> {
+    return this.inMutation(async()=>{
     const trimmedName = nextName.trim();
     if (!trimmedName) return null;
 
@@ -2710,6 +2750,7 @@ export class SupabasePresetStore implements IPresetStore {
     const renamed = await this.renameV2(type, name, trimmedName, scope, identity);
     this.clearListCache();
     return renamed;
+    });
   }
 
   async updateMetadata(
@@ -2719,6 +2760,7 @@ export class SupabasePresetStore implements IPresetStore {
     scope?: string,
     options?: PresetMetadataUpdateOptions,
   ): Promise<boolean> {
+    return this.inMutation(async()=>{
     if (!(await this.supportsV2())) {
       throw new UnsupportedPresetVersionError('Current preset storage is unavailable; legacy cloud preset storage is disabled.');
     }
@@ -2734,6 +2776,7 @@ export class SupabasePresetStore implements IPresetStore {
       expectedUpdatedAt ??= target.updated_at;
     }
 
+    this.assertActiveMutation();
     const { data, error } = await this.client.rpc('kessho_update_preset_metadata_v2', {
       target_preset_id: resolvedTargetId,
       metadata_payload: this.buildMetadataPayload(metadata),
@@ -2754,6 +2797,7 @@ export class SupabasePresetStore implements IPresetStore {
 
     this.clearListCache();
     return Boolean(data);
+    });
   }
 
   private async listUncached(type: PresetLevel, scope?: string): Promise<PresetSummary[]> {
@@ -2767,11 +2811,13 @@ export class SupabasePresetStore implements IPresetStore {
   }
 
   async delete(type: PresetLevel, name: string, scope?: string): Promise<void> {
+    return this.inMutation(async()=>{
     if (!(await this.supportsV2())) {
       throw new UnsupportedPresetVersionError('Current preset storage is unavailable; legacy cloud preset storage is disabled.');
     }
     await this.deleteV2(type, name, scope);
     this.clearListCache();
+    });
   }
 
   async exists(type: PresetLevel, name: string, scope?: string): Promise<boolean> {
@@ -2808,13 +2854,13 @@ export class SupabasePresetStore implements IPresetStore {
   ): Promise<PresetReferenceCandidate[]> {
     if (this.shouldSkipReadForCircuit() || !(await this.supportsV2())) return [];
 
-    if (type === 'state' && targetId && isUuid(targetId) && sharedJourneyReferrerRpcAvailable !== false) {
+    if (type === 'state' && targetId && isUuid(targetId) && this.sharedJourneyReferrerRpcAvailable !== false) {
       const functionName = 'kessho_find_journey_state_referrers_v2';
       const { data, error } = await this.client.rpc(functionName, {
         target_preset_id: targetId,
       });
       if (!error) {
-        sharedJourneyReferrerRpcAvailable = true;
+        this.sharedJourneyReferrerRpcAvailable = true;
         return ((Array.isArray(data) ? data : []) as unknown[])
           .filter(isPlainObject)
           .flatMap((candidate): PresetReferenceCandidate[] => {
@@ -2838,7 +2884,7 @@ export class SupabasePresetStore implements IPresetStore {
           });
       }
       if (isMissingRpcError(error, functionName) || isPermissionDeniedError(error)) {
-        sharedJourneyReferrerRpcAvailable = false;
+        this.sharedJourneyReferrerRpcAvailable = false;
       } else {
         if (this.markV2UnavailableIfMissing(error)) return [];
         throw new Error(`V2 journey referrer lookup RPC failed: ${error.message}`);
@@ -2879,67 +2925,11 @@ export class SupabasePresetStore implements IPresetStore {
   }
 
   async exportAll(): Promise<Blob> {
-    const entries: PresetEntry[] = [];
-
-    if (this.shouldSkipReadForCircuit()) {
-      const payload = {
-        kesshoBackup: true,
-        formatVersion: 2,
-        exportedAt: new Date().toISOString(),
-        count: 0,
-        entries,
-      };
-      return new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    }
-
-    if (!(await this.supportsV2())) {
-      throw new UnsupportedPresetVersionError('Current preset storage is unavailable; legacy cloud preset storage is disabled.');
-    }
-    if (!this.shouldSkipReadForCircuit()) {
-      for (const row of await this.fetchExportRowsV2()) {
-        const entry = await this.loadV2ByRow(row);
-        if (entry) entries.push(entry);
-      }
-    }
-
-    const mergedEntries = mergeEntriesByLogicalKey(entries);
-    const payload = {
-      kesshoBackup: true,
-      formatVersion: 2,
-      exportedAt: new Date().toISOString(),
-      count: mergedEntries.length,
-      entries: mergedEntries,
-    };
-    return new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    throw new PresetDataIntegrityError(['Legacy cloud listings are not a complete historical backup. Export individual share copies, or use the verified complete Studio library after migration.']);
   }
 
-  async importAll(json: string): Promise<number> {
-    const parsed = JSON.parse(json);
-    if (!parsed.kesshoBackup || !Array.isArray(parsed.entries)) {
-      throw new Error('Invalid backup format');
-    }
-    if (!(await this.supportsV2())) {
-      throw new UnsupportedPresetVersionError('Current preset storage is unavailable; legacy cloud preset storage is disabled.');
-    }
-    const entries = parsed.entries.map((entry: unknown) => decodeCurrentPresetEntry(entry));
-    const logicalKeys = new Set<string>();
-    for (const entry of entries) {
-      const scope = getPresetScope(entry, entry.type);
-      const key = `${entry.type}:${scope ?? ''}:${entry.name.trim().toLowerCase()}`;
-      if (logicalKeys.has(key)) {
-        throw new Error(`Backup contains duplicate preset "${entry.name}".`);
-      }
-      logicalKeys.add(key);
-      if ((await this.queryPresetRowsV2(entry.type, entry.name, scope, { scopeAliases: true })).length > 0) {
-        throw new Error(`Backup restore would overwrite existing preset "${entry.name}". Rename or remove it first.`);
-      }
-    }
-
-    let count = 0;
-    for (const entry of entries) {
-      await this.save(entry);
-      count += 1;
-    }
-    return count;
+  async importAll(_json: string): Promise<number> {
+    throw new PresetDataIntegrityError(['Legacy multi-preset restore is not atomic. Preserve the file and use the verified complete Studio restore or deliberate individual imports.']);
   }
+
 }

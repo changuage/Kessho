@@ -95,9 +95,10 @@ export function useJourneyPresetActionSurface({
   const handleLoadJourneyPreset = useCallback(
     async (name: string) => {
       if (!name) return;
-      await fadeOutAndStopForPresetLoad();
       const loaded = await journeyPresets.load(name);
       if (!loaded) return;
+      // Resolve and validate the graph before changing the current playback.
+      await fadeOutAndStopForPresetLoad();
       journey.stop();
       stopJourneyMorphPlayback(true);
       setIsJourneyPlaying(false);
@@ -176,9 +177,9 @@ export function useJourneyPresetActionSurface({
 
   const handleUndoJourneyPreset = useCallback(async () => {
     if (!activeJourneyPresetName) return;
-    await fadeOutAndStopForPresetLoad();
     const restored = await journeyPresets.restoreBackup(activeJourneyPresetName);
     if (!restored) return;
+    await fadeOutAndStopForPresetLoad();
     journey.stop();
     stopJourneyMorphPlayback(true);
     setIsJourneyPlaying(false);

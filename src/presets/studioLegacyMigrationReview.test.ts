@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { reviewLegacyPresetSnapshot,type LegacyPresetSnapshot } from './studioLegacyMigrationReview';
+import { hashCanonicalContent } from './contentCanonicalization';
+import type { PresetV2Row,PresetVersionV2Row,PresetVersionRefV2Row } from './presetStorageV2';
+const owner='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const time='2026-12-31T12:00:00Z';
+const listing=(id:string,name:string,last:number,type:'state'|'engine',visibility:'private'|'public'='private'):PresetV2Row=>({id,name,owner_key:visibility==='private'?'user:'+owner:'public',owner_user_id:visibility==='private'?owner:null,type,scope:type==='state'?'global':'pad1',author:'user',library:'cloud',creator:null,description:null,tags:[],visibility,family_name:null,variant_name:null,variant_rank:null,forked_from:null,latest_version_no:last,latest_version_id:id+last,latest_resolved_hash:null,latest_metadata_hash:null,play_count:0,rating:null,archived:false,deleted_at:null,deleted_by:null,created_at:time,updated_at:time});
+const version=(preset:string,n:number,h:string|null):PresetVersionV2Row=>({id:preset+n,preset_id:preset,version_no:n,created_by:owner,parent_version_id:n===1?null:preset+(n-1),storage_mode:'checkpoint',note:'',override_hash:null,metadata_hash:null,patch_from_prev_hash:null,resolved_hash:h,is_checkpoint:true,created_at:time});
+const ref=(parent:string,target:string,rev:number|null,live:boolean):PresetVersionRefV2Row=>({version_id:parent,ref_slot:'pad',target_preset_id:target,target_version_no:rev,follow_latest:live,override_hash:null,created_at:time});
+test('current live observations cannot be used to guess an authored historical child; raw source and private/public identity retained',async()=>{
+ const raw=[{padOscAPitch:0},{padOscAPitch:1},{masterVolume:.43123456789}];const hashes=await Promise.all(raw.map(hashCanonicalContent));
+ const s:LegacyPresetSnapshot={presets:[listing('p','Pad',2,'engine'),listing('s','Scene',3,'state'),listing('b','Public',1,'state','public')],versions:[version('p',1,hashes[0]!),version('p',2,hashes[1]!),version('s',1,null),version('s',2,hashes[2]!),version('s',3,null),version('b',1,hashes[2]!)],refs:[ref('s1','p',null,true),ref('s2','p',null,true),ref('s3','p',null,true)],contentRefs:[],payloads:raw.map((payload,i)=>({hash:hashes[i]!,payload,payload_kind:'resolved'}))};
+ const before=structuredClone(s),review=await reviewLegacyPresetSnapshot(s);assert.deepEqual(s,before);const by=new Map(review.versions.map(v=>[v.versionId,v]));
+ assert.equal(by.get('s1')?.classification,'ambiguous-historical-reference');assert.deepEqual(by.get('s1')?.resolvedTargets,[]);assert.equal(by.get('s2')?.classification,'materialized-sound-unresolved-provenance');assert.equal(by.get('s3')?.classification,'current-follow-latest-at-snapshot');assert.equal(by.get('s3')?.resolvedTargets[0]?.versionId,'p2');assert.equal(by.get('s3')?.eligibleForAutomaticPrivateMigration,false);assert.equal(by.get('p1')?.eligibleForAutomaticPrivateMigration,true);assert.equal(by.get('b1')?.eligibleForAutomaticPrivateMigration,false);
+ s.refs[0]=ref('s1','p',1,false);const pinned=await reviewLegacyPresetSnapshot(s);assert.equal(pinned.versions.find(v=>v.versionId==='s1')?.classification,'exact-pinned-graph');assert.equal(pinned.versions.find(v=>v.versionId==='s1')?.resolvedTargets[0]?.versionId,'p1');assert.notEqual(review.snapshotHash,pinned.snapshotHash);
+ s.payloads=s.payloads.filter(p=>p.hash!==hashes[0]);const lost=await reviewLegacyPresetSnapshot(s);assert.equal(lost.versions.find(v=>v.versionId==='s1')?.classification,'missing-required-data');
+});

@@ -15,24 +15,22 @@ import type { PresetSummary } from '../presets/types';
 import type { JourneyValidationResult } from '../presets/journeyPresetCodec';
 import { isMobileDevice } from '../platform';
 import { SnowflakePresetLoader } from './SnowflakePresetLoader';
-import { useSnowflakeV2, FX_COLORS, ENGINE_GROUPS, type EngineGroupDef, type StarDirection } from './snowflakeV2';
+import { useSnowflakeV2, ENGINE_GROUPS, type ArmSnowflake, type StarDirection } from './snowflakeV2';
 import { readSnowflakeDualControlRange } from './snowflakeV2/useSnowflakeV2';
-import { generateSnowflake } from '../snowflake/SnowflakeGenerator';
-import type { SnowflakeLineCap, SnowflakeLineJoin, SnowflakeParams, SnowflakeRingStyle } from '../snowflake/types';
+import {CutIcon,pigment} from './cutPaper/CutIcon';
+import { branchSends, PaperBranch } from './snowflakeV2/PaperBranch';
+import { PaperCentre, reverbRadius } from './snowflakeV2/PaperCentre';
+import { projectFan } from './snowflakeV2/fanRouting';
+import {bearing,fanLayout,reach} from './snowflakeV2/fan';
 import { getRuntimeSliderPosition } from './runtimeSliderState';
 import { getRuntimeValue } from './runtimeValueState';
 import { useRuntimeProjectionVersion } from './runtimeProjectionState';
 import { resolveEffectiveSliderValue } from './sliderSystem/effectiveValue';
-import { PaperMark } from './global/PaperMark';
+
 import './cutPaper/globalSnowExact.css';
 
 /** Set to true to enable V2 snowflake rendering. Flip to false to revert to V1. */
 const SNOWFLAKE_V2_ENABLED = true;
-const SNOWFLAKE_V2_MIN_ARM_LENGTH_RATIO = 0.8;
-const SNOWFLAKE_V2_ORNAMENT_SCALE = 0.9;
-const SNOWFLAKE_V2_STROKE_SCALE = .79;
-const SNOWFLAKE_V2_CONTROL_FADE_MS = 450;
-// Native keyboard slider conventions, using the same normalized values as pointer drags.
 function snowflakeKeyValue(key: string, value: number): number | undefined {
   switch (key) {
     case 'ArrowRight': case 'ArrowUp': return Math.min(1, value + .01);
@@ -74,41 +72,6 @@ function formatRecordingTime(seconds: number): string {
 // Re-export SavedPreset for backwards compatibility
 export type { SavedPreset };
 
-/** Paper tip silhouette follows the existing source family, not a random arm position. */
-function paperTipFamily(engine: EngineGroupDef): number {
-  switch(engine.family) {
-    case 'stellarPlate': return 0; case 'thinSharpCrystal': return 3;
-    case 'roundedIcon': return 1; case 'hexPlate': return 4;
-    case 'fernDendrite': return 5; default: return 2;
-  }
-}
-// A smooth ink branch replaces each existing straight segment without changing
-// topology, endpoint, engine identity, density or macro-derived geometry. The
-// dry and wet/frost strokes share exactly the same path (no decorative branches).
-function organicPaperPath(path: string, depth: number, width: number) {
-  const silhouette:string[]=[];
-  const centreline=path.replace(/M\s+(-?[\d.]+)\s+(-?[\d.]+)\s+L\s+(-?[\d.]+)\s+(-?[\d.]+)/g,
-    (_,a,b,c,d)=>{
-      const x=Number(a),y=Number(b),u=Number(c),v=Number(d),dx=u-x,dy=v-y,len=Math.hypot(dx,dy);
-      if(len<.01)return `M ${a} ${b} L ${c} ${d}`;
-      const nx=-dy/len,ny=dx/len;
-      const curve=(depth===0?.04:.24)*len*Math.sin(x*12.9898+y*78.233+u*.37+v*.19);
-      const point=(t:number,bend:number,w=0)=>`${(x+dx*t+nx*(curve*bend+w)).toFixed(3)} ${(y+dy*t+ny*(curve*bend+w)).toFixed(3)}`;
-      // Each actual segment is a single tapered ink cut. The exact actual
-      // endpoint remains in the middle; no extra branch or jitter-only copy.
-      const half=Math.max(.10,width*.5), end=half*(depth===0?.70:.07);
-      silhouette.push(`M ${point(0,0,half)} C ${point(.28,1,half*.74)} ${point(.72,-.3,half*.32)} ${point(1,0,end)} L ${point(1,0,-end)} C ${point(.72,-.3,-half*.32)} ${point(.28,1,-half*.74)} ${point(0,0,-half)} Z`);
-      return `M ${a} ${b} C ${point(.28,1)} ${point(.72,-.3)} ${c} ${d}`;
-    });
-  return { centreline, silhouette:silhouette.join(' ') };
-}
-const PAPER_ENGINE_COLOR:Record<string,string> = {
-  pad1:'#bc6040',pad2:'#ad8651',lead1:'#c68737',lead2:'#967f90',
-  sample1:'#6c819b',sample2:'#a36558',drums:'#96849e',granular:'#7e9276',
-  waves:'#658892',water:'#658892',nature:'#7e9276',insects:'#b08544',
-  delayAOut:'#93819a',delayBOut:'#658892'
-};
-function paperEngineColor(engine:EngineGroupDef){return PAPER_ENGINE_COLOR[engine.id]??engine.color;}
 function PaperTransportIcon({kind}:{kind:'play'|'stop'|'visualizer'|'journey'|'advanced'|'sun'|'moon'}) {
  const content={
   play:<path d="M8 5L20 12 8 19Z" fill="currentColor"/>,
@@ -147,7 +110,6 @@ interface SnowflakeUIProps {
   sliderModes?: Record<string, SliderMode>;
   dualSliderRanges?: Partial<Record<keyof SliderState, { min: number; max: number } | undefined>>;
   onDualRangeChange?: (key: keyof SliderState, min: number, max: number) => void;
-  forceFullArmOpacity?: boolean;
   presetName?: string;
   theme?: 'light' | 'dark';
   onToggleTheme?: () => void;
@@ -187,24 +149,13 @@ const SNOWFLAKE_RUNTIME_KEYS: readonly (keyof SliderState)[] = Array.from(new Se
     engine.sends.delayB,
     engine.sends.granular,
     engine.sends.degrade,
+    engine.sends.freeze,
     engine.sends.reverb,
   ]),
 ].filter((key): key is keyof SliderState => key !== null && key !== undefined)));
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value));
-}
-
-function resolveSnowflakeLineCap(style: SnowflakeParams['style']): SnowflakeLineCap {
-  if (style.sharpness > 0.72) return 'butt';
-  if (style.sharpness < 0.28) return 'round';
-  return style.lineCap;
-}
-
-function resolveSnowflakeLineJoin(style: SnowflakeParams['style']): SnowflakeLineJoin {
-  if (style.sharpness > 0.72) return 'miter';
-  if (style.sharpness < 0.28) return 'round';
-  return style.lineJoin;
 }
 
 function getSnowflakeRuntimeNumber(
@@ -445,7 +396,7 @@ function drawArm(
   }
 }
 
-const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanced, onShowJourney, onShowVisualizer, onTogglePlay, onLoadPreset, journeyPresets = [], onLoadJourneyPreset, presets, isPlaying, isRecording, recordingDuration, onStopRecording, journeyState, journeyConfig, isJourneyPlaying, activeJourneyName, journeyValidation, sliderModes, dualSliderRanges, onDualRangeChange, forceFullArmOpacity = false, presetName, theme = 'dark', onToggleTheme }) => {
+const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanced, onShowJourney, onShowVisualizer, onTogglePlay, onLoadPreset, journeyPresets = [], onLoadJourneyPreset, presets, isPlaying, isRecording, recordingDuration, onStopRecording, journeyState, journeyConfig, isJourneyPlaying, activeJourneyName, journeyValidation, sliderModes: modes, dualSliderRanges: ranges, onDualRangeChange, presetName, theme = 'dark', onToggleTheme }) => {
   const [loadingStatePreset, setLoadingStatePreset] = useState(false);
   const loadStatePreset = async (preset: SavedPreset) => {
     if (loadingStatePreset) return false;
@@ -461,8 +412,6 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
   const snowPaper='var(--cp-paper,'+(light?'#faefdf':'#111c2a')+')';
   const snowSoft='var(--cp-soft,'+(light?'#425568':'#dbccba')+')';
   const snowLine='var(--cp-line,'+(light?'#17283c44':'#faefdf44')+')';
-  const snowBranch=light?['#17283c','#293c50','#496c78','#6b8898']:['#faefdf','#e7dcc8','#c9d1c9','#c3d5d9'];
-  const snowFrost=light?'rgba(75,109,135,0.42)':'rgba(198,218,224,0.42)';
   const STATUS_COLORS={
     popup:snowPaper,popupBorder:snowLine,text:snowInk,textMuted:snowSoft,
     filledNode:light?'#416452':'#a2c2a8',morphingConnection:light?'#38667e':'#92bcd1',endConnection:snowSoft,
@@ -534,9 +483,9 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
   }, []);
 
   const runtimeProjectionVersion = useRuntimeProjectionVersion(SNOWFLAKE_RUNTIME_KEYS as readonly string[]);
-  const snowflakeState = useMemo(
-    () => resolveSnowflakeRuntimeState(state, sliderModes, dualSliderRanges),
-    [dualSliderRanges, runtimeProjectionVersion, sliderModes, state],
+  const { values: snowflakeState, sliderModes, dualSliderRanges, locked } = useMemo(
+    () => projectFan(resolveSnowflakeRuntimeState(state, modes, ranges), modes, ranges),
+    [ranges, runtimeProjectionVersion, modes, state],
   );
 
   // --- Snowflake V2 hook (no-op when disabled, zero cost) ---
@@ -554,7 +503,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
   const disablePresetPopupBlur = isMobile || isMobileDevice();
   const canvasSize = isMobile 
     ? Math.max(250, Math.min(smallerDimension * 0.95, 650))
-    : Math.max(200, Math.min(smallerDimension * 0.78, 650));
+    : Math.max(250, Math.min(smallerDimension * 0.78, 650));
   const centerX = canvasSize / 2;
   const centerY = canvasSize / 2;
   
@@ -567,7 +516,6 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
   // In V2, master volume controls visual brightness/presence, not snowflake size.
   const masterPresence = clamp01(snowflakeState.masterVolume);
   const masterScale = SNOWFLAKE_V2_ENABLED ? 1 : masterPresence;
-  const v2MasterBrightness = 0.28 + masterPresence * 0.72;
   
   // Tension controls inner hexagon size (0% = normal, 100% = 3x)
   const hexagonScale = 1 + snowflakeState.tension * 2;  // 1x to 3x
@@ -576,9 +524,6 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
   const maxProngLength = 160 * scaleFactor * masterScale;
   const maxArmLength = 220 * scaleFactor * masterScale;
   const v2ReverbLevel = clamp01(snowflakeState.reverbLevel);
-  const v2ReverbNodeRadius = Math.max(14, (14 + v2ReverbLevel * 24) * scaleFactor);
-  const v2ReverbHitRadius = Math.max(38, (44 + v2ReverbLevel * 56) * scaleFactor);
-  const v2ReverbLabelOffset = Math.max(34 * scaleFactor, v2ReverbNodeRadius + 14 * scaleFactor);
   const showV2Controls = showControls || keyboardControlFocused || v2.draggingArm !== null || specialDrag !== null || v2.stars.some((star) => star.activePoint !== null);
   // A level set to zero can remove its real arm from the scene. Never transfer keyboard
   // focus to a newly assigned engine at the same slot; return it to the stable master control.
@@ -596,41 +541,29 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
     const target = snowControlsRef.current?.querySelector<SVGCircleElement>(`[data-snow-star="${engine}"] [role="slider"]`);
     if (target) { pendingStarFocusRef.current = null; target.focus(); }
   }, [v2.stars]);
-  const organicArmPaths = useMemo(() => new Map(v2.arms.map(arm=>[arm.slot,arm.generated.pathLayers.map(layer=>{
-    const depth=Number(layer.id.replace('depth-',''))||0;
-    const shape=organicPaperPath(layer.d,depth,layer.strokeWidth*SNOWFLAKE_V2_STROKE_SCALE*(depth===0?.97:depth===1?.92:.78));
-    return {...layer,depth,d:shape.centreline,ink:shape.silhouette};
-  })])),[v2.arms]);
-  const v2GlobalOrnament = useMemo(() => {
-    if (!SNOWFLAKE_V2_ENABLED) return null;
-    const sourceArm = v2.arms.find((arm) => !arm.isMirror && Math.abs(arm.macros.ornament) > 0.001);
-    if (!sourceArm) return null;
-
-    const hexRingStyle: SnowflakeRingStyle = sourceArm.params.motifs.rings > 1
-      ? 'doubleHexRing'
-      : (sourceArm.params.motifs.rings > 0 ? 'innerHexRing' : 'none');
-    const params: SnowflakeParams = {
-      ...sourceArm.params,
-      symmetry: {
-        ...sourceArm.params.symmetry,
-        arms: 6,
-        rotationOffset: 0,
-      },
-      motifs: {
-        ...sourceArm.params.motifs,
-        ringStyle: hexRingStyle,
-      },
-    };
-    const generated = generateSnowflake(params);
-    const shapePaths = generated.shapePaths.filter((shape) => (
-      shape.id.startsWith('ring-')
-      || shape.id.startsWith('plate-')
-      || shape.id.startsWith('center-')
-      || shape.id === 'spoke-connectors'
-    ));
-
-    return shapePaths.length > 0 ? { generated, shapePaths } : null;
-  }, [v2.arms]);
+  const selected=v2.arms.find(a=>!a.isMirror&&v2.stars[a.slot]?.isOpen);
+  const fan=selected&&fanLayout(canvasSize,selected.slot,selected.normalizedLevel,selected.engine.sends);
+  const cx=fan?.x??centerX,cy=fan?.y??centerY,zoom=fan?.s??scaleFactor;
+  const masterX=centerX-Math.max(23,scaleFactor*31),masterSpan=canvasSize*.085;
+  const base = reverbRadius(v2ReverbLevel);
+  const armsBySlot = new Map(v2.arms.map(arm => [arm.slot, arm]));
+  const tip=(a:ArmSnowflake,level=a.normalizedLevel)=>({
+    x:cx+Math.cos(bearing(a.slot))*reach(level)*zoom,
+    y:cy+Math.sin(bearing(a.slot))*reach(level)*zoom
+  });
+  const send=(a:ArmSnowflake,key:StarDirection)=>clamp01(getSendValue(snowflakeState,a.engine.sends[key]));
+  const percent=(n:number)=>Math.round(n*100)+'%';
+  const rangeText=(n:number,r:ReturnType<typeof readSnowflakeDualControlRange>)=>r?
+    percent(n)+' midpoint, range '+percent(r.minNorm)+'–'+percent(r.maxNorm):percent(n);
+  const label=(x:number,y:number,text:string)=><text x={x} y={y} fontSize={canvasSize<500?11:12}
+    textAnchor="middle" fill={snowInk} stroke={snowPaper} strokeWidth={4} paintOrder="stroke"
+    fontWeight="500" pointerEvents="none">{text}</text>;
+  function startSpecial(e:React.PointerEvent<SVGCircleElement>,kind:'ring'|'reverb',value:number){
+    if(!e.isPrimary)return;
+    e.preventDefault();e.stopPropagation();
+    specialDragStartYRef.current=e.clientY;specialDragStartValueRef.current=value;
+    setSpecialDrag(kind);e.currentTarget.setPointerCapture(e.pointerId);resetHideTimer()
+  }
 
   // Draw snowflake - runs on every state change, but it's fast!
   useEffect(() => {
@@ -765,10 +698,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
     
     // Handle ring drag (master volume)
     if (specialDrag === 'ring') {
-      // Map distance to master volume: closer to center = 0, edge = 1
-      const minRadius = baseHexRadius * 1.5;
-      const maxRadius = outerRingRadius;
-      const normalizedVolume = Math.max(0, Math.min(1, (distance - minRadius) / (maxRadius - minRadius)));
+      const normalizedVolume=clamp01(specialDragStartValueRef.current+(specialDragStartYRef.current-e.clientY)/Math.max(90,190*scaleFactor));
       onChange('masterVolume', normalizedVolume);
       return;
     }
@@ -1337,6 +1267,7 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
           }
           resetHideTimer();
         }}
+        onPointerCancel={() => {v2.onStarDragEnd();v2.onLevelDragEnd(true);setSpecialDrag(null)}}
         onPointerUp={(e) => {
           if (SNOWFLAKE_V2_ENABLED) {
             v2.onStarDragEnd();
@@ -1359,634 +1290,295 @@ const SnowflakeUI: React.FC<SnowflakeUIProps> = ({ state, onChange, onShowAdvanc
           <svg
             width={canvasSize}
             height={canvasSize}
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              overflow: 'visible',
+            className={isPlaying ? 'ks-running' : ''}
+            style={{ position: 'absolute', inset: 0, overflow: 'visible', touchAction: 'none' }}
+            onPointerDown={() => {
+              if (selected) v2.onStarClose(selected.slot);
             }}
           >
-            {/* Background gradient */}
-            <defs>
-              <radialGradient id="snowflake-v2-bg">
-                <stop offset="0%" stopColor="#131311" />
-                <stop offset="70%" stopColor="#131311" />
-                <stop offset="85%" stopColor="#131311" stopOpacity="0.7" />
-                <stop offset="92%" stopColor="#131311" stopOpacity="0.3" />
-                <stop offset="100%" stopColor="#131311" stopOpacity="0" />
-              </radialGradient>
-              <filter id="snowflake-v2-ring-halo-blur" x="-50%" y="-50%" width="200%" height="200%">
-                <feGaussianBlur in="SourceGraphic" stdDeviation="12" />
-              </filter>
-            </defs>
-            
-
-            {/* Generator ornament layer: global rings/plates/center motifs driven by Reverb Level */}
-            {v2GlobalOrnament && (
-              <g
-                transform={`translate(${centerX}, ${centerY}) scale(${(maxArmLength / 220) * SNOWFLAKE_V2_ORNAMENT_SCALE}) translate(${-v2GlobalOrnament.generated.size / 2}, ${-v2GlobalOrnament.generated.size / 2})`}
-                opacity={v2MasterBrightness}
-                style={{ pointerEvents: 'none' }}
-              >
-                {v2GlobalOrnament.shapePaths.map((shape) => (
-                  <path
-                    key={`global-ornament-${shape.id}`}
-                    d={shape.d}
-                    fill={shape.fill==='none'||shape.fill==='#ffffff'||shape.fill==='white'?'none':snowSoft}
-                    stroke={shape.stroke==='none'?'none':snowSoft}
-                    strokeWidth={shape.strokeWidth * SNOWFLAKE_V2_STROKE_SCALE * .58}
-                    opacity={shape.opacity*.6}
-                    fillRule={shape.fillRule}
+            <g transform={`translate(${cx} ${cy}) scale(${zoom})`} pointerEvents="none">
+              {Array.from({ length: 6 }, (_, slot) => {
+                const arm = armsBySlot.get(slot);
+                return (
+                  <PaperBranch
+                    key={slot}
+                    slot={slot}
+                    arm={arm}
+                    dark={!light}
+                    paper={snowPaper}
+                    {...branchSends(arm?.engine, snowflakeState)}
                   />
-                ))}
-              </g>
-            )}
-
-            {/* Render each arm's generated snowflake paths, rotated into position */}
-            {v2.arms.map((arm) => {
-              const { generated, normalizedLevel, engine, slot, isMirror, params } = arm;
-              const rotation = slot * 60; // 60° per slot
-              const armScale = maxArmLength / 220;
-              const isZeroLevel = normalizedLevel < 0.01;
-              const opacity = forceFullArmOpacity && !isMirror && !isZeroLevel
-                ? 1
-                : (isMirror || isZeroLevel ? 0.2 : 1);
-              const lineCap = resolveSnowflakeLineCap(params.style);
-              const lineJoin = resolveSnowflakeLineJoin(params.style);
-              const frostOpacity = clamp01(params.style.glow);
-              const organicLayers=organicArmPaths.get(slot)??[];
-              const localShapePaths = generated.shapePaths.filter((shape) => (
-                !shape.id.startsWith('ring-')
-                && !shape.id.startsWith('center-')
-                && !shape.id.startsWith('plate-')
-                && shape.id !== 'spoke-connectors'
-              ));
-
-              return (
-                <g
-                  key={`arm-${slot}-${engine.id}`}
-                  data-paper-arm={slot}
-                  data-engine={engine.id}
-                  transform={`translate(${centerX}, ${centerY}) rotate(${rotation}) scale(${armScale}) translate(${-generated.size / 2}, ${-generated.size / 2})`}
-                  opacity={opacity * v2MasterBrightness}
-                >
-                  {/* Frost layer from generator glow, used by per-engine reverb-send aura. */}
-                  {frostOpacity > 0.01 && organicLayers.map((layer) => (
-                    <path
-                      key={`frost-${layer.id}`}
-                      d={layer.d}
-                      fill="none"
-                      stroke={snowFrost}
-                      strokeWidth={(layer.strokeWidth * .55 + frostOpacity * 1.8) * SNOWFLAKE_V2_STROKE_SCALE}
-                      strokeOpacity={layer.strokeOpacity * (0.04 + frostOpacity * 0.30)}
-                      strokeLinecap={lineCap}
-                      strokeLinejoin={lineJoin}
-                    />
-                  ))}
-                  {/* Path layers (arm segments by depth) */}
-                  {organicLayers.map((layer) => (
-                    <path
-                      key={layer.id}
-                      d={layer.ink || layer.d}
-                      fill={snowBranch[Math.min(3,layer.depth)]}
-                      fillRule="nonzero"
-                      opacity={(forceFullArmOpacity && !isMirror && !isZeroLevel ? Math.max(layer.strokeOpacity, 0.92) : layer.strokeOpacity)*(layer.depth===0?1:layer.depth===1?.88:.72)}
-                    />
-                  ))}
-                  {/* Shape paths (rings, center, nodes) */}
-                  {localShapePaths.map((shape) => (
-                    <path
-                      key={shape.id}
-                      d={shape.d}
-                      fill={shape.fill==='none'||shape.fill==='#ffffff'||shape.fill==='white'?'none':snowSoft}
-                      stroke={shape.stroke==='none'?'none':snowSoft}
-                      strokeWidth={shape.strokeWidth * SNOWFLAKE_V2_STROKE_SCALE}
-                      opacity={forceFullArmOpacity && !isMirror && !isZeroLevel ? Math.max(shape.opacity, 0.86) : shape.opacity}
-                      fillRule={shape.fillRule}
-                    />
-                  ))}
-                </g>
-              );
-            })}
-
-            {!showV2Controls && <g aria-hidden="true" pointerEvents="none">
-              <polygon points={Array.from({length:6},(_,i)=>{const a=i*Math.PI/3-Math.PI/2;const radius=Math.max(6, v2ReverbNodeRadius*.75);return `${centerX+Math.cos(a)*radius},${centerY+Math.sin(a)*radius}`;}).join(' ')}
-                fill={snowPaper} stroke={snowSoft} strokeWidth={1.4*scaleFactor}/>
-              {v2.arms.filter(arm=>!arm.isMirror).map(arm=>{
-                const angle=(arm.slot*60-90)*Math.PI/180;
-                const distance=arm.params.geometry.radius*(maxArmLength/220);
-                const x=centerX+Math.cos(angle)*distance, y=centerY+Math.sin(angle)*distance;
-                return <g key={arm.slot} opacity={arm.normalizedLevel<.01?.18:.88}><PaperMark x={x} y={y} size={19*scaleFactor} rotation={arm.slot*60} index={paperTipFamily(arm.engine)} color={paperEngineColor(arm.engine)}/></g>;
+                );
               })}
-            </g>}
-            <g
-              opacity={showV2Controls ? 1 : 0}
-              style={{
-                pointerEvents: showV2Controls ? 'auto' : 'none',
-                transition: `opacity ${SNOWFLAKE_V2_CONTROL_FADE_MS}ms ease-out`,
-              }}
-            >
-            {/* Master volume outer ring */}
-            <circle
-              cx={centerX}
-              cy={centerY}
-              r={outerRingRadius}
-              fill="none"
-              stroke={`rgba(60,113,129,${0.06 + masterPresence * 0.28})`}
-              strokeWidth={8 + masterPresence * 18}
-              style={{
-                filter: 'url(#snowflake-v2-ring-halo-blur)',
-                pointerEvents: 'none',
-              }}
-            />
-            <circle
-              cx={centerX}
-              cy={centerY}
-              r={outerRingRadius}
-              fill="none"
-              stroke={specialHover === 'ring' || specialDrag === 'ring' ? '#3C7181' : `rgba(60,113,129,${0.18 + masterPresence * 0.42})`}
-              strokeWidth={specialHover === 'ring' || specialDrag === 'ring' ? 8 : 4}
-              ref={masterControlRef}
-              className="cp-snow-key-control"
-              role="slider" tabIndex={0} aria-label="Master volume" aria-valuemin={0} aria-valuemax={100}
-              aria-valuenow={Math.round(masterPresence * 100)} aria-valuetext={Math.round(masterPresence * 100) + '%'}
-              onKeyDown={event => snowflakeSliderKeys(event, masterPresence, next => onChange('masterVolume', next))}
-              style={{
-                cursor: 'crosshair',
-                filter: specialHover === 'ring' || specialDrag === 'ring' ? 'drop-shadow(0 0 12px rgba(60,113,129,0.7))' : undefined,
-                pointerEvents: 'stroke',
-                transition: 'stroke-width 0.15s ease-out, stroke 0.15s ease-out',
-              }}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setSpecialDrag('ring');
-                (e.target as Element).setPointerCapture(e.pointerId);
-                resetHideTimer();
-              }}
-              onPointerEnter={() => {
-                setSpecialHover('ring');
-                resetHideTimer();
-              }}
-              onPointerLeave={() => setSpecialHover(null)}
-            />
-            {(specialHover === 'ring' || specialDrag === 'ring') && (
-              <g style={{ pointerEvents: 'none' }}>
-                <rect
-                  x={centerX - 50 * scaleFactor}
-                  y={30 * scaleFactor}
-                  width={100 * scaleFactor}
-                  height={22 * scaleFactor}
-                  rx={4}
-                  fill={snowPaper}
-                  stroke="#3C7181"
-                />
-                <text x={centerX} y={45 * scaleFactor} textAnchor="middle" fill={snowInk} fontSize={11 * scaleFactor} fontWeight="bold">
-                  Volume: {Math.round(snowflakeState.masterVolume * 100)}%
-                </text>
-              </g>
-            )}
-
-            {/* Center reverb node controls global reverb level / ornament magnitude */}
-            <g>
-              <circle
-                cx={centerX}
-                cy={centerY}
-                r={v2ReverbHitRadius}
-                fill="transparent"
-                className="cp-snow-key-control"
-                role="slider" tabIndex={0} aria-label="Global reverb" aria-valuemin={0} aria-valuemax={100}
-                aria-valuenow={Math.round(v2ReverbLevel * 100)} aria-valuetext={Math.round(v2ReverbLevel * 100) + '%'}
-                onKeyDown={event => snowflakeSliderKeys(event, v2ReverbLevel, next => onChange('reverbLevel', next))}
-                style={{ cursor: 'ns-resize', pointerEvents: 'auto' }}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  specialDragStartValueRef.current = v2ReverbLevel;
-                  specialDragStartYRef.current = e.clientY;
-                  setSpecialDrag('reverb');
-                  (e.target as Element).setPointerCapture(e.pointerId);
-                  resetHideTimer();
-                }}
-                onPointerEnter={() => {
-                  setSpecialHover('reverb');
-                  resetHideTimer();
-                }}
-                onPointerMove={() => resetHideTimer()}
-                onPointerLeave={() => setSpecialHover(null)}
+              <PaperCentre
+                reverb={v2ReverbLevel}
+                delayA={snowflakeState.delayAEnabled ? clamp01(snowflakeState.delayAMix) : 0}
+                delayB={snowflakeState.granularDelayEnabled ? clamp01(snowflakeState.granularDelayMix) : 0}
+                paper={snowPaper}
+                dark={!light}
               />
-              <circle
-                cx={centerX}
-                cy={centerY}
-                r={v2ReverbNodeRadius}
-                fill={FX_COLORS.reverb}
-                fillOpacity={0.22 + v2ReverbLevel * 0.5}
-                stroke={specialHover === 'reverb' || specialDrag === 'reverb' ? snowInk : FX_COLORS.reverb}
-                strokeWidth={specialHover === 'reverb' || specialDrag === 'reverb' ? 2.4 : 1.4}
-                strokeOpacity={0.86}
-                style={{
-                  filter: specialHover === 'reverb' || specialDrag === 'reverb' ? `drop-shadow(0 0 10px ${FX_COLORS.reverb})` : undefined,
-                  pointerEvents: 'none',
-                  transition: 'r 0.12s ease-out, stroke-width 0.12s ease-out',
-                }}
-              />
-              <text
-                x={centerX}
-                y={centerY + v2ReverbLabelOffset}
-                textAnchor="middle"
-                dominantBaseline="middle"
-                fill={snowInk}
-                stroke={snowPaper}
-                strokeWidth={2.2 * scaleFactor}
-                paintOrder="stroke"
-                fontSize={Math.max(11,8.5 * scaleFactor)}
-                fontWeight="600"
-                opacity={specialHover === 'reverb' || specialDrag === 'reverb' ? 1 : 0.68}
-                style={{ pointerEvents: 'none' }}
-              >
-                {specialDrag === 'reverb' ? `${Math.round(v2ReverbLevel * 100)}%` : 'Reverb'}
-              </text>
             </g>
-
-            {/* Hold-to-reveal FX star — Journey-style diamond ring */}
-            {v2.arms.map((arm) => {
-              if (arm.isMirror) return null;
-              const starState = v2.stars[arm.slot];
-              if (!starState || !starState.isOpen) return null;
-
-              const { engine, normalizedLevel, slot } = arm;
-              const angle = (slot * 60 - 90) * (Math.PI / 180);
-              const innerGap = 30 * scaleFactor;
-              const armReach = SNOWFLAKE_V2_MIN_ARM_LENGTH_RATIO + normalizedLevel * (1 - SNOWFLAKE_V2_MIN_ARM_LENGTH_RATIO);
-              const handleDist = innerGap + armReach * maxArmLength;
-              const hx = centerX + Math.cos(angle) * handleDist;
-              const hy = centerY + Math.sin(angle) * handleDist;
-
-              // Larger ring for mobile friendliness — enforce minimum sizes
-              const mobileBoost = isMobile ? 1.45 : 1;
-              const ringR = Math.max(28, 34 * scaleFactor * mobileBoost);
-              const nodeR = Math.max(8, 8 * scaleFactor * mobileBoost); // visible node
-              const hitR = Math.max(18, 16 * scaleFactor * mobileBoost); // invisible hit area
-
-              const starPointAngles: Array<{ key: StarDirection; label: string; angle: number; color: string; value: number }> = [
-                { key: 'reverb', label: 'Rev', angle: -Math.PI / 2, color: FX_COLORS.reverb, value: getSendValue(snowflakeState, engine.sends.reverb) },
-                { key: 'delayB', label: 'DlyB', angle: -Math.PI / 2 + (Math.PI * 2) / 5, color: FX_COLORS.delayB, value: getSendValue(snowflakeState, engine.sends.delayB) },
-                { key: 'granular', label: 'Gran', angle: -Math.PI / 2 + (Math.PI * 4) / 5, color: FX_COLORS.granular, value: getSendValue(snowflakeState, engine.sends.granular) },
-                { key: 'degrade', label: 'Dgrd', angle: -Math.PI / 2 + (Math.PI * 6) / 5, color: FX_COLORS.degrade, value: getSendValue(snowflakeState, engine.sends.degrade) },
-                { key: 'delayA', label: 'DlyA', angle: -Math.PI / 2 + (Math.PI * 8) / 5, color: FX_COLORS.delayA, value: getSendValue(snowflakeState, engine.sends.delayA) },
-              ];
-              const starPoints = starPointAngles.map((point) => ({
-                ...point,
-                startAngle: point.angle,
-                dx: Math.cos(point.angle),
-                dy: Math.sin(point.angle),
-              }));
-
-              const availablePoints = starPoints.filter((p) => engine.sends[p.key] != null);
-
-              return (
-                <g key={`star-${slot}-${engine.id}`} data-snow-star={engine.id}>
-                  {/* Background ring */}
-                  <circle
-                    cx={hx} cy={hy} r={ringR}
+            {!selected && (
+              <>
+                <g transform={`translate(${cx} ${cy})`}>
+                  <path
+                    d={`M${masterX} ${-masterSpan} Q${masterX + masterSpan * 0.24} 0 ${masterX} ${masterSpan}`}
+                    stroke={snowSoft}
+                    strokeWidth={2}
                     fill="none"
-                    stroke="rgba(184,224,255,0.12)"
-                    strokeWidth={1.5}
-                    style={{ pointerEvents: 'none' }}
                   />
-
-                  {availablePoints.map((point) => {
-                    const isActive = starState.activePoint === point.key;
-                    const sendKey = engine.sends[point.key];
-                    const dualSend = sendKey
-                      ? readSnowflakeDualControlRange(sendKey, 0, 1, sliderModes, dualSliderRanges)
-                      : null;
-                    const controlNorm = dualSend?.midNorm ?? point.value;
-                    const controlPercent = dualSend ? Number((controlNorm * 100).toFixed(1)) : Math.round(controlNorm * 100);
-                    const controlText = dualSend
-                      ? `${controlPercent}% midpoint, range ${Math.round(dualSend.minNorm * 100)}–${Math.round(dualSend.maxNorm * 100)}%`
-                      : `${controlPercent}%`;
-                    const nodeX = hx + point.dx * ringR;
-                    const nodeY = hy + point.dy * ringR;
-
-                    // Arc segment: thickness based on value
-                    const arcThickness = (3 + point.value * 5) * scaleFactor;
-                    const sweepAngle = Math.PI / 2 * 0.7;
-                    const halfSweep = sweepAngle / 2;
-                    const arcStartAngle = point.startAngle - halfSweep;
-                    const arcEndAngle = point.startAngle + halfSweep;
-                    const arcX1 = hx + Math.cos(arcStartAngle) * ringR;
-                    const arcY1 = hy + Math.sin(arcStartAngle) * ringR;
-                    const arcX2 = hx + Math.cos(arcEndAngle) * ringR;
-                    const arcY2 = hy + Math.sin(arcEndAngle) * ringR;
-                    const arcPath = `M ${arcX1} ${arcY1} A ${ringR} ${ringR} 0 0 1 ${arcX2} ${arcY2}`;
-
-                    // Label outside the ring — pushed well clear of touch area
-                    const labelDist = ringR + (isMobile ? 24 : 20) * scaleFactor;
-                    const labelX = Math.max(30,Math.min(canvasSize-30,hx + point.dx * labelDist));
-                    const labelY = Math.max(13,Math.min(canvasSize-13,hy + point.dy * labelDist));
-
-                    return (
-                      <g key={point.key}>
-                        {/* Arc segment showing value level */}
-                        <path
-                          d={arcPath}
-                          fill="none"
-                          stroke={point.color}
-                          strokeWidth={arcThickness}
-                          strokeOpacity={point.value > 0 ? 0.55 + point.value * 0.35 : 0.12}
-                          strokeLinecap="round"
-                          style={{ pointerEvents: 'none' }}
-                        />
-                        {/* Invisible enlarged hit target */}
-                        <circle
-                          cx={nodeX} cy={nodeY} r={hitR}
-                          fill="transparent"
-                          className="cp-snow-key-control"
-                          role="slider" tabIndex={0}
-                          aria-label={engine.label + ' ' + ({ reverb: 'Reverb', delayA: 'Delay A', delayB: 'Delay B', granular: 'Granular', degrade: 'Degrade' }[point.key]) + ' send'}
-                          aria-valuemin={0} aria-valuemax={100} aria-valuenow={controlPercent}
-                          aria-valuetext={controlText}
-                          aria-keyshortcuts="Escape"
-                          onFocus={() => v2.onStarFocus(slot)}
-                          onBlur={event => {
-                            if (event.relatedTarget instanceof Element && event.relatedTarget.closest(`[data-snow-star="${engine.id}"]`)) return;
-                            v2.onStarClose(slot);
-                          }}
-                          onKeyDown={event => {
-                            if (event.key === 'Escape') {
-                              event.preventDefault(); event.stopPropagation();
-                              snowControlsRef.current?.querySelector<SVGCircleElement>(`[data-snow-level="${engine.id}"]`)?.focus();
-                              v2.onStarClose(slot);
-                              return;
-                            }
-                            snowflakeSliderKeys(event, controlNorm, next => v2.onStarKeyChange(slot, point.key, next));
-                          }}
-                          style={{ cursor: 'pointer', pointerEvents: 'auto' }}
-                          onPointerDown={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            (e.target as Element).setPointerCapture(e.pointerId);
-                            v2.onStarPointPointerDown(slot, point.key, e.clientX, e.clientY);
-                          }}
-                        />
-                        {/* Visible node */}
-                        <circle
-                          cx={nodeX} cy={nodeY}
-                          r={isActive ? nodeR * 1.3 : nodeR}
-                          fill={point.value > 0 ? point.color : 'rgba(40,40,40,0.6)'}
-                          fillOpacity={point.value > 0 ? 0.85 : 0.5}
-                          stroke={isActive ? snowInk : point.color}
-                          strokeWidth={isActive ? 2.5 : 1.2}
-                          strokeOpacity={point.value > 0 ? 0.9 : 0.4}
-                          style={{
-                            pointerEvents: 'none',
-                            filter: isActive ? `drop-shadow(0 0 8px ${point.color})` : undefined,
-                            transition: 'r 0.12s ease-out',
-                          }}
-                        />
-                        {/* FX label — shows percentage when active or when value > 0 */}
-                        {isActive && isMobile ? (
-                          /* Mobile: floating pill further out from the node */
-                          <g style={{ pointerEvents: 'none' }}>
-                            {(() => {
-                              const pillDist = ringR + 42 * scaleFactor;
-                              const pillX = hx + point.dx * pillDist;
-                              const pillY = hy + point.dy * pillDist;
-                              return (
-                                <>
-                                  <rect
-                                    x={pillX - Math.max(23,22 * scaleFactor)}
-                                    y={pillY - Math.max(12,11 * scaleFactor)}
-                                    width={Math.max(46,44 * scaleFactor)}
-                                    height={Math.max(24,22 * scaleFactor)}
-                                    rx={Math.max(12,11 * scaleFactor)}
-                                    fill={snowPaper}
-                                    stroke={point.color}
-                                    strokeWidth={1.5}
-                                  />
-                                  <text
-                                    x={pillX}
-                                    y={pillY}
-                                    textAnchor="middle"
-                                    dominantBaseline="central"
-                                    fill={snowInk}
-                                    fontSize={Math.max(12,10 * scaleFactor)}
-                                    fontWeight="700"
-                                  >
-                                    {`${controlPercent}%`}
-                                  </text>
-                                </>
-                              );
-                            })()}
-                          </g>
-                        ) : (
-                          <text
-                            x={labelX} y={labelY}
-                            textAnchor="middle"
-                            dominantBaseline="middle"
-                            fill={snowInk} stroke={snowPaper} strokeWidth={2} paintOrder="stroke"
-                            fontSize={Math.max(11,(isActive ? 9 : 8.5) * scaleFactor)}
-                            fontWeight="600"
-                            opacity={isActive ? 1 : 0.9}
-                            style={{ pointerEvents: 'none' }}
-                          >
-                            {isActive
-                              ? `${controlPercent}%`
-                              : point.value > 0.005
-                                ? `${point.label} ${Math.round(point.value * 100)}%`
-                                : point.label}
-                          </text>
-                        )}
-                      </g>
-                    );
-                  })}
+                  <ellipse
+                    cx={masterX + masterSpan * 0.48 * masterPresence * (1 - masterPresence)}
+                    cy={masterSpan * (1 - 2 * masterPresence)}
+                    rx={6}
+                    ry={4}
+                    fill={snowInk}
+                  />
+                  <circle
+                    ref={masterControlRef}
+                    cx={masterX}
+                    cy={0}
+                    r={Math.max(22, masterSpan)}
+                    fill="transparent"
+                    className="cp-snow-key-control"
+                    role="slider"
+                    tabIndex={0}
+                    aria-label="Master volume"
+                    aria-valuetext={percent(masterPresence)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(masterPresence * 100)}
+                    style={{ cursor: 'ns-resize' }}
+                    onKeyDown={(e) => snowflakeSliderKeys(e, masterPresence, (v) => onChange('masterVolume', v))}
+                    onPointerEnter={() => setSpecialHover('ring')}
+                    onPointerLeave={() => setSpecialHover(null)}
+                    onPointerDown={(e) => startSpecial(e, 'ring', masterPresence)}
+                  />
+                  <text x={masterX - 10} y={4} textAnchor="end" fill={snowInk} fontSize={12} pointerEvents="none">
+                    {specialHover === 'ring' || specialDrag === 'ring' ? percent(masterPresence) : 'Master'}
+                  </text>
                 </g>
-              );
-            })}
-
-            {/* Interactive handle circles + labels for level drag */}
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={Math.max(24, base * zoom)}
+                  fill="transparent"
+                  style={{ cursor: 'ns-resize' }}
+                  className="cp-snow-key-control"
+                  role="slider"
+                  tabIndex={0}
+                  aria-label="Global reverb"
+                  aria-valuetext={percent(v2ReverbLevel)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(v2ReverbLevel * 100)}
+                  onKeyDown={(e) => snowflakeSliderKeys(e, v2ReverbLevel, (v) => onChange('reverbLevel', v))}
+                  onPointerEnter={() => setSpecialHover('reverb')}
+                  onPointerLeave={() => setSpecialHover(null)}
+                  onPointerDown={(e) => startSpecial(e, 'reverb', v2ReverbLevel)}
+                />
+                {(specialHover === 'reverb' || specialDrag === 'reverb') &&
+                  label(cx, cy + base * zoom + 16, 'Reverb ' + percent(v2ReverbLevel))}
+              </>
+            )}
             {v2.arms.map((arm) => {
               if (arm.isMirror) return null;
-              const { engine, normalizedLevel, slot } = arm;
-              const angle = (slot * 60 - 90) * (Math.PI / 180);
-              const innerGap = 30 * scaleFactor;
-              const armReach = SNOWFLAKE_V2_MIN_ARM_LENGTH_RATIO + normalizedLevel * (1 - SNOWFLAKE_V2_MIN_ARM_LENGTH_RATIO);
-              const handleDist = innerGap + armReach * maxArmLength;
-              const hx = centerX + Math.cos(angle) * handleDist;
-              const hy = centerY + Math.sin(angle) * handleDist;
-              const isActive = v2.draggingArm === slot;
-              const isZeroLevel = normalizedLevel < 0.01;
-              const handleR = (isActive ? 16 : 12) * scaleFactor;
-              const dualLevelRange = readSnowflakeDualControlRange(engine.levelKey, engine.levelMin, engine.levelMax, sliderModes, dualSliderRanges);
-              // The range line is authored; the moving arm may show a separately resolved
-              // scalar. Repeated keyboard nudges must advance the authored midpoint.
-              const levelControlNorm = dualLevelRange?.midNorm ?? normalizedLevel;
-              const levelControlPercent = dualLevelRange
-                ? Number((levelControlNorm * 100).toFixed(1))
-                : Math.round(levelControlNorm * 100);
-              const levelControlText = dualLevelRange
-                ? `${levelControlPercent}% midpoint, range ${Math.round(dualLevelRange.minNorm * 100)}–${Math.round(dualLevelRange.maxNorm * 100)}%`
-                : `${levelControlPercent}%`;
-              const rangePoint = (levelNorm: number) => {
-                const reach = SNOWFLAKE_V2_MIN_ARM_LENGTH_RATIO + levelNorm * (1 - SNOWFLAKE_V2_MIN_ARM_LENGTH_RATIO);
-                const dist = innerGap + reach * maxArmLength;
-                return {
-                  x: centerX + Math.cos(angle) * dist,
-                  y: centerY + Math.sin(angle) * dist,
-                };
-              };
-              const rangeMinPoint = dualLevelRange ? rangePoint(dualLevelRange.minNorm) : null;
-              const rangeMaxPoint = dualLevelRange ? rangePoint(dualLevelRange.maxNorm) : null;
-              const rangeMidPoint = dualLevelRange ? rangePoint(dualLevelRange.midNorm) : null;
-
-              // Label position: well beyond the handle along the arm axis
-              const labelDist = handleDist + handleR + 42 * scaleFactor;
-              const lx = Math.max(30, Math.min(canvasSize - 30, centerX + Math.cos(angle) * labelDist));
-              const ly = Math.max(13, Math.min(canvasSize - 13, centerY + Math.sin(angle) * labelDist));
-
-              // On mobile, when dragging, show the % pill offset perpendicular
-              // to the arm axis so it isn't hidden under the finger.
-              const perpAngle = angle + Math.PI / 2;
-              const mobilePillOffsetPx = Math.max(39, 56 * scaleFactor);
-              const mobilePillX = hx + Math.cos(perpAngle) * mobilePillOffsetPx;
-              const mobilePillY = hy + Math.sin(perpAngle) * mobilePillOffsetPx;
-
+              const { slot, engine, normalizedLevel } = arm;
+              const { x, y } = tip(arm);
+              const active = v2.draggingArm === slot,
+                open = selected === arm;
+              const size = Math.max(24, 33 * zoom) * (active || open ? 1.18 : 1);
+              const range = readSnowflakeDualControlRange(engine.levelKey, 0, 1, sliderModes, dualSliderRanges);
+              const level = range?.midNorm ?? normalizedLevel;
               return (
-                <g key={`handle-group-${slot}-${engine.id}`} data-paper-handle={slot} data-engine={engine.id}>
-                  {dualLevelRange && rangeMinPoint && rangeMaxPoint && rangeMidPoint && (
-                    <g style={{ pointerEvents: 'none' }}>
-                      <line
-                        x1={rangeMinPoint.x}
-                        y1={rangeMinPoint.y}
-                        x2={rangeMaxPoint.x}
-                        y2={rangeMaxPoint.y}
-                        stroke={engine.color}
-                        strokeWidth={Math.max(2, 4 * scaleFactor)}
-                        strokeLinecap="round"
-                        opacity={isActive ? 0.54 : 0.28}
-                      />
-                      <circle
-                        cx={rangeMidPoint.x}
-                        cy={rangeMidPoint.y}
-                        r={Math.max(3, 4.5 * scaleFactor)}
-                        fill="rgba(10,14,20,0.82)"
-                        stroke="rgba(255,255,255,0.78)"
-                        strokeWidth={1.4}
-                        opacity={isActive ? 0.95 : 0.68}
-                      />
-                    </g>
+                <g key={engine.id}>
+                  {range && (
+                    <line
+                      x1={tip(arm, range.minNorm).x}
+                      y1={tip(arm, range.minNorm).y}
+                      x2={tip(arm, range.maxNorm).x}
+                      y2={tip(arm, range.maxNorm).y}
+                      stroke={pigment(engine.id, !light)}
+                      strokeWidth={6}
+                      strokeLinecap="round"
+                    />
                   )}
-                  <g opacity={isActive?1:.9}><PaperMark x={hx} y={hy} size={(isActive?26:21)*scaleFactor} rotation={slot*60} index={paperTipFamily(engine)} color={isZeroLevel?'rgba(125,132,142,0.42)':paperEngineColor(engine)}/></g>
+                  <g transform={`translate(${x} ${y})`}>
+                    <g
+                      className="ks-tip"
+                      data-tip-engine={normalizedLevel > 0 ? engine.id : undefined}
+                      data-pigment={pigment(engine.id, !light)}
+                      color={light ? '#243548' : '#ded7c9'}
+                    >
+                      <CutIcon id={engine.id} x={-size / 2} y={-size / 2} size={size} neutral={normalizedLevel === 0} />
+                    </g>
+                  </g>
                   <circle
-                    cx={hx}
-                    cy={hy}
-                    r={Math.max(22,handleR,18*scaleFactor)}
+                    cx={x}
+                    cy={y}
+                    r={22}
                     fill="transparent"
                     className="cp-snow-key-control"
                     data-snow-level={engine.id}
-                    role="slider" tabIndex={0} aria-label={engine.label + ' level'} aria-valuemin={0} aria-valuemax={100}
-                    aria-valuenow={levelControlPercent} aria-valuetext={levelControlText}
-                    onFocus={() => { focusedLevelRef.current = engine.id; }}
-                    onBlur={() => { if (focusedLevelRef.current === engine.id) focusedLevelRef.current = null; }}
-                    aria-keyshortcuts="Enter Space"
-                    aria-description="Press Enter or Space to open effect send controls."
-                    onKeyDown={event => {
-                      if ((event.key === 'Enter' || event.key === ' ') && Object.values(engine.sends).some(Boolean)) {
-                        event.preventDefault(); event.stopPropagation();
+                    role="slider"
+                    tabIndex={0}
+                    aria-label={engine.label + ' level'}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(level * 100)}
+                    aria-valuetext={rangeText(level, range)}
+                    aria-description="Drag radially to set level. Tap or press Enter for sends."
+                    onFocus={() => {
+                      focusedLevelRef.current = engine.id;
+                    }}
+                    onBlur={() => {
+                      focusedLevelRef.current = null;
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.stopPropagation();
                         pendingStarFocusRef.current = engine.id;
                         v2.onStarFocus(slot);
                         return;
                       }
-                      snowflakeSliderKeys(event, levelControlNorm, next => v2.onLevelKeyChange(slot, next));
+                      snowflakeSliderKeys(e, level, (v) => v2.onLevelKeyChange(slot, v));
                     }}
-
-                    stroke="none"
-                    strokeWidth={0}
-                    style={{
-                      cursor: 'grab',
-                      filter: isActive
-                        ? `drop-shadow(0 0 12px ${engine.color})`
-                        : 'drop-shadow(0 2px 4px rgba(0,0,0,0.3))',
-                      pointerEvents: 'auto',
-                      transition: 'r 0.15s ease-out',
-                    }}
-                    onPointerEnter={() => {
-                      v2.onLevelNodePointerEnter(slot);
-                      resetHideTimer();
-                    }}
-                    onPointerMove={() => {
-                      v2.onLevelNodePointerEnter(slot);
-                      resetHideTimer();
-                    }}
-                    onPointerLeave={() => {
-                      v2.onLevelNodePointerLeave(slot);
-                    }}
+                    style={{ cursor: 'grab' }}
                     onPointerDown={(e) => {
-                      e.preventDefault();
+                      if (!e.isPrimary) return;
                       e.stopPropagation();
-                      (e.target as Element).setPointerCapture(e.pointerId);
+                      e.preventDefault();
+                      if (selected) {
+                        v2.onStarClose(selected.slot);
+                        if (open) return;
+                      }
+                      e.currentTarget.setPointerCapture(e.pointerId);
                       v2.onLevelDragStart(slot, e);
-                      resetHideTimer();
                     }}
                   />
-                  {/* The open send-star owns the local label space. Keep the actual source
-                      name/value above the diagram instead of colliding with its outward FX text. */}
-                  {isMobile && v2.stars[slot]?.isOpen && (
-                    <text x={centerX} y={-11} textAnchor="middle" fill={snowInk}
-                      stroke={snowPaper} strokeWidth={2} paintOrder="stroke" fontSize={12}
-                      fontWeight="600" pointerEvents="none">
-                      {engine.label} · {levelControlPercent}%
-                    </text>
-                  )}
-                  {/* Engine name label — shows percentage while dragging */}
-                  {isActive && isMobile ? (
-                    /* Mobile: floating pill offset perpendicular to arm axis */
-                    <g style={{ pointerEvents: 'none' }}>
-                      <rect
-                        x={mobilePillX - Math.max(25,24 * scaleFactor)}
-                        y={mobilePillY - Math.max(12,12 * scaleFactor)}
-                        width={Math.max(50,48 * scaleFactor)}
-                        height={Math.max(24,24 * scaleFactor)}
-                        rx={Math.max(12,12 * scaleFactor)}
-                        fill={snowPaper}
-                        stroke={engine.color}
-                        strokeWidth={1.5}
-                      />
-                      <text
-                        x={mobilePillX}
-                        y={mobilePillY}
-                        textAnchor="middle"
-                        dominantBaseline="central"
-                        fill={snowInk}
-                        fontSize={Math.max(12,11 * scaleFactor)}
-                        fontWeight="700"
-                      >
-                        {`${levelControlPercent}%`}
-                      </text>
-                    </g>
-                  ) : isMobile && v2.stars[slot]?.isOpen ? null : (
-                    <text
-                      x={lx}
-                      y={ly}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fill={snowInk}
-                      stroke={snowPaper}
-                      strokeWidth={Math.max(2,2.4 * scaleFactor)}
-                      paintOrder="stroke"
-                      fontSize={Math.max(isActive ? 13 : 11, (isActive ? 10 : 9) * scaleFactor)}
-                      fontWeight={isActive ? '700' : '500'}
-                      opacity={isActive ? 1 : 0.8}
-                      style={{ pointerEvents: 'none' }}
-                    >
-                      {isActive ? `${levelControlPercent}%` : engine.label}
-                    </text>
-                  )}
+                  {!selected &&
+                    (active || showV2Controls) &&
+                    label(
+                      x,
+                      y + (slot === 3 || slot === 2 || slot === 4 ? 1 : -1) * Math.min(29, canvasSize * 0.058),
+                      engine.label + (active ? ' ' + percent(level) : ''),
+                    )}
                 </g>
               );
             })}
-            </g>
+            {selected &&
+              fan &&
+              (() => {
+                const { slot, engine } = selected,
+                  origin = tip(selected),
+                  active = v2.stars[slot]?.activePoint;
+                const info = fan.points.find((p) => p.key === active);
+                return (
+                  <g data-snow-star={engine.id} transform={`translate(${origin.x} ${origin.y})`}>
+                    <g className="ks-fan">
+                      <g className="ks-fan-branches" pointerEvents="none">
+                      {fan.points.map(({ key, dx, dy }) => (
+                        <path
+                          key={key}
+                          fill={pigment(key, !light)}
+                          pointerEvents="none"
+                          transform={`rotate(${(Math.atan2(dy, dx) * 180) / Math.PI})`}
+                          d={`M15 -1 Q50 -6 ${Math.hypot(dx, dy)} 0 Q50 ${2 + send(selected, key) * 9} 15 1Z`}
+                        />
+                      ))}
+                      </g>
+                      {fan.points.map((p) => {
+                        const key = engine.sends[p.key]!;
+                        const range = readSnowflakeDualControlRange(key, 0, 1, sliderModes, dualSliderRanges);
+                        const value = send(selected, p.key),
+                          control = range?.midNorm ?? value;
+                        const reason = locked.get(key);
+                        const color = pigment(p.key, !light);
+                        return (
+                          <g key={key} transform={`translate(${p.dx} ${p.dy})`}>
+                            <circle r={21} fill={snowPaper} />
+                            <circle r={17} fill="none" stroke={snowLine} strokeWidth={2} />
+                            <circle
+                              r={17}
+                              fill="none"
+                              stroke={color}
+                              pathLength={100}
+                              transform="rotate(-90)"
+                              strokeDasharray={100 * value + ' 100'}
+                              strokeWidth={active === p.key ? 4 : 3}
+                            />
+                            {range && (
+                              <circle
+                                r={21}
+                                pathLength={100}
+                                fill="none"
+                                stroke={snowInk}
+                                transform={`rotate(${range.minNorm * 360 - 90})`}
+                                strokeDasharray={100 * (range.maxNorm - range.minNorm) + ' 100'}
+                              />
+                            )}
+                            {reason && (
+                              <>
+                                <title>{reason}</title>
+                                <path d="M-11 11L11 -11" stroke={snowInk} strokeWidth={2} />
+                              </>
+                            )}
+                            <CutIcon neutral={!!reason} id={p.key} x={-12} y={-12} size={24} dark={!light} />
+                            {label(0, 29, canvasSize < 500 ? p.short : p.label)}
+                            <circle
+                              r={22}
+                              fill="transparent"
+                              data-send-key={key}
+                              className="cp-snow-key-control"
+                              role="slider"
+                              aria-disabled={!!reason}
+                              tabIndex={0}
+                              aria-label={engine.label + ' ' + p.label + ' send' + (reason ? ', ' + reason : '')}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={Math.round(control * 100)}
+                              aria-valuetext={reason ?? rangeText(control, range)}
+                              style={{ cursor: reason ? 'not-allowed' : 'ns-resize' }}
+                              onFocus={() => v2.onStarFocus(slot)}
+                              onBlur={(e) => {
+                                if (!e.currentTarget.closest('[data-snow-star]')?.contains(e.relatedTarget))
+                                  v2.onStarClose(slot);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  snowControlsRef.current
+                                    ?.querySelector<SVGCircleElement>(`[data-snow-level="${engine.id}"]`)
+                                    ?.focus();
+                                  v2.onStarClose(slot);
+                                  return;
+                                }
+                                if (!reason) snowflakeSliderKeys(e, control, (v) => v2.onStarKeyChange(slot, p.key, v));
+                              }}
+                              onPointerDown={(e) => {
+                                if (!e.isPrimary) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                e.currentTarget.setPointerCapture(e.pointerId);
+                                if (!reason) v2.onStarPointPointerDown(slot, p.key, e.clientX, e.clientY);
+                              }}
+                            />
+                          </g>
+                        );
+                      })}
+                    </g>
+                    {label(
+                      cx - origin.x,
+                      cy - origin.y + 4,
+                      info
+                        ? info.label + ' ' + percent(send(selected, info.key))
+                        : engine.label + ' ' + percent(selected.normalizedLevel),
+                    )}
+                  </g>
+                );
+              })()}
           </svg>
         )}
 

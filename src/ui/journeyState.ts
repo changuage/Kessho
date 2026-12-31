@@ -83,8 +83,8 @@ export interface UseJourneyResult {
  */
 export function useJourney(
   phraseSeconds: number = 16,
-  onMorphTo?: (presetName: string, duration: number, durationMs: number, getProgress: () => number) => void | Promise<void>,
-  onLoadPreset?: (presetName: string, isCurrent: () => boolean) => void | Promise<void>
+  onMorphTo?: (presetName: string, duration: number, durationMs: number, getProgress: () => number, node?:JourneyNode) => void | Promise<void>,
+  onLoadPreset?: (presetName: string, isCurrent: () => boolean,node?:JourneyNode,config?:JourneyConfig) => void | Promise<void>
 ): UseJourneyResult {
   // Configuration state
   const [config, setConfig] = useState<JourneyConfig | null>(null);
@@ -120,7 +120,7 @@ export function useJourney(
   
   const msPerPhrase = phraseSeconds * 1000;
 
-  const requestMorph = useCallback((presetName: string, duration: number) => {
+  const requestMorph = useCallback((node:JourneyNode, duration: number) => {
     if (morphPreparingRef.current) return;
     const generation = startupGenerationRef.current;
     morphPreparingRef.current = true;
@@ -128,7 +128,7 @@ export function useJourney(
     morphDurationMsRef.current = Math.max(1, duration * msPerPhrase);
     void Promise.resolve().then(() => {
       if (generation !== startupGenerationRef.current) return;
-      return onMorphToRef.current?.(presetName, duration, morphDurationMsRef.current, () => morphProgressRef.current);
+      return onMorphToRef.current?.(node.presetName, duration, morphDurationMsRef.current, () => morphProgressRef.current,node);
     }).then(() => {
       if (generation !== startupGenerationRef.current) return;
       morphPreparingRef.current = false;
@@ -190,7 +190,8 @@ export function useJourney(
             n.position === position 
               ? { 
                   ...n, 
-                  presetId: preset.name, 
+                  presetId: preset.id??preset.name,
+                  sceneBinding:preset.id?.startsWith('studio-v3:')?{entryId:preset.id.slice(10),mode:'pinned' as const,versionId:preset.studioVersionId??null}:undefined, 
                   presetName: preset.name,
                   color: JOURNEY_NODE_COLORS[0] ?? '#8B5CF6'
                 }
@@ -207,7 +208,8 @@ export function useJourney(
           n.position === position 
             ? { 
                 ...n, 
-                presetId: preset.name, 
+                presetId: preset.id??preset.name,
+                  sceneBinding:preset.id?.startsWith('studio-v3:')?{entryId:preset.id.slice(10),mode:'pinned' as const,versionId:preset.studioVersionId??null}:undefined, 
                 presetName: preset.name,
                 color: JOURNEY_NODE_COLORS[colorIndex % JOURNEY_NODE_COLORS.length] ?? JOURNEY_NODE_COLORS[0] ?? '#8B5CF6'
               }
@@ -246,7 +248,8 @@ export function useJourney(
           n.position === emptyPosition 
             ? { 
                 ...n, 
-                presetId: preset.name, 
+                presetId: preset.id??preset.name,
+                  sceneBinding:preset.id?.startsWith('studio-v3:')?{entryId:preset.id.slice(10),mode:'pinned' as const,versionId:preset.studioVersionId??null}:undefined, 
                 presetName: preset.name,
                 color: JOURNEY_NODE_COLORS[colorIndex % JOURNEY_NODE_COLORS.length] ?? JOURNEY_NODE_COLORS[0] ?? '#8B5CF6'
               }
@@ -270,6 +273,7 @@ export function useJourney(
       const clearedNode: JourneyNode = {
         ...node,
         presetId: '',
+          sceneBinding:undefined,
         presetName: '',
         color: '#444',
       };
@@ -486,7 +490,7 @@ export function useJourney(
                 
                 // Trigger morph callback for normal morph
                 if (nextNode && connection && onMorphToRef.current) {
-                  requestMorph(nextNode.presetName, resolvedMorph);
+                  requestMorph(nextNode, resolvedMorph);
                 }
               }
             } else {
@@ -555,7 +559,7 @@ export function useJourney(
                 newState.plannedNextNodeId = null; // Will be set when morph completes
                 newState.resolvedMorphDuration = resolvedMorph;
                 if (nextNode && connection && onMorphToRef.current) {
-                  requestMorph(nextNode.presetName, resolvedMorph);
+                  requestMorph(nextNode, resolvedMorph);
                 }
               }
             } else {
@@ -715,7 +719,7 @@ export function useJourney(
     setStartupError(null);
     setState(INITIAL_JOURNEY_STATE);
     try {
-      await onLoadPresetRef.current?.(firstNode.presetName, isCurrent);
+      await onLoadPresetRef.current?.(firstNode.presetName, isCurrent,firstNode,config);
     } catch (error) {
       if (isCurrent()) {
         setStartupError(error instanceof Error ? error.message : String(error));

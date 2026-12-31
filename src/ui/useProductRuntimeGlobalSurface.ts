@@ -53,6 +53,7 @@ export function useProductRuntimeGlobalSurface({
   const [playbackTimerMinutes, setPlaybackTimerMinutes] = useState(30);
   const [playbackTimerRemaining, setPlaybackTimerRemaining] = useState<number | null>(null);
   const playbackTimerTargetTimeRef = useRef<number | null>(null);
+  const [resetRevision, setResetRevision] = useState(0);
 
   const resetPlaybackTimer = useCallback((): void => {
     playbackTimerTargetTimeRef.current = null;
@@ -82,35 +83,22 @@ export function useProductRuntimeGlobalSurface({
 
   useEffect(() => {
     if (playbackIsRunning && playbackTimerEnabled) {
-      if (playbackTimerTargetTimeRef.current === null) {
-        const initialRemaining = playbackTimerRemaining ?? playbackTimerMinutes * 60;
-        playbackTimerTargetTimeRef.current = Date.now() + initialRemaining * 1000;
-        if (playbackTimerRemaining === null) {
-          setPlaybackTimerRemaining(initialRemaining);
-        }
-        if (productRuntimeAutoStop.available) productRuntimeAutoStop.setAutoStopSeconds(initialRemaining);
-      }
-      updatePlaybackTimerProjection();
-      return;
-    }
-
-    if (!playbackIsRunning) {
-      if (productRuntimeAutoStop.available) productRuntimeAutoStop.setAutoStopSeconds(null);
+      const seconds = playbackTimerMinutes * 60;
+      playbackTimerTargetTimeRef.current = Date.now() + seconds * 1000;
+      setPlaybackTimerRemaining(seconds);
+      if (productRuntimeAutoStop.available) productRuntimeAutoStop.setAutoStopSeconds(seconds);
+    } else {
       resetPlaybackTimer();
-      return;
+      // The native STOP also cancels an active timer. Do not enqueue idle
+      // cancellations that could execute against the next Play generation.
+      if (playbackIsRunning && productRuntimeAutoStop.available) productRuntimeAutoStop.setAutoStopSeconds(null);
     }
+  }, [playbackIsRunning, playbackTimerEnabled, playbackTimerMinutes, resetRevision,
+    productRuntimeAutoStop, resetPlaybackTimer]);
 
-    playbackTimerTargetTimeRef.current = null;
-    if (productRuntimeAutoStop.available) productRuntimeAutoStop.setAutoStopSeconds(null);
-  }, [
-    playbackIsRunning,
-    playbackTimerEnabled,
-    playbackTimerMinutes,
-    playbackTimerRemaining,
-    productRuntimeAutoStop,
-    resetPlaybackTimer,
-    updatePlaybackTimerProjection,
-  ]);
+  const requestTimerReset = useCallback((_seconds: number) => {
+    setResetRevision(revision => revision + 1);
+  }, []);
 
   useVisibleInterval(updatePlaybackTimerProjection, 1000, {
     enabled: playbackIsRunning && playbackTimerEnabled,
@@ -125,12 +113,13 @@ export function useProductRuntimeGlobalSurface({
     playbackTimerRemaining,
     onTimerEnabledChange: setPlaybackTimerEnabled,
     onTimerMinutesChange: setPlaybackTimerMinutes,
-    onTimerRemainingChange: setPlaybackTimerRemaining,
+    onTimerRemainingChange: requestTimerReset,
   }), [
     playbackTimerEnabled,
     playbackTimerMinutes,
     playbackTimerRemaining,
     recordingProps,
+    requestTimerReset,
     runtimeComparison,
   ]);
 

@@ -1,3 +1,4 @@
+import { CutIcon } from '../cutPaper/CutIcon';
 import { memo, useState } from 'react';
 import {
   Handle,
@@ -21,6 +22,7 @@ export type BufferData = {
   positions: readonly number[];
   live: boolean;
   compact: boolean;
+  bufferSeconds: number;
 };
 export type Reader = {
   enabled: boolean;
@@ -135,8 +137,8 @@ export function Readers({
   return (
     <div className="cp-fx-diagram">
       <div className="cp-fx-row">
-        <h2>{form ? 'Layer windows' : 'Granular'}</h2>
-        <small>{live && waveform ? 'Live buffer' : 'Voice settings'} · 16 slices</small>
+        <h2><CutIcon id="granular" size={21}/> {form ? 'Layer windows' : 'Granular'}</h2>
+        <small>{form ? (live ? 'Authored windows · recent native reader launches' : 'Authored windows · monitoring off') : live && waveform ? 'Live buffer' : 'Voice settings'} · 16 slices</small>
       </div>
       <svg
         className="cp-fx-art"
@@ -199,12 +201,12 @@ export function Readers({
                   fill="none"
                   strokeWidth="1.5"
                 />
-                <GrainMarks
+                {!form && <GrainMarks
                   {...{ count, i, begin, end, x, left, span, windowWidth, y, h, len, active, color }}
                   spray={v.spray}
                   alternate={v.alternate}
                   reverse={v.reverse}
-                />
+                />}
               </g>
               {live && v.enabled && (
                 <>
@@ -216,16 +218,20 @@ export function Readers({
                   {events
                     .filter((e) => e.voice === i)
                     .slice(-32)
-                    .map((e, j) => (
-                      <circle
-                        key={j}
-                        cx={pos(e.position)}
-                        cy={y + h / 2 + e.pan * 12}
-                        fill="var(--cp-ink)"
-                        stroke="var(--cp-paper)"
-                        r={3.5}
-                      />
-                    ))}
+                    .map((e, j) => {
+                      if (!form) return <circle key={j} cx={pos(e.position)} cy={y+h/2+e.pan*12} fill="var(--cp-ink)" stroke="var(--cp-paper)" r={3.5}/>;
+                      const launchX=pos(e.position), launchY=y+h/2+Math.max(-1,Math.min(1,e.pan))*14;
+                      const reverse=(e.flags&2)!==0, duration=Math.max(2,Math.min(span,span*e.lengthMs/(Math.max(1,data.bufferSeconds)*1000)));
+                      // A native launch position and duration, not a fictional live reader trajectory.
+                      const finish=Math.max(left,Math.min(left+span,launchX+(reverse?-duration:duration)));
+                      return <g key={j} data-native-reader-launch="true" data-position={e.position} data-length-ms={e.lengthMs}
+                        data-pan={e.pan} data-pitch={e.pitch} data-gain={e.gain} data-reverse={reverse}>
+                        <title>{`Voice ${i+1}: ${e.lengthMs.toFixed(1)} ms · ${e.pitch.toFixed(1)} st · pan ${e.pan.toFixed(2)} · gain ${e.gain.toFixed(3)}`}</title>
+                        <path d={`M${launchX} ${launchY}H${finish}`} stroke={e.pitch>0.5?'var(--cp-blue)':e.pitch<-.5?'var(--cp-rust)':color}
+                          strokeWidth={2+Math.min(2,Math.abs(e.gain))} strokeLinecap="round" opacity={.4+.6*Math.min(1,Math.abs(e.gain))}/>
+                        <circle cx={launchX} cy={launchY} r="2" fill="var(--cp-ink)"/>
+                      </g>;
+                    })}
                 </>
               )}
               {active && !v.clean && (

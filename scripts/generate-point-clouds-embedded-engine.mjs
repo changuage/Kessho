@@ -175,7 +175,7 @@ await build({
   sourcemap: false,
   legalComments: 'none',
   treeShaking: true,
-  loader: { '.css': 'empty', '.svg': 'dataurl' },
+  loader: { '.css': 'empty', '.svg': 'dataurl', '.png': 'dataurl' },
   // Match Vite's ?raw imports, including the Delay Studio HTML, CSS and
   // audition source. Keep ordinary JS/CSS loader behavior unchanged.
   plugins: [{

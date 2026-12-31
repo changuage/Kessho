@@ -260,11 +260,12 @@ test('cleanup reads the latest queued journey and keeps its one-step undo backup
   assert.deepEqual(result, { updated: [name], blocked: [] });
   const saved = await store.load('journey', name);
   assert.ok(saved);
-  assert.deepEqual(saved.versions.map(version => version.v), [2, 3]);
+  assert.deepEqual(saved.versions.map(version => version.v), [1, 2, 3]);
   assert.equal(saved.currentVersion, 3);
   assert.equal(getVersionData(saved, 2)?.autoAdvance, false, 'the newest queued save remains the undo backup');
   assert.equal(getVersionData(saved, 3)?.autoAdvance, false, 'cleanup must retain newer graph changes');
-  assert.equal(saved.versions[1]?.refs?.[getJourneyNodeRefSlot('left')], undefined);
+  assert.equal(saved.versions[1]?.refs?.[getJourneyNodeRefSlot('left')]?.id, DELETED_STATE.id, 'retained revision must keep the original binding');
+  assert.equal(saved.versions[2]?.refs?.[getJourneyNodeRefSlot('left')], undefined);
   const cleanedNode = (getVersionData(saved, 3)?.nodes as Array<{ position?: string; presetName?: string }> | undefined)
     ?.find(node => node.position === 'left');
   assert.equal(cleanedNode?.presetName, undefined, 'the cleaned current version removes the deleted state node');
@@ -322,6 +323,7 @@ test('cleanup follows a queued rename by stable id before it writes', async () =
   const saved = await store.load('journey', afterName);
   assert.ok(saved);
   assert.equal(saved.currentVersion, 2);
+  assert.equal(saved.versions[0]?.refs?.[getJourneyNodeRefSlot('left')]?.id, DELETED_STATE.id, 'retained revision must keep the original binding');
   assert.equal(saved.versions[1]?.refs?.[getJourneyNodeRefSlot('left')], undefined);
 });
 

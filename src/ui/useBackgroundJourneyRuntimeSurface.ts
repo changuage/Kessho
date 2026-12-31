@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CoreProductTelemetrySnapshot } from '../audio/coreProductTelemetry';
 import type { JourneyConfig } from '../audio/journeyTypes';
+import type {JourneySceneSnapshot} from '../presets/journeySceneSnapshot';
 import { productEngine } from '../audio/product/ProductEngineProxy';
 import {
   compileBackgroundJourneyPlan,
@@ -51,6 +52,7 @@ type PreparedJourney = {
   presets: Map<string, SavedPreset>;
   sampleRate: number;
   configFingerprint: string;
+  isSceneSessionCurrent:()=>boolean;
 };
 
 type OptimizationContext = {
@@ -62,6 +64,7 @@ type OptimizationContext = {
   revision: number;
   sampleRate: number;
   configFingerprint: string;
+  isSceneSessionCurrent:()=>boolean;
 };
 
 export type { BackgroundJourneyMorphProjection, BackgroundJourneyTelemetryProjection } from './backgroundJourneyRuntimeCoordinator';
@@ -120,13 +123,14 @@ export function useBackgroundJourneyRuntimeSurface(options: {
   config: JourneyConfig | null;
   journey: UseJourneyResult;
   resolveSavedPresetByName: (name: string) => Promise<SavedPreset | null>;
+  prepareJourneySnapshot?: (config:JourneyConfig)=>Promise<JourneySceneSnapshot<SavedPreset>>;
   startProductPlayback: StartProductPlayback;
   primeProductRuntimeAudio?: () => void;
   stopProductPlayback?: () => void;
   clearPresetModulation: () => void;
   setIsJourneyPlaying: (playing: boolean) => void;
 }) {
-  const { config, journey, resolveSavedPresetByName, startProductPlayback, primeProductRuntimeAudio, stopProductPlayback, clearPresetModulation, setIsJourneyPlaying } = options;
+  const { config, journey, resolveSavedPresetByName, prepareJourneySnapshot, startProductPlayback, primeProductRuntimeAudio, stopProductPlayback, clearPresetModulation, setIsJourneyPlaying } = options;
   const documentVisible = useDocumentVisibility();
   const [uiState, setUiState] = useState<BackgroundJourneyUiState>({ status: 'idle' });
   const [telemetry, setTelemetry] = useState<CoreProductTelemetrySnapshot | null>(null);
@@ -289,10 +293,14 @@ export function useBackgroundJourneyRuntimeSurface(options: {
       expectedFingerprint === latestConfigFingerprintRef.current;
     setUiState({ status: 'planning' });
     const playableNodes = config.nodes.filter((node) => node.position !== 'center' && node.presetId && node.presetId !== '__CENTER__');
+    let snapshot:JourneySceneSnapshot<SavedPreset>|null=null;
+    try{if(prepareJourneySnapshot)snapshot=await prepareJourneySnapshot(config);}catch{if(isCurrent()){productEngine.discardBackgroundJourney();setUiState({status:'unavailable',reason:'missing-preset'});}return;}
+    if(!isCurrent()||(snapshot&&!snapshot.isCurrent()))return;
+    const isSceneSessionCurrent=snapshot?.isCurrent??(()=>true);
     const presets = new Map<string, SavedPreset>();
     const resolvedNodes = new Map<string, ResolvedBackgroundJourneyNode>();
     for (const node of playableNodes) {
-      const preset = await resolveSavedPresetByName(node.presetName);
+      const preset = snapshot?structuredClone(snapshot.nodes.get(node.id)):await resolveSavedPresetByName(node.presetName);
       if (!isCurrent()) return;
       if (!preset) {
         productEngine.discardBackgroundJourney();
@@ -331,6 +339,7 @@ export function useBackgroundJourneyRuntimeSurface(options: {
       revision,
       sampleRate,
       configFingerprint: expectedFingerprint,
+      isSceneSessionCurrent,
     };
     const referencedStates = playableNodes
       .filter((_, index) => (result.plan.referencedNodeMask & (1 << index)) !== 0)
@@ -351,9 +360,9 @@ export function useBackgroundJourneyRuntimeSurface(options: {
     }
     setUiState(uiStateFromHost(readiness, result.plan, referencedStates.length, sampleRate));
     if (readiness.status === 'ready') {
-      preparedRef.current = { plan: result.plan, playableNodes, presets, sampleRate, configFingerprint };
+      preparedRef.current = { plan: result.plan, playableNodes, presets, sampleRate, configFingerprint,isSceneSessionCurrent };
     }
-  }, [config, configFingerprint, resolveSavedPresetByName]);
+  }, [config, configFingerprint, resolveSavedPresetByName,prepareJourneySnapshot]);
 
   const findOptimization = useCallback(() => {
     const context = optimizationContextRef.current;
@@ -389,7 +398,7 @@ export function useBackgroundJourneyRuntimeSurface(options: {
   const confirmOptimization = useCallback(async () => {
     const context = optimizationContextRef.current;
     const candidate = optimizationCandidateRef.current;
-    if (!context || !candidate || context.configFingerprint !== latestConfigFingerprintRef.current) return;
+    if (!context || !candidate || context.configFingerprint !== latestConfigFingerprintRef.current||!context.isSceneSessionCurrent()) return;
     const generation = ++generationRef.current;
     const expectedFingerprint = context.configFingerprint;
     const states = candidate.playableNodes.map((node) => context.presets.get(node.id)!.state) as unknown as readonly Readonly<Record<string, unknown>>[];
@@ -406,6 +415,7 @@ export function useBackgroundJourneyRuntimeSurface(options: {
         presets: context.presets,
         sampleRate: context.sampleRate,
         configFingerprint: expectedFingerprint,
+        isSceneSessionCurrent:context.isSceneSessionCurrent,
       };
     }
   }, []);
@@ -413,7 +423,7 @@ export function useBackgroundJourneyRuntimeSurface(options: {
   const startPrepared = useCallback(async (): Promise<boolean> => {
     const prepared = preparedRef.current;
     if (!prepared || uiState.status !== 'ready' || startingPreparedRef.current) return false;
-    if (prepared.configFingerprint !== latestConfigFingerprintRef.current) {
+    if (prepared.configFingerprint !== latestConfigFingerprintRef.current||!prepared.isSceneSessionCurrent()) {
       generationRef.current += 1;
       productEngine.discardBackgroundJourney();
       preparedRef.current = null;

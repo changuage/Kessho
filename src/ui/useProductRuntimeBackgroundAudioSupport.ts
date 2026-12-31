@@ -1,3 +1,4 @@
+import { productMediaSessionAllowsBackgroundResume, subscribeProductMediaSessionIntent } from './productAudioMediaSession';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ProductEngineLifecycleState } from '../audio/product/ProductEngineTypes';
 
@@ -120,19 +121,22 @@ export function useProductRuntimeBackgroundAudioSupport({
   }, []);
 
   const attemptGracefulResume = useCallback((reason: string): void => {
-    if (!productRuntimeSupportsBackgroundResume || !playbackActive) return;
+    if (!productRuntimeSupportsBackgroundResume || !playbackActive || !productMediaSessionAllowsBackgroundResume()) return;
     setResumeAttemptCount((count) => count + 1);
     setLastResumeReason(reason);
     try {
-      void Promise.resolve(resumeProductRuntimeRef.current()).then(refreshProductLifecycleState);
+      void Promise.resolve(resumeProductRuntimeRef.current()).then(refreshProductLifecycleState).catch(error => setLastError(error instanceof Error ? error.message : String(error)));
     } catch (error) {
       setLastError(error instanceof Error ? error.message : String(error));
     }
   }, [playbackActive, productRuntimeSupportsBackgroundResume, refreshProductLifecycleState]);
 
   useEffect(() => {
-    setMediaSessionStatus(mediaSessionSupported() ? playbackActive ? 'active' : 'ready' : 'unsupported');
     refreshProductLifecycleState();
+    return subscribeProductMediaSessionIntent(intent => {
+      setMediaSessionStatus(mediaSessionSupported() ? intent === 'playing' ? 'active' : intent === 'paused' ? 'paused' : 'stopped' : 'unsupported');
+      refreshProductLifecycleState();
+    });
   }, [playbackActive, refreshProductLifecycleState]);
 
   useEffect(() => {

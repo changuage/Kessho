@@ -20,6 +20,7 @@ import ReverbEnvelopeCanvas from './ReverbEnvelopeCanvas';
 import { PaperReverb } from '../cutPaper/PaperReverb';
 import SpectralFreezeCard from './SpectralFreezeCard';
 import { nextSpectralFreezeCaptureSerial } from '../spectralFreezeGesture';
+import { validCharacter } from '../../audio/coreProductCreativeFx';
 import './reverb.css';
 import { CreativeReverbPanel,type CreativePresetBehavior } from '../creativeFx/CreativeFxPanels';
 
@@ -484,6 +485,7 @@ export interface ReverbPageProps {
 
 export default function ReverbPage({
   studio,
+  creativeRendererSwitch,
   state,
   isMobile,
   onParamChange,
@@ -496,6 +498,7 @@ export default function ReverbPage({
 }: ReverbPageProps) {
   const [setupPresetName, setSetupPresetName] = useState<string | undefined>();
   const [setupPresetDescription, setSetupPresetDescription] = useState<string>('');
+  const [setupPresetNotice, setSetupPresetNotice] = useState('');
   const [visualizerEnabled, setVisualizerEnabled] = useState(() => !isMobile);
   const reverbLevel = state.reverbLevel ?? DEFAULT_STATE.reverbLevel;
   const reverbPreCompThreshold = state.reverbPreCompThreshold ?? DEFAULT_STATE.reverbPreCompThreshold;
@@ -505,7 +508,12 @@ export default function ReverbPage({
   const reverbPreCompReleaseMs = state.reverbPreCompReleaseMs ?? DEFAULT_STATE.reverbPreCompReleaseMs;
   const reverbPreCompMakeup = state.reverbPreCompMakeup ?? DEFAULT_STATE.reverbPreCompMakeup;
 
-  const handleSetupPresetLoad = useCallback((entry: PresetEntry, _data: Record<string, unknown>) => {
+  const handleSetupPresetLoad = useCallback((entry: PresetEntry, data: Record<string, unknown>) => {
+    if (data.reverbCharacterV1 != null) {
+      setSetupPresetNotice(validCharacter(data.reverbCharacterV1) ? 'This preset uses Studio Character. Stop playback, set up Studio, then recall it.' : 'This preset has invalid Character settings.');
+      return false;
+    }
+    setSetupPresetNotice('');
     setSetupPresetName(entry.name);
     const currentVersion = entry.versions.find(version => version.v === entry.currentVersion);
     setSetupPresetDescription(entry.description ?? currentVersion?.note ?? '');
@@ -541,8 +549,8 @@ export default function ReverbPage({
       compact
     />
   );
-  if (studio && !state.reverbCharacterV1) return <PaperReverb preset={studioPreset} {...{state,isMobile,onSelectChange,onParamChange,sliderProps,SliderComponent,freeze}} />;
-  if (state.reverbCharacterV1) return <CreativeReverbPanel studio={studio} spectralActive={!!(state.spectralFreezeEnabled&&state.spectralFreezeActive)} onSpectralToggle={freeze} spectralDetails={<SpectralFreezeCard state={state} onParamChange={onParamChange} onSelectChange={onSelectChange} sliderProps={sliderProps} SliderComponent={SliderComponent} SelectComponent={SelectComponent}/>} presetBehavior={creativePresetBehavior} state={state} isMobile={isMobile} onParamChange={onParamChange} onStateChange={onStateChange} sliderProps={sliderProps} SliderComponent={SliderComponent}/>;
+  if (studio && !validCharacter(state.reverbCharacterV1)) return <PaperReverb preset={studioPreset} {...{state,isMobile,onSelectChange,onParamChange,sliderProps,SliderComponent,freeze}} />;
+  if (validCharacter(state.reverbCharacterV1)) return <CreativeReverbPanel studio={studio} spectralActive={!!(state.spectralFreezeEnabled&&state.spectralFreezeActive)} onSpectralToggle={freeze} spectralDetails={<SpectralFreezeCard state={state} onParamChange={onParamChange} onSelectChange={onSelectChange} sliderProps={sliderProps} SliderComponent={SliderComponent} SelectComponent={SelectComponent}/>} presetBehavior={creativePresetBehavior} state={state} isMobile={isMobile} onParamChange={onParamChange} onStateChange={onStateChange} sliderProps={sliderProps} SliderComponent={SliderComponent}/>;
 
   return (
     <div className="reverb-root">
@@ -586,6 +594,7 @@ export default function ReverbPage({
                 <div className="reverb-preset-description">
                   {setupPresetDescription || (setupPresetName ? 'No description saved for this preset.' : 'Load a reverb preset to view its description.')}
                 </div>
+                {setupPresetNotice && <small role="status">{setupPresetNotice}</small>}
               </div>
             </div>
           </div>
@@ -597,7 +606,7 @@ export default function ReverbPage({
               <span className="reverb-section-note">Engine, type, decay shape</span>
             </div>
             <div className="reverb-section-body">
-              <Select
+              {creativeRendererSwitch ? <div className="reverb-engine-note"><strong>Algorithmic</strong><small>Product audio renderer{state.reverbEngine === 'convolution' ? ' · historical Convolution setting retained' : ''}</small></div> : <Select
                 label="Engine"
                 value={state.reverbEngine}
                 options={[
@@ -605,7 +614,7 @@ export default function ReverbPage({
                   { value: 'convolution', label: 'Convolution (HQ)' },
                 ]}
                 onChange={(v) => onSelectChange('reverbEngine', v as SliderState['reverbEngine'])}
-              />
+              />}
               <Select
                 label="Type"
                 value={state.reverbType}
@@ -655,7 +664,7 @@ export default function ReverbPage({
             </div>
             <div className="reverb-section-body">
               <div className="reverb-visualizer-meta" aria-label="Reverb visualizer status">
-                <span className="reverb-viz-pill">{state.reverbEngine === 'convolution' ? 'Convolution' : 'Algorithmic'}</span>
+                <span className="reverb-viz-pill">{!creativeRendererSwitch && state.reverbEngine === 'convolution' ? 'Convolution' : 'Algorithmic'}</span>
                 <span className="reverb-viz-pill">{state.reverbQuality}</span>
                 <span className="reverb-viz-pill">Pre {Math.round(state.predelay)}ms</span>
                 <span className="reverb-viz-pill">Tail {Math.round(state.reverbDecay * 100)}%</span>

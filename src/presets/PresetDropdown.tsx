@@ -1,4 +1,4 @@
-import { studioNotice } from '../ui/shared/studioPrompt';
+import { studioNotice,studioPrompt } from '../ui/shared/studioPrompt';
 import type { DualSliderConfigMap,DualSliderConfig } from '../ui/sliderSystem/dualConfigReducer';
 // src/presets/PresetDropdown.tsx
 // Phase 3 + 8 + 9 — Reusable preset dropdown with save/export/import/versioning/dirty flag.
@@ -13,10 +13,12 @@ import type { PresetLevel, PresetEntry, PresetRecoveryWarning, PresetSummary } f
 import { usePresets } from './usePresets';
 import { exportPresetToFile, importPresetFromFile } from './fileIO';
 import { getPresetStore } from './PresetStore';
+import {independentStudioShareCopy} from './studioShare';
+import {privateStudioCloudRequested} from '../cloud/config';
 import { extractPresetVersionMetadata, isPresetCompatibleWithSlot, presetValuesEqual } from './presetUtils';
 import { getPresetDisplayLabel } from './catalog';
 import { getVersionData } from './codec';
-import { PRESET_DELETE_ENABLED, SHARED_PRESET_TEST_MODE, canSharePresets, isSharedPresetCloudOnlyMode } from './sharedMode';
+import { PRESET_DELETE_ENABLED, SHARED_PRESET_TEST_MODE, canSharePresets, isLocalPresetStoreOverride, isSharedPresetCloudOnlyMode } from './sharedMode';
 import { PresetRatingStars } from './PresetRatingStars';
 import { PresetPoolPopup } from './PresetPoolPopup';
 import { PresetTagEditor } from './PresetTagEditor';
@@ -25,6 +27,8 @@ import { PRESET_POOL_ICON, getPresetPoolLabel, type PresetPoolCandidate } from '
 import { DEFAULT_STATE, type SliderMode, type SliderState } from '../ui/state';
 import type { UsePresetsOptions } from './usePresets';
 import { getPresetCommandErrorMessage, getPresetCommandService } from './presetCommands';
+import { compareStudioAuthoringProjection, studioAuthoringUiStatus } from './studioAuthoringUi';
+import { studioAuthoringEnabled, studioAuthoringIssues, studioAuthoringOmissions } from './studioAuthoringCompatibility';
 
 type PresetLoadResult = boolean | void | Promise<boolean | void>;
 
@@ -51,6 +55,7 @@ export interface PresetDropdownProps {
   state: SliderState;
   /** Currently loaded preset name (for display) */
   currentName?: string;
+  loadedSceneIdentity?:{id:string;revision:number;editToken:string};
   /** Called when a preset is loaded */
   onLoad: (entry: PresetEntry, data: Record<string, unknown>) => PresetLoadResult;
   /** Keep companion selectors in sync after saves, imports, renames and removals. */
@@ -200,7 +205,7 @@ function formatRecoveryWarning(warnings: PresetRecoveryWarning[]): string {
   if (warnings.length === 0) return '';
   const slots = [...new Set(warnings.map(warning => warning.slot).filter(Boolean))].slice(0, 4);
   const slotText = slots.length > 0 ? ` (${slots.join(', ')}${warnings.length > slots.length ? ', ...' : ''})` : '';
-  return `This preset was partially recovered${slotText}. Missing parts loaded OFF or bypassed; save a new version to repair it.`;
+  return `This preset was partially recovered${slotText}. Diagnostic preview only; repair from verified source data before saving.`;
 }
 
 export const PresetDropdown: React.FC<PresetDropdownProps> = ({
@@ -209,6 +214,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   scope,
   state,
   currentName,
+  loadedSceneIdentity,
   onLoad,
   onPresetNames,
   onAudition,
@@ -234,19 +240,22 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   const [showSaveDialog, setShowSaveDialog] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const authoring = studioAuthoringUiStatus(level, scope, state);
   const [showPoolPopup, setShowPoolPopup] = useState(false);
   const [saveName, setSaveName] = useState('');
   const [saveNote, setSaveNote] = useState('');
   const [saveTags, setSaveTags] = useState<string[]>([]);
+  const privateGraphMode=privateStudioCloudRequested()&&!isLocalPresetStoreOverride();
   const shareEnabled = canSharePresets();
   const sharedCloudOnly = isSharedPresetCloudOnlyMode();
   const [savePublic, setSavePublic] = useState(sharedCloudOnly);
   const [selectedName, setSelectedName] = useState(currentName || '');
   const [loadedEntry, setLoadedEntry] = useState<PresetEntry | null>(null);
+  const [playbackOnlyImport, setPlaybackOnlyImport] = useState(false);
   const [loadedData, setLoadedData] = useState<Record<string, unknown> | null>(null);
   const [localRatings, setLocalRatings] = useState<Record<string, number>>({});
   const loadRequestIdRef = useRef(0);
-  const dedupedPresets = useMemo(() => dedupePresetSummaries(presets), [presets]);
+  const dedupedPresets = useMemo(() => privateGraphMode?presets:dedupePresetSummaries(presets), [presets,privateGraphMode]);
   const sortedPresets = useMemo(
     () => dedupedPresets.filter(p=>!includePreset || includePreset(p)).sort((left, right) => left.name.localeCompare(right.name)),
     [dedupedPresets,includePreset],
@@ -263,9 +272,14 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     rating: localRatings[preset.name] ?? preset.rating,
   })), [localRatings, sortedPresets]);
   const selectedPresetSummary = useMemo<PresetSummary | null>(() => {
-    if (!selectedName) return null;
-    return sortedPresets.find(p => p.name === selectedName) ?? null;
-  }, [sortedPresets, selectedName]);
+    // An unsaved legacy share file must never borrow a same-name catalog row.
+    if (!selectedName || playbackOnlyImport) return null;
+    const id=loadedEntry?.remoteId??loadedEntry?.id??loadedSceneIdentity?.id;const exact=id&&sortedPresets.find(p=>(p.remoteId??p.id)===id&&p.name===selectedName);
+    if(exact)return exact;const matches=sortedPresets.filter(p=>p.name===selectedName);
+    return matches.length===1?matches[0]!:null;
+  }, [playbackOnlyImport,sortedPresets, selectedName,loadedEntry,loadedSceneIdentity]);
+  const pickerIdentity=(p:PresetSummary)=>privateGraphMode?(p.remoteId??p.id??p.name):p.name;
+  const writableSelection=!!selectedPresetSummary&&(selectedPresetSummary.library==='user'||(selectedPresetSummary.remoteId??selectedPresetSummary.id)?.startsWith('studio-v3:'));
   const selectedPoolKeepIds = useMemo(() => {
     if (selectedPresetSummary) {
       return [selectedPresetSummary.id, selectedPresetSummary.remoteId, selectedPresetSummary.name]
@@ -301,7 +315,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   const canRenameSelectedPreset = Boolean(
     selectedName
     && selectedPresetSummary
-    && (SHARED_PRESET_TEST_MODE || selectedPresetSummary.library !== 'stock'),
+    && (privateGraphMode?writableSelection:SHARED_PRESET_TEST_MODE || selectedPresetSummary.library !== 'stock'),
   );
 
   const canonicalizeLoadedData = useCallback((data: Record<string, unknown>) => {
@@ -316,19 +330,22 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   const isDirty = useMemo(() => {
     if (!loadedEntry || !loadedData) return false;
     const currentParams = extract(state);
-    const keys = new Set([...Object.keys(loadedData), ...Object.keys(currentParams)]);
+    const projected = compareStudioAuthoringProjection(level, scope, getVersionData(loadedEntry), loadedData, currentParams);
+    const [savedParams, currentComparison] = projected ?? [loadedData, currentParams];
+    const keys = new Set([...Object.keys(savedParams), ...Object.keys(currentComparison)]);
     for (const key of keys) {
-      if (!presetValuesEqual(loadedData[key], currentParams[key])) {
+      if (!presetValuesEqual(savedParams[key], currentComparison[key])) {
         return true;
       }
     }
     return false;
-  }, [loadedEntry, loadedData, state, extract]);
+  }, [level, scope, loadedEntry, loadedData, state, extract]);
 
   useEffect(() => {
     setSelectedName(currentName || '');
     // The project can also change through Snowflake, Journey or the other slot.
     if (loadedEntry && loadedEntry.name !== currentName) {
+      setPlaybackOnlyImport(false);
       setLoadedEntry(null);
       setLoadedData(null);
     }
@@ -336,7 +353,6 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
 
   const getSelectedVersion = useCallback((entry: PresetEntry, version?: number) => (
     entry.versions.find(v => v.v === (version ?? entry.currentVersion))
-    ?? entry.versions[entry.versions.length - 1]
     ?? null
   ), []);
 
@@ -390,6 +406,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     }
 
     if (commitSelection) {
+      setPlaybackOnlyImport(false);
       setSelectedName(entry.name);
       setLoadedEntry(entry);
       setLoadedData(canonicalizeLoadedData(versionData));
@@ -407,17 +424,23 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   const resolvePresetCandidateEntry = useCallback(async (candidate: PresetPoolCandidate): Promise<PresetEntry | null> => {
     const byId = await loadById(candidate.id);
     if (byId && isPresetCompatibleWithSlot(byId, level, scope)) return byId;
+    if(privateGraphMode&&candidate.id!==candidate.name)return null;
     return load(candidate.name);
-  }, [level, load, loadById, scope]);
+  }, [level, load, loadById, scope,privateGraphMode]);
 
-  const handleSelect = async (name:string) => {
+  const exactPickerEntry=async(key:string):Promise<PresetEntry|null>=>{
+    if(!privateGraphMode)return load(key);
+    const matches=sortedPresets.filter(p=>pickerIdentity(p)===key);if(matches.length!==1)throw new Error('Choose the exact preset identity.');
+    const summary=matches[0]!,id=summary.remoteId??summary.id;return id?loadById(id):load(summary.name);
+  };
+  const handleSelect = async (identity:string) => {
     const requestId = ++loadRequestIdRef.current;
-    const entry = await load(name);
+    const entry = await exactPickerEntry(identity);
     if (!entry || requestId !== loadRequestIdRef.current) return false;
     return applyPresetEntry(entry,requestId,true);
   };
-  const readPreview = async (name:string) => {
-    const raw = await getPresetStore().load(level,name,scope);
+  const readPreview = async (identity:string) => {
+    const raw = await exactPickerEntry(identity);
     if (!raw) throw new Error('Preset unavailable.');
     const entry = presetOptions?.resolveEntry?.(raw) ?? raw;
     if (level === 'state') {
@@ -495,16 +518,17 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     setSaveName(selectedName ? selectedName+' copy' : defaultSaveName || `My ${scope || level} preset`);
     setSaveNote('');
     setSaveTags(selectedPresetSummary?.tags ?? loadedEntry?.tags ?? []);
-    setSavePublic(sharedCloudOnly || selectedPresetSummary?.visibility === 'public');
+    setSavePublic(shareEnabled&&(sharedCloudOnly || selectedPresetSummary?.visibility === 'public'));
     setSaveError('');
     setShowSaveDialog(true);
-  }, [defaultSaveName, selectedName, scope, level, selectedPresetSummary, loadedEntry, sharedCloudOnly]);
+  }, [defaultSaveName, selectedName, scope, level, selectedPresetSummary, loadedEntry, sharedCloudOnly,shareEnabled]);
 
   // Confirm save
   const handleSaveConfirm = useCallback(async () => {
     if (saveBusy || !saveName.trim()) return;
+    if (authoring.blocked) { setSaveError(authoring.message); return; }
     const conflict = presets.find(p=>normalizePresetName(p.name)===normalizePresetName(saveName));
-    if (saveVersion ? !conflict || conflict.library !== 'user' || conflict.name !== selectedName : !!conflict) {
+    if (saveVersion ? !conflict || !writableSelection || conflict.name !== selectedName : !!conflict) {
       setSaveError(saveVersion ? 'Choose a preset you own.' : 'That name is taken. Choose a different name for the copy.');
       return;
     }
@@ -533,12 +557,14 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
         saveTags,
         Object.keys(mergedMetadata).length > 0 ? mergedMetadata : undefined,
         { visibility },
+        privateGraphMode?(saveVersion?{targetId:selectedPresetSummary?.remoteId??selectedPresetSummary?.id,expectedVersion:loadedEntry?.currentVersion??loadedSceneIdentity?.revision??selectedPresetSummary?.currentVersion,expectedEditToken:loadedEntry?.updatedAtRevision??loadedSceneIdentity?.editToken??selectedPresetSummary?.updatedAtRevision}:{createOnly:true}):undefined,
       );
       if (!savedEntry) {
         setSaveError(`Preset "${trimmedName}" was not saved.`);
         return;
       }
       onSaved?.(savedEntry);
+      setPlaybackOnlyImport(false);
       setLoadedEntry(savedEntry);
       const verData = getVersionData(savedEntry);
       setLoadedData(verData ? canonicalizeLoadedData(verData) : null);
@@ -549,7 +575,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     } finally {
       setSaveBusy(false);
     }
-  }, [saveVersion,saveBusy,selectedName,presets,onSaved,getSaveMetadata,saveName, saveNote, saveTags, savePublic, shareEnabled, sharedCloudOnly, state, save, loadedEntry, getSelectedVersion, extractCurrentDualMetadata, extract, canonicalizeLoadedData,dualSliderConfigs]);
+  }, [authoring.blocked,authoring.message,saveVersion,saveBusy,selectedName,presets,onSaved,getSaveMetadata,saveName, saveNote, saveTags, savePublic, shareEnabled, sharedCloudOnly, state, save, loadedEntry, getSelectedVersion, extractCurrentDualMetadata, extract, canonicalizeLoadedData,dualSliderConfigs,privateGraphMode,writableSelection,selectedPresetSummary,loadedSceneIdentity]);
 
   const handleRenameConfirm = useCallback(async () => {
     if (!canRenameSelectedPreset || !selectedName) return;
@@ -581,11 +607,11 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
   // Export current preset
   const handleExport = useCallback(async () => {
     if (!selectedName) return;
-    const entry = await load(selectedName);
+    const selectedId=selectedPresetSummary?.remoteId??selectedPresetSummary?.id;const entry=playbackOnlyImport?loadedEntry:privateGraphMode?(loadedEntry?.name===selectedName?loadedEntry:selectedId?await loadById(selectedId):null):await load(selectedName);
     if (entry) {
       await exportPresetToFile(entry);
     }
-  }, [selectedName, load]);
+  }, [selectedName, load,loadById,selectedPresetSummary,privateGraphMode,loadedEntry,playbackOnlyImport]);
 
   // Import preset from file
   const handleImport = useCallback(async () => {
@@ -619,10 +645,26 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     setSaveError('');
     const store = getPresetStore();
     try {
-      const importedEntry = await getPresetCommandService(store).importEntry(entry);
+      let importedEntry:PresetEntry;
+      let transientOriginal = false;
+      const originalScope=entry.scope??entry.engine??entry.source;
+      const originalData=getVersionData(entry);
+      if(studioAuthoringEnabled && originalData && (studioAuthoringIssues(entry.type,originalScope,originalData).length>0 || studioAuthoringOmissions(entry.type,originalScope,originalData).length>0)) {
+        // A loose historical file may be played on either backend, without
+        // creating or appending a legacy revision. Full backup restore is a
+        // different, explicit archive operation and remains unchanged.
+        transientOriginal=true;
+        importedEntry=independentStudioShareCopy(entry);
+      }else if(privateGraphMode){
+        const copy=independentStudioShareCopy(entry);let name=copy.name;
+        const selected=copy.versions[0]!,metadata=extractPresetVersionMetadata(selected);
+        const copyScope=copy.scope??copy.engine??copy.source;
+        if(presets.some(p=>normalizePresetName(p.name)===normalizePresetName(name))){const choice=await studioPrompt('A preset with this name exists. Save the independently materialized sound as a new private copy.',name+' copy','Save copy');if(!choice)return;name=choice.trim();}
+        importedEntry=(await getPresetCommandService(store).save({type:copy.type,scope:copyScope,name,data:selected.data,metadata,note:selected.note,tags:copy.tags,identity:{creator:copy.creator,description:copy.description,visibility:'private'},createOnly:true})).entry;
+      }else importedEntry=await getPresetCommandService(store).importEntry(entry);
       const [savedEntry] = await Promise.all([
         Promise.resolve(importedEntry),
-        refresh(),
+        transientOriginal ? Promise.resolve() : refresh(),
       ]);
       if (requestId !== loadRequestIdRef.current) return;
       const selectedEntry = savedEntry ?? entry;
@@ -638,6 +680,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
         return;
       }
 
+      setPlaybackOnlyImport(transientOriginal);
       setSelectedName(selectedEntry.name);
       setLoadedEntry(selectedEntry);
       setLoadedData(canonicalizeLoadedData(versionData));
@@ -656,7 +699,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
     } finally {
       setSaveBusy(false);
     }
-  }, [saveBusy, refresh, getSelectedVersion, onLoad, onDualStateChange, canonicalizeLoadedData, applyLoadedData, currentName,behaviorKeys]);
+  }, [saveBusy, refresh, getSelectedVersion, onLoad, onDualStateChange, canonicalizeLoadedData, applyLoadedData, currentName,behaviorKeys,privateGraphMode,presets]);
 
   // Delete selected preset
   const handleDelete = useCallback(async () => {
@@ -728,6 +771,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
             title="Modified — params differ from loaded preset"
           />
         )}
+        {playbackOnlyImport && <small role="status" title="This Original file was loaded for playback and has not been saved to your library.">Original file · playback only</small>}
         {recoveryMessage && (
           <span
             style={{
@@ -743,8 +787,8 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
             Recovered
           </span>
         )}
-        {!saveOnly && <PresetPicker current={selectedName} label={selectLabel}
-          tab={{label:scopeLabel,scope:previewScope??scope??level,items:visiblePresets.map(p=>({...p,id:p.name,name:getPresetDisplayLabel(p)})),
+        {!saveOnly && <PresetPicker current={playbackOnlyImport?undefined:selectedPresetSummary?pickerIdentity(selectedPresetSummary):selectedName} label={selectLabel}
+          tab={{label:scopeLabel,scope:previewScope??scope??level,items:visiblePresets.map(p=>({...p,id:pickerIdentity(p),name:getPresetDisplayLabel(p)})),
             read:readPreview,load:handleSelect}}
           tools={<>
         {selectedPresetSummary && (
@@ -794,7 +838,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
           </button>
         )}
 
-        {PRESET_DELETE_ENABLED && selectedName && selectedPresetSummary && (SHARED_PRESET_TEST_MODE || selectedPresetSummary.library !== 'stock') && (
+        {PRESET_DELETE_ENABLED && selectedName && selectedPresetSummary && (privateGraphMode?writableSelection:SHARED_PRESET_TEST_MODE || selectedPresetSummary.library !== 'stock') && (
           <button
             onClick={()=>setConfirmDelete(true)}
             style={{ ...dropdownStyles.iconBtn, color: '#664444' }}
@@ -875,7 +919,9 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
           <div>
             <strong>{saveDialogTitle ?? 'Save '+scopeLabel}</strong>
             <p>{level==='state'?'Sounds, patterns, effects and routing':level==='kit'?scopeLabel+' settings and modulation':scopeLabel+' settings only'}</p>
-            {selectedPresetSummary?.library==='user' && <div className="studio-library-top">
+            {authoring.blocked && <p role="alert" className="studio-save-compatibility">{authoring.message}</p>}
+            {authoring.omissionMessage && <p role="status" className="studio-save-compatibility">{authoring.omissionMessage}</p>}
+            {writableSelection && <div className="studio-library-top">
               <button type="button" aria-pressed={!saveVersion} onClick={()=>{setSaveVersion(false);setSaveError('');setSaveName(selectedName+' copy');}}>New copy</button>
               <button type="button" aria-pressed={saveVersion} onClick={()=>{setSaveVersion(true);setSaveError('');setSaveName(selectedName);}}>New version</button>
             </div>}
@@ -905,7 +951,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
               accentColor={accentColor}
             />
             {!shareEnabled ? (
-              <div style={{ fontSize: '0.8rem', color: '#999', marginTop: 4 }}>Saved on this device.</div>
+              <div style={{ fontSize: '0.8rem', color: '#999', marginTop: 4 }}>{privateGraphMode?'Private Studio library; publication is disabled.':'Saved on this device.'}</div>
             ) : sharedCloudOnly ? (
               <div style={{ fontSize: '0.8rem', color: '#999', marginTop: 4 }}>
                 Shared testing mode: saves are public for everyone.
@@ -961,7 +1007,7 @@ export const PresetDropdown: React.FC<PresetDropdownProps> = ({
               )}
               <button
                 onClick={handleSaveConfirm}
-                disabled={saveBusy || !saveName.trim()}
+                disabled={saveBusy || authoring.blocked || !saveName.trim()}
                 style={{
                   ...dropdownStyles.dialogBtn,
                   background: 'rgba(184,224,255,0.14)',

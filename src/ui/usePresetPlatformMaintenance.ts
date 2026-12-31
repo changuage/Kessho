@@ -1,4 +1,5 @@
 import { useEffect, type MutableRefObject } from 'react';
+import {privateStudioCloudRequested} from '../cloud/config';
 import { SHARED_PRESET_TEST_MODE } from '../presets/sharedMode';
 
 type UsePresetPlatformMaintenanceOptions = {
@@ -29,7 +30,7 @@ export function usePresetPlatformMaintenance({
   cloudPresetStoreReadyPromiseRef,
 }: UsePresetPlatformMaintenanceOptions): void {
   useEffect(() => {
-    if (!cloudEnabled || typeof window === 'undefined' || isPointCloudsEmbeddedEngineMode() || sonicParityMode || localPresetStoreOverride) return;
+    if (privateStudioCloudRequested() || !cloudEnabled || typeof window === 'undefined' || isPointCloudsEmbeddedEngineMode() || sonicParityMode || localPresetStoreOverride) return;
 
     const target = window as typeof window & {
       kesshoPresetV2Migration?: {

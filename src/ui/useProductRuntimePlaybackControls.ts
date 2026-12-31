@@ -52,7 +52,7 @@ export function useProductRuntimePlaybackControls({
 
     // iOS media-session setup must stay synchronous with the initiating gesture.
     setupProductIOSMediaSession();
-    await startProductRuntime(state);
+    try { await startProductRuntime(state); } catch (error) { stopProductIOSMediaSession(); throw error; }
     connectProductMediaSessionToAudio();
 
     if (audioSessionDiagnosticEnabled) {
@@ -73,6 +73,7 @@ export function useProductRuntimePlaybackControls({
     setCapacitorAudioSessionDiagnosticActive,
     setupProductIOSMediaSession,
     startProductRuntime,
+    stopProductIOSMediaSession,
   ]);
 
   const stopProductPlayback = useCallback((): void => {

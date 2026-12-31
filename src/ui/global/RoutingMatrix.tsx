@@ -1,7 +1,8 @@
 import { needsStudio, studioOnly } from '../creativeFx/studioSession';
 import {trackLeftCalc,trackWidthCalc,paperTrackRect} from '../routing/paperMatrixRails';
 import React from 'react';
-import pigmentUrl from '../cutPaper/native-paper-pigments.svg';
+import { CutIcon } from '../cutPaper/CutIcon';
+
 import { resolveEffectiveSliderValue } from '../sliderSystem/effectiveValue';
 import type { DualSliderRange } from '../DualSlider';
 import { useSliderHelp } from '../SliderHelpOverlay';
@@ -585,7 +586,7 @@ export default function RoutingMatrix({
         tabIndex={canToggle ? 0 : -1}
         onClick={childToggle ? () => onToggleSource(row.childToggleId!, false) : canToggle ? () => onToggleSource(row.id, !rowEnabled) : undefined}
       >
-        {paperPatch?<svg className="cp-patch-row-glyph" viewBox="0 0 100 100" aria-hidden="true"><use href={pigmentUrl+'#pig'+(row.id==='pad1'||row.id==='water'||row.fxNodeId==='reverb'?1:row.id==='pad2'||row.id==='insects'||row.fxNodeId==='delayA'?0:row.id==='lead1'||row.id==='lead2'||row.fxNodeId==='delayB'?3:row.id==='drums'||row.fxNodeId==='degrade'?4:row.fxNodeId==='granular'?5:2)}/></svg>:<span className={`routing-matrix-rowdot${offInAll ? ' is-off' : ''}`} style={{ backgroundColor: offInAll ? undefined : row.accent }} />}
+        {paperPatch?<CutIcon id={row.fxNodeId ?? row.id} className="cp-patch-row-glyph"/>:<span className={`routing-matrix-rowdot${offInAll ? ' is-off' : ''}`} style={{ backgroundColor: offInAll ? undefined : row.accent }} />}
         <span>{row.label}</span>
       </button>
     );
@@ -656,7 +657,7 @@ export default function RoutingMatrix({
           resetInteraction();
         }}
       >
-        {paperPatch&&<i className="cp-patch-column-glyph" data-column={column.id} aria-hidden="true"/>}<span className="routing-matrix-header-label">{studioOnly && needsStudio(state,column.id) && <span className="studio-flag" title="Studio settings missing">! </span>}{column.label}</span>
+        {paperPatch&&<CutIcon id={column.id} size={16}/>}<span className="routing-matrix-header-label">{studioOnly && needsStudio(state,column.id) && <span className="studio-flag" title="Studio settings missing">! </span>}{column.label}</span>
       </button>
     );
   }, [studioSetup, paperPatch, announceHelp, applyColumnDrag, cancelDrag, clearLongPress, draggingId, helpPage, resetInteraction, sliderProps, startColumnDrag, state, stopDrag, visibleRows]);

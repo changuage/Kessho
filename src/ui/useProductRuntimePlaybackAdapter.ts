@@ -1,3 +1,4 @@
+import { productMediaSessionIsActive } from './productAudioMediaSession';
 import { useCallback, useMemo, useState } from 'react';
 import type { SliderState } from './state';
 import { useProductRuntimeBackgroundAudioSupport, type ProductRuntimeBackgroundAudioStatus } from './useProductRuntimeBackgroundAudioSupport';
@@ -83,7 +84,7 @@ export function useProductRuntimePlaybackAdapter({
 
   const startProductPlayback = useCallback(async (options: StartProductPlaybackOptions): Promise<void> => {
     await startProductPlaybackBase(options);
-    setBrowserPlaybackActive(true);
+    setBrowserPlaybackActive(productMediaSessionIsActive());
   }, [startProductPlaybackBase]);
 
   const stopProductPlayback = useCallback((): void => {

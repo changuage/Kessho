@@ -1014,3 +1014,12 @@ html[data-kessho-theme='dark'] .cp-print [data-cut] {
   color: var(--cp-ink); padding: 6px 0; font-weight: 650;
 }
 .cp-texture-mode-note { color: var(--cp-ink); display: block; opacity: .8; font-size: 12px; line-height: 1.4; margin: 3px 0 9px; }
+
+/* A blank graph swipe must scroll the page, not author an effect. Touch
+ * users explicitly arm two-axis curve editing; desktop pointer edits are unchanged. */
+.cp-texture-touch-edit{display:none}
+@media (max-width:900px), (pointer:coarse){
+  .cp-texture-touch-edit{display:inline-flex;align-items:center;min-height:44px;margin:3px 0;padding:4px 9px;border:1px solid var(--cp-line);border-radius:8px;background:transparent;color:var(--cp-ink);touch-action:manipulation}
+  .cp-fx-curve svg{touch-action:pan-y;cursor:default}
+  .cp-fx-curve svg.cp-touch-graph-edit{touch-action:none;cursor:crosshair}
+}

@@ -143,7 +143,7 @@
 @media(max-width:900px){#root .cp-surface :is(.cp-mobile-sound-open,.cp-mobile-sound-close){display:inline-flex!important;background:transparent;border:0;color:var(--cp-sage);font:inherit;min-height:42px;align-items:center}}
 /* The home remains charcoal with restrained paper fibres and calm translucent branch geometry. */
 .snowflake-cut-paper {isolation:isolate;color:#e9dfcd}
-.snowflake-cut-paper::before {content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background:url('./paper-texture.png') center/670px;mix-blend-mode:screen;opacity:.035}
+.snowflake-cut-paper::before {content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background:url('./collage/P11_washi_kozo_natural.png') center/670px;mix-blend-mode:screen;opacity:.035}
 .snowflake-cut-paper button {font-family:"Avenir Next","Helvetica Neue",Arial,sans-serif;text-shadow:none!important}
 .snowflake-cut-paper .cp-snow-preset-name {white-space:nowrap;max-width:min(55vw,300px);overflow:hidden;text-overflow:ellipsis}
 .snowflake-cut-paper .cp-snow-preset-name span {margin-left:7px;opacity:.7}

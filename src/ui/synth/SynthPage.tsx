@@ -1519,7 +1519,7 @@ export interface SynthPageProps {
   SelectComponent: SelectRenderer;
   /** Whether audio engine is running */
   isRunning: boolean;
-  onRequestPlaybackStart?: (statePatch?: Partial<SliderState>) => void;
+  onRequestPlaybackStart?: (statePatch?: Partial<SliderState>) => Promise<boolean>;
   /** Get morphed lead params for ADSR preview */
   getLeadMorphedParams: (lead: 1 | 2) => { attack: number; decay: number; sustain: number; release: number } | null;
   /** Whether live lead morphed params are available from the current audio runtime */

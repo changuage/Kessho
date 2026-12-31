@@ -9,6 +9,8 @@ export interface DelayDocument {
   mixer?: Partial<Record<'a'|'b', {on?:boolean;level?:number}>>;
   graphPowerInGraph?: true;
 }
+export const presetNames: string[];
+export function makeSlot(name:string):DelayDocument['pair'][number];
 export function fromState(s:SliderState):DelayDocument;
 export function readDelay(value:unknown):DelayDocument|null;
 export function applyDelay(s:SliderState,doc:DelayDocument):SliderState;

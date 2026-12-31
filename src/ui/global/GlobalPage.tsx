@@ -1,4 +1,6 @@
+import {StudioLibraryIntegrityControls} from '../../presets/StudioLibraryIntegrityControls';
 import { placeSceneSignalPopover, type SceneSignalPopoverPoint } from './sceneSignalPopoverPosition';
+import { CutIcon } from '../cutPaper/CutIcon';
 import React from 'react';
 import type { SliderState, SavedPreset } from '../state';
 import type { ProductEngineState, ProductManualSynthNote } from '../../audio/product/ProductEngineTypes';
@@ -32,7 +34,7 @@ import { HarmonyWorkspace } from '../harmony/HarmonyWorkspace';
 import { GlobalRuntimeComparisonPanel, type GlobalRuntimeComparisonPanelProps } from './GlobalRuntimeComparisonPanel';
 import type { RoutingMuteGroupRuntimeSnapshot, RoutingMuteGroupSourceId } from '../routing';
 import { PartTimingSummary } from './PartTimingSummary';
-import { PaperMark } from './PaperMark';
+
 import './global.css';
 import '../cutPaper/globalSnowExact.css';
 
@@ -520,9 +522,6 @@ const PAPER_SCENE_COLORS: Record<string, string> = {
   masterErosion:'#ad8651', masterSaturation:'#bc6040', masterEnd:'#416452',
 };
 function paperSceneColor(node: SceneSignalNode) { return PAPER_SCENE_COLORS[node.id] ?? 'rgb('+node.rgb+')'; }
-function paperSceneMark(node: SceneSignalNode) {
-  switch(node.kind) { case 'pad': return 1; case 'lead': return 3; case 'sample': return 4; case 'drum': return 4; case 'earth': return node.id==='nature'?5:node.id==='insects'?0:1; case 'grain': return 2; case 'delay': return node.id==='delayA'?0:1; case 'reverb': return 4; default: return 5; }
-}
 function paperSnapshot(model: SceneSignalModel) {
   const sources=model.nodes.filter(n=>n.role==='sound'), effects=model.nodes.filter(n=>n.role==='fx'), master=model.nodes.filter(n=>n.role==='master');
   const h=Math.max(150, Math.max(sources.length,effects.length)*79+48);
@@ -1188,6 +1187,7 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
         {/* Presets Card */}
         <div className="presets-card">
           <h3 className="presets-card-title">Presets</h3>
+          <StudioLibraryIntegrityControls/>
 
           {/* Preset Morph Section */}
           <div className="harmony-section">
@@ -1402,7 +1402,7 @@ const GlobalPage: React.FC<GlobalPageProps> = ({
                       }}
                     >
                       <rect className="cp-scene-hit" x={node.role==='sound'?-182:-31} y="-30" width="215" height="62" fill="transparent"/>
-                      <PaperMark index={paperSceneMark(node)} color={paperSceneColor(node)} size={node.id==='nature'?69:60} rotation={node.kind==='pad'?37:node.kind==='lead'?10:0}/>
+                      <CutIcon id={node.id} size={60} x={-30} y={-30}/>
                       {(isSelected||muteCurrent||muteNext)&&<path className="cp-scene-marker" d="M-19 25 L19 24" fill="none" stroke={muteCurrent?'var(--mute-current-color)':muteNext?'var(--mute-next-color)':paperSceneColor(node)} strokeWidth="3" strokeDasharray={muteNext&&!muteCurrent?'4 4':undefined}/>}
                       <text className="scene-signal-node-name" x={node.role==='sound'?-41:node.role==='master'?0:39} y={node.role==='master'?37:-7} textAnchor={node.role==='sound'?'end':node.role==='master'?'middle':'start'}>{node.label}</text>
                       <text className="scene-signal-node-value" x={node.role==='sound'?-41:node.role==='master'?0:39} y={node.role==='master'?58:15} textAnchor={node.role==='sound'?'end':node.role==='master'?'middle':'start'}>{scenePercent(node.level)}%</text>

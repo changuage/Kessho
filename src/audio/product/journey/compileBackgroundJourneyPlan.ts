@@ -32,10 +32,12 @@ export function createBackgroundJourneyConfigFingerprint(config: JourneyConfig |
   return JSON.stringify({
     autoAdvance: config.autoAdvance,
     loopEnabled: config.loopEnabled,
+    studioJourneyRef:config.studioJourneyRef??null,
     nodes: config.nodes.map((node) => [
       node.id,
       node.presetId,
       node.presetName,
+      node.sceneBinding??null,
       node.position,
       node.phraseLength,
       node.phraseLengthMax,

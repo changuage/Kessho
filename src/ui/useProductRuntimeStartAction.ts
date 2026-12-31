@@ -27,15 +27,17 @@ export function useProductRuntimeStartAction({
   dualRanges,
   title,
 }: ProductRuntimeStartActionOptions) {
-  return useCallback(async (requestedState?: SliderState): Promise<void> => {
+  return useCallback(async (requestedState?: SliderState): Promise<boolean> => {
     try {
       primeProductRuntimeAudio();
       const stateToStart = await preparePlaybackStartState(requestedState);
       await startProductPlayback({ state: stateToStart, dualRanges, title });
       startArmedRecordingAfterPlaybackStart();
+      return true;
     } catch (err) {
       console.error('Failed to start audio:', err);
       studioNotice(`Audio failed to start: ${err instanceof Error ? err.message : String(err)}\n\nCheck console for details.`);
+      return false;
     }
   }, [
     dualRanges,

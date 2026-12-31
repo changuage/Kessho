@@ -21,10 +21,9 @@ import { LEGACY_CLOUD_CARD_SELECT } from './presetSelects';
 import {
   canonicalizeRecord,
   collectPresetPayloadHashesV2,
+  chunkPresetPayloadHashesV2,
+  decodeVerifiedPresetPayloadRowV2,
   hashCanonicalJsonText,
-  readVerifiedPresetPayloadCacheV2,
-  writePresetPayloadCacheV2,
-  type PresetPayloadV2Row,
 } from '../presets/presetStorageV2';
 
 // Types for cloud presets
@@ -415,42 +414,25 @@ async function fetchMissingPresetPayloadsV2(
 ): Promise<Map<string, unknown>> {
   const uniqueHashes = collectPresetPayloadHashesV2(hashes);
   const payloadMap = new Map<string, unknown>();
-  const missingHashes: string[] = [];
-
-  for (const hash of uniqueHashes) {
-    const cached = await readVerifiedPresetPayloadCacheV2(hash);
-    if (cached !== undefined) {
-      payloadMap.set(hash, cached);
-    } else {
-      missingHashes.push(hash);
-    }
-  }
-
-  if (!missingHashes.length) return payloadMap;
-
-  const functionName = missingPresetPayloadRpcAvailable === false
-    ? 'kessho_get_preset_payloads_v2'
-    : 'kessho_get_missing_preset_payloads_v2';
-  const { data, error } = await client.rpc(functionName, {
-    target_hashes: missingHashes,
-  });
-
-  if (error) {
-    if (functionName === 'kessho_get_missing_preset_payloads_v2' && isMissingRpcError(error, functionName)) {
+  for (const batch of chunkPresetPayloadHashesV2(uniqueHashes)) {
+    const requested = new Set(batch);
+    let functionName = missingPresetPayloadRpcAvailable === false
+      ? 'kessho_get_preset_payloads_v2'
+      : 'kessho_get_missing_preset_payloads_v2';
+    let { data, error } = await client.rpc(functionName, { target_hashes: batch });
+    if (error && functionName === 'kessho_get_missing_preset_payloads_v2'
+      && isMissingRpcError(error, functionName)) {
       missingPresetPayloadRpcAvailable = false;
-      return fetchMissingPresetPayloadsV2(client, missingHashes);
+      functionName = 'kessho_get_preset_payloads_v2';
+      ({ data, error } = await client.rpc(functionName, { target_hashes: batch }));
     }
-    throw new Error(`V2 preset payload fetch failed: ${error.message}`);
-  }
-
-  if (functionName === 'kessho_get_missing_preset_payloads_v2') {
-    missingPresetPayloadRpcAvailable = true;
-  }
-
-  for (const row of (data ?? []) as unknown as PresetPayloadV2Row[]) {
-    if (!row || typeof row.hash !== 'string' || !('payload' in row)) continue;
-    payloadMap.set(row.hash, row.payload);
-    await writePresetPayloadCacheV2(row.hash, row.payload);
+    if (error) throw new Error(`V2 preset payload fetch failed: ${error.message}`);
+    if (functionName === 'kessho_get_missing_preset_payloads_v2') missingPresetPayloadRpcAvailable = true;
+    for (const row of Array.isArray(data) ? data : []) {
+      const verified = await decodeVerifiedPresetPayloadRowV2(row, requested);
+      if (!verified) continue;
+      payloadMap.set(verified.hash, verified.payload);
+    }
   }
 
   return payloadMap;
@@ -853,11 +835,6 @@ export async function saveCloudPreset(preset: CloudPresetInsert, client = getSup
     throw new Error('V2 cloud preset save failed: missing preset id.');
   }
 
-  await Promise.all([
-    writePresetPayloadCacheV2(resolvedHash, resolvedPayload, { verifiedCanonicalJson: resolvedPayloadJson }),
-    writePresetPayloadCacheV2(metadataHash, metadataPayload, { verifiedCanonicalJson: metadataPayloadJson }),
-  ]);
-
   clearCloudPresetListCache();
   return {
     id,
@@ -898,10 +875,16 @@ export async function fetchPresetById(id: string): Promise<CloudPreset | null> {
   const client = getSupabase();
   if (!client) return null;
 
-  await ensureCloudAnonymousSession(client);
+  const session=await ensureCloudAnonymousSession(client);
+  const assertCurrent=async()=>{
+    const {data:{session:current}}=await client.auth.getSession();
+    if((current?.user.id??null)!==(session?.id??null)) throw new Error('Authenticated preset sharing session changed');
+  };
   const v2Preset = await fetchPresetByIdLatestV2Rpc(client, id);
+  await assertCurrent();
   if (v2Preset) return v2Preset;
   const rpcPreset = await fetchPresetByIdRpc(client, id);
+  await assertCurrent();
   if (rpcPreset !== undefined) return rpcPreset;
   return null;
 }

@@ -1,4 +1,6 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react';
+import { PresetDataIntegrityError } from '../presets/PresetStore';
+import { studioNotice } from './shared/studioPrompt';
 import { isLocalPresetStoreOverride } from '../presets/sharedMode';
 
 type DeferredSavedPreset = {
@@ -33,14 +35,9 @@ export function useSavedPresetResolver<TSavedPreset extends DeferredSavedPreset>
     if (!preset.deferred) return preset;
 
     try {
-      let resolvedPreset = preset.id && loadPresetById
+      const loadedPreset = preset.id && loadPresetById
         ? await loadPresetById(preset.id)
-        : null;
-      if (!resolvedPreset) {
-        const loadedPreset = await loadPresetByName(preset.name);
-        resolvedPreset = loadedPreset;
-      }
-      const loadedPreset = resolvedPreset;
+        : await loadPresetByName(preset.name);
       if (!loadedPreset) {
         console.warn(`Failed to load preset "${preset.name}" from the preset store.`);
         return null;
@@ -52,6 +49,7 @@ export function useSavedPresetResolver<TSavedPreset extends DeferredSavedPreset>
       return loadedPreset;
     } catch (error) {
       console.warn(`Failed to load preset "${preset.name}" from the preset store:`, error);
+      if (error instanceof PresetDataIntegrityError) studioNotice(error.message);
       return null;
     }
   }, [loadPresetById, loadPresetByName, setSavedPresets, sortPresets]);
@@ -74,6 +72,7 @@ export function useSavedPresetResolver<TSavedPreset extends DeferredSavedPreset>
       return loadedPreset;
     } catch (error) {
       console.warn(`Failed to load preset "${presetName}" from the preset store:`, error);
+      if (error instanceof PresetDataIntegrityError) studioNotice(error.message);
       return null;
     }
   }, [

@@ -1,3 +1,4 @@
+import { CutIcon } from '../cutPaper/CutIcon';
 import { studioOnly } from '../creativeFx/studioSession';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FxRoutingNodeId } from '../../audio/fxRoutingGraph';
@@ -135,6 +136,8 @@ function Curve({ p, fx, inspecting }: { p: Processor; fx: Controls; inspecting?:
   const s = { ...fx.state, ...Object.fromEntries(keys.map((k) => [k, read(k)])) };
   const bands = eqId ? getEqBandStates(s, eqId, fx.sliderProps) : [];
   const grab = useRef<{ x: number; y: number; at: number; value: number; band: number }>();
+  const [touchEditing, setTouchEditing] = useState(false);
+  useEffect(() => { grab.current = undefined; setTouchEditing(false); }, [p.node]);
   let horizontal = p.main[1]!,
     vertical = p.main[0]!;
   let legend = 'Dashed · dry input';
@@ -430,7 +433,7 @@ function Curve({ p, fx, inspecting }: { p: Processor; fx: Controls; inspecting?:
     markers = dot(0.5, 0.5 + fn(0) / 2, 'Zero input · ' + fn(0).toFixed(3));
   }
   const begin = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (e.button !== 0 || !e.isPrimary) return;
+    if (e.button !== 0 || !e.isPrimary || (e.pointerType === 'touch' && !touchEditing)) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const u = ((e.clientX - rect.left) * 420) / rect.width;
     const v = ((e.clientY - rect.top) * 118) / rect.height;
@@ -478,12 +481,18 @@ function Curve({ p, fx, inspecting }: { p: Processor; fx: Controls; inspecting?:
         <strong>{title}</strong>
         <span>{info}</span>
       </figcaption>
+      <button type="button" className="cp-texture-touch-edit" aria-pressed={touchEditing}
+        onClick={() => { grab.current = undefined; setTouchEditing(value => !value); }}>
+        {touchEditing ? 'Done editing graph' : 'Drag graph on touch'}
+      </button>
       <svg
+        className={touchEditing ? 'cp-touch-graph-edit' : undefined}
         viewBox="0 0 420 118"
         role="img"
         aria-label={p.name + ' preview · ' + title + ' · ' + info + '. ' + hint}
         onPointerDown={begin}
         onPointerMove={drag}
+        onPointerCancel={() => { grab.current = undefined; }}
         onLostPointerCapture={() => {
           grab.current = undefined;
         }}
@@ -553,10 +562,22 @@ export function TextureCompatibility({ studioMode = studioOnly, legacy, running,
   if (!studioMode || legacy) return null;
   return <details className="cp-texture-detail">
     <summary>Compatibility</summary>
-    <p>Original uses the previous shared Drift and Erosion renderer, including its modulation matrix. Save your current preset before changing the sound.</p>
+    <p>Original uses the previous shared Drift and Erosion renderer, including its modulation matrix. It remains playable, but new Texture effect presets must use Studio. Save your current Studio preset before changing the sound.</p>
     <button type="button" disabled={running} onClick={() => { if (!running) chooseOriginal(); }}>Use Original Texture controls</button>
     {running && <small> Stop playback to change renderer.</small>}
   </details>;
+}
+// This setup must be available even when both legacy engines are off or
+// another Texture processor is selected. Do not convert a loaded sound on recall.
+export function OriginalTextureAuthoringNotice({ studioMode = studioOnly, legacy, running, chooseStudio }: {
+  studioMode?: boolean; legacy: boolean; running: boolean; chooseStudio: () => void;
+}) {
+  if (!studioMode || !legacy) return null;
+  return <div className="cp-texture-bank" role="group" aria-label="Original Texture compatibility">
+    <small>Original Drift and Erosion · playback preserved. Set up Studio to save these effects.</small>
+    <button type="button" disabled={running} onClick={() => { if (!running) chooseStudio(); }}>Set up Studio Texture</button>
+    {running && <small>Stop playback to change renderer.</small>}
+  </div>;
 }
 function Meters({ fx }: { fx: RackProps }) {
   const [snapshot, setSnapshot] = useState<ReturnType<NonNullable<RackProps['getDynamicsTelemetry']>>>();
@@ -836,7 +857,7 @@ export function PaperTexture(fx: RackProps) {
   return (
     <section className="cp-fx cp-fx-texture">
       <div className="cp-texture-head">
-        <h2>Texture</h2>
+        <h2><CutIcon id="texture" size={21}/> Texture</h2>
         <small role="status">{count} on</small>
         {fx.getDynamicsTelemetry && (
           <button
@@ -854,6 +875,8 @@ export function PaperTexture(fx: RackProps) {
           </button>
         )}
       </div>
+      <OriginalTextureAuthoringNotice legacy={state.textureModel === 'legacy'} running={!!fx.isRunning}
+        chooseStudio={() => fx.onSelectChange('textureModel', 'uncolored')} />
       {meters && <Meters fx={fx} />}
       <div className="cp-texture-bank" role="group" aria-label="Dynamics Bus">
         <strong>Dynamics Bus</strong>

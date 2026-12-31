@@ -1,10 +1,14 @@
 import { GrooveTakeSession } from './ui/drums/useGrooveTake';
+import './ui/cutPaper/cutIcons.css';
+import { applyPatchGraph, editReturn, isReturnSend } from './ui/snowflakeV2/fanRouting';
+import {CutIcon} from './ui/cutPaper/CutIcon';
 import { StudioDialog } from './ui/shared/StudioDialog';
 import './presets/presetPicker.css';
 import { PresetDropdown } from './presets/PresetDropdown';
 import { extractOptimizedStatePresetData } from './presets/statePresetOptimization';
 import './ui/cutPaper/studioLaunch.css';
 import { studioOnly as creativeFxPreview } from './ui/creativeFx/studioSession';
+import { StudioAuthoringStatus } from './presets/studioAuthoringUi';
 import { getEffectiveSequencerBpm } from './audio/transport';
 import { syncDelayMixerState } from './audio/delayStudio.js';
 import { CreativeDelayPage } from './ui/delay/CreativeDelayPage';
@@ -92,6 +96,8 @@ import { applyGrooveAxis } from './ui/drums/drumKits';
 import { MidiLearnProvider } from './ui/midiLearn/MidiLearnProvider';
 import { CircleOfFifths } from './ui/CircleOfFifths';
 import { useJourney } from './ui/journeyState';
+import { prepareJourneySceneSnapshot } from './presets/journeySceneSnapshot';
+import type { JourneyConfig,JourneyNode } from './audio/journeyTypes';
 import { useBackgroundJourneyRuntimeSurface } from './ui/useBackgroundJourneyRuntimeSurface';
 import { JourneyStatusPill } from './ui/JourneyStatusPill';
 import { TEXT_SYMBOLS } from './designSystem/textSymbols';
@@ -146,8 +152,6 @@ import {
   normalizeRoutingMuteGroupsState,
   isLegacyFxRoutingKey,
   updateFxRoutingGraphFromLegacyParam,
-  delayCrossGraphEdited,
-  effectiveFxTerminalBuses,
   applyFxTerminalBusMirrors,
   type RoutingMuteGroupsState,
 } from './ui/routing';
@@ -625,7 +629,9 @@ const App: React.FC = () => {
   const [snowflakeActivated, setSnowflakeActivated] = useState(startInAdvancedEditor);
   const [welcomeDisplayState, setWelcomeDisplayState] = useState<SliderState>(() => createSignedSnowflakeWelcomeState());
   const handleWelcomeSliderChange = useCallback((key: keyof SliderState, value: number) => {
-    setWelcomeDisplayState((prev) => ({ ...prev, [key]: value }));
+    setWelcomeDisplayState(prev => isReturnSend(key)
+      ? applyPatchGraph(prev, editReturn(prev.fxRoutingGraph, key, value))
+      : { ...prev, [key]: value });
   }, []);
   const [activePresetPool, setActivePresetPool] = useState(readPresetPoolPreference);
   useEffect(() => {
@@ -639,15 +645,15 @@ const App: React.FC = () => {
 
   const journeyMorphDirectionRef = useRef<'toB' | 'toA'>('toB');
 
-  const journeyLoadPresetRef = useRef<(presetName: string, isCurrent: () => boolean) => Promise<void>>(async () => {});
-  const journeyMorphToRef = useRef<(presetName: string, duration: number, durationMs: number, getProgress: () => number) => Promise<void>>(async () => {});
+  const journeyLoadPresetRef = useRef<(presetName: string, isCurrent: () => boolean,node?:JourneyNode,config?:JourneyConfig) => Promise<void>>(async () => {});
+  const journeyMorphToRef = useRef<(presetName: string, duration: number, durationMs: number, getProgress: () => number,node?:JourneyNode) => Promise<void>>(async () => {});
 
   const journey = useJourney(
     state.phraseLength ?? 16,
-    (presetName, duration, durationMs, getProgress) => journeyMorphToRef.current(presetName, duration, durationMs, getProgress),
-    (presetName, isCurrent) => {
+    (presetName, duration, durationMs, getProgress,node) => journeyMorphToRef.current(presetName, duration, durationMs, getProgress,node),
+    (presetName, isCurrent,node,config) => {
       primeProductRuntimeAudio();
-      return journeyLoadPresetRef.current(presetName, isCurrent);
+      return journeyLoadPresetRef.current(presetName, isCurrent,node,config);
     },
   );
   const journeyPresets = useJourneyPresets();
@@ -947,10 +953,12 @@ const App: React.FC = () => {
     usesCapacitorLocalPresetLibrary,
     usesCloudBackedStatePresetLibrary,
   });
+  const prepareJourneySnapshot=useCallback((config:JourneyConfig)=>prepareJourneySceneSnapshot(config,resolveSavedPresetByName),[resolveSavedPresetByName]);
   const backgroundJourney = useBackgroundJourneyRuntimeSurface({
     config: journey.config,
     journey,
     resolveSavedPresetByName,
+    prepareJourneySnapshot,
     startProductPlayback,
     primeProductRuntimeAudio,
     stopProductPlayback,
@@ -1662,6 +1670,13 @@ const App: React.FC = () => {
     },
     [applyMorphEndpointStatePatch, dispatchDrumMorphProductControlAction, getCurrentDrumMorphOverrideState],
   );
+  // Structured effect/routing controls are direct authored edits just like rails.
+  // Mark the user interaction and leave an active Journey before any such edit.
+  const handleFxStateChange = useCallback<React.Dispatch<React.SetStateAction<SliderState>>>((next) => {
+    hasUserInteractedRef.current = true;
+    stopJourneyForEdit();
+    handleStateChange(next);
+  }, [stopJourneyForEdit, handleStateChange]);
   const [creativeRendererBusy,setCreativeRendererBusy]=useState(false);
   const [creativeRendererError,setCreativeRendererError]=useState<string>();
   const creativeRendererBusyRef=useRef(false);
@@ -1773,6 +1788,12 @@ const App: React.FC = () => {
     },
     fadeProductRuntimeOutput,
   });
+
+  useEffect(() => {
+    const completeTerminalStop = (event: Event) => { event.preventDefault(); handleStop(); };
+    window.addEventListener('kessho:terminal-playback-stop', completeTerminalStop);
+    return () => window.removeEventListener('kessho:terminal-playback-stop', completeTerminalStop);
+  }, [handleStop]);
 
   usePointCloudsEngineBridge({ runtime: { applyDualRangesFromPreset, handleStart, handleStop, loadBundledPresetByName, loadCloudAutoStartPresetStrict, morphPosition, playbackIsRunning, primeProductRuntimeAudio, productRuntimeTelemetry, restoreEvolveConfigs, restoreRoutingMuteGroupsFromPreset, setMorphPresetA, setProductVisualTelemetryActive, statePresetName }, stateRef, hasLoadedPresetRef, setState, setStatePresetName, setMorphPosition });
 
@@ -2151,6 +2172,7 @@ const App: React.FC = () => {
     effectiveRoot: engineState.harmonyState?.effectiveRoot,
     paused: journey.paused,
     resolveSavedPresetByName,
+    prepareJourneySnapshot,
     handleLoadPresetFromList,
     lastAppliedPresetLoadRef,
     prepareMorphSceneAssets,
@@ -2341,6 +2363,7 @@ const App: React.FC = () => {
           <div className="studio-views" data-kessho-theme={uiTheme}>
           <JourneyModeView
             presets={savedPresets}
+            resolvePreset={resolveSavedPresetForLoad}
             journey={journey}
             journeyPresets={journeyPresets.presets}
             activeJourneyPresetName={activeJourneyPresetName}
@@ -2484,11 +2507,16 @@ const App: React.FC = () => {
             onToggleTheme={toggleUiTheme}
             presetName={statePresetName || morphSlotAName || 'Kesshō'}
             state={snowflakeActivated ? state : welcomeDisplayState}
-            onChange={snowflakeActivated ? handleRoutingParamChange : handleWelcomeSliderChange}
+            onChange={snowflakeActivated ? (key, value) => {
+              if (isReturnSend(key)) handleFxStateChange(prev => applyPatchGraph(prev, editReturn(prev.fxRoutingGraph, key, value)));
+              else handleRoutingParamChange(key, value);
+            } : handleWelcomeSliderChange}
             sliderModes={snowflakeActivated ? sliderModes : undefined}
             dualSliderRanges={snowflakeActivated ? dualSliderRanges : undefined}
-            onDualRangeChange={snowflakeActivated ? handleDualRangeChange : undefined}
-            forceFullArmOpacity={!snowflakeActivated}
+            onDualRangeChange={snowflakeActivated ? (key, min, max) => {
+              if (isReturnSend(key)) handleFxStateChange(prev => applyPatchGraph(prev, editReturn(prev.fxRoutingGraph, key, (min + max) / 2, { min, max })));
+              else handleDualRangeChange(key, min, max);
+            } : undefined}
             onShowAdvanced={() => {
               if (!snowflakeActivated) setSnowflakeActivated(true);
               setUiMode('advanced');
@@ -2566,6 +2594,7 @@ const App: React.FC = () => {
             buttonLabel={statePresetName || morphSlotAName || "Presets"}
           />
           <PresetDropdown level="state" scope="global" state={state} saveOnly currentName={statePresetName}
+            loadedSceneIdentity={lastAppliedPresetLoadRef.current?.preset?.name===statePresetName&&lastAppliedPresetLoadRef.current.preset.id&&lastAppliedPresetLoadRef.current.preset.studioEditToken&&lastAppliedPresetLoadRef.current.preset.currentVersion?{id:lastAppliedPresetLoadRef.current.preset.id,revision:lastAppliedPresetLoadRef.current.preset.currentVersion,editToken:lastAppliedPresetLoadRef.current.preset.studioEditToken}:undefined}
             presetOptions={{customExtract:extractOptimizedStatePresetData}}
             getSaveMetadata={getStatePresetSaveMetadata} onSaved={entry=>setStatePresetName(entry.name)}
             onLoad={()=>false} />
@@ -2694,6 +2723,7 @@ const App: React.FC = () => {
           </div>
         </div>
 
+        {creativeFxPreview && <StudioAuthoringStatus state={state} />}
         {/* Tab Bar */}
         <div className="app-tab-bar" style={{ ...styles.tabBar, ...m?.tabBar }}>
           {ADVANCED_EDITOR_TABS.map((tab) => (
@@ -2708,7 +2738,9 @@ const App: React.FC = () => {
               }}
               onClick={() => setActiveTab(tab.id)}
             >
-              
+              {tab.id === 'delay' ? (
+                <span className="tab-cut"><CutIcon id="delayA" size={14}/><CutIcon id="delayB" size={14}/></span>
+              ) : <CutIcon id={tab.id} size={18} className="tab-cut"/>}
               <span>{tab.label}</span>
             </HelpButton>
           ))}
@@ -2867,7 +2899,7 @@ const App: React.FC = () => {
                 isMobile={isMobile}
                 onParamChange={handleFxParameterChange}
                 onSelectChange={handleSelectChange}
-                onStateChange={handleStateChange}
+                onStateChange={handleFxStateChange}
                 sliderProps={sliderProps}
                 SliderComponent={Slider}
                 SelectComponent={Select}
@@ -2933,7 +2965,7 @@ const App: React.FC = () => {
                 togglePanel={togglePanel}
                 onParamChange={handleFxParameterChange}
                 onSelectChange={handleSelectChange}
-                onStateChange={handleStateChange}
+                onStateChange={handleFxStateChange}
                 sliderProps={sliderProps}
                 SliderComponent={Slider}
                 {...productPageRuntimeSurface.granularPageRuntimeProps}
@@ -3001,14 +3033,7 @@ const App: React.FC = () => {
                 onDawOutputRoutingChange={setDawOutputRouting}
                 onDawOutputDeviceSelectionChange={setDawOutputDevice}
                 sliderProps={sliderProps}
-                onFxRoutingGraphChange={(fxRoutingGraph) => handleStateChange((prev) => {
-                  if(fxRoutingGraph.dynamicsBuses)fxRoutingGraph={...fxRoutingGraph,dynamicsBuses:effectiveFxTerminalBuses(fxRoutingGraph)};
-                  const next={...prev,fxRoutingGraph};
-                  applyFxTerminalBusMirrors(next as unknown as Record<string,unknown>,fxRoutingGraph);
-                  if (!delayCrossGraphEdited(prev.fxRoutingGraph, fxRoutingGraph)) return next;
-                  const {legacyDelayBilateral: _oldPair,...canonicalGraph}=fxRoutingGraph;
-                  return { ...next, fxRoutingGraph:canonicalGraph, delayAToBSend:0, delayBToASend:0 };
-                })}
+                onFxRoutingGraphChange={graph => handleFxStateChange(prev => applyPatchGraph(prev, graph))}
                 onOpenSynthPresetPool={openSynthPresetPoolFromPatch}
               />
             )}

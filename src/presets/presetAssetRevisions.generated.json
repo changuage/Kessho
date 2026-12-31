@@ -1,0 +1,4914 @@
+{
+  "format": "kessho-preset-asset-revisions-v1",
+  "groups": {
+    "sample-library:piano": {
+      "revision": "8fb55e543045351863250dbd43a5b9a7e445df2e057883a286a81a83094f2aed",
+      "files": [
+        "Piano/piano short_01.ogg",
+        "Piano/piano short_02.ogg",
+        "Piano/piano short_03.ogg",
+        "Piano/piano short_04.ogg",
+        "Piano/piano short_05.ogg",
+        "Piano/piano short_06.ogg",
+        "Piano/piano short_07.ogg",
+        "Piano/piano short_08.ogg",
+        "Piano/piano short_09.ogg",
+        "Piano/piano short_10.ogg",
+        "Piano/piano short_11.ogg",
+        "Piano/piano short_12.ogg",
+        "Piano/piano short_13.ogg",
+        "Piano/piano short_14.ogg",
+        "Piano/piano short_15.ogg",
+        "Piano/piano short_16.ogg",
+        "Piano/piano short_17.ogg",
+        "Piano/piano short_18.ogg",
+        "Piano/piano short_19.ogg",
+        "Piano/piano short_20.ogg",
+        "Piano/piano short_21.ogg",
+        "Piano/piano short_22.ogg",
+        "Piano/piano short_23.ogg",
+        "Piano/piano short_24.ogg",
+        "Piano/piano short_25.ogg",
+        "Piano/piano short_26.ogg",
+        "Piano/piano short_27.ogg",
+        "Piano/piano short_28.ogg",
+        "Piano/piano short_29.ogg",
+        "Piano/piano short_30.ogg",
+        "Piano/piano short_31.ogg",
+        "Piano/piano short_32.ogg",
+        "Piano/piano short_33.ogg",
+        "Piano/piano short_34.ogg",
+        "Piano/piano short_35.ogg",
+        "Piano/piano short_36.ogg",
+        "Piano/piano short_37.ogg",
+        "Piano/piano short_38.ogg",
+        "Piano/piano short_39.ogg",
+        "Piano/piano short_40.ogg",
+        "Piano/piano short_41.ogg",
+        "Piano/piano short_42.ogg",
+        "Piano/piano short_43.ogg",
+        "Piano/piano short_44.ogg",
+        "Piano/piano short_45.ogg",
+        "Piano/piano short_46.ogg",
+        "Piano/piano short_47.ogg",
+        "Piano/piano short_48.ogg",
+        "Piano/piano short_49.ogg",
+        "Piano/piano short_50.ogg",
+        "Piano/piano short_51.ogg",
+        "Piano/piano short_52.ogg",
+        "Piano/piano short_53.ogg",
+        "Piano/piano short_54.ogg",
+        "Piano/piano short_55.ogg",
+        "Piano/piano short_56.ogg",
+        "Piano/piano short_57.ogg",
+        "Piano/piano short_58.ogg",
+        "Piano/piano short_59.ogg",
+        "Piano/piano short_60.ogg",
+        "Piano/piano short_61.ogg",
+        "Piano/piano short_62.ogg",
+        "Piano/piano short_63.ogg",
+        "Piano/piano short_64.ogg",
+        "Piano/piano_01.ogg",
+        "Piano/piano_02.ogg",
+        "Piano/piano_03.ogg",
+        "Piano/piano_04.ogg",
+        "Piano/piano_05.ogg",
+        "Piano/piano_06.ogg",
+        "Piano/piano_07.ogg",
+        "Piano/piano_08.ogg",
+        "Piano/piano_09.ogg",
+        "Piano/piano_10.ogg",
+        "Piano/piano_11.ogg",
+        "Piano/piano_12.ogg",
+        "Piano/piano_13.ogg",
+        "Piano/piano_14.ogg",
+        "Piano/piano_15.ogg",
+        "Piano/piano_16.ogg",
+        "Piano/piano_17.ogg",
+        "Piano/piano_18.ogg",
+        "Piano/piano_19.ogg",
+        "Piano/piano_20.ogg",
+        "Piano/piano_21.ogg",
+        "Piano/piano_22.ogg",
+        "Piano/piano_23.ogg",
+        "Piano/piano_24.ogg",
+        "Piano/piano_25.ogg",
+        "Piano/piano_26.ogg",
+        "Piano/piano_27.ogg",
+        "Piano/piano_28.ogg",
+        "Piano/piano_29.ogg",
+        "Piano/piano_30.ogg",
+        "Piano/piano_31.ogg",
+        "Piano/piano_32.ogg",
+        "Piano/piano_33.ogg",
+        "Piano/piano_34.ogg",
+        "Piano/piano_35.ogg",
+        "Piano/piano_36.ogg",
+        "Piano/piano_37.ogg",
+        "Piano/piano_38.ogg",
+        "Piano/piano_39.ogg",
+        "Piano/piano_40.ogg",
+        "Piano/piano_41.ogg",
+        "Piano/piano_42.ogg",
+        "Piano/piano_43.ogg",
+        "Piano/piano_44.ogg",
+        "Piano/piano_45.ogg",
+        "Piano/piano_46.ogg",
+        "Piano/piano_47.ogg",
+        "Piano/piano_48.ogg",
+        "Piano/piano_49.ogg",
+        "Piano/piano_50.ogg",
+        "Piano/piano_51.ogg",
+        "Piano/piano_52.ogg",
+        "Piano/piano_53.ogg",
+        "Piano/piano_54.ogg",
+        "Piano/piano_55.ogg",
+        "Piano/piano_56.ogg",
+        "Piano/piano_57.ogg",
+        "Piano/piano_58.ogg",
+        "Piano/piano_59.ogg",
+        "Piano/piano_60.ogg",
+        "Piano/piano_61.ogg",
+        "Piano/piano_62.ogg",
+        "Piano/piano_63.ogg",
+        "Piano/piano_64.ogg"
+      ]
+    },
+    "sample-library:pneuma-eleni-teaser": {
+      "revision": "aeb59700e1fc71afd1f89097850bc3183fa2446b032d61a74503c9761f49d971",
+      "files": [
+        "Pneuma/pneuma_breath_r01_060.ogg",
+        "Pneuma/pneuma_breath_r01_061.ogg",
+        "Pneuma/pneuma_breath_r02_060.ogg",
+        "Pneuma/pneuma_breath_r02_061.ogg",
+        "Pneuma/pneuma_breath_r03_060.ogg",
+        "Pneuma/pneuma_breath_r03_061.ogg",
+        "Pneuma/pneuma_breath_r04_060.ogg",
+        "Pneuma/pneuma_breath_r04_061.ogg",
+        "Pneuma/pneuma_breath_r05_060.ogg",
+        "Pneuma/pneuma_breath_r05_061.ogg",
+        "Pneuma/pneuma_breath_r06_060.ogg",
+        "Pneuma/pneuma_breath_r06_061.ogg",
+        "Pneuma/pneuma_breath_r07_060.ogg",
+        "Pneuma/pneuma_breath_r07_061.ogg",
+        "Pneuma/pneuma_breath_r08_060.ogg",
+        "Pneuma/pneuma_uh_ar_047.ogg",
+        "Pneuma/pneuma_uh_ar_073.ogg",
+        "Pneuma/pneuma_uh_ff_047.ogg",
+        "Pneuma/pneuma_uh_ff_048.ogg",
+        "Pneuma/pneuma_uh_ff_049.ogg",
+        "Pneuma/pneuma_uh_ff_050.ogg",
+        "Pneuma/pneuma_uh_ff_051.ogg",
+        "Pneuma/pneuma_uh_ff_052.ogg",
+        "Pneuma/pneuma_uh_ff_053.ogg",
+        "Pneuma/pneuma_uh_ff_054.ogg",
+        "Pneuma/pneuma_uh_ff_055.ogg",
+        "Pneuma/pneuma_uh_ff_056.ogg",
+        "Pneuma/pneuma_uh_ff_057.ogg",
+        "Pneuma/pneuma_uh_ff_058.ogg",
+        "Pneuma/pneuma_uh_ff_059.ogg",
+        "Pneuma/pneuma_uh_ff_060.ogg",
+        "Pneuma/pneuma_uh_ff_061.ogg",
+        "Pneuma/pneuma_uh_ff_062.ogg",
+        "Pneuma/pneuma_uh_ff_063.ogg",
+        "Pneuma/pneuma_uh_ff_064.ogg",
+        "Pneuma/pneuma_uh_ff_065.ogg",
+        "Pneuma/pneuma_uh_ff_066.ogg",
+        "Pneuma/pneuma_uh_ff_067.ogg",
+        "Pneuma/pneuma_uh_ff_068.ogg",
+        "Pneuma/pneuma_uh_ff_069.ogg",
+        "Pneuma/pneuma_uh_ff_070.ogg",
+        "Pneuma/pneuma_uh_ff_071.ogg",
+        "Pneuma/pneuma_uh_ff_072.ogg",
+        "Pneuma/pneuma_uh_ff_073.ogg",
+        "Pneuma/pneuma_uh_ff_074.ogg",
+        "Pneuma/pneuma_uh_ff_075.ogg",
+        "Pneuma/pneuma_uh_ff_076.ogg",
+        "Pneuma/pneuma_uh_mf_047.ogg",
+        "Pneuma/pneuma_uh_mf_048.ogg",
+        "Pneuma/pneuma_uh_mf_049.ogg",
+        "Pneuma/pneuma_uh_mf_050.ogg",
+        "Pneuma/pneuma_uh_mf_051.ogg",
+        "Pneuma/pneuma_uh_mf_052.ogg",
+        "Pneuma/pneuma_uh_mf_053.ogg",
+        "Pneuma/pneuma_uh_mf_054.ogg",
+        "Pneuma/pneuma_uh_mf_055.ogg",
+        "Pneuma/pneuma_uh_mf_056.ogg",
+        "Pneuma/pneuma_uh_mf_057.ogg",
+        "Pneuma/pneuma_uh_mf_058.ogg",
+        "Pneuma/pneuma_uh_mf_059.ogg",
+        "Pneuma/pneuma_uh_mf_060.ogg",
+        "Pneuma/pneuma_uh_mf_061.ogg",
+        "Pneuma/pneuma_uh_mf_062.ogg",
+        "Pneuma/pneuma_uh_mf_063.ogg",
+        "Pneuma/pneuma_uh_mf_064.ogg",
+        "Pneuma/pneuma_uh_mf_065.ogg",
+        "Pneuma/pneuma_uh_mf_066.ogg",
+        "Pneuma/pneuma_uh_mf_067.ogg",
+        "Pneuma/pneuma_uh_mf_068.ogg",
+        "Pneuma/pneuma_uh_mf_069.ogg",
+        "Pneuma/pneuma_uh_mf_070.ogg",
+        "Pneuma/pneuma_uh_mf_071.ogg",
+        "Pneuma/pneuma_uh_mf_072.ogg",
+        "Pneuma/pneuma_uh_mf_073.ogg",
+        "Pneuma/pneuma_uh_mf_074.ogg",
+        "Pneuma/pneuma_uh_mf_075.ogg",
+        "Pneuma/pneuma_uh_mf_076.ogg",
+        "Pneuma/pneuma_uh_mp_046.ogg",
+        "Pneuma/pneuma_uh_mp_047.ogg",
+        "Pneuma/pneuma_uh_mp_048.ogg",
+        "Pneuma/pneuma_uh_mp_049.ogg",
+        "Pneuma/pneuma_uh_mp_050.ogg",
+        "Pneuma/pneuma_uh_mp_051.ogg",
+        "Pneuma/pneuma_uh_mp_052.ogg",
+        "Pneuma/pneuma_uh_mp_053.ogg",
+        "Pneuma/pneuma_uh_mp_054.ogg",
+        "Pneuma/pneuma_uh_mp_055.ogg",
+        "Pneuma/pneuma_uh_mp_056.ogg",
+        "Pneuma/pneuma_uh_mp_057.ogg",
+        "Pneuma/pneuma_uh_mp_058.ogg",
+        "Pneuma/pneuma_uh_mp_059.ogg",
+        "Pneuma/pneuma_uh_mp_060.ogg",
+        "Pneuma/pneuma_uh_mp_061.ogg",
+        "Pneuma/pneuma_uh_mp_062.ogg",
+        "Pneuma/pneuma_uh_mp_063.ogg",
+        "Pneuma/pneuma_uh_mp_064.ogg",
+        "Pneuma/pneuma_uh_mp_065.ogg",
+        "Pneuma/pneuma_uh_mp_066.ogg",
+        "Pneuma/pneuma_uh_mp_067.ogg",
+        "Pneuma/pneuma_uh_mp_068.ogg",
+        "Pneuma/pneuma_uh_mp_069.ogg",
+        "Pneuma/pneuma_uh_mp_070.ogg",
+        "Pneuma/pneuma_uh_mp_071.ogg",
+        "Pneuma/pneuma_uh_mp_072.ogg",
+        "Pneuma/pneuma_uh_mp_073.ogg",
+        "Pneuma/pneuma_uh_mp_074.ogg",
+        "Pneuma/pneuma_uh_mp_075.ogg",
+        "Pneuma/pneuma_uh_mp_076.ogg",
+        "Pneuma/pneuma_uh_pp_046.ogg",
+        "Pneuma/pneuma_uh_pp_047.ogg",
+        "Pneuma/pneuma_uh_pp_048.ogg",
+        "Pneuma/pneuma_uh_pp_049.ogg",
+        "Pneuma/pneuma_uh_pp_050.ogg",
+        "Pneuma/pneuma_uh_pp_051.ogg",
+        "Pneuma/pneuma_uh_pp_052.ogg",
+        "Pneuma/pneuma_uh_pp_053.ogg",
+        "Pneuma/pneuma_uh_pp_054.ogg",
+        "Pneuma/pneuma_uh_pp_055.ogg",
+        "Pneuma/pneuma_uh_pp_056.ogg",
+        "Pneuma/pneuma_uh_pp_057.ogg",
+        "Pneuma/pneuma_uh_pp_058.ogg",
+        "Pneuma/pneuma_uh_pp_059.ogg",
+        "Pneuma/pneuma_uh_pp_060.ogg",
+        "Pneuma/pneuma_uh_pp_061.ogg",
+        "Pneuma/pneuma_uh_pp_062.ogg",
+        "Pneuma/pneuma_uh_pp_063.ogg",
+        "Pneuma/pneuma_uh_pp_064.ogg",
+        "Pneuma/pneuma_uh_pp_065.ogg",
+        "Pneuma/pneuma_uh_pp_066.ogg",
+        "Pneuma/pneuma_uh_pp_067.ogg",
+        "Pneuma/pneuma_uh_pp_068.ogg",
+        "Pneuma/pneuma_uh_pp_069.ogg",
+        "Pneuma/pneuma_uh_pp_070.ogg",
+        "Pneuma/pneuma_uh_pp_071.ogg",
+        "Pneuma/pneuma_uh_pp_072.ogg",
+        "Pneuma/pneuma_uh_pp_073.ogg",
+        "Pneuma/pneuma_uh_pp_074.ogg",
+        "Pneuma/pneuma_uh_pp_075.ogg",
+        "Pneuma/pneuma_uh_pp_076.ogg",
+        "Pneuma/pneuma_uh_pp_077.ogg"
+      ]
+    },
+    "sample-library:soft-string-spurs": {
+      "revision": "4ae8d79a5312e1f8f63f5efc616f06f91cc8b83d0cef28797f43e309b39f5a94",
+      "files": [
+        "SoftStringSpurs/soft_string_spurs_core_level_1_048.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_050.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_052.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_054.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_056.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_058.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_060.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_062.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_064.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_066.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_068.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_070.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_072.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_074.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_076.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_078.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_080.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_082.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_1_084.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_048.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_050.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_052.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_054.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_056.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_058.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_060.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_062.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_064.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_066.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_068.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_070.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_072.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_074.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_076.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_078.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_080.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_082.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_2_084.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_048.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_050.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_052.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_054.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_056.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_058.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_060.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_062.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_064.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_066.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_068.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_070.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_072.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_074.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_076.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_078.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_080.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_082.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_3_084.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_048.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_050.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_052.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_054.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_056.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_058.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_060.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_062.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_064.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_066.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_068.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_070.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_072.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_074.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_076.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_078.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_080.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_082.ogg",
+        "SoftStringSpurs/soft_string_spurs_core_level_4_084.ogg",
+        "SoftStringSpurs/soft_string_spurs_harmonics_060.ogg",
+        "SoftStringSpurs/soft_string_spurs_harmonics_067.ogg",
+        "SoftStringSpurs/soft_string_spurs_harmonics_074.ogg",
+        "SoftStringSpurs/soft_string_spurs_harmonics_081.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_048.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_050.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_052.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_054.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_056.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_058.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_060.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_062.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_064.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_066.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_068.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_070.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_072.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_074.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_076.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_078.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_080.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_082.ogg",
+        "SoftStringSpurs/soft_string_spurs_swells_084.ogg"
+      ]
+    },
+    "sample-library:archive-found-strings-001": {
+      "revision": "c4748f24c2870d203ac7f76ab9187c3388e862359e2a3967c0dcc3a96f085bc9",
+      "files": [
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_001.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_003.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_006.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_008.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_010.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_013.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_015.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_018.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_021.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_023.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_026.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_028.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_031.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_034.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_036.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_039.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_041.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_044.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_046.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_048.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_051.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_053.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_056.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_058.ogg",
+        "ArchiveFoundStrings001/archive_found_strings_001_profile_060.ogg"
+      ]
+    },
+    "sample-library:array-mbira": {
+      "revision": "5fd5676cfa0e9634f120ebc0a5b74661ce33ebbfc76f1f4719914f69b5a4b5dd",
+      "files": [
+        "ArrayMBira/array_mbira_mbira_single_f_direct_l_a1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_l_b2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_l_c0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_l_d1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_l_e2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_l_fsharp3.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_l_g0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_r_a1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_r_b2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_r_c0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_r_d1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_r_e2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_r_fsharp3.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_direct_r_g0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_l_a1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_l_b2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_l_c0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_l_d1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_l_e2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_l_fsharp3.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_l_g0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_r_a1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_r_b2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_r_c0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_r_d1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_r_e2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_r_fsharp3.ogg",
+        "ArrayMBira/array_mbira_mbira_single_f_mics_r_g0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_l_a1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_l_b2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_l_c0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_l_d1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_l_e2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_l_fsharp3.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_l_g0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_r_a1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_r_b2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_r_c0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_r_d1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_r_e2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_r_fsharp3.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_direct_r_g0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_l_a1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_l_b2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_l_c0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_l_d1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_l_e2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_l_fsharp3.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_l_g0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_r_a1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_r_b2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_r_c0.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_r_d1.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_r_e2.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_r_fsharp3.ogg",
+        "ArrayMBira/array_mbira_mbira_single_p_mics_r_g0.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_a2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_a3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_a4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_b2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_b3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_b4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_c2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_c3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_c4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_d2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_d3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_d4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_e2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_e3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_e4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_f2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_f3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_f4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_g2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_g3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_2_g4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_a3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_a4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_b3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_b4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_c3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_c4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_d3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_d4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_e3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_e4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_f3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_f4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_g3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_3_g4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_4_a4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_4_b4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_4_c4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_4_d4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_4_e4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_4_f4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_l_4_g4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_a2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_a3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_a4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_b2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_b3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_b4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_c2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_c3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_c4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_d2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_d3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_d4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_e2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_e3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_e4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_f2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_f3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_f4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_g2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_g3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_2_g4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_a3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_a4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_b3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_b4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_c3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_c4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_d3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_d4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_e3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_e4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_f3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_f4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_g3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_3_g4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_4_a4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_4_b4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_4_c4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_4_d4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_4_e4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_4_f4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_direct_r_4_g4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_a2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_a2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_a3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_a3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_a4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_a4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_b2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_b2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_b3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_b3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_b4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_b4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_c2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_c2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_c3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_c3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_c4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_c4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_d2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_d2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_d3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_d3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_d4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_d4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_e2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_e2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_e3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_e3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_e4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_e4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_f2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_f2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_f3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_f3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_f4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_f4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_g2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_g2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_g3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_g3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_g4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_2_g4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_a3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_a3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_a4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_a4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_b3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_b3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_b4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_b4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_c3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_c3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_c4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_c4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_d3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_d3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_d4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_d4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_e3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_e3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_e4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_e4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_f3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_f3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_f4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_f4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_g3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_g3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_g4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_3_g4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_a4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_a4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_b4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_b4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_c4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_c4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_d4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_d4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_e4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_e4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_f4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_f4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_g4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_l_4_g4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_a2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_a2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_a3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_a3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_a4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_a4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_b2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_b2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_b3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_b3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_b4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_b4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_c2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_c2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_c3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_c3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_c4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_c4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_d2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_d2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_d3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_d3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_d4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_d4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_e2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_e2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_e3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_e3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_e4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_e4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_f2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_f2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_f3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_f3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_f4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_f4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_g2.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_g2_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_g3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_g3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_g4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_2_g4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_a3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_a3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_a4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_a4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_b3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_b3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_b4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_b4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_c3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_c3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_c4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_c4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_d3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_d3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_d4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_d4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_e3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_e3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_e4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_e4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_f3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_f3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_f4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_f4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_g3.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_g3_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_g4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_3_g4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_a4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_a4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_b4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_b4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_c4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_c4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_d4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_d4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_e4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_e4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_f4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_f4_nr.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_g4.ogg",
+        "ArrayMBira/array_mbira_mbira_strum_mics_r_4_g4_nr.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_a11.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_b21.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_c01.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_d11.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_e21.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_fsharp31.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_g01.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_a11.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_b21.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_c01.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_d11.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_e21.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_fsharp3.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_g01.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_a11.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_b21.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_c01.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_d11.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_e21.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_fsharp31.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_g01.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_a11.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_b21.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_c01.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_d11.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_e21.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_fsharp31.ogg",
+        "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_g01.ogg"
+      ]
+    },
+    "sample-library:the-spellsinger": {
+      "revision": "1f3a5a5e2029602685b4dd860f2ccfc45b7d5ebc590d9fac6580cb7250f14902",
+      "files": [
+        "TheSpellsinger/the_spellsinger_drone_note1.ogg",
+        "TheSpellsinger/the_spellsinger_drone_note2.ogg",
+        "TheSpellsinger/the_spellsinger_drone_note3.ogg",
+        "TheSpellsinger/the_spellsinger_drone_note5.ogg",
+        "TheSpellsinger/the_spellsinger_drone_note6.ogg",
+        "TheSpellsinger/the_spellsinger_drone_note7.ogg",
+        "TheSpellsinger/the_spellsinger_drone_wicked_note1.ogg",
+        "TheSpellsinger/the_spellsinger_drone_wicked_note2.ogg",
+        "TheSpellsinger/the_spellsinger_drone_wicked_note3.ogg",
+        "TheSpellsinger/the_spellsinger_drone_wicked_note5.ogg",
+        "TheSpellsinger/the_spellsinger_drone_wicked_note6.ogg",
+        "TheSpellsinger/the_spellsinger_drone_wicked_note7.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_note1.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_note2.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_note3.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_note4.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_note5.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_note6.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_note7.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_note8.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_note9.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_wicked_note1.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_wicked_note2.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_wicked_note3.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_wicked_note4.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_wicked_note5.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_wicked_note6.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_wicked_note7.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_wicked_note8.ogg",
+        "TheSpellsinger/the_spellsinger_oneshot_wicked_note9.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_note01.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_note02.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_note03.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_note04.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_note05.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_note06.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_note07.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_note08.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_wicked_note01.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_wicked_note02.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_wicked_note03.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_wicked_note04.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_wicked_note05.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_wicked_note06.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_wicked_note07.ogg",
+        "TheSpellsinger/the_spellsinger_sustain_wicked_note08.ogg"
+      ]
+    },
+    "sample-library:wild-percussion": {
+      "revision": "ffc6cb87a01fcceb46400d97d7762eae2ef40c6315c4df9dce30486f141dbd1d",
+      "files": [
+        "WildPercussion/wild_percussion_handclap_64_1_1.ogg",
+        "WildPercussion/wild_percussion_handclap_64_2_1.ogg",
+        "WildPercussion/wild_percussion_handclap_64_3_1.ogg",
+        "WildPercussion/wild_percussion_kick_55_1_1.ogg",
+        "WildPercussion/wild_percussion_kick_57_1_1.ogg",
+        "WildPercussion/wild_percussion_kick_59_1_1.ogg",
+        "WildPercussion/wild_percussion_kick_60_1_1.ogg",
+        "WildPercussion/wild_percussion_kick_62_1_1.ogg",
+        "WildPercussion/wild_percussion_moss_69_1_3.ogg",
+        "WildPercussion/wild_percussion_moss_71_1_2.ogg",
+        "WildPercussion/wild_percussion_moss_72_1_1.ogg",
+        "WildPercussion/wild_percussion_slide_67_1_1.ogg",
+        "WildPercussion/wild_percussion_slide_67_1_2.ogg",
+        "WildPercussion/wild_percussion_slide_67_1_3.ogg",
+        "WildPercussion/wild_percussion_stone_65_1_1.ogg",
+        "WildPercussion/wild_percussion_stone_65_1_2.ogg",
+        "WildPercussion/wild_percussion_stone_65_1_3.ogg",
+        "WildPercussion/wild_percussion_stone_65_2_1.ogg",
+        "WildPercussion/wild_percussion_stone_65_2_2.ogg",
+        "WildPercussion/wild_percussion_stone_65_2_3.ogg",
+        "WildPercussion/wild_percussion_stone_65_3_1.ogg",
+        "WildPercussion/wild_percussion_stone_65_3_2.ogg",
+        "WildPercussion/wild_percussion_stone_65_3_3.ogg"
+      ]
+    },
+    "nature:ghetary-waves": {
+      "revision": "33f402a4b96b1dabdd2549c4bece3539aafb8ddcdef2d6e84b4dc94a5c00314f",
+      "files": [
+        "Ghetary-Waves-Rocks_120s_m_441_cl-normalized.ogg"
+      ]
+    },
+    "nature:birds-alps": {
+      "revision": "d0c0f7417f54a20e28c71bc813e9e708d10035e5ff4b02b0f5475d7c1913a6d6",
+      "files": [
+        "Alps Birds 2_noiseremoval_441_m.ogg"
+      ]
+    },
+    "nature:birds-fujian": {
+      "revision": "81271da1dade82d8d18f671a5b260d4bf3303b47d9578ebb08956de2c426d91d",
+      "files": [
+        "Fujian Birds 2_441_m_normalized.ogg"
+      ]
+    },
+    "nature:frogs-fujian": {
+      "revision": "fedffacec69b539e7331cc1e6c6c54722e2a4039f5ea8327f35ab750e47e3985",
+      "files": [
+        "Fujian_Frogs_m_441_normalized.ogg"
+      ]
+    },
+    "soundscape:ocean": {
+      "revision": "7a5638494bb5ac03db49e9509f8174e0f2912ed00f557079299eac723d86e4c1",
+      "files": [
+        "Ghetary-Waves-Rocks_120s_m_441_cl-normalized.ogg"
+      ]
+    },
+    "soundscape:water": {
+      "revision": "e22039903ed84ae3ad5dd5a6bbdcaae87fe691d8b0ef80fa54e85bf236937740",
+      "files": [
+        "Ghetary-Waves-Rocks_cl-normalized.ogg"
+      ]
+    },
+    "soundscape:birds": {
+      "revision": "5d7c1a3d891fd7348aef46738876d1205183398732a75ac1ea3f8dea5daaf11f",
+      "files": [
+        "Alps Birds 2_noiseremoval_441_m.ogg"
+      ]
+    },
+    "soundscape:birds2": {
+      "revision": "bbcc838f26cb63ea6fd355cfd933d74f28268d8034396eb6e86b4dd662064198",
+      "files": [
+        "Fujian Birds 2_441_m_normalized.ogg"
+      ]
+    },
+    "soundscape:frogs": {
+      "revision": "46d8c1482b9bc1be347912df2a49f414443e30315ed5b183f1db06c22f5e7112",
+      "files": [
+        "Fujian_Frogs_m_441_normalized.ogg"
+      ]
+    },
+    "soundscape:insects": {
+      "revision": "48e1bd8ce16796e52bdd7f830c870a7234156c3a5410b7e22efe0930637865f6",
+      "files": [
+        "Alps Birds_441_m_normalized.ogg"
+      ]
+    }
+  },
+  "files": [
+    {
+      "path": "Alps Birds 2_noiseremoval_441_m.ogg",
+      "sha256": "05f55c494a2113f3d21e66039192dccdc85293484eb92dfb123a70caad7684e6",
+      "bytes": 1110982
+    },
+    {
+      "path": "Alps Birds_441_m_normalized.ogg",
+      "sha256": "caf425ca920eae35f7698da5d848e0e87060e620933ecf7d00a43210396960c8",
+      "bytes": 556865
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_001.ogg",
+      "sha256": "4d680fc4c1d5ce0965abb40301384681173712ae6cf1377d8b7c4747c36b9556",
+      "bytes": 53157
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_003.ogg",
+      "sha256": "3214bcc1591328240e44ebde805124d38ccc2f9f77a4a014c777a068621d8bae",
+      "bytes": 52707
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_006.ogg",
+      "sha256": "c2d16a418c2126bcaedd1936624adcf2afa5101e9eb04e4e78461aae55a0d9e4",
+      "bytes": 53607
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_008.ogg",
+      "sha256": "43a71d106687c1322c3873d4f06d1fc0d5c25d65c278739661ff88509d706695",
+      "bytes": 52586
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_010.ogg",
+      "sha256": "14cce256d9f4b9a935157ad5963b060dc0f341b71ae937a8378cf4e6f5b53043",
+      "bytes": 53409
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_013.ogg",
+      "sha256": "dbe26f42e17dbc8519b8c9418dba7f0bcb5447a5346b27d38d909ec6379780dd",
+      "bytes": 56618
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_015.ogg",
+      "sha256": "0d4abc4398bfc0d873048a97a804c8d0f244e84115f772a5103639e86ad704e2",
+      "bytes": 57555
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_018.ogg",
+      "sha256": "07e6e26723dddc9ed677f2234b174e0843a7ebbfd533c9eaba567e045b804182",
+      "bytes": 57469
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_021.ogg",
+      "sha256": "9eb4804f062da04983a9b0ef05a6b8788105dce0ef199dbefc1e8c8946387a37",
+      "bytes": 59597
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_023.ogg",
+      "sha256": "9bd01339da9363aed14a53218cb02b680b5da296cd5861b24c6849779f0cd174",
+      "bytes": 59291
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_026.ogg",
+      "sha256": "cbbb44313fc2a75ee353a4d5c6dae0ebfe6cd70cae7ff7bf94138ea08a2db769",
+      "bytes": 59911
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_028.ogg",
+      "sha256": "fb1438b5f3f8f83fb7ce53405225b3dfb4880005908656399b3ba2de5ffb45f2",
+      "bytes": 58415
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_031.ogg",
+      "sha256": "a25f064b921940c725b7eb1b3ae3c910a798659d2f4ad32beee5d26bfca4a327",
+      "bytes": 58665
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_034.ogg",
+      "sha256": "984b54b563dcd2856dc62f3a3af53a943359d3a35a428abcc6f64648b96f9b4e",
+      "bytes": 59863
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_036.ogg",
+      "sha256": "8a8ce7a65c6ab8e3ac91e31428d4136528696b379bacb6474f53f13ec2c311e0",
+      "bytes": 62901
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_039.ogg",
+      "sha256": "730459bbb3d89efb144c45dec5f81b96228f5d024cdb940d25ef80c46db36c5d",
+      "bytes": 58533
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_041.ogg",
+      "sha256": "59d4284f0a8fe8d13994ede74e27a8f55d8fbc5d3d2b6fd1954a7146535ffbde",
+      "bytes": 57993
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_044.ogg",
+      "sha256": "6be693d3420e50beda37f6c5444426ca3988d87d5985dc0915f1b26998e0e1b7",
+      "bytes": 55908
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_046.ogg",
+      "sha256": "c0dbe262066221f6aaafa381756789febf45a1b7ef2bf83029a344f4ef203c7c",
+      "bytes": 60734
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_048.ogg",
+      "sha256": "0459f10b6d3d1b7970185c4f9db5087f7ceb1af5c13cba61828a85addcb608a8",
+      "bytes": 58678
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_051.ogg",
+      "sha256": "37626d3df3c856f1c506731ddfc37c324bf946423b29a027651d8469d3a4fb56",
+      "bytes": 56359
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_053.ogg",
+      "sha256": "9a0bf503ccaffdcb52af16dd53aee49acab1806c8c9a3884b4e406bedf695c5d",
+      "bytes": 58262
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_056.ogg",
+      "sha256": "f0c61f3330dcc77979cce4654809163abb1f8df9b0a02b8380a758f82076bb83",
+      "bytes": 58073
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_058.ogg",
+      "sha256": "6ca24269e59876a4f5f2bbbb60bb7512ac9b879b2e272e2e5271247173b1a735",
+      "bytes": 60637
+    },
+    {
+      "path": "ArchiveFoundStrings001/archive_found_strings_001_profile_060.ogg",
+      "sha256": "fc0d0e5bdfb7731b524bfa879987fd9a358573ec4a40a47cefc17727cdf729bf",
+      "bytes": 59083
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_l_a1.ogg",
+      "sha256": "2c46124634f83792f54d612c62da21177b3b20ffcd8efe3c5302424674577c64",
+      "bytes": 31620
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_l_b2.ogg",
+      "sha256": "eceea23f4d47fa01ded1f2ff4aed23344ca5a2e368423baec971bf1cf0f8b20c",
+      "bytes": 30215
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_l_c0.ogg",
+      "sha256": "355ea4c7a489498698bc02debef0eef65451ec72f5abd4ccef137527c322d5e5",
+      "bytes": 35575
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_l_d1.ogg",
+      "sha256": "f6968b388abe4bf633eb8e92b0e95644de7d3fd459ac6bf3c770d2483c8e24c7",
+      "bytes": 33218
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_l_e2.ogg",
+      "sha256": "0f8272170b20f176e5fa8717761a1aace83843daf129c9c4229cf45fd14676f6",
+      "bytes": 33419
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_l_fsharp3.ogg",
+      "sha256": "31afa3958f5c81ddeacf5cf393008af12f5d66eba219ef696281fd2467de63ce",
+      "bytes": 29173
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_l_g0.ogg",
+      "sha256": "8aa81e427da8a134ae6a54ca6c2fcea3d49bab04c11c64856a12e3e53bc2b298",
+      "bytes": 32430
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_r_a1.ogg",
+      "sha256": "144cd6c78ce4562af9a48b19e46b5bf0bd519bb86eb5bf2a8f56f61740c9355f",
+      "bytes": 32203
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_r_b2.ogg",
+      "sha256": "dec0e2f09d25ef918d7e9abdf91adb75e91fa6ed8c9f71118e1a62c1e71bfdc1",
+      "bytes": 30878
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_r_c0.ogg",
+      "sha256": "8ed0a030e03bda631a7b97a5051e0578b3b282a2e3470947394d272160e78332",
+      "bytes": 36366
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_r_d1.ogg",
+      "sha256": "1602da7b28141e97138e0dec3089537182800c75667733cbfe23499924307c4c",
+      "bytes": 33264
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_r_e2.ogg",
+      "sha256": "aebe48cc27e996e58ae54cc0c3d453622d1d8139dc21a5898d791a65045d8d2d",
+      "bytes": 33248
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_r_fsharp3.ogg",
+      "sha256": "b963b170405487882bdc954c57cd857b01910724c721663739ce846321ee96d8",
+      "bytes": 30555
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_direct_r_g0.ogg",
+      "sha256": "1093217c776ef02deea9eb3357c7b3fd173abb78e9ec006779b41997b809d6d6",
+      "bytes": 29611
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_l_a1.ogg",
+      "sha256": "6a05549d3c867597dd435dfb0361c6e46a8f9b12bbc8bc67d46d220f78c9753e",
+      "bytes": 35849
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_l_b2.ogg",
+      "sha256": "3925862f8703a41e0b4efbd75c7e5c51616b232222e3261be4b740d47cfc0e11",
+      "bytes": 34330
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_l_c0.ogg",
+      "sha256": "b8c79fa10dc0792e6ca7dff293fbf711ce66a8482b28f92a6cebe8ff2f6cbd8f",
+      "bytes": 36560
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_l_d1.ogg",
+      "sha256": "16c7904555756e6dbf2d08e37a388e7895e14a849b198ee799570d64c7df81da",
+      "bytes": 34903
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_l_e2.ogg",
+      "sha256": "e4d5fd3de990e4fc50c0247835a39373910e912d9d2ae1d4c74119124ec3aae3",
+      "bytes": 34869
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_l_fsharp3.ogg",
+      "sha256": "0387c5d4a2435f03cd6ba8fbca2db9f0e4422aea09c9b75796080c7ba9e4d77f",
+      "bytes": 33303
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_l_g0.ogg",
+      "sha256": "b3654549757534321b9f018f449848e6397f648fcd473b020916802d652ddc27",
+      "bytes": 35959
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_r_a1.ogg",
+      "sha256": "8069df2669afb2e76c4567273d9968f5e47313ca7a975f437d7846a975775a4d",
+      "bytes": 36108
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_r_b2.ogg",
+      "sha256": "3d56261a34a2092b9e0938ab1155161ae2166de81c5d85528e3d2d1fe98a0e87",
+      "bytes": 34961
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_r_c0.ogg",
+      "sha256": "34b9843dd844b0a7b6a9167db2d9281aadb89a79ced309a85c98a1e6784492f9",
+      "bytes": 36421
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_r_d1.ogg",
+      "sha256": "9f4cbce5436dbaeb8a080d82f5ecaaf716050c199036678d827903acacbcaa90",
+      "bytes": 34634
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_r_e2.ogg",
+      "sha256": "7ebba63efb799412a286d9ac08f3163ae2b3a0929ef348f368b18e1dc0d06ec0",
+      "bytes": 35185
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_r_fsharp3.ogg",
+      "sha256": "1a8cbf15d547b4a70baef89ed30c812430740d69356ada6d611f634ef6ec6bbc",
+      "bytes": 34384
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_f_mics_r_g0.ogg",
+      "sha256": "65c87568038c93c0ff21b51b66bc152d735b5346c5a02bbc0230f9e9cd1bc215",
+      "bytes": 35933
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_l_a1.ogg",
+      "sha256": "252784bf7aa064229538045741a8e4ec940ce66d92b069ff781241465ae8584d",
+      "bytes": 33813
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_l_b2.ogg",
+      "sha256": "f8637026cd3d4be765416c5bcff6d9f37e40ac54c99c4bec4e74bfff2397b088",
+      "bytes": 32671
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_l_c0.ogg",
+      "sha256": "aa78d0bb25f7b676a18e316eb54eb32a0748aaaf9f435479bcbc1e4c32dbbf96",
+      "bytes": 35444
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_l_d1.ogg",
+      "sha256": "6e8ff53957f837e0aae67978e91fb8e875dfe59e9a073d0a053e7707317a84be",
+      "bytes": 31468
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_l_e2.ogg",
+      "sha256": "e1856161326d7062af8d6059464a7cf52bfa5e39f2a10c93d9b9ed30adbf937f",
+      "bytes": 34328
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_l_fsharp3.ogg",
+      "sha256": "a22d3c2e4ba42f9ccf1870afe858b08bda6f493fbe46e8621ff96b1b951ec80a",
+      "bytes": 33619
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_l_g0.ogg",
+      "sha256": "988fa96ccc73760e639ccd22c7b849907831b88eae56bc7e5a1088f086f1d596",
+      "bytes": 33649
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_r_a1.ogg",
+      "sha256": "8881fec9a696e92cf5ff5312a30521152ca8d4034a9342a37cdf99d4ebfea813",
+      "bytes": 33250
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_r_b2.ogg",
+      "sha256": "8e047895386cafa2f8508ff5f3a918bf18a6c5c6271baa9a36a6ff1fd47c3f0a",
+      "bytes": 30796
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_r_c0.ogg",
+      "sha256": "f84ad4fdd70407222c5812059169d212daa7f73b2a60b65cf653d77fbf2f78fe",
+      "bytes": 36757
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_r_d1.ogg",
+      "sha256": "f3a4b9493148d7799769ed5683072b7e8fadd7cfc848041c182520d1af6e4e67",
+      "bytes": 33184
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_r_e2.ogg",
+      "sha256": "75e92c48bc79ccd80c31b592e270a1b1af24afd675919e4722cf23e7a37739a1",
+      "bytes": 32564
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_r_fsharp3.ogg",
+      "sha256": "f4570f554b86ce9b48c3d3f93eaaf0a406f9fd5f71f573f4ee2c44317c7d4f1f",
+      "bytes": 32190
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_direct_r_g0.ogg",
+      "sha256": "68bee9a629b0c15e4b3baf6c9707598a497f6051bebd730961e071bc7afa227f",
+      "bytes": 32337
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_l_a1.ogg",
+      "sha256": "d5dd4691c411232d551a62623d1fedbbc9d249d2d03940b988f1748eecd7f3c9",
+      "bytes": 37003
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_l_b2.ogg",
+      "sha256": "687e64aac25562dbf8a5c2e63815842cbf6351d534c3d3974c17dab159007057",
+      "bytes": 35634
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_l_c0.ogg",
+      "sha256": "a8841d67b8f1cdc54bd657eb455f7cdf320313919a719b48b2933e9762465ac9",
+      "bytes": 36645
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_l_d1.ogg",
+      "sha256": "946ee7aab97385c37ca4ad8c4461da7f136f1e64cf92e04c1cd3f64838d86850",
+      "bytes": 34406
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_l_e2.ogg",
+      "sha256": "03c39e2ce4e3cb0d015cc279c0f9b991dd445283d2fdfddad9ee4d11c75391d7",
+      "bytes": 36066
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_l_fsharp3.ogg",
+      "sha256": "03e87fa50626e8e9d285f3911fbf7a3ed69af8eaafdf6adfc13554a2f84e3359",
+      "bytes": 35863
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_l_g0.ogg",
+      "sha256": "92ce6363d3f3b225655d0e198cabd6fa8d695055035746a81571f15332b4264c",
+      "bytes": 36748
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_r_a1.ogg",
+      "sha256": "c96afe4ea5d138a4370db465430793e9dc71bf06c1badd1709f9b1057389414d",
+      "bytes": 36965
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_r_b2.ogg",
+      "sha256": "c64426077a32465711003d871f0f9462c9c039348ba264f0c8cd35cce8ccbe89",
+      "bytes": 34904
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_r_c0.ogg",
+      "sha256": "0c777fe0769763565de4e2e82b1462ddbdd50a4d0bca16618016ce086650f540",
+      "bytes": 37536
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_r_d1.ogg",
+      "sha256": "6715625fd3179393ab64026bc663065922f1250691a098c9be3a7783ebf360d6",
+      "bytes": 34034
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_r_e2.ogg",
+      "sha256": "835fed033fe11b936586f05fb077601753313bccfbda7178f97364e7a237b555",
+      "bytes": 35610
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_r_fsharp3.ogg",
+      "sha256": "6d1c4e5bd092cb71705bfc1f3049073971b649153ff463d41570fb2b6188707a",
+      "bytes": 35454
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_single_p_mics_r_g0.ogg",
+      "sha256": "cda85eb4fbb56b76319afc500f9b52b29c1a5f739eeea3619e9d9bca7c10621e",
+      "bytes": 35795
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_a2.ogg",
+      "sha256": "8897783eb3d56ef7585515c8d56540abb4d4f01b75715d835aa3706ee26c96fc",
+      "bytes": 31496
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_a3.ogg",
+      "sha256": "335b4a606f4170c88a62d7112b10221d70c58c44064fc1e357736a0c378bc619",
+      "bytes": 31984
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_a4.ogg",
+      "sha256": "87227d3b2e474f4d09935b6bc6f58fa07c00f6dcdb8d564bd82029617bf8412b",
+      "bytes": 32143
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_b2.ogg",
+      "sha256": "d7c92c300fcbffe4e2998a91057f4a59d0eec42318d672779710f75dcf1776a5",
+      "bytes": 32741
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_b3.ogg",
+      "sha256": "9887d342cb5732b2bbc372546c39145f76ae7137b5a09957f91fbe533c50eff9",
+      "bytes": 31394
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_b4.ogg",
+      "sha256": "c9337991d76345ede0dd115bc4810c6e0ee8775b67c47d235e22fee07bf87214",
+      "bytes": 31728
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_c2.ogg",
+      "sha256": "d2f64efbf8acc6909dbf6ce586a7f76f1d3a2a940851d7b4d33b6c375ad38703",
+      "bytes": 31963
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_c3.ogg",
+      "sha256": "bb0cf7896dafcbf0e0095113a86966274388c2816a011a33b954efd6af003cef",
+      "bytes": 32099
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_c4.ogg",
+      "sha256": "a3ef3269666a64c6cc37be2a4739ecddb598dbf37036bbde8ab7ec9e9e562dd6",
+      "bytes": 31977
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_d2.ogg",
+      "sha256": "26fed5bc6d8921f5f91a4e81637ee1a7b1b792ec9ab7caf3aa37e4f6b9780d22",
+      "bytes": 30077
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_d3.ogg",
+      "sha256": "45fa5b9ab71d81fec03c19b1c7d692ec3c248393cbd001ba23bb688004d659f4",
+      "bytes": 31898
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_d4.ogg",
+      "sha256": "643485957dec434186a57a55fc1b5fdf3beb04bbc3bf1ffd4599df5be3efc9b8",
+      "bytes": 30942
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_e2.ogg",
+      "sha256": "5eced4eb7a0651599af5a24df39046a14faea297a0ec303f03c73275a3c3dd5e",
+      "bytes": 30843
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_e3.ogg",
+      "sha256": "a7c3edc076ac4b60395d2fa307f2bfa22c87c1cb50eec660a2ec8905c587b13e",
+      "bytes": 31364
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_e4.ogg",
+      "sha256": "8dec98bb53cace41f6af019bc3a74038861f5c3b3e5b4858f24387a01fa42d76",
+      "bytes": 33325
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_f2.ogg",
+      "sha256": "cf90aefc9fd6d87973e894902da0e2418002757c5837f8684fabbbdb8bbb3565",
+      "bytes": 32596
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_f3.ogg",
+      "sha256": "8834d26b53ba468f7bdd63c50f4edaf95688538ca478cb6df2a6299773b1b7ad",
+      "bytes": 31037
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_f4.ogg",
+      "sha256": "55b97a31a0862afc712f72c1457c56dccff9f2745a0182c42a922cbac5d6ae8d",
+      "bytes": 31444
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_g2.ogg",
+      "sha256": "48a0e2422f87dca52ae2e41ab2c5a036a2c61d63cf54b536fff2c0e95c94f5ca",
+      "bytes": 31626
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_g3.ogg",
+      "sha256": "acf01ed3ca55b01ca5cd3cb16d060906852a84f37a719f6c5d6d8d22b4d4dfb5",
+      "bytes": 31895
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_2_g4.ogg",
+      "sha256": "77e20b4d4a8031fab08338fe6333792b741c2236d927d7a279a1a1bc7ee3d4d8",
+      "bytes": 31557
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_a3.ogg",
+      "sha256": "50fb4cb079c311c8f4c12cbaa56bfd3c8eae88e65516e113e971904c59b267db",
+      "bytes": 33449
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_a4.ogg",
+      "sha256": "da90b1a66f6f8a436b34b1ac031ef25f77ccc8369db73cd8e56010d9f4673b99",
+      "bytes": 31737
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_b3.ogg",
+      "sha256": "9453cc11ac3edb2bec73915b4439e5b475df6038c811ed7a8cb913f00318c179",
+      "bytes": 32400
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_b4.ogg",
+      "sha256": "21a3c5a72d61e497b0115d7ca2d4291a529cc54e7adbfbde66c6bae4be7b9ef4",
+      "bytes": 29725
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_c3.ogg",
+      "sha256": "0fec307c1a31aac97f29a32b58f6ac8a53bb682911edfd406bf8460827ab70c4",
+      "bytes": 30871
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_c4.ogg",
+      "sha256": "08e97306dcff0fc7b5eb400d4423b30f60ea6febff4e644b293f0c3118f9508b",
+      "bytes": 31165
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_d3.ogg",
+      "sha256": "3d13293dfeb80417388753a73f66404bd95c91cc4e94cedf02af22a2fe629c84",
+      "bytes": 32398
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_d4.ogg",
+      "sha256": "fc0a98fd8c201093d6635bc426908673c88297195c1b6d55363cc5e31782abfd",
+      "bytes": 30600
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_e3.ogg",
+      "sha256": "19d70dc711b1231b711bc9472862e73855f80a2fb1b0ba67e1f8302fb7686754",
+      "bytes": 31043
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_e4.ogg",
+      "sha256": "0b14c0a69df265ff917c89242ab79dd0ee2a12948610658bc87c8fc3601230aa",
+      "bytes": 32213
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_f3.ogg",
+      "sha256": "f189cc288bd993e463f2a03125f34e820b7046e7e28b255daef62f096957b980",
+      "bytes": 33452
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_f4.ogg",
+      "sha256": "9065a153543ba4c492e615b1cd506eaa51d04f85ecc5779211b0dc25a27c6144",
+      "bytes": 32426
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_g3.ogg",
+      "sha256": "f8ad97be5d30aff80b3a897627a5b5613be7cbbbc5f18fded3ec1b7db16abad5",
+      "bytes": 30235
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_3_g4.ogg",
+      "sha256": "8f93df941addec9844546071e6f4a2f31b6d4de6be571759e8a5eaa8f5145896",
+      "bytes": 33067
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_4_a4.ogg",
+      "sha256": "d9f4bf58c073649340d9b1dcdfee1a77331b83800e85dc00d4a1f9f260c802ad",
+      "bytes": 32309
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_4_b4.ogg",
+      "sha256": "0c417b7f1bb56b54ae933a71c5dcbac1e8b37065209640108f1b4e239f1e4c08",
+      "bytes": 31606
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_4_c4.ogg",
+      "sha256": "231b8071cd9a1462c7dad93a3a84a9788a566ee24b102ea9df8a2edcf48347df",
+      "bytes": 33564
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_4_d4.ogg",
+      "sha256": "0e61959632d1d07f9c28a0fd2243bd69c06d7df976c5d828b9468c9e92753267",
+      "bytes": 32550
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_4_e4.ogg",
+      "sha256": "d71705165e8c1d256805243721e8ba29eda5a3147c81b20facb03df9e17928bd",
+      "bytes": 31990
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_4_f4.ogg",
+      "sha256": "40bc0e7d7b255d928444ac5bee3e0749a9464db93ab85bc0c32874c94ea14e95",
+      "bytes": 33164
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_l_4_g4.ogg",
+      "sha256": "0587cb12367f952e72bb6233c90c66386a90350a476e9cfa72dd6c2e17ac7746",
+      "bytes": 31571
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_a2.ogg",
+      "sha256": "b0e7b72213b17ecc909114e226f42f6022628d06cc3d4233db4e192e1319c630",
+      "bytes": 31005
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_a3.ogg",
+      "sha256": "c9ab05687248b837becf274a49544f90aa8746f3ca3f8fdfd46d1efe86125e97",
+      "bytes": 31567
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_a4.ogg",
+      "sha256": "7576f4672700eabbf655746a0c6b4e88b9d2dea42ecf6db94952cd75202de33c",
+      "bytes": 31198
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_b2.ogg",
+      "sha256": "337d59c05fa476e224d496033053c16eb6a4a24bac923cc44428a7c3dcd3cf4b",
+      "bytes": 29255
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_b3.ogg",
+      "sha256": "9e7bc2cca419b6ab7a32aa0b04d619c7f0c7c59be0416d635c34f005abbddedd",
+      "bytes": 31363
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_b4.ogg",
+      "sha256": "f0430cb4bb69e14d43fa983ce5662c5feb5865efa2f159d4c34e5436b3c0e199",
+      "bytes": 28471
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_c2.ogg",
+      "sha256": "c53d8fa05bf1763882d667332d3dc6bbf535088f7b22b3b4198a0a35c5e7e5a4",
+      "bytes": 34517
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_c3.ogg",
+      "sha256": "b49dbf2b4f65d4c22a31b10c1a84575afd5c2930a5b27be5f5f1627daaf3ecca",
+      "bytes": 32417
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_c4.ogg",
+      "sha256": "dd94fd4d3b9df1791f8229e7fb2a35263709b5216a516d48dbf56a7cee1a74e0",
+      "bytes": 32221
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_d2.ogg",
+      "sha256": "8b79e94ea069f014915a3033e7bc4426e5bb431ea2ab00184f61134de772f9d7",
+      "bytes": 32100
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_d3.ogg",
+      "sha256": "79e5d7d2c47c44f84d8683dab9987839244068b14835aea11705902ce2514483",
+      "bytes": 32206
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_d4.ogg",
+      "sha256": "847b59ddf63c5f37857c2b45ab95314764fc5108c98e75bdd8dc739d3ae951c8",
+      "bytes": 30509
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_e2.ogg",
+      "sha256": "a770635928671d473c1136b582e8ef8a8dda1bd5a837a48573746b9cd0fc4fce",
+      "bytes": 31405
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_e3.ogg",
+      "sha256": "e3291a7fd085c91f048fb54c8b275027315f43cf30e648051600ea575d5ef19d",
+      "bytes": 30657
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_e4.ogg",
+      "sha256": "bfe3327cff97703da98685c90744a9a3fba9fe39e5b770ded0c2350738ffe15e",
+      "bytes": 31792
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_f2.ogg",
+      "sha256": "aa294b8dd2cbca9c67c7287028566e91cff3409cdef07fe0f6c90e48a6557662",
+      "bytes": 32063
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_f3.ogg",
+      "sha256": "31a49829bf6b320aa518d8586121377dbb7fcdcbbb25408e2c2ec668f0bf80c3",
+      "bytes": 32694
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_f4.ogg",
+      "sha256": "3fb14e66b1a509009d83dc8c4a95c29f35b1f784d6f519d335651891d0de3e68",
+      "bytes": 31487
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_g2.ogg",
+      "sha256": "2a3db8b3f20028d456b52927ea801277f0952056707f9ab783c6304221e7f5cd",
+      "bytes": 29588
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_g3.ogg",
+      "sha256": "b05c9a35d7238ad707fb10bed2d422cff8bccb60d79483484ea95b1404b4153e",
+      "bytes": 32159
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_2_g4.ogg",
+      "sha256": "6755cda0f7f8c96029bb77b69b051306c1fa7ab597bc51a256cfb752b95dea3c",
+      "bytes": 32807
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_a3.ogg",
+      "sha256": "06b9e7f2964df631b3c746503501b4bec25e473bd2ddb6d77c5b0e5b01473576",
+      "bytes": 30813
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_a4.ogg",
+      "sha256": "fb177cc548f84ef72f68cf6adea59c6e337d814a76e83310e798d2e87e91d089",
+      "bytes": 30840
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_b3.ogg",
+      "sha256": "bf2b18fe24c1b6ce9192cfec4f93edc5d97ca0a0b73ffa02ea028e8c1c21a0fb",
+      "bytes": 29508
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_b4.ogg",
+      "sha256": "a6bac280152dde2f05ae757fa02b5eb65d7f977d97553e1701112c3296126c5b",
+      "bytes": 29559
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_c3.ogg",
+      "sha256": "a326a1bab7cd6160fbbd9a77944c8bd5414dc8698b3b9bbfab1113924bbc5d25",
+      "bytes": 33033
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_c4.ogg",
+      "sha256": "d8d4850925ff662ebbaba9827b66f0c7f0e858400cceba93afeb75bf90b9fbc8",
+      "bytes": 31948
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_d3.ogg",
+      "sha256": "0b3b8359cde13d198956a17a4b6265ec7dbf16235046e67a1ae61293dd317ae0",
+      "bytes": 32632
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_d4.ogg",
+      "sha256": "6660b05e1b35bc6e6618e8feb335607541190df953d84d4d0117952def3dcd68",
+      "bytes": 30859
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_e3.ogg",
+      "sha256": "d85fd3ae264fb896f95729d453bf2f2c885e57613644c14295e4a69ba84a39ab",
+      "bytes": 31433
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_e4.ogg",
+      "sha256": "8c6ca3a4f46aa49fb3d2479d4e6b08e7dfaa074e335a88ca07e2412cbe879dc4",
+      "bytes": 31834
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_f3.ogg",
+      "sha256": "3e9942fb9a72ef5ec6ffcd06ce0cec6033868df72ae8a0cb645e840f8be51f6a",
+      "bytes": 32129
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_f4.ogg",
+      "sha256": "b8db646a37ff716ae09e19a3d8a20b3acc985a641fc3658a28f9557f2775d2a6",
+      "bytes": 32402
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_g3.ogg",
+      "sha256": "174667f88a4214b2534e9c9a6dae04a085b15850efb05b9eb52fc8463cb6f00e",
+      "bytes": 30876
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_3_g4.ogg",
+      "sha256": "ae48d2ccfb5c6c0c0c5ea2c5ce89e9ea7d249b5f8c753b0a73b2d2521feb68dd",
+      "bytes": 30349
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_4_a4.ogg",
+      "sha256": "b99b3ba3cff9d61e0321df1b1d805c521164737f5e3da6bd3bac151db618f26d",
+      "bytes": 30923
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_4_b4.ogg",
+      "sha256": "3d9211891be8095f3e548ed7a2e5855c74c3e3d9a924d95fd9e71701e2b833a3",
+      "bytes": 30274
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_4_c4.ogg",
+      "sha256": "2adecfd6ed8d96da6c66ce03ab9b37c7305d91f3d2ca33e7402713376a842d0e",
+      "bytes": 32951
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_4_d4.ogg",
+      "sha256": "81f2f7ae304afd26886d4c070658062d626c3b5d8582eb7b9715b7ddd57db807",
+      "bytes": 33129
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_4_e4.ogg",
+      "sha256": "946316d5c0dc408ea0de6ef4dcef47c329723cd46b7d419b9851a9823b7a3289",
+      "bytes": 32060
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_4_f4.ogg",
+      "sha256": "35d13688b91c809957164b3e4ae309564c2256dd0ef95b09db3137d52627908f",
+      "bytes": 32859
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_direct_r_4_g4.ogg",
+      "sha256": "a42cd5f53b57f93cff91fa83e9b583c0ad71880be18144ee6f65cc881581bd40",
+      "bytes": 30893
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_a2.ogg",
+      "sha256": "cc39c87a10bf91c55983bae60f0845a7f0ae27b3cc0d45599a3735a5154cbdaf",
+      "bytes": 33945
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_a2_nr.ogg",
+      "sha256": "89bfebd646557e18e65180714c8dde609acabcbf7ec9fc71f72b533f977e2b8d",
+      "bytes": 31322
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_a3.ogg",
+      "sha256": "5aaa6b7670716c84e396d176fb89514f562a2dcc3b33947c87c694fb3550b901",
+      "bytes": 33884
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_a3_nr.ogg",
+      "sha256": "48ea7784e57af8a42342ed9d0b34e2d9e45ef98494007d58d54be8b19f1a217f",
+      "bytes": 31740
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_a4.ogg",
+      "sha256": "8bb40690aceb387f2a7e9d0941e7e8c31b5b59c5a0ae46b5d0c2cffbfcc11f1a",
+      "bytes": 33060
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_a4_nr.ogg",
+      "sha256": "64309cb120878c6586a045d2d04b46cf36cc80389f16cdb28eaef260c0bb67b8",
+      "bytes": 31303
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_b2.ogg",
+      "sha256": "84b874bd3d322646f93c31159188b38aa5c8d8327f3a84c35c7f84af379872ee",
+      "bytes": 35642
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_b2_nr.ogg",
+      "sha256": "84f7bce6e26ae18f31501995b9dac10b657f20e257ea45eb555ccdce10d27ce9",
+      "bytes": 34156
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_b3.ogg",
+      "sha256": "80ef8fa75e4a1b105087159a8a551649d7ec448029b3193cfbd0d01e4067b954",
+      "bytes": 33544
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_b3_nr.ogg",
+      "sha256": "9e35d9a32e3b42f4472b78872b50d13b8f7598fb6255d1d7094c28a38ee08a12",
+      "bytes": 31626
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_b4.ogg",
+      "sha256": "9a74a4d07d670d2bf1f056c72d63b9c7963efa41268e5204cf13dfeddd977c1c",
+      "bytes": 33006
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_b4_nr.ogg",
+      "sha256": "9154f835dff9714a12f1bb823e8415177e8fb9d2a814f0e4aacb7eb8f6700cef",
+      "bytes": 31003
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_c2.ogg",
+      "sha256": "bfe49eb0224b41b48180cfdffece1cf0aa0c0e370d40188619e8472d1a0b684f",
+      "bytes": 33255
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_c2_nr.ogg",
+      "sha256": "deefcc26c41c058b959769ad5cb18ea5eea987cd98583fd9b18c4832ce001936",
+      "bytes": 31719
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_c3.ogg",
+      "sha256": "0c6725012ae25fa877913e6491fc5a04379fd73e92ae3895b49da3cbe376c9c6",
+      "bytes": 33467
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_c3_nr.ogg",
+      "sha256": "8f73889f7c2598cca07bc9524f6477df09d0c686c35c6ae52b50b081d554e078",
+      "bytes": 31553
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_c4.ogg",
+      "sha256": "bb7a7481f88460c5fb477690e2e6f10b11bbbc60f5c2a07154404191074c830e",
+      "bytes": 33493
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_c4_nr.ogg",
+      "sha256": "4768fe503d75dbdf7130d855682cee9b67acb38dc38fa967dbc981b635e2e6d0",
+      "bytes": 31481
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_d2.ogg",
+      "sha256": "92825258ef2ac99c21686956abe95b1665f3af0d3ead7e611a75d6d2611bebd2",
+      "bytes": 31119
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_d2_nr.ogg",
+      "sha256": "63272de72b79836cbebceec5076867a74742ffeb7b6c72ae2da521d1eb3c2432",
+      "bytes": 27842
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_d3.ogg",
+      "sha256": "614f940db85e1181a046e531de030be282801bd70d68c8422bbeeaee0adb5f52",
+      "bytes": 32047
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_d3_nr.ogg",
+      "sha256": "4f26e0ca3f7a5b83cc1d0a3f6d19a20816352f6dae33ebc2dc3d31b6eb83e16b",
+      "bytes": 28697
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_d4.ogg",
+      "sha256": "aa416be493c9e6ea882e426778bf90ad7a130c4e72743dba33e083406fdef55a",
+      "bytes": 33558
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_d4_nr.ogg",
+      "sha256": "bb24a9363eb7bca130b9d24f9e072599d1a4c018edea04231679789b620a7020",
+      "bytes": 31063
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_e2.ogg",
+      "sha256": "c139c8ee6787c2bb2c1623dc5a21bcef545eddbe2d3e3bb4b1b9ad9b774a79a5",
+      "bytes": 32728
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_e2_nr.ogg",
+      "sha256": "f768a6d4a0e7d0457e6cc6856fad55d0b535d879ce62f84f9663838f2f3184f4",
+      "bytes": 29597
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_e3.ogg",
+      "sha256": "e95f8217dc2e953c9fc218c8affd9438759b6f8d61ee9c64d58b0428981d02e1",
+      "bytes": 32404
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_e3_nr.ogg",
+      "sha256": "7a29d775db3dee050b421ca3e05700906946d75b3111a015d7301cb6aa7b474c",
+      "bytes": 29137
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_e4.ogg",
+      "sha256": "9e7a8c62ae2af1adeb27b5f2d8b36c033dbfe6ff36bba9a30debb8640f13ca02",
+      "bytes": 33975
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_e4_nr.ogg",
+      "sha256": "5e4dcdb678758ee9b2fc8bb928e2d4eff5f00213333750bb82b8001f709f25d0",
+      "bytes": 31865
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_f2.ogg",
+      "sha256": "e5e10bba491228f9143db3f1bad9d900e3672684ce69214fdc69009940632bc6",
+      "bytes": 33732
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_f2_nr.ogg",
+      "sha256": "b5429db22d9a767124dba32a0c7c886900927d499526e2eb6886a9b5c8436c54",
+      "bytes": 31049
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_f3.ogg",
+      "sha256": "966801ca5f73c3d98d01bf7a8a4668101ac76713726e1507c1bebc69e857e42f",
+      "bytes": 32769
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_f3_nr.ogg",
+      "sha256": "50bcbd2b946aa0a72ba30eebf2f556a31b3eaf860885a0aa7af13594690fed25",
+      "bytes": 29976
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_f4.ogg",
+      "sha256": "7d1d4fa4a762bccbe01c2073c474f888b1cfe7b8808a76f673bce93d19e3196f",
+      "bytes": 33312
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_f4_nr.ogg",
+      "sha256": "99a578505e41270e2437ffa1c451aac6755df8497a98004ccfad6117efeed789",
+      "bytes": 30439
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_g2.ogg",
+      "sha256": "0519ebe05aa39c2eb5a7b8140abc718eacb8b618c17d220fdef063f77a7971c8",
+      "bytes": 34573
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_g2_nr.ogg",
+      "sha256": "b29407fa0e5ce4e91b6f1f8c081ca8fc845abdae854a0537a881515a90d30b81",
+      "bytes": 31396
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_g3.ogg",
+      "sha256": "f30710a39ddf8aaa564bdbdc381900e535dab868de773473aadb8068040d98b8",
+      "bytes": 33701
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_g3_nr.ogg",
+      "sha256": "9322efb5d2c886c4d9db3575e04ee9fa4345bd79cc828f051cdd0021830f73de",
+      "bytes": 30685
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_g4.ogg",
+      "sha256": "6d654ca5ea348c225fa4a5dea08ccc04c27baeef2745f0f7f6b7a3a6ea5463fa",
+      "bytes": 32385
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_2_g4_nr.ogg",
+      "sha256": "e08d8f758eed4b8b134f47d33fbef76f74ee560aa3736b2313b7aad2a2f1b35c",
+      "bytes": 30650
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_a3.ogg",
+      "sha256": "4cdf195eed05c5a5bb8550274c41a58b45c1dbafdacabd7ad66a2e2120cfe41b",
+      "bytes": 34267
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_a3_nr.ogg",
+      "sha256": "c72b884a3406341ca27547e9273c0558b78a0c2b40cbea75d335f1518db4a894",
+      "bytes": 32676
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_a4.ogg",
+      "sha256": "4b23a6cb85263298f1225dac351fb129e17fb1e5e9301d10f49467bb23237389",
+      "bytes": 34165
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_a4_nr.ogg",
+      "sha256": "8669e2d3eaf08a56d93d5f1724a43638c9a1c01a9b437f6d4c7efef06c6f0979",
+      "bytes": 31750
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_b3.ogg",
+      "sha256": "64b890505bb09322dc71ec21961d0c1ad28af308296f067704e8d613c95bbd45",
+      "bytes": 34569
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_b3_nr.ogg",
+      "sha256": "b62d0c8f810e6ed2ae673572ce733f7e281c356243200ebad264410b63a03114",
+      "bytes": 32993
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_b4.ogg",
+      "sha256": "94a37a6670f579a07c57f8297e1b2e6870071757912e467a1b2339dd2586a1c9",
+      "bytes": 32676
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_b4_nr.ogg",
+      "sha256": "a4c9d620a5c42b93c86677b36b9a485c2914699ee6647784333799a11a9f7c35",
+      "bytes": 30772
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_c3.ogg",
+      "sha256": "c0913f0a399bb4815fc736fef349f98150a6fb18e833578b2202c11bd09de985",
+      "bytes": 32868
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_c3_nr.ogg",
+      "sha256": "aeb848c86df34107fd131222d1c89b195fd0829d2abbf3ce37204012d086dc17",
+      "bytes": 31360
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_c4.ogg",
+      "sha256": "acbe47db28fb051fbeb77b604bb1746437da29253167868020c603e1f215c3a3",
+      "bytes": 32853
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_c4_nr.ogg",
+      "sha256": "220a9c96395870cac25713a83773b02d3904b4c68c5dff1ef302c615cd557d73",
+      "bytes": 30873
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_d3.ogg",
+      "sha256": "5dafedbc815436227a4a23da554d313a685e2a0e0955d06559b30114b14b70e7",
+      "bytes": 33234
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_d3_nr.ogg",
+      "sha256": "06642c49b10587a69d3a12964ed5bd36e665ee52d69a35b0381d87450c6c5a60",
+      "bytes": 30431
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_d4.ogg",
+      "sha256": "a7e063c485b77c858fb888d26ca275911a947ecd6077d60dfb6f94baea488824",
+      "bytes": 32677
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_d4_nr.ogg",
+      "sha256": "c2e8bdb4e5c213aa23880344fc1c496678fee732af7ebc006374b92c538a5c77",
+      "bytes": 29744
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_e3.ogg",
+      "sha256": "1b72b3052d72f0ef47d4273c5565405b61f980a46a99ca11187f3b7dc570a34c",
+      "bytes": 32428
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_e3_nr.ogg",
+      "sha256": "8e4643f95b4a67920325047bbdf3f0625a5adecc9cc5894cf9af31af91b3f8ea",
+      "bytes": 29063
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_e4.ogg",
+      "sha256": "5ba1161608e6c251893a84669e1558792e83431d3e4ec3ef95a4ec03ec052cb9",
+      "bytes": 33111
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_e4_nr.ogg",
+      "sha256": "debfa3d057edad8ea2e52bafd18a0b0dcad6f67cbc7493ebe98c41ab4f8dc8c6",
+      "bytes": 30210
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_f3.ogg",
+      "sha256": "c3a0024b8d1d6b1c68f2117d3f646c98fe4e4295788a2be7f9bb4fcfaa0113e6",
+      "bytes": 34376
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_f3_nr.ogg",
+      "sha256": "d8162c4dd2f990ea2e1a2b29bbe0c5b0bb558db27d31accc198c9ee606b175fe",
+      "bytes": 32258
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_f4.ogg",
+      "sha256": "1e295322435772b3ac5d56ea7427211a03395bf02acb3fee15d7d3828efc19e4",
+      "bytes": 33956
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_f4_nr.ogg",
+      "sha256": "5398e47c98db903a349d6a23b4d8332b27943b331f6fa334d36fb4839ec60d4f",
+      "bytes": 31297
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_g3.ogg",
+      "sha256": "5e13af5bb6738e36f54a02c78325682565b78728550c81ce5818c8d33580ca2b",
+      "bytes": 33382
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_g3_nr.ogg",
+      "sha256": "e77e6cf8a44588e3bf408c2bdcaeee9539aabc291dc6a2f609477158da18dc24",
+      "bytes": 30801
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_g4.ogg",
+      "sha256": "7eb9902c4f34108750eb42742386f5eb764684f3cd1112ef462eed9f203e559f",
+      "bytes": 34384
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_3_g4_nr.ogg",
+      "sha256": "5fcd0261ecf06c86aab9c11443d42fb33222c4613627932655360b3a1e3fd664",
+      "bytes": 32374
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_a4.ogg",
+      "sha256": "20b90364d2faca55fe210fb462883512b1f4d71d6aecdc528e5e3f560ebbc99e",
+      "bytes": 34154
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_a4_nr.ogg",
+      "sha256": "d92576f3df07395d891e9ef840d4789ff99cd48f82435d361bd4413969ef8fc9",
+      "bytes": 32496
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_b4.ogg",
+      "sha256": "c088b0c5be72e8d58c7b2e57662af2b138f716bbfcb83543f1c765346a04ad6c",
+      "bytes": 34293
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_b4_nr.ogg",
+      "sha256": "a04edaff60c2f8062bdaa08545d8664827949786d2a65379be53362ba1466dcc",
+      "bytes": 32351
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_c4.ogg",
+      "sha256": "6794f8b442f17d2388f9b4be881914cb618144015948b580b4b269cba4a93da6",
+      "bytes": 34896
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_c4_nr.ogg",
+      "sha256": "8788155e3138ead647db0c0cf0c1b6dfa4780c6a8bdc44e89e8686f425bf9d10",
+      "bytes": 33381
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_d4.ogg",
+      "sha256": "0f92fc4f7d84027b62aaf95b8c789e7e4c942c4fc2daac5791aabecef5dfa671",
+      "bytes": 33051
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_d4_nr.ogg",
+      "sha256": "69a4f74492f80eff5f818934bbdde07e8251e431489110d363c140fbe372a60d",
+      "bytes": 30432
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_e4.ogg",
+      "sha256": "d4d5647a90a74f9da62a6af6e0e6d2cc01ff3249204c53d72b891baf4f409821",
+      "bytes": 33337
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_e4_nr.ogg",
+      "sha256": "79ad4c1cba2789c7f31e8e80d624252e5be28d601c96636c9bacca89e63a4ca7",
+      "bytes": 30093
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_f4.ogg",
+      "sha256": "977df2e67b139716a775b5629fc31f18f09908531c09861bffe30cbe2a6013d3",
+      "bytes": 33750
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_f4_nr.ogg",
+      "sha256": "6ea5a46559065b5ad80321e3b32abd6e6f8cc9f3b817843c4ecea36a93b50656",
+      "bytes": 30971
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_g4.ogg",
+      "sha256": "b95b5b14bf1b161b60ed9c29f4a2b1875819fe36a020c8a2138e798bb3340e85",
+      "bytes": 34887
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_l_4_g4_nr.ogg",
+      "sha256": "f76430ce5dfb985f7a101e26a0ed340655866a296cfad9a83cf3c26d4952020a",
+      "bytes": 32743
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_a2.ogg",
+      "sha256": "5abb34899383951cc28c2be1a21f5a2122f0ccd58d58fc29af9e2df33cad6958",
+      "bytes": 33772
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_a2_nr.ogg",
+      "sha256": "fe3006a43e16c09635d901f013a4df52a95fa5e5370217b183273a0f1a2e2ad4",
+      "bytes": 31674
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_a3.ogg",
+      "sha256": "898e4e22c80705353d0bec8307be5e58f6f37646cb7f622e7e0a83ca9228cbf4",
+      "bytes": 34178
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_a3_nr.ogg",
+      "sha256": "404b966ff32857c5d3d3b688410d8b69e2a20f4f9d82a88d699a1ea51d512632",
+      "bytes": 32110
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_a4.ogg",
+      "sha256": "867c21db59de0a4dd7b145dc5c8d934210bdb945395cfd6e5d8b84f6a8ec227a",
+      "bytes": 32383
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_a4_nr.ogg",
+      "sha256": "9ad52b6ff7c6b81316cbab790c1c613606c28ae0737ef9a0096352d46240b2ee",
+      "bytes": 30094
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_b2.ogg",
+      "sha256": "5ece2ca3235cc923d493a756acc5f16073519b135212fc081ace6841b1840125",
+      "bytes": 32058
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_b2_nr.ogg",
+      "sha256": "7e926da163147c219b0b2749b82a39618f75e2581f50cc68b4eca555e7961468",
+      "bytes": 30143
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_b3.ogg",
+      "sha256": "6585fa3baf731de18c0c076f56b49109c7e8d3f2f8577ee951144a432bbab7e5",
+      "bytes": 33652
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_b3_nr.ogg",
+      "sha256": "9853f46655bff0f9cacb9e8170cbb3fc550fc88482ff3a3291351ad53264f06c",
+      "bytes": 31537
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_b4.ogg",
+      "sha256": "007fb69e75cbc30313451f27be3b72b50c3dd259047b190f321440e0b65d2c7f",
+      "bytes": 31803
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_b4_nr.ogg",
+      "sha256": "27d9a8f4ec605d8e36a89536f447c2eeebcb5c2d31d2d85bb608248b2ef3bbd1",
+      "bytes": 29124
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_c2.ogg",
+      "sha256": "66d452c8c1f3f40e22a15e38eacfa3cf2ace09e418373347dc94df01d2b7566a",
+      "bytes": 34834
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_c2_nr.ogg",
+      "sha256": "2175553ef679416a1ddd5f1a4da4780f82df35b192f7c10ced6d6c69fd62d6b1",
+      "bytes": 33057
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_c3.ogg",
+      "sha256": "b63b2b2358b66caf05c8fc496f42cce17e514fbda99aa900f09baa7c024cd43f",
+      "bytes": 33520
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_c3_nr.ogg",
+      "sha256": "16aa8b17e3a6093772ca6570c09aa66381b9bb24bc351bc01a41d45acf94635d",
+      "bytes": 31582
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_c4.ogg",
+      "sha256": "5e4113e79f86a170896732c19ec80ed44ad24b0223283a4b9b9507f9218f7692",
+      "bytes": 34155
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_c4_nr.ogg",
+      "sha256": "2974514b8cbfb70533ddce3bb9318d827e8db7bca623221fa4797a4ea085c929",
+      "bytes": 32395
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_d2.ogg",
+      "sha256": "57a6a7d656b3646bcca829de2c0882824553d611e0e79e846199c649d7aa4561",
+      "bytes": 33085
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_d2_nr.ogg",
+      "sha256": "51c1defb4bd4d3c3d95cc99bb4f48ba89f39861d1a79818306d7f54108aeafd8",
+      "bytes": 30522
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_d3.ogg",
+      "sha256": "2e7a08aafeb6164ac8b23b393066464bcd35ef0e4deb5a8ed538d7bfec6e5a36",
+      "bytes": 32094
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_d3_nr.ogg",
+      "sha256": "500e5513a3449718f635813f1f26b037b9490e844db3c21ff96c7a37a13e1205",
+      "bytes": 29177
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_d4.ogg",
+      "sha256": "503667b0367ad10ec4fc8452049615a6dd940627630ad2c4ce4c034f61496ded",
+      "bytes": 31624
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_d4_nr.ogg",
+      "sha256": "c0b296134d4853c1ca0f3f2e3507516fc9ca7f6217c7f514b9644970e2a68a27",
+      "bytes": 28916
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_e2.ogg",
+      "sha256": "10a030461e5604c3aee72fee277dbfa57c49fa14953b54adfaad12c48f0b688c",
+      "bytes": 32187
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_e2_nr.ogg",
+      "sha256": "1663a97f5e273d4cb90b52bf8810ccd08dea4461d8ed1a973a81b79b35e14d95",
+      "bytes": 28081
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_e3.ogg",
+      "sha256": "fca24de3f816d79b36143a11066fe81efd60d642496e11264020c5c25144fd8f",
+      "bytes": 31857
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_e3_nr.ogg",
+      "sha256": "9db8ff65b417532fd6c1c9eeec98e830a29eacddc9099fc0785490b200c477bf",
+      "bytes": 27394
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_e4.ogg",
+      "sha256": "e98e5f48877ac43c78760708056434616c51c5d6eaf6b4b1aa3cfc7ce3340c70",
+      "bytes": 32528
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_e4_nr.ogg",
+      "sha256": "e534313e1f55aacbafb75777ad6013e6b0537f3ef270203e38ef5a8445caaf88",
+      "bytes": 29658
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_f2.ogg",
+      "sha256": "880ff437283ec2d8bd81399159adf7bf0b2caafe683bdd0e26b5c4d4792e3d3c",
+      "bytes": 33693
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_f2_nr.ogg",
+      "sha256": "e4ed03226cded57fbc38529c4e463fcdf59ac7fd6d269b8073397d3f22ed4725",
+      "bytes": 30823
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_f3.ogg",
+      "sha256": "3b81468c90b46f114563888d85ab8564f8187ce78528e9e9b18447218e284b63",
+      "bytes": 33755
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_f3_nr.ogg",
+      "sha256": "bd1cdd9224413f5a2a7c14ae9e4ece4d5894d40ed0997048fe742e3572ca52a2",
+      "bytes": 31096
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_f4.ogg",
+      "sha256": "98a4f6f007a7492740c916c291709cbcb32f4b06926beda31321a19b8839c4f7",
+      "bytes": 32361
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_f4_nr.ogg",
+      "sha256": "17d4896fafd8b8e33eaaa2c4779bc842d783718fcca422a576cca5c9cb3f3d5a",
+      "bytes": 29956
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_g2.ogg",
+      "sha256": "53ea07302dbcba48c0989199e74e1c83c6892758f4dd9941987e23e892c2c87b",
+      "bytes": 33264
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_g2_nr.ogg",
+      "sha256": "42bc042f620254de078a242a0d9a18ee639d1dab5a614e1505773bbba5e09ea7",
+      "bytes": 29707
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_g3.ogg",
+      "sha256": "366ea4ad922a1830f85e163f8de43043190eb199220d27d2355c25ae907ec61b",
+      "bytes": 33062
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_g3_nr.ogg",
+      "sha256": "ce113540bb82a3e8908ac83e95e7855506e67c11ce6a68713d9d1c10159e4ece",
+      "bytes": 30406
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_g4.ogg",
+      "sha256": "fe93816b1bfa7bbf79f7f7b9deb901384a509ab8db3a325df4b8e4c536522ff7",
+      "bytes": 32673
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_2_g4_nr.ogg",
+      "sha256": "3afa1739d0c8c196c1c90aa792d91f6d75d718fc74799c2a578b3dc4fc7f2dca",
+      "bytes": 30637
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_a3.ogg",
+      "sha256": "220b9927dcd574f15878ee7b02937fe7330f8c276c5873ba59ffc8686a926661",
+      "bytes": 33561
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_a3_nr.ogg",
+      "sha256": "f3689f800a4feece97a03d04e6b7daa84af89198668ab32355590628fe47500d",
+      "bytes": 31689
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_a4.ogg",
+      "sha256": "80fe190d7fe4b0a62da71d4639d847c35ec004c5f57e383960a14bc79025d216",
+      "bytes": 33415
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_a4_nr.ogg",
+      "sha256": "8678cf7937c21e0fc7f012ceba52bad28c15f6c43e3e8cf0a5ae075df993a894",
+      "bytes": 31122
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_b3.ogg",
+      "sha256": "3423ab8ddd303a7bb54afb8835ca9bd582280148935f34866c935f4fd1450da5",
+      "bytes": 31928
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_b3_nr.ogg",
+      "sha256": "847bfd3d2fad473aec16092e252f57faa3419dd7e0a43f9e56430d929951d6e7",
+      "bytes": 30104
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_b4.ogg",
+      "sha256": "1741a15ef305033c3f17db382d1b5b6524a312bde804d5b850555edd2c36d239",
+      "bytes": 32844
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_b4_nr.ogg",
+      "sha256": "0c657651a8c608c6251567ac782d1b2df70fbafcce246aab4eb7c606ca33eb96",
+      "bytes": 30384
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_c3.ogg",
+      "sha256": "88e9cdef78bf133481af1e908f7d1e3271ca714eaaa7253c9aa953540013f6bf",
+      "bytes": 34608
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_c3_nr.ogg",
+      "sha256": "9ff6cdc708d704d4ace1ed404b400b7c02f780c71bf12ffe1bc5dfde6aeb64f9",
+      "bytes": 32747
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_c4.ogg",
+      "sha256": "50e5f54f2d83e1b0166639c2b20d74939b96f76b0db975251bfaa3f76f7ede87",
+      "bytes": 33151
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_c4_nr.ogg",
+      "sha256": "e505e81b7823dacb3d313e3370270e65aa86e310c4f64dc348627458618b89c6",
+      "bytes": 31535
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_d3.ogg",
+      "sha256": "397c130f856dae4fc5d992f755639329ba9c57a8069f4cc3722de7affdd94431",
+      "bytes": 33266
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_d3_nr.ogg",
+      "sha256": "93e27f3fd7ada03b35a05922562ee4e11cec233b02db1f4bfec6bc379cef57d8",
+      "bytes": 30670
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_d4.ogg",
+      "sha256": "43c61c7d33b72df0f4831ca185e3435115153c32b0e0c28057c11047aea252f0",
+      "bytes": 32106
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_d4_nr.ogg",
+      "sha256": "36876e0e89b0cba4e8189f1bd8f85cb04a47e9205436db785bb7e3142d82ca45",
+      "bytes": 28988
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_e3.ogg",
+      "sha256": "c4a8cecafef9df5bf078492750ae7133158a0cff47d8d6c28787fad72e1581bf",
+      "bytes": 32352
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_e3_nr.ogg",
+      "sha256": "a310cf52422366ede22f1f23821f078bd59983c5dedd5f12ad2ca766a51463d5",
+      "bytes": 28385
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_e4.ogg",
+      "sha256": "dd541fd0629e3a14a88d8802939a37317d07787c4a47416705ff1bb50601b067",
+      "bytes": 32607
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_e4_nr.ogg",
+      "sha256": "d67e9ef2656ba6ceb80f20e996a6fcac5954280933930d0e39bf795e6858c5a0",
+      "bytes": 28325
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_f3.ogg",
+      "sha256": "97f010db2dde37cbdd797f068407df52dc16850e21c65f311767ddb45052fd8b",
+      "bytes": 33343
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_f3_nr.ogg",
+      "sha256": "2636953740266381ba3210c38801ea4db21b2b43043523cf97ce1128e5943e53",
+      "bytes": 30696
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_f4.ogg",
+      "sha256": "52d2fadc347c6cd4d09013c2632e6821908536d89be7eb1448014f846b343cf0",
+      "bytes": 33646
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_f4_nr.ogg",
+      "sha256": "cc2cb56a3afa38f6a50661772f79c0a9f188a6b85c5fbf446d943a1bd9807220",
+      "bytes": 31032
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_g3.ogg",
+      "sha256": "68c5e480700f9673cf41e705313915f01e0169e198afaebac904145756f1a583",
+      "bytes": 33706
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_g3_nr.ogg",
+      "sha256": "f4b4df57504fed35958aa8041176af9c0fdc48c9b17c5fe2cd4456146dcf1f3c",
+      "bytes": 30989
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_g4.ogg",
+      "sha256": "290966062066fc3b9bb57bd2f5c05d03b038a61d495a092796bb9f30fa85db2f",
+      "bytes": 32820
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_3_g4_nr.ogg",
+      "sha256": "95604b21ab3668d62e0ec10fab32138df5808725b8b7c3d9de4ac72241f6eaf5",
+      "bytes": 29956
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_a4.ogg",
+      "sha256": "41efad61f6783efabcfe9169179fcb3d49c1842cfcccff76090c36fc12411494",
+      "bytes": 33525
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_a4_nr.ogg",
+      "sha256": "0e6ba702bbe1d11913399694e331b1820bbe9b162eec2564794ddfb145fc0d7f",
+      "bytes": 31656
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_b4.ogg",
+      "sha256": "734a55277cb8c6a0b3d4f3bec54ea568dd7ba22f967aab21d74d095fb5892b13",
+      "bytes": 33118
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_b4_nr.ogg",
+      "sha256": "304c27e26f6a1500b4e46eaac9cd32e24d7aa006cc7edb66b0c2e31bb01348ec",
+      "bytes": 31312
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_c4.ogg",
+      "sha256": "0b855920d420a18e98273df84d750f2c00fc36aec92d0e3f8e25902873221707",
+      "bytes": 34143
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_c4_nr.ogg",
+      "sha256": "4bdee43eb06e90be49a6bca8bb2aceaef993c3ec98e6e36ed8bb273666e0cb43",
+      "bytes": 32895
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_d4.ogg",
+      "sha256": "91393e8680ed995721cd9f1c70a288708a21f4700628a52971c394ef3c14a3f3",
+      "bytes": 33814
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_d4_nr.ogg",
+      "sha256": "4213382d9bad8ccad9f6fd79d594a358ae9baead9374027061b3caf8032e77e8",
+      "bytes": 31910
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_e4.ogg",
+      "sha256": "b55d78b9caf028e34bc564d3571a722f495c2bb9de7dc34146bdc462234b8c83",
+      "bytes": 32748
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_e4_nr.ogg",
+      "sha256": "4b1bb58279493a93e05a27b41a062f99b3d9575f3b364acd6a9326e02d005930",
+      "bytes": 29105
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_f4.ogg",
+      "sha256": "408db863eb03826262fd7f7b6bbebb3bd2f3376d4053579e7465443d46de4e10",
+      "bytes": 34328
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_f4_nr.ogg",
+      "sha256": "91e41d3d6d1e5b061f30c6fa569a4d8526c7cb5909127c7a16daf11a6bce2840",
+      "bytes": 32149
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_g4.ogg",
+      "sha256": "fe11e472e939bcf050f28a1bee845f0bf530843b4c01c7dad59186e57885baab",
+      "bytes": 34144
+    },
+    {
+      "path": "ArrayMBira/array_mbira_mbira_strum_mics_r_4_g4_nr.ogg",
+      "sha256": "d75caa5d5f61da160d2780513d3461b9f7ffba8b04f60a8246f8b8f08c6b6515",
+      "bytes": 31845
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_a11.ogg",
+      "sha256": "19cee74f41dbc2fd92fecac585ca264cc32d04f24dd1684cee1295bfd4cf10fb",
+      "bytes": 33672
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_b21.ogg",
+      "sha256": "db23809828cb9bea16825cc7212ef98fbee6768493ee3fae3e368c12d5debc23",
+      "bytes": 32465
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_c01.ogg",
+      "sha256": "67f71144fede9d9c03c52382be4c0583fceff653c3f4452997918e7e0aa89e9f",
+      "bytes": 34751
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_d11.ogg",
+      "sha256": "ad68521687dc1c6a7363d8677d5da684ba989d1a1e00c59a2e46acec972d064e",
+      "bytes": 32987
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_e21.ogg",
+      "sha256": "a5b51b874f1afd3e6e0eb5b4df85aa1c0314b6f739ac6b62cbbd12aa786f91b8",
+      "bytes": 33311
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_fsharp31.ogg",
+      "sha256": "b07a977444b5306593397766bcbb5e2de88f23dffed0a6f5040a857ed731339e",
+      "bytes": 31980
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_l_g01.ogg",
+      "sha256": "4e823b0e1649fbd79fc04cf01fa0435d5754516b7c6268025409a27aecabe2e6",
+      "bytes": 33014
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_a11.ogg",
+      "sha256": "1259619a660330e75939b2240750830edbb3e6d9343ccba8059274d0464c5469",
+      "bytes": 34811
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_b21.ogg",
+      "sha256": "a83d5333380747eb24cec8db83cfab39e936d63c13218999f747bfa7c2e93554",
+      "bytes": 32564
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_c01.ogg",
+      "sha256": "ea4007a9e33a184e9255412e0d471a22d5d1c00be5399608f548caa82e88f208",
+      "bytes": 34497
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_d11.ogg",
+      "sha256": "9342091d9795979179d663114eb3c399f3b6b2dce4997717c3939fc53a826f57",
+      "bytes": 31457
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_e21.ogg",
+      "sha256": "e9ffe0fb2f766b1eead6076fb08056f743a0106a47bd60ddecb51df765468141",
+      "bytes": 33536
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_fsharp3.ogg",
+      "sha256": "b4843843411c9d4f51126d24061cc68ea1e4adb11c207f1a05ab60258418f7d1",
+      "bytes": 32767
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_f_mics_r_g01.ogg",
+      "sha256": "8b68240f638636ea539957709193d9cea2e7c9599f427cd5fd7dbbacb4e50991",
+      "bytes": 34146
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_a11.ogg",
+      "sha256": "7607109cf45fc1c987ea98a708ae7c4ebeaa8e6b10b0c0b0dade103062486886",
+      "bytes": 33376
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_b21.ogg",
+      "sha256": "1130605f0287367a324c87d1fdbdb1f72a4775b30a2d48d11c367b323ff95741",
+      "bytes": 31729
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_c01.ogg",
+      "sha256": "4787bdfdd5db0349295e0b3cf859f0b4799bebc1fd8a6b5635b3eaa131df3649",
+      "bytes": 33330
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_d11.ogg",
+      "sha256": "9e8f4c9275ee1924a81c486bb0dd40f9f94ac75d3b6ac14ca2b30f395ac850de",
+      "bytes": 29007
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_e21.ogg",
+      "sha256": "1393abb511efe5f944ccaa51943082adf0f351edfee77562dbeece0ae838bb7a",
+      "bytes": 32867
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_fsharp31.ogg",
+      "sha256": "962cd42f9e3e6a330bebe1b6fcb3d6bf368ec7539aed15818c1187cc1acc430b",
+      "bytes": 32461
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_l_g01.ogg",
+      "sha256": "0b93ad28f85dd5566ef9a171c2df7c414d7468bdf16f01e091df768dd6346043",
+      "bytes": 32807
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_a11.ogg",
+      "sha256": "57adabbe80c478823c7025df8915a81f17f5f3d322eac1c461de6527c54df296",
+      "bytes": 33652
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_b21.ogg",
+      "sha256": "425722aeccf65e518c2cbda5be2b44e2e1940e15cb8b6a24ecdf7370450b7db9",
+      "bytes": 29743
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_c01.ogg",
+      "sha256": "a7f7bd57a993f7681b34c917af8d88551aeaa0d97b9683eefdd5a43621f9b97c",
+      "bytes": 34363
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_d11.ogg",
+      "sha256": "574d02e7f9a7c2ea6fae72e24ed12efb8833ee8ee4c8768d09b14cb61f21ce84",
+      "bytes": 28034
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_e21.ogg",
+      "sha256": "dc4c506c8197e7e7bc52162292b7bd951ca4ec0c3b846fe63b7a1b9edadae106",
+      "bytes": 31035
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_fsharp31.ogg",
+      "sha256": "d00bd2a7f9b7010aee56ff64c317e858a8411b35f44bcfd7fed7ca7cdd3750d0",
+      "bytes": 31863
+    },
+    {
+      "path": "ArrayMBira/array_mbira_nr_mbira_single_p_mics_r_g01.ogg",
+      "sha256": "4c4c7f8fd50a361652c4155b5bd9aaa0d0ff8756751c2749e563e7814b71c9b7",
+      "bytes": 31743
+    },
+    {
+      "path": "Fujian Birds 2_441_m_normalized.ogg",
+      "sha256": "7a2245bde8777c507558c9c4fa5590bfc7d7381edd1965837142a999dbd0d11c",
+      "bytes": 500380
+    },
+    {
+      "path": "Fujian_Frogs_m_441_normalized.ogg",
+      "sha256": "451a34e35b245273696ae32a2b2ab5f4cc8c96d79fff79dd91bf96d8d2baae77",
+      "bytes": 428254
+    },
+    {
+      "path": "Ghetary-Waves-Rocks_120s_m_441_cl-normalized.ogg",
+      "sha256": "33c1620d5e08709ea30b5e2a038447cc5480c23a82fb6a71d59021374019e4db",
+      "bytes": 1155902
+    },
+    {
+      "path": "Ghetary-Waves-Rocks_cl-normalized.ogg",
+      "sha256": "715530cf74b934e5b1050f92c87bd439b8ff86298fe9ec25fceb900b0aaac4ca",
+      "bytes": 3713641
+    },
+    {
+      "path": "Piano/piano short_01.ogg",
+      "sha256": "0c2f67dc1ba4bcb2288dc359263fdb95b222b59752d42ce55c604a0a0c044a0d",
+      "bytes": 20467
+    },
+    {
+      "path": "Piano/piano short_02.ogg",
+      "sha256": "8934b760dddfc68a91dda67eeb3a4a9ddfac15e94153e1bdc27c392ff7a022db",
+      "bytes": 20287
+    },
+    {
+      "path": "Piano/piano short_03.ogg",
+      "sha256": "982f899a7b9f34e5c0fe03e5ec26c156a35b3405c4974d5f58bc242f4545bdfe",
+      "bytes": 20689
+    },
+    {
+      "path": "Piano/piano short_04.ogg",
+      "sha256": "22f99f57718d4c8b54c381e120ade955f95c0809300644ff2ba8cdd9e3a25f6d",
+      "bytes": 21515
+    },
+    {
+      "path": "Piano/piano short_05.ogg",
+      "sha256": "cd7000db70621849c343489ca5c86c62077a75c99f6a9694e40c027c6bfc4959",
+      "bytes": 21055
+    },
+    {
+      "path": "Piano/piano short_06.ogg",
+      "sha256": "779cb295c1809b9ff1fdf066ac306ee5d9b0da463a0d549b93b8923150ae87bb",
+      "bytes": 21251
+    },
+    {
+      "path": "Piano/piano short_07.ogg",
+      "sha256": "4e799b2513399bd9242e1910b1d06e9d2b4c365800cbaeac714bc40bcb91ae12",
+      "bytes": 20981
+    },
+    {
+      "path": "Piano/piano short_08.ogg",
+      "sha256": "a0e75c4424d5ac668213859ba49b9788b5426c85c89c1dd82c5a3a1602a9fab7",
+      "bytes": 20634
+    },
+    {
+      "path": "Piano/piano short_09.ogg",
+      "sha256": "4cd05071f562f01a874f9318e5e999ee459034e8b0dadb19396d53059e4303bb",
+      "bytes": 21341
+    },
+    {
+      "path": "Piano/piano short_10.ogg",
+      "sha256": "7dc7c0dbcb4bda4acd3464ac6d7e3b52d4b035425cb5201b7a771c83366da7c8",
+      "bytes": 20968
+    },
+    {
+      "path": "Piano/piano short_11.ogg",
+      "sha256": "49551c64ff341a3f885cb96d90709a5df497a510ac4b2d10e7c5c6ac74ae49b2",
+      "bytes": 20785
+    },
+    {
+      "path": "Piano/piano short_12.ogg",
+      "sha256": "fe330e90d00afb488958a4eda8b7f9bfc976f82222b60e7a1a965b7a066058d7",
+      "bytes": 20858
+    },
+    {
+      "path": "Piano/piano short_13.ogg",
+      "sha256": "556d05fe07314159df8636c187715cd4fe2f58f50b5198e0605015bbaacc503e",
+      "bytes": 21971
+    },
+    {
+      "path": "Piano/piano short_14.ogg",
+      "sha256": "88e9317598e425ff9682abeecdcff8904e4fbbb8d42a92d662933e052bf1d606",
+      "bytes": 21634
+    },
+    {
+      "path": "Piano/piano short_15.ogg",
+      "sha256": "b7377bbd419e69186d2f52c95c9cc49a508ac2ce0cc0833a2af14c6f841eceaa",
+      "bytes": 21358
+    },
+    {
+      "path": "Piano/piano short_16.ogg",
+      "sha256": "4b6841ae6b5a7c8eb497222303a342ceb37d1d9a318f8c5c85b2dbb7f1a503c7",
+      "bytes": 21558
+    },
+    {
+      "path": "Piano/piano short_17.ogg",
+      "sha256": "9f5d9f23911bf3123db7a478e03287a2505119ab657a22e7a6122736fd6240e1",
+      "bytes": 21116
+    },
+    {
+      "path": "Piano/piano short_18.ogg",
+      "sha256": "832c5cdf744dde37fb5b21eb4c2b4407ccd13adecc29908960739113c4b2bdb5",
+      "bytes": 21584
+    },
+    {
+      "path": "Piano/piano short_19.ogg",
+      "sha256": "a10ea4dcfc55677762f6a94323687917b16ea5e1ac70025483c27958b1588bc5",
+      "bytes": 21366
+    },
+    {
+      "path": "Piano/piano short_20.ogg",
+      "sha256": "0eab90ed9665d9481802139c7a0a80517ab87d8147bc9b2a182fa1c7867d8169",
+      "bytes": 21795
+    },
+    {
+      "path": "Piano/piano short_21.ogg",
+      "sha256": "ea0896ed19b9ab6f548c1d8b3c43a01ba739b184785fbf183bedb9773951d5a4",
+      "bytes": 21379
+    },
+    {
+      "path": "Piano/piano short_22.ogg",
+      "sha256": "7ac2d594aa07e7bdf24ec7c36a2a8b843806ed5c79a7c03bd0c1241ae94a0889",
+      "bytes": 20675
+    },
+    {
+      "path": "Piano/piano short_23.ogg",
+      "sha256": "550824380d7dd7710201d23b8ccfdf2e0814001be5a159afc818cc3d6edf1ff9",
+      "bytes": 21746
+    },
+    {
+      "path": "Piano/piano short_24.ogg",
+      "sha256": "f42a85e74efbe12daa4707cef1d3523159d5cfa12bd0ccf4b627604cee2045d2",
+      "bytes": 21870
+    },
+    {
+      "path": "Piano/piano short_25.ogg",
+      "sha256": "4b68aa872f2ea2622aa5e2f4ed30a29951385df7eeafb46f48db7704e6b80f50",
+      "bytes": 22525
+    },
+    {
+      "path": "Piano/piano short_26.ogg",
+      "sha256": "6d3d985122a2333f50f149632495ca2eac7fc08156adc89ec60a3167d5337c2f",
+      "bytes": 21591
+    },
+    {
+      "path": "Piano/piano short_27.ogg",
+      "sha256": "a7f3c31e0a0b8baeb5714a584e99e9dada92015ddf66af68741f64fa68687aed",
+      "bytes": 22423
+    },
+    {
+      "path": "Piano/piano short_28.ogg",
+      "sha256": "5bf0d6a7a8c6cf742603df0d4d494fd4f9bcfd1163342c7eb2d8358f7e9cb21b",
+      "bytes": 22375
+    },
+    {
+      "path": "Piano/piano short_29.ogg",
+      "sha256": "e486053930509159edf015a8904f2000dd06f454fb82d7398eb0e14cc4bc194e",
+      "bytes": 21397
+    },
+    {
+      "path": "Piano/piano short_30.ogg",
+      "sha256": "415a86333f251fdf8f39a4c47b784a87b0a10691e79f3e283098c85c87833d63",
+      "bytes": 22307
+    },
+    {
+      "path": "Piano/piano short_31.ogg",
+      "sha256": "a6b01d63e98a3cc70abf368f49332a1400375e3e98a6c572f115433280050a99",
+      "bytes": 21578
+    },
+    {
+      "path": "Piano/piano short_32.ogg",
+      "sha256": "188d2fb3ddc0d720875aafa86ca4df8dff73e70efc645c9c22dfb6ec91f65d2e",
+      "bytes": 22185
+    },
+    {
+      "path": "Piano/piano short_33.ogg",
+      "sha256": "a1b720acb17a05b931b19ff4c203783b9abc2be2ae920e72ee866ce50367ff08",
+      "bytes": 21945
+    },
+    {
+      "path": "Piano/piano short_34.ogg",
+      "sha256": "94145ffce82f05aa91ffad7d29392dc312dc668acb6606db76286332eb86c43d",
+      "bytes": 18969
+    },
+    {
+      "path": "Piano/piano short_35.ogg",
+      "sha256": "d5369f45fe3a4790faa611274dd9a90a67976ad193e104a707c373cc9ce7ad31",
+      "bytes": 22963
+    },
+    {
+      "path": "Piano/piano short_36.ogg",
+      "sha256": "8913ef2a238d611cab9299aeb3242fb6d229ec688d0e7521e9ecf919ad479156",
+      "bytes": 21568
+    },
+    {
+      "path": "Piano/piano short_37.ogg",
+      "sha256": "c8dd6ad424c9830fa1f39625bde750488942122547c9cc3b82f7f1eff794a68f",
+      "bytes": 20221
+    },
+    {
+      "path": "Piano/piano short_38.ogg",
+      "sha256": "8a7169a7dd5c517a0cf9c1362363535a5eb4cf7a6d7016c0cc7a27a7614087a6",
+      "bytes": 21396
+    },
+    {
+      "path": "Piano/piano short_39.ogg",
+      "sha256": "fe6ed8930e06cb88c4fc748be910534850e4df746dc92ae1affac8c2773b15c5",
+      "bytes": 20009
+    },
+    {
+      "path": "Piano/piano short_40.ogg",
+      "sha256": "507de3c6b5039149dab130a5b36a2eee846accfefb036ec5e3f3fb9dffd0442c",
+      "bytes": 21528
+    },
+    {
+      "path": "Piano/piano short_41.ogg",
+      "sha256": "c6448e2bb33acb7b7e950c99735eaf5ecbbf64b20633be77fa87b7ce1d8e49f6",
+      "bytes": 21716
+    },
+    {
+      "path": "Piano/piano short_42.ogg",
+      "sha256": "c9de580855b7f2f22155b21cbfcd3e5298315e4dca97632cf0d86273131e3768",
+      "bytes": 20470
+    },
+    {
+      "path": "Piano/piano short_43.ogg",
+      "sha256": "5f79b52ebb9873cd31032ad9738de56f28324404c0eea364e4a7bcfe324b0fb4",
+      "bytes": 21293
+    },
+    {
+      "path": "Piano/piano short_44.ogg",
+      "sha256": "0dd72d9c46af633f3cacf177bfe0e2011e612dd886d185ecf06c97db21be2192",
+      "bytes": 16605
+    },
+    {
+      "path": "Piano/piano short_45.ogg",
+      "sha256": "51fddc691656c1c1ae408c64f0cc66e6d0a12276d6aa6224bdf1300171276b4b",
+      "bytes": 21590
+    },
+    {
+      "path": "Piano/piano short_46.ogg",
+      "sha256": "db65c5c2bd62249a636302f848f8287d10745979a53a40cb7871409364791328",
+      "bytes": 21513
+    },
+    {
+      "path": "Piano/piano short_47.ogg",
+      "sha256": "c9e17999c141c3729536a8f6ad90084b8e3bf49ad03d3d6d87526e15f32d1799",
+      "bytes": 21465
+    },
+    {
+      "path": "Piano/piano short_48.ogg",
+      "sha256": "aea3d023e78aa45ac6bb6d292d9078b98132c5f6aa2ea59986cb2f114b2c6e4c",
+      "bytes": 15608
+    },
+    {
+      "path": "Piano/piano short_49.ogg",
+      "sha256": "24edcc7ff7b2011ff8c346072604ce426ec96f77f7b1ae3cf10375d96975491e",
+      "bytes": 21286
+    },
+    {
+      "path": "Piano/piano short_50.ogg",
+      "sha256": "7a2c5e13c0d64930e9b1d3dd22413cbccf7ac0a1973a5498ecdbbf8d49b92b62",
+      "bytes": 20183
+    },
+    {
+      "path": "Piano/piano short_51.ogg",
+      "sha256": "e8800b681ae87d7ffac7eb801782eb333265262bf4f3a9d3b320b09171f65456",
+      "bytes": 19899
+    },
+    {
+      "path": "Piano/piano short_52.ogg",
+      "sha256": "d9f9061974d741182b58f3a1f6e886091a33698cb7b9ff875db5ad7bf4ea36ba",
+      "bytes": 17478
+    },
+    {
+      "path": "Piano/piano short_53.ogg",
+      "sha256": "0ad3257fb356f5ac7634bb44307d2d6566aaa323525705d30b73d08d4729d6a0",
+      "bytes": 19059
+    },
+    {
+      "path": "Piano/piano short_54.ogg",
+      "sha256": "8d3cb8b5660036bf87e7de26ecae448a4fa58487d2b04e1ca15e8b359f436516",
+      "bytes": 20725
+    },
+    {
+      "path": "Piano/piano short_55.ogg",
+      "sha256": "024618a46a56a22188f816b1340154e0e017dfb30b8a496a9c532bf18850f7f2",
+      "bytes": 19897
+    },
+    {
+      "path": "Piano/piano short_56.ogg",
+      "sha256": "d566dfdfefb4eab8a3f282bb54a77e2305f61059a41b94d012a8ddea2d8c40c3",
+      "bytes": 18666
+    },
+    {
+      "path": "Piano/piano short_57.ogg",
+      "sha256": "cdc9d42906321c40a0c96c81aa6b645cd06d12e908e49ef4b637d21b1daecacc",
+      "bytes": 21176
+    },
+    {
+      "path": "Piano/piano short_58.ogg",
+      "sha256": "16de7044eca3cd7f24aeb02aba47445fb07bcc50cc52f1e044f26fc2b484019f",
+      "bytes": 19705
+    },
+    {
+      "path": "Piano/piano short_59.ogg",
+      "sha256": "18da93204994ecee881d4d2ca69e2ebe9acb6a92c6352a477502a688549d44dd",
+      "bytes": 18101
+    },
+    {
+      "path": "Piano/piano short_60.ogg",
+      "sha256": "77b561ee040a583fe216d454c28bec29b42b02fe465a651773bcbafdb81c0dce",
+      "bytes": 17709
+    },
+    {
+      "path": "Piano/piano short_61.ogg",
+      "sha256": "c0b949f352c045dd667c572c1e211c30cf0c16676df8131fa90f2538a5e36868",
+      "bytes": 15399
+    },
+    {
+      "path": "Piano/piano short_62.ogg",
+      "sha256": "c2c7c4c9c9f6fc8617d9f5a7dca2cf055db92c3a06160ba58cce3b887a35d55d",
+      "bytes": 15767
+    },
+    {
+      "path": "Piano/piano short_63.ogg",
+      "sha256": "641aea69f012f056547b5a6a0dc891f36080bf9b8a8f704625bf14800d2a7be2",
+      "bytes": 13911
+    },
+    {
+      "path": "Piano/piano short_64.ogg",
+      "sha256": "524bd0c95347065e09bc3bc4b048f0845c7d2c4cedda632dc1dacc710d8c7046",
+      "bytes": 14674
+    },
+    {
+      "path": "Piano/piano_01.ogg",
+      "sha256": "29ccafa56578d129febe12aa884d9d80a6bdbd8ecf79a0f8ad208ba2cd0d1777",
+      "bytes": 51757
+    },
+    {
+      "path": "Piano/piano_02.ogg",
+      "sha256": "fe4c312aef81356d3dacc59c267fe8b4c17c8190d6978baeace9a53632cdcf79",
+      "bytes": 48487
+    },
+    {
+      "path": "Piano/piano_03.ogg",
+      "sha256": "8e93d6e15fc9be8121b2ec5b209e9d6c4a1daab781b1af5ed53301e95626b6c7",
+      "bytes": 44587
+    },
+    {
+      "path": "Piano/piano_04.ogg",
+      "sha256": "2fc356503396eff01eb162083d598f1f35bdd5793ca8abfd5a21bbf74ee29b45",
+      "bytes": 48153
+    },
+    {
+      "path": "Piano/piano_05.ogg",
+      "sha256": "4f57da23d778ee9d8e6f26737c163146582ed81046f694e43ca839ab0a7e6eaa",
+      "bytes": 46747
+    },
+    {
+      "path": "Piano/piano_06.ogg",
+      "sha256": "a17d69e591057933826f9980ec3d6654647d65b0ecb4abae84d130b919194889",
+      "bytes": 45834
+    },
+    {
+      "path": "Piano/piano_07.ogg",
+      "sha256": "725102690c3a0858e6c1c40cac7763b8e9e1f55b8710ace84797a098ee3b3402",
+      "bytes": 48127
+    },
+    {
+      "path": "Piano/piano_08.ogg",
+      "sha256": "a0989ef7522a314ccd8ae62cfdb6296cd3de0ff478afe62862fa9a012443c69b",
+      "bytes": 56678
+    },
+    {
+      "path": "Piano/piano_09.ogg",
+      "sha256": "2d94a9991fe603aa6d5245f22736612588469cf91e3e8876a96862cf2b6c16cd",
+      "bytes": 54804
+    },
+    {
+      "path": "Piano/piano_10.ogg",
+      "sha256": "174edb1471b254b2724b0bc556a4ab196acef34ae5925536676044bbadacf5bf",
+      "bytes": 53068
+    },
+    {
+      "path": "Piano/piano_11.ogg",
+      "sha256": "440cb95643bb7760e571012054c5410f2916800e3dc6b6c5acff28b0474d86a7",
+      "bytes": 50666
+    },
+    {
+      "path": "Piano/piano_12.ogg",
+      "sha256": "59a5cfc76d2bea04e340a1bdeae1dbef5a511be5b224c294e42eee4dd7e81ba9",
+      "bytes": 49975
+    },
+    {
+      "path": "Piano/piano_13.ogg",
+      "sha256": "8a9b955257e39c6aebad4597ced9b019f4dc5c250359a309ee20bafb7f9596ef",
+      "bytes": 52066
+    },
+    {
+      "path": "Piano/piano_14.ogg",
+      "sha256": "272b4acb8cc6c397ef69dc1ffb90fcdf36e57f33155f4e4c4da3da364be0c3d8",
+      "bytes": 52929
+    },
+    {
+      "path": "Piano/piano_15.ogg",
+      "sha256": "27c61d7262f01c1be4d05277046c26233e3fcbcda24db661db989d06110d1ad9",
+      "bytes": 44902
+    },
+    {
+      "path": "Piano/piano_16.ogg",
+      "sha256": "e280cc14dab9cd9cd121d52c06aabda696614e188d5565ba3e8fcbfef9360914",
+      "bytes": 48577
+    },
+    {
+      "path": "Piano/piano_17.ogg",
+      "sha256": "c2edccb4e86cc2fb61dbf18c0ae03a6ec7bcba408eeab4a73d353a6b4cbab1b3",
+      "bytes": 42885
+    },
+    {
+      "path": "Piano/piano_18.ogg",
+      "sha256": "3dab3ef2758c48d9d5376cdf64caac154c62c8ff42fea07f081ea48a95415610",
+      "bytes": 50884
+    },
+    {
+      "path": "Piano/piano_19.ogg",
+      "sha256": "2ca7608c5eed51660a6bba51c1396a8ed533c278cd55e4d5dc0e3116a85c8edb",
+      "bytes": 50549
+    },
+    {
+      "path": "Piano/piano_20.ogg",
+      "sha256": "e986306fa6f8cbe1e67db16543cce2c553921ed1e8d4e63e673023d5f1c964a6",
+      "bytes": 45487
+    },
+    {
+      "path": "Piano/piano_21.ogg",
+      "sha256": "bacb89ccf08f3eddebc5d48e8166bbee2ef093175ee62551a9f137ecb66ba758",
+      "bytes": 56161
+    },
+    {
+      "path": "Piano/piano_22.ogg",
+      "sha256": "b4f7abdef90e11911c44bf5d2046bf3644907668cce906c4d339086dd59fd170",
+      "bytes": 51935
+    },
+    {
+      "path": "Piano/piano_23.ogg",
+      "sha256": "5a0a759b8d769924d8e9c25731837ef7912d1a318060c8e44fe6528e019fee00",
+      "bytes": 47000
+    },
+    {
+      "path": "Piano/piano_24.ogg",
+      "sha256": "de774163a73e830234dc9de4d8d838ff6ef2b0ab404bde3d78cddca91736f652",
+      "bytes": 49464
+    },
+    {
+      "path": "Piano/piano_25.ogg",
+      "sha256": "52142e4107017467ec10886f86cf321bed3a9cf2e6c8a1c0d933ab46a4cf0490",
+      "bytes": 51603
+    },
+    {
+      "path": "Piano/piano_26.ogg",
+      "sha256": "1262489c687f8d685d1660173eadee95ce598ccb3c386812d97d77cca61ba182",
+      "bytes": 42833
+    },
+    {
+      "path": "Piano/piano_27.ogg",
+      "sha256": "0ce6aea13b939ed7a5a81d7b51af84ddc827d76c5766d91dfb5be445d011f2c6",
+      "bytes": 51439
+    },
+    {
+      "path": "Piano/piano_28.ogg",
+      "sha256": "ae68d2fe2d4c8de304408a21d34deb6b25e149abc5a9f38fcc65d12676219f99",
+      "bytes": 55547
+    },
+    {
+      "path": "Piano/piano_29.ogg",
+      "sha256": "bc4976ee73bbf800472d59ffdaf6e8dcba6ec52a835bda3e453274b3444b5c28",
+      "bytes": 53226
+    },
+    {
+      "path": "Piano/piano_30.ogg",
+      "sha256": "125b82cc606e4124b4b1062c11607c8b27cd94e4c468034f60f405fb23966805",
+      "bytes": 51342
+    },
+    {
+      "path": "Piano/piano_31.ogg",
+      "sha256": "0893c1047f682d13f76eaf767998d47afa292510fdf54d6ff57f112834d5e3f1",
+      "bytes": 54341
+    },
+    {
+      "path": "Piano/piano_32.ogg",
+      "sha256": "3b5f5f96fb5d9c47cff36013098964171cdc924077259c967254d4386936010b",
+      "bytes": 47473
+    },
+    {
+      "path": "Piano/piano_33.ogg",
+      "sha256": "dcd5da9b66829be4f4e07c738a4433e794c6e6395c8fcb3c8950c73a050fca46",
+      "bytes": 49086
+    },
+    {
+      "path": "Piano/piano_34.ogg",
+      "sha256": "5ab87536a9a91dc9e1afb3c2295a77a6c0aa0dc7fe05f9be3549e49ef14615ef",
+      "bytes": 34071
+    },
+    {
+      "path": "Piano/piano_35.ogg",
+      "sha256": "069b51ab57939e4434cdf6aebdac784d461430a20001c66df0c6c734cd7c85f3",
+      "bytes": 46388
+    },
+    {
+      "path": "Piano/piano_36.ogg",
+      "sha256": "4369b213f5b5ae540c6374924df2b244321e0acd9c6088a0a23321f3e08df99e",
+      "bytes": 41415
+    },
+    {
+      "path": "Piano/piano_37.ogg",
+      "sha256": "9f4dbe67e15ad058a614b0f14f778bc8a67c8594f9142c2d740e603cc876e78f",
+      "bytes": 46383
+    },
+    {
+      "path": "Piano/piano_38.ogg",
+      "sha256": "800a72cfacfc201444ef0310770136ba81d7b1b94b48969f480bd38c0077ad19",
+      "bytes": 36534
+    },
+    {
+      "path": "Piano/piano_39.ogg",
+      "sha256": "3f7c07e28687d0407d996467e51ff5ae8cc6cff23e8c35b2531ad1892403015d",
+      "bytes": 38554
+    },
+    {
+      "path": "Piano/piano_40.ogg",
+      "sha256": "5bf706548abc803b056f12b3e395c72bfe161ec3a8f3faeb4c744a9496be6d28",
+      "bytes": 32771
+    },
+    {
+      "path": "Piano/piano_41.ogg",
+      "sha256": "4c1db048ac422758ab7efe05a7e6bbe93c05deb709caa1f8be91c5ab18bc81f8",
+      "bytes": 40192
+    },
+    {
+      "path": "Piano/piano_42.ogg",
+      "sha256": "25a182494eae919a2cba360fc7d0dafd448f391d65b243d458eb2a46a572e336",
+      "bytes": 37509
+    },
+    {
+      "path": "Piano/piano_43.ogg",
+      "sha256": "dff7f09351c3328a78923f5f890b2ddd6046043cded2c280dba3115c4c9c711e",
+      "bytes": 59430
+    },
+    {
+      "path": "Piano/piano_44.ogg",
+      "sha256": "85a5e8d27d326215879297f2f659861ed41b14ef5224f743ea40f5151426bef0",
+      "bytes": 19809
+    },
+    {
+      "path": "Piano/piano_45.ogg",
+      "sha256": "1b68e5d545c00c807ed384621623154b27cfbcb1a1a70643d5445e2063fe21c6",
+      "bytes": 41159
+    },
+    {
+      "path": "Piano/piano_46.ogg",
+      "sha256": "2442c4020b62e18435a6c49e400a3190f9161819ae7126b787d7ddb4d433e6c2",
+      "bytes": 36917
+    },
+    {
+      "path": "Piano/piano_47.ogg",
+      "sha256": "aecb30fb6959f0b2f37bf82ac27ba637a6cea4a0751e6691a585de1b83550bcf",
+      "bytes": 40070
+    },
+    {
+      "path": "Piano/piano_48.ogg",
+      "sha256": "8aa5bbed6e8668a210521d88b1bc46dd945605606688c0e66da5bd7031bd5a43",
+      "bytes": 16830
+    },
+    {
+      "path": "Piano/piano_49.ogg",
+      "sha256": "66f8fa5fd72caded7712c9c3e47bdca5b585e4705f55472756954f7e9b80973e",
+      "bytes": 34861
+    },
+    {
+      "path": "Piano/piano_50.ogg",
+      "sha256": "74e533be6b3a19a088e2666495eff940f29c4b8c7233dc889c3960ddb6e5c46d",
+      "bytes": 28089
+    },
+    {
+      "path": "Piano/piano_51.ogg",
+      "sha256": "bc7fdd9643d436a7b6771034d80a78dce29c31d3d32525bfdf6eedc2d6f2573e",
+      "bytes": 29183
+    },
+    {
+      "path": "Piano/piano_52.ogg",
+      "sha256": "02f24e876a1add90883540b4a1b05e2c0b1e21e7631e1abda50758609e70c771",
+      "bytes": 19937
+    },
+    {
+      "path": "Piano/piano_53.ogg",
+      "sha256": "ff035f98865316ec502374dbfb04a9fe2772d4833e585849882fefca392e622f",
+      "bytes": 22127
+    },
+    {
+      "path": "Piano/piano_54.ogg",
+      "sha256": "2914831453dcc1d317973c9eed3247cfff176dc65c05c7f2feba8edc4b7cb3cb",
+      "bytes": 52967
+    },
+    {
+      "path": "Piano/piano_55.ogg",
+      "sha256": "4686187bffb959f8eb3664a07dadc64c482d5fa47ecf1d9031e7f05aa34781d2",
+      "bytes": 25857
+    },
+    {
+      "path": "Piano/piano_56.ogg",
+      "sha256": "684dd1a60645545b909f5015e58150dc8558e3ef59eda4cb08a6b60772215b3b",
+      "bytes": 22939
+    },
+    {
+      "path": "Piano/piano_57.ogg",
+      "sha256": "2502e77709d6adb7cc13d4f52ff14dfe673a4385916821c2dab98b6a29c60925",
+      "bytes": 55071
+    },
+    {
+      "path": "Piano/piano_58.ogg",
+      "sha256": "8134c812edbb56094ce106afa29dbccc6c978d619217de977abe25c7e5b17682",
+      "bytes": 24590
+    },
+    {
+      "path": "Piano/piano_59.ogg",
+      "sha256": "c81a51e2ab1ff33d772164a4a46dc4142adf5191fba08dc961c785e8ee8e1fdd",
+      "bytes": 20899
+    },
+    {
+      "path": "Piano/piano_60.ogg",
+      "sha256": "fedf0b37bb049aa7804f9eb9965e03a53980ad29cb02b7763e150784190f0cc3",
+      "bytes": 20244
+    },
+    {
+      "path": "Piano/piano_61.ogg",
+      "sha256": "081d16c8bcd187325c39bfab4a80dc05abbfa640263f7b9ad89b67f656223ac9",
+      "bytes": 17115
+    },
+    {
+      "path": "Piano/piano_62.ogg",
+      "sha256": "6631197409dcaed6f2c16504789bee5b4375bd0f698837519e2d65223fc9d64a",
+      "bytes": 17229
+    },
+    {
+      "path": "Piano/piano_63.ogg",
+      "sha256": "6a94a6f181c72ea0be84cee433d0b8f662390bd710bd2a76284688b8bccacc92",
+      "bytes": 15527
+    },
+    {
+      "path": "Piano/piano_64.ogg",
+      "sha256": "39baee37e13a1449920ab34bc95a34ee32997a2f83dd0e8f2086ae65175411da",
+      "bytes": 15560
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r01_060.ogg",
+      "sha256": "b8a42cd0e91746ee35b216c4354a9ae269516366ce098b275aaad5d2a5363922",
+      "bytes": 10861
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r01_061.ogg",
+      "sha256": "93ac136dfa6bd5d97fdaaba4bc2f59707e55d14201d45acbc37af49dfbfda3c8",
+      "bytes": 19512
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r02_060.ogg",
+      "sha256": "1b3b9361b1117f420588ac278dc01259cb5c2c9164a99d58382df6dc80fca653",
+      "bytes": 12427
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r02_061.ogg",
+      "sha256": "1ff5f3019bc2ac67e7715a80b74f818a84c6c3ca0fbebb1b453bf6e574a18e75",
+      "bytes": 19291
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r03_060.ogg",
+      "sha256": "00546b0f5b82c224ba1a9072c5adda0bb65e91bb7e940e6c7f536b80bbb7de92",
+      "bytes": 11375
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r03_061.ogg",
+      "sha256": "c975c6aa5f7c529e316796fdf7dc7296bdd345e354e583b7a09231e974428260",
+      "bytes": 16020
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r04_060.ogg",
+      "sha256": "e6dcd2c6212de979d26fdaa09116469786e1cfcf6cde0e0e035f74e7745a6b4a",
+      "bytes": 11455
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r04_061.ogg",
+      "sha256": "7c9861ab194bfa7bb49c891adc8a10204e9692ca80e739b7f307c896cd696c52",
+      "bytes": 16305
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r05_060.ogg",
+      "sha256": "026569545e18574f6d493084e7bbc6c7aefd64a81f899373939076bbdd991711",
+      "bytes": 11830
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r05_061.ogg",
+      "sha256": "307f27813e11784c3f0140351044f8628fed678d44a345e6cff9cc80405be49c",
+      "bytes": 16331
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r06_060.ogg",
+      "sha256": "c94d27d08319c0f191122fe82abcf378f7fa63b5386b24d149a614fc66ba1ec2",
+      "bytes": 12978
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r06_061.ogg",
+      "sha256": "2c82d609c1786169380962f8bc3b29fe365249ae23d55de3cd035880fe36dc28",
+      "bytes": 19253
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r07_060.ogg",
+      "sha256": "f27bf99d48aa96298bccee9d88a733b46f7ef859e35ca15b13a6b12afd9746b6",
+      "bytes": 11377
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r07_061.ogg",
+      "sha256": "1f66b9c01ce3442708237e4fe6f026615212781707fe18f9512cb3cad5e3a38b",
+      "bytes": 18522
+    },
+    {
+      "path": "Pneuma/pneuma_breath_r08_060.ogg",
+      "sha256": "cefe1026a14a4a3a9e8458e0d22293204c84611ae5fba48cffc1671e526a7684",
+      "bytes": 12396
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ar_047.ogg",
+      "sha256": "4843af87b799a2c18348e899bf0dcbcc39c3ac68ae6748b9b3d3682803773a2e",
+      "bytes": 57004
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ar_073.ogg",
+      "sha256": "f74430197684e1406f0ef4e6ffeef4c79e3c7a6bbf83416894718fcb0d4b78aa",
+      "bytes": 62526
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_047.ogg",
+      "sha256": "91e6df3590844011e22c62e64c5e81bfd1356a834ea5ea673b149ffb91a442e5",
+      "bytes": 39887
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_048.ogg",
+      "sha256": "0e0ed3a4dfab6a6f38790000f75f5188e3ebf67df7ee1cdb9ba9b4e53939a8c4",
+      "bytes": 39304
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_049.ogg",
+      "sha256": "9b6395c87129e7e207a70d0650d10228519b9314cd7c7b05bc0ee9a27e735d54",
+      "bytes": 39894
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_050.ogg",
+      "sha256": "8e7450546f58f3da64ca8ce097e35259bdc10193ed04a431bd3d102f087ae5a1",
+      "bytes": 40635
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_051.ogg",
+      "sha256": "05d254489fa045b2423d41807fd9fcb630f88a80f4ee1c62477b55b06352a847",
+      "bytes": 41184
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_052.ogg",
+      "sha256": "d8414fbb0715dbceda8122b68a05597459c0a7b69c6128e60c17ed8d9a4a00c2",
+      "bytes": 39720
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_053.ogg",
+      "sha256": "f6406b11baea82617a462fbe9d0c7cd2d4cd6d063189eaed7a5788e75b6f1857",
+      "bytes": 41159
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_054.ogg",
+      "sha256": "1123a2f505aec4635f137be8ef6569023a4c16eee718f3f5ce69cf395d590238",
+      "bytes": 41021
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_055.ogg",
+      "sha256": "57ebcce0ba75da5dca27e97425eedff592fb92212333b59539d3777207262f67",
+      "bytes": 41583
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_056.ogg",
+      "sha256": "7c3c79ef3770f8d3824095c9af9eb1d6a4b3ccb245383703a4b4be4bf2a597b3",
+      "bytes": 43013
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_057.ogg",
+      "sha256": "d023fd92733861df4970620087225181c10eff4ffb7c15bbd2afd9a22f1056b0",
+      "bytes": 39651
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_058.ogg",
+      "sha256": "072bbd88576ddf77b0b4a777de90934d4dff95cd9c0e4d9250301dbbe98abe06",
+      "bytes": 39099
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_059.ogg",
+      "sha256": "261f98d5362988fdd3b6bcbe489cf4f2c0e0ec946fc248fb2df11657e2ca9167",
+      "bytes": 38848
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_060.ogg",
+      "sha256": "ad9b2b4d0c03e506b79672641d4eee538f7e374a04647de82406dcdf787b99f6",
+      "bytes": 37636
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_061.ogg",
+      "sha256": "849a6cfc8a6d254d2d56909e673fa97f886111cce367f1218d8e8df55c4f1169",
+      "bytes": 38689
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_062.ogg",
+      "sha256": "28bb407307020061ea7be560e3d74fbed0996023cf0a5aadfa08dd85ad6311dd",
+      "bytes": 39664
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_063.ogg",
+      "sha256": "1db06d53262ced372eace93ba81ef85d7df740658d2906926c70e61797e889a7",
+      "bytes": 38072
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_064.ogg",
+      "sha256": "3ff9d25bff4e562f0a34ff28e47e9f2c417cf1cf69a51b8535369212ea032c44",
+      "bytes": 35749
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_065.ogg",
+      "sha256": "e02f7dc1a09d2a0999bfbe7088ecf084c874581444038148e07306b844b21a33",
+      "bytes": 33709
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_066.ogg",
+      "sha256": "82868e9ec5d3d737f2d6aee0c490c4b6988323709e8fb9659c3a130ed481ef46",
+      "bytes": 33346
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_067.ogg",
+      "sha256": "683f063da48bb958d579c992ea47a745b83d99f40c7185f504c91e886c5ae87d",
+      "bytes": 34580
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_068.ogg",
+      "sha256": "5bafea50c112a82747529053ef00f4bafc4ffde9efa8d9f926ebfdd61d4fb256",
+      "bytes": 34587
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_069.ogg",
+      "sha256": "667141a14745321eff762e4d023dd8d77a62cc28040188937810f61b99201a2f",
+      "bytes": 34486
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_070.ogg",
+      "sha256": "474a5bcbf43a06d88a715e73c29928e2539dc5fbc9502399232a70f6423fd310",
+      "bytes": 34711
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_071.ogg",
+      "sha256": "0a55c691163412582581f9888683f4a1053930b6b66c2b7f04eee8cee1253556",
+      "bytes": 34445
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_072.ogg",
+      "sha256": "172fb96672dd970a7bd1edeef19a83dff87b0559351194db91541cfcf19db7d3",
+      "bytes": 34845
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_073.ogg",
+      "sha256": "b49decd256b842f038fb52aeb90fc9b1a7f17bbb0c79ac0e228000c97da52781",
+      "bytes": 33820
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_074.ogg",
+      "sha256": "c134012b0642d071d3d782352a42425c7288fb494005f2dcf2a0b5a6e17d0827",
+      "bytes": 34618
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_075.ogg",
+      "sha256": "59e5c395f13fdfca55090946c0c45957c450e68cd1acd54c2e411e5ee229f027",
+      "bytes": 35905
+    },
+    {
+      "path": "Pneuma/pneuma_uh_ff_076.ogg",
+      "sha256": "10d518b8a13958e0916d4b0e93475003905bb67704d88f715bb588df33a1a6aa",
+      "bytes": 36150
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_047.ogg",
+      "sha256": "531f978ffea57c5a3714109d52d2de38d492060ca6ddacf8b9553c73923637be",
+      "bytes": 37821
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_048.ogg",
+      "sha256": "1d67e1289c8d626af675eb2e9351a9c8802a180bc8e0f64ab9dd5cc8efc19bdb",
+      "bytes": 37187
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_049.ogg",
+      "sha256": "b477204c805f74a580ef671a12ddac27681ecbdeeb890d52bab807d87718d964",
+      "bytes": 38237
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_050.ogg",
+      "sha256": "5ec37e3ab88e75a7c00f29f4213942e83b46dc695c8752383a7060486f6d3787",
+      "bytes": 38546
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_051.ogg",
+      "sha256": "4af0fbdce9cb4b7a9cd695a0601f3d7b06885e630ff2c6dc1c1f82fa2c008bfc",
+      "bytes": 39670
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_052.ogg",
+      "sha256": "0e11cd7db3b6d449c8b4db6ececa3a87cfe305f6d48d0bf3d134572fcaa65cd9",
+      "bytes": 39905
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_053.ogg",
+      "sha256": "83de53ceb85c0b63eb5a442325851081693538217dc9964a406d9855d1cfe9c1",
+      "bytes": 38977
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_054.ogg",
+      "sha256": "b225f111cad8b1708b3e07242388c71294ebd8e93dff807c0d645c3c5bb7c009",
+      "bytes": 40095
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_055.ogg",
+      "sha256": "b8fddd87eefc534aea2c3f5db22749f14423d6ceaffd97dfb0dab4e5d1e82636",
+      "bytes": 39732
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_056.ogg",
+      "sha256": "b9de958a40611aa0db9ed3ded9e4958d33f22ed706ce509b75391ade8bf36b5f",
+      "bytes": 40016
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_057.ogg",
+      "sha256": "a148336e91a7bd61fcb26e106480b9b14278c27bc5e670e62984a97d971239a6",
+      "bytes": 37564
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_058.ogg",
+      "sha256": "f62a86b2947fa77d7d14e51df4c96f0682dd5790ddea3d6536b3cff2fc904b0d",
+      "bytes": 37381
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_059.ogg",
+      "sha256": "7880e6a6ee956441cd535021f9e72c6e09daa8d5f16950a5441781a05827439e",
+      "bytes": 38905
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_060.ogg",
+      "sha256": "b1d799b96bc2821119c808bb764582d82d91ac32e347c537bc4c6b20e9cefb78",
+      "bytes": 36740
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_061.ogg",
+      "sha256": "654b3694f29a4bd6b09ff4e699015023fd5b42df9e0bd23209b70062f5adbda4",
+      "bytes": 37271
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_062.ogg",
+      "sha256": "9c837e9c6cfc4cd63972cc949b3a3fd78f63f7b21185e8ea706d9aadee00c68f",
+      "bytes": 36847
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_063.ogg",
+      "sha256": "bd3bd09292da8a4fe44c019af0f3c4945020e5adea37ef21cd7dbb20aa710bc1",
+      "bytes": 36894
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_064.ogg",
+      "sha256": "4a0f8ee8ef1b9c4d27d47da78fc2290a8eddf0fd6268771c4c9628164546a9e3",
+      "bytes": 35280
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_065.ogg",
+      "sha256": "8cd3dea13c4628ad22e8c59269936304f4d1f85b1e386c832c75eaec65518236",
+      "bytes": 35961
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_066.ogg",
+      "sha256": "75e7e4e552940a1720caaf440a305021042739af3458f0649501360ba04a1743",
+      "bytes": 35212
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_067.ogg",
+      "sha256": "01ab6df55390876a8ee12a90a5e19458b72727dc4767f48e8171523732036219",
+      "bytes": 36564
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_068.ogg",
+      "sha256": "ee5a55e5a074cfd69d4e159de71e1cb1ff4aa75f8b1cbad7751450a3bf06394b",
+      "bytes": 35127
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_069.ogg",
+      "sha256": "1cc21aae222b2cf0acaa86af6aee1a2755e6f9fdd2705b187b562532cd8e67f1",
+      "bytes": 34617
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_070.ogg",
+      "sha256": "761dedeff25a1eb173d3f96a4496975822da7fd603d27ff3eabf5d6b0b4b1b87",
+      "bytes": 34654
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_071.ogg",
+      "sha256": "3d61dd071c5a0226dda3518e598adee737590c44e2cb6a97a1ccc1c409035edd",
+      "bytes": 33813
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_072.ogg",
+      "sha256": "a71a0fe7c298787362b4d4ac22ef480235e96d7540124ac7017cb267dd98e619",
+      "bytes": 35533
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_073.ogg",
+      "sha256": "58a9382e5b0fdee01b038afeef454c76e34b4958f42c5c3977ecfb42101a04ee",
+      "bytes": 35687
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_074.ogg",
+      "sha256": "9e9671c2a6dceffb4d15a220dfe14d1a2f5eaae8406ae3881e5693c5bf9af449",
+      "bytes": 35217
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_075.ogg",
+      "sha256": "ca2b9f791f77f2088d334517f96de4dc4b1f25db204f534a1cbcb33448caab6d",
+      "bytes": 33770
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mf_076.ogg",
+      "sha256": "f5b9b4d883d096c4a504f3173c136615253a24b80de314642fce569cd1ae3af0",
+      "bytes": 30551
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_046.ogg",
+      "sha256": "c06c7bd8dd79422e1ecf8827b15db946202052060876755728af01cba4b79a9b",
+      "bytes": 40225
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_047.ogg",
+      "sha256": "316b5b4c2dad04a9d79863e1cbb074d8b4f33aff15ec51cba00ff4ae8d093261",
+      "bytes": 40141
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_048.ogg",
+      "sha256": "23fcabd925aa0dd34f30e70cc1836d818ca7c659504ad05da589ec0f9cb017e9",
+      "bytes": 40039
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_049.ogg",
+      "sha256": "b5bf4a99b64d306cda8e82d1899da08382cd69b82b3312ea7ff37c9384db31d9",
+      "bytes": 40636
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_050.ogg",
+      "sha256": "9552c452d7ba4280184e3c11d34cea9d2fb083318f6bc93ca4a8ee47e5bc0ef0",
+      "bytes": 40291
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_051.ogg",
+      "sha256": "7b3522e8408de613ed3f55e4897e1761217fbd6cc83d6e6b8fdc5b23e1c495d5",
+      "bytes": 41666
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_052.ogg",
+      "sha256": "46ab11237c263d20cb6ef41e713fb2c4db534ef626c2b6aef1950f94f7068ba5",
+      "bytes": 40000
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_053.ogg",
+      "sha256": "710fa015bc2963228b6bc18e2de216ee6ff692b5784efedbb9c31a7d92eceddc",
+      "bytes": 39738
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_054.ogg",
+      "sha256": "01afbf0dd44a8cb1dd70f218a8f6d8f4921f0dad1e816f4576526bcb552db247",
+      "bytes": 40456
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_055.ogg",
+      "sha256": "176287d10bed93d712f9d09f88e015eb0b5cd634ba93a6e2ec482472bd230258",
+      "bytes": 39973
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_056.ogg",
+      "sha256": "a3e43e6aaf08f16d5746d06b2b6c8eaa8dde87cc73f3e60acc24c912b52904fa",
+      "bytes": 40613
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_057.ogg",
+      "sha256": "c057b328cff2958c32a99ff9038cbebabc424a9f46c5188446271e04899ba703",
+      "bytes": 41478
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_058.ogg",
+      "sha256": "c3b2a2641ae23ab069eb352a51252ce152b53b1aea6ed7c3d33569f70ad691ff",
+      "bytes": 39643
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_059.ogg",
+      "sha256": "447a49ed33e4e62b914a39ba81d1793a40c3eed682e2b21b98ad8ab82010f922",
+      "bytes": 38191
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_060.ogg",
+      "sha256": "1f90c8897f66e773b3d73ce6c90136da755613375c5c8fbd338d191fbb5da1df",
+      "bytes": 36753
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_061.ogg",
+      "sha256": "c035d91ce1dc15e60a89cf28d7c7a3840a7aaf990ce11999b0411a8c59b56809",
+      "bytes": 38400
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_062.ogg",
+      "sha256": "43364684414328cb760c5876c0db78c4302c4977ce513d753a51dc807d8f0772",
+      "bytes": 38470
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_063.ogg",
+      "sha256": "d5db69b540b02b3c251b8385f0d6851196bf5fb11bb95ced0472322886cc9ebe",
+      "bytes": 37487
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_064.ogg",
+      "sha256": "0ad6cb435148333da9e8b3bb1ed4f9b2010364b8256599da943e1f07b96984e9",
+      "bytes": 37384
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_065.ogg",
+      "sha256": "b66e5dc88b65f9615c2a96c182e3314de32a11379ad61379db3404721b8fcc2c",
+      "bytes": 37644
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_066.ogg",
+      "sha256": "2ba4fe156ffb4e7d9796f8db14a0532d1e41ee2eb58af5412b45d11f46bc0463",
+      "bytes": 37500
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_067.ogg",
+      "sha256": "eb8d5d66c96b85becca9f24286b0ca2ba819f4dbaf59fcf2f1c0e7c52b157dd9",
+      "bytes": 36336
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_068.ogg",
+      "sha256": "1fe141ae26e952bee10908a62bcc819c14866ee818bfde344ec5e0c718c0c062",
+      "bytes": 38629
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_069.ogg",
+      "sha256": "9c919423d5a26fc01766711253b9313fb772571b711759697a859f0acd75c540",
+      "bytes": 38513
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_070.ogg",
+      "sha256": "98b25d56d34b88653bcf01c09d5cabe734a030b78004cbf7ad1c98d25cd953f5",
+      "bytes": 35572
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_071.ogg",
+      "sha256": "449594880bfe58ae14d9362d63af5c6146e5070b4d5d5c516f9da76a06b06a22",
+      "bytes": 34696
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_072.ogg",
+      "sha256": "5180e93de8139c286ddac439241684cadb0db2f99e9565b17c888aac9c48ccea",
+      "bytes": 36912
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_073.ogg",
+      "sha256": "45667c58596170f033b75d609e08271c72b20c0ae7cc825b74e3065bc18f58e1",
+      "bytes": 36845
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_074.ogg",
+      "sha256": "e9cfcfd4eb98d0bd3017345d2c0d9630499b2286196fa47e89dcca6f107e7d96",
+      "bytes": 34542
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_075.ogg",
+      "sha256": "9c66546240472f8c2760103f0d29448558cd0636de7d8648e1e1583b2a23ddda",
+      "bytes": 33691
+    },
+    {
+      "path": "Pneuma/pneuma_uh_mp_076.ogg",
+      "sha256": "451a50f49d9d666dc2dd386eb6761f8e5845cd2a18d3f5d5b185673475600541",
+      "bytes": 33510
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_046.ogg",
+      "sha256": "6b8894d509b82abeb9de78d58aec8a17703dc02c4821eda3a4947104c0479d3e",
+      "bytes": 40689
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_047.ogg",
+      "sha256": "18e126a01475a346bc01e0ad0d561fbfff2ba79c98ea213f20e8849dec53a774",
+      "bytes": 40643
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_048.ogg",
+      "sha256": "2697a2dd3b5f47efcdf2cb94ab3c0f4698056a17988955b0530d3e48a2a0985d",
+      "bytes": 40553
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_049.ogg",
+      "sha256": "ddcfd1f735f5143a88ceaf97ff9da51224a79da0d4640fff50648e7869c254ed",
+      "bytes": 40885
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_050.ogg",
+      "sha256": "3b25a71b861f52dd069127d9696e09ad1f0b5570cab704d6f5ddb94fc2b92d70",
+      "bytes": 40720
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_051.ogg",
+      "sha256": "07b10822bbea3ece0d537e0c4a214277e2c936204cfa340d47d00d98f3a13ec8",
+      "bytes": 39717
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_052.ogg",
+      "sha256": "f5bcb8114d2597a2ac6c4f166d39cf9f6de78e5c5cb49a7e8fc4319546f24727",
+      "bytes": 39732
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_053.ogg",
+      "sha256": "50fa9a643563e836d7c2b6b6d467a653b2c2924442d3cde978199ded0e434d01",
+      "bytes": 40247
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_054.ogg",
+      "sha256": "c8fef5fbe23a35ce559b49113cbb69aea020dda0356c61d9bf4ac7cfc67e9c1e",
+      "bytes": 40352
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_055.ogg",
+      "sha256": "55ad1b60f8f3aed99b89780683990c37533c0efbad647b7302eaca97b4f3f83a",
+      "bytes": 41264
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_056.ogg",
+      "sha256": "9d8a76b9c8f7de701887fc9531bf3218ea42994adbf3910492b1b678d83ed17d",
+      "bytes": 39309
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_057.ogg",
+      "sha256": "3a4a8996eb484abb4a015d53b7e8b2819aacb09d42aa82c281f2e0eee166befd",
+      "bytes": 39029
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_058.ogg",
+      "sha256": "eeb16c68c32da4449c18276d42f13af5fd28961b003ba21247fae4be51d22b2d",
+      "bytes": 37769
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_059.ogg",
+      "sha256": "293b0cb2539fec52d5ddd641842b7c8f755b4d43085d5c2ff3bc591bb897f0eb",
+      "bytes": 37577
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_060.ogg",
+      "sha256": "9b11a2dedc908387b2a3ae7d655a03022f75c972c252982211fcc5af07fbcd29",
+      "bytes": 36745
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_061.ogg",
+      "sha256": "acb3438118aeb27bd62dc875b89c0542fc3fffdc0cefa5b238ed3635af78f54b",
+      "bytes": 37548
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_062.ogg",
+      "sha256": "82fac63f517fdf3d02e1e8336a0db99c8fc2ff491c0ac5f6bd8a48e6e830fcd9",
+      "bytes": 36047
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_063.ogg",
+      "sha256": "d6b84717c593886bfce22f863dbf01e5e540dfbe5c432435db1a0e62e0e79f32",
+      "bytes": 36296
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_064.ogg",
+      "sha256": "86b7fe4c8c6f75660d8ca9f6cb992becc769cf0ec34c474f6b7c7cada675b778",
+      "bytes": 36146
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_065.ogg",
+      "sha256": "bfcb6796fb040eeed245661709323e9d9aaae2bf5a6aa4743b0fd7c167273814",
+      "bytes": 37299
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_066.ogg",
+      "sha256": "94ee1c0b62860c6f85acd6cd23df9280cd0d7a1ce90b5dae47b6ad37938860f7",
+      "bytes": 37118
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_067.ogg",
+      "sha256": "6041856572051dc1e4095e85c090465e3364707291f95018f7cca5cdff4ed9c1",
+      "bytes": 36736
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_068.ogg",
+      "sha256": "85081e9a7b42c9bd9539b71284cbdea6ad0e141162e09e8092a74fa76de4383c",
+      "bytes": 38334
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_069.ogg",
+      "sha256": "c1802294a4ed5efed5e97a876953714429c6a5da8cfde9d903d2d6e5d8d039e3",
+      "bytes": 36456
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_070.ogg",
+      "sha256": "25ffc9186dac5cd829da40add9b0bcbaee2614ddaf68760167d26adaee958185",
+      "bytes": 36904
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_071.ogg",
+      "sha256": "c7f2f9476925ca9344f761bb6a910d9a8a9addc507f1546ac80cf0a476e010eb",
+      "bytes": 32701
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_072.ogg",
+      "sha256": "72fd1d267329ab26d29caaeab4d85fca21ba5317fedc04b9e0fb657b8aab4eea",
+      "bytes": 33268
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_073.ogg",
+      "sha256": "500f0b18cee67d123c26c8863cc18f4d4afb07b86a844327643989c8b8ef30ed",
+      "bytes": 29562
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_074.ogg",
+      "sha256": "17cd1e04b41dc5200fe047a3afbec21a29960d7253c7c11d80197fae25fe33e7",
+      "bytes": 32469
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_075.ogg",
+      "sha256": "a04f88b4f4b68cd95ded06b1332db71cecb4c9aa37096b121b2fe54a20bfd3bb",
+      "bytes": 30989
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_076.ogg",
+      "sha256": "b44edc35286e7166061e253a1dcaacc308a78507f42ca74618e09534dc25a2d9",
+      "bytes": 31490
+    },
+    {
+      "path": "Pneuma/pneuma_uh_pp_077.ogg",
+      "sha256": "d987728f831c692f578b73bc89528d0695a60d81f429c69e7344116d8efc6523",
+      "bytes": 26536
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_048.ogg",
+      "sha256": "7b0cd03c4631dae64ff00090114407c21eb25a4b80467fad2ade317facbe2cc1",
+      "bytes": 115888
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_050.ogg",
+      "sha256": "bc904b2e64d55e4a2c583f6273bd7ce3544ba038f2d86d991ed40db1f0a731bc",
+      "bytes": 110698
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_052.ogg",
+      "sha256": "11b666eb2a82f0107866c564d9e2a846d4088be1824cae28772096ab5783c00b",
+      "bytes": 109543
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_054.ogg",
+      "sha256": "4fb66d4f896e7c1a1757d93517270f13cde088db6b2ff5366a7549c342d6241e",
+      "bytes": 96277
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_056.ogg",
+      "sha256": "a6927ba23045c1bcf02ad61cfa489dc430972e4229f2f0a78a461d55d79748d6",
+      "bytes": 100994
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_058.ogg",
+      "sha256": "898b9bd1c630d0aee7fb10e7c9adf6b0a9e4b850e64ec522152bd6cabecfed75",
+      "bytes": 107887
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_060.ogg",
+      "sha256": "90f645829d51b614d250b10ff6169ad6bebc0fec654c19d040206960749db84c",
+      "bytes": 131014
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_062.ogg",
+      "sha256": "fdcab5e83eb8323f2020d274ecd281a68d755403f3f415d337dfa5016f9f460c",
+      "bytes": 128800
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_064.ogg",
+      "sha256": "d53a2ea711700bfd83105f1818c32f19e7407c8aab2b86fe8343436fe5c4930c",
+      "bytes": 120002
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_066.ogg",
+      "sha256": "cdbd576b9c6187467cf1dbbf062f922ba72fef3c0ea3cfd392ed870a5c5a0efe",
+      "bytes": 134042
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_068.ogg",
+      "sha256": "ac1e820170abd92522a9e1878fb0f996150914e6c4e57c96c99a55055654c721",
+      "bytes": 108699
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_070.ogg",
+      "sha256": "e1632f7d8e62021fe68e002c7e67a98f55a2b219a5e09beb2d4114ac44290bc7",
+      "bytes": 120398
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_072.ogg",
+      "sha256": "6a7a73a7fdd6a93445c9aff3a33909d85ba90e005be7ae11c8a63863fd2dffb2",
+      "bytes": 113264
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_074.ogg",
+      "sha256": "98e92553fb9441011cea14b24d69ce2407370dd17e69afa0f55f0c23d98ca3fd",
+      "bytes": 132082
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_076.ogg",
+      "sha256": "ffe58a6ca7b564267d7d9e693f5e74e216c89b04a0bf7af306af836937696087",
+      "bytes": 122308
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_078.ogg",
+      "sha256": "dc5e85a2d426ea9a87113523a9777150ff59a3c1ec9ac5a57bf2d9adea9e64d9",
+      "bytes": 130638
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_080.ogg",
+      "sha256": "20f4976edc4c9e72331f59e1fa980fbe3acdad56cf0e0d3d9074e1f32cfe2727",
+      "bytes": 117792
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_082.ogg",
+      "sha256": "ebece7133e8b444026fc4a68d896f596174653fca9077e8607ddcd6ff686776f",
+      "bytes": 113603
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_1_084.ogg",
+      "sha256": "48067ac1bf3ab963009e4ec04b3e1dd92d564cc440f5574b5d9c7ce2ab5cea9a",
+      "bytes": 117447
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_048.ogg",
+      "sha256": "95fc994868603b55d198834870c680bff4158f2c1b31e40debbcfea732c8ad03",
+      "bytes": 120183
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_050.ogg",
+      "sha256": "2d45f61df5c7071328e93e50d82847032176d51e432196a53177aec2a732a36a",
+      "bytes": 110293
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_052.ogg",
+      "sha256": "e806ef083c2e457a92c6af5b774b1235fe9b3b9467fe0477561fc7ce21c5e67e",
+      "bytes": 108183
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_054.ogg",
+      "sha256": "72e75949dc4ffaaedbd3de89059b59fc024f268b1c59274418536da121c4046e",
+      "bytes": 99427
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_056.ogg",
+      "sha256": "415116d3c59112db3f4c41a283822617e250b51f60d90ebe37ed0d82d2b9e03e",
+      "bytes": 95543
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_058.ogg",
+      "sha256": "524ef228f864e4b23662ba04414ee963e0a8bc6322c297b625389f1fd54efc63",
+      "bytes": 94345
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_060.ogg",
+      "sha256": "484a88030f4bf74fbd17f8f4ba86a774a6b862241af949ff362d60f308cf207b",
+      "bytes": 106020
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_062.ogg",
+      "sha256": "20bd3c67e621e6059496933ed0b77cfffbd9f32cd04e63af6e24483849f68536",
+      "bytes": 102567
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_064.ogg",
+      "sha256": "edc0e3b7d4c7c3f074af488f626d7efe08c284aa735feee4ed7ffc07a5761126",
+      "bytes": 106453
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_066.ogg",
+      "sha256": "644e28b2d2a8c4ad563736aff06cfd55800173e77d1deda65ed81c749e51dd74",
+      "bytes": 96187
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_068.ogg",
+      "sha256": "83193866001f5b3987ce38fec21b43d66fb3f551176affc94499a6210b86f50a",
+      "bytes": 97872
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_070.ogg",
+      "sha256": "fe3ead4e21c4eebfc97161477d26c8534c2297cf1eb65d6c28ea2ed35ee9d041",
+      "bytes": 108431
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_072.ogg",
+      "sha256": "1ca3a291f423aa3e74c2a56cdbe7a587d7137ee1c881f2352f50658400096241",
+      "bytes": 95623
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_074.ogg",
+      "sha256": "9280c7e8cb4d5adf91b995605ee8becf54f88d82da8f964981f69fa157601f33",
+      "bytes": 109627
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_076.ogg",
+      "sha256": "f5d1c7a04a0e69d2ddf8a71ce504748a3eaf43f428757e65661defaa2b7ac0f1",
+      "bytes": 96363
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_078.ogg",
+      "sha256": "818c2d6b06c0aee0ee29dabf1aa071092f19ac8210ecd6550d34b4ac6a76153f",
+      "bytes": 90262
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_080.ogg",
+      "sha256": "d716a72899e3d89a277376969c195e19ab971b8cd46d6fd18157ab6e03324565",
+      "bytes": 109026
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_082.ogg",
+      "sha256": "7289e773076390e581d79167d980940df32f3a41c3e814385d0cf9abc52acb57",
+      "bytes": 98010
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_2_084.ogg",
+      "sha256": "2e2253bb185adeb792ca5cc14fab976f20d3c6f80b278dc8cfe96fb3c43ab049",
+      "bytes": 93670
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_048.ogg",
+      "sha256": "759ea59afb80b30ddd093807bf6a7d95d0c8059fb78b7bbf26bce93f4d6c845c",
+      "bytes": 108023
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_050.ogg",
+      "sha256": "b85205cbec81472a27fc361669bc2b4d876b37feaab5b91fe47d8ea7a9649e4b",
+      "bytes": 97404
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_052.ogg",
+      "sha256": "301177026aeec0a67619d2171382dbaf2daea8637b733a303bf6eb3a10b2e6f0",
+      "bytes": 104823
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_054.ogg",
+      "sha256": "a10e47e4d4bb18bb619b65115793a2d34173895dcfeb4a2f3f48f7c26495f1a4",
+      "bytes": 85052
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_056.ogg",
+      "sha256": "2cbe5d4acde7407263d4435878f327cbdac318de3c8d25804aee97d9f91f146b",
+      "bytes": 93618
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_058.ogg",
+      "sha256": "641cd491a1e2228ca67680c787cb7ba383c0315007a85485761a880427bfd391",
+      "bytes": 79837
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_060.ogg",
+      "sha256": "e33903772ec07dbc142ead1ea96fa3951e46ffb0cc84dd6e523e1c83118b9e02",
+      "bytes": 86173
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_062.ogg",
+      "sha256": "a6d16c065890e7e0b3b89c4454be4e31dfc252c664d4295e2528419873b95615",
+      "bytes": 85686
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_064.ogg",
+      "sha256": "19ba0d84c5d2dede8315a3c2ce5d9b35a4bc04a14e09353832c392569f124d61",
+      "bytes": 85103
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_066.ogg",
+      "sha256": "9e26179961883c1ffdbcb9e7ee2b7128a0a20361b08bf2a987cb894b207429d6",
+      "bytes": 84005
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_068.ogg",
+      "sha256": "afd1263a56e2f850de3d945f1f092010af6428275103b531e5fa8b4ab537ded3",
+      "bytes": 82716
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_070.ogg",
+      "sha256": "64327558ef4e7ce9b9f2555a04dd89f6faf9637397bf30fb9f0ffd0b7498d586",
+      "bytes": 83594
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_072.ogg",
+      "sha256": "dbf362c13942921d64f1dbe8d6ac491b7e7d363c6c087c3ab000068bca8a3ee4",
+      "bytes": 84995
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_074.ogg",
+      "sha256": "71afd032e6c253a8d6c0e05e0dbe778f996ce94283a969444d674fa8d20b7602",
+      "bytes": 82430
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_076.ogg",
+      "sha256": "d85df31e04d8ba0c2e14409592c8433c6b966e39a5f3296a157e599f5c80379d",
+      "bytes": 83578
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_078.ogg",
+      "sha256": "0a9e236f37dac1ab9bb4e917696b4ab06767f5ff9bbdecb3838cbab31d108357",
+      "bytes": 78183
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_080.ogg",
+      "sha256": "c8edfea5d989cbd90a26df398da2d550841afcf63fffb7161c232b1bf3842e71",
+      "bytes": 77780
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_082.ogg",
+      "sha256": "5d301fd9fd13cfaa03c4cf52f530a15f6d3b6798a20fe017bc530aa59cb64067",
+      "bytes": 70931
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_3_084.ogg",
+      "sha256": "82cdfbfe43401e83d2cd9a8d82ccd6f82d9044e5ad1190dfc73a2b1b51be6c91",
+      "bytes": 66479
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_048.ogg",
+      "sha256": "29e705904d3dbcbb4e5c6748e10696542a99e8b4ffb56b61ebd835e165282843",
+      "bytes": 76665
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_050.ogg",
+      "sha256": "d2023e18ae2f70d482eb393638a741df23e0961a2e5c9ef3cbf743551b88a84b",
+      "bytes": 62950
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_052.ogg",
+      "sha256": "c37233086bcc9aac8c45ccd793d83ccf4877cb9620795beff3c0d8059b91f56f",
+      "bytes": 61805
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_054.ogg",
+      "sha256": "3176cc710602ecbe34495152cb0c43c04a73698914d5e54a1d1375c482599369",
+      "bytes": 67084
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_056.ogg",
+      "sha256": "c327c8fcdeeca2f4be986dc814a19d8f04b7b0d22d16e6a4ec2388ef64b285be",
+      "bytes": 56470
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_058.ogg",
+      "sha256": "df3f8071976ab74d17088fff81c275c777b59b8110860080eea93b93d0135e97",
+      "bytes": 58209
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_060.ogg",
+      "sha256": "54c5d604212d46998083f2ed620c289f0a304cb196a628490049b76f9927935c",
+      "bytes": 58632
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_062.ogg",
+      "sha256": "beb5c2c75f7466271e7134a54b2803167eb3927dd68932f20aa8241f263f5f85",
+      "bytes": 57333
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_064.ogg",
+      "sha256": "f30bf614907eb5a1836c5ebacdac7f39484d6d5e3d34803aa2e37dd6b9f47c5a",
+      "bytes": 59782
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_066.ogg",
+      "sha256": "404dae1b53fe2b4a0f81d08b3af6a3fb6d351afdbe01b8a491221cb82bbfe066",
+      "bytes": 51425
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_068.ogg",
+      "sha256": "ae24010509393d13b81b4a70cd67fd5b49d689525f841b8678973ded561a09df",
+      "bytes": 54196
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_070.ogg",
+      "sha256": "3e7e010c88140880458444456d7d4acf12c965e1900d87f28e09133bd9df1d90",
+      "bytes": 55807
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_072.ogg",
+      "sha256": "6899e34f36841ff3eb72a493256f3f859436c0ba5fe2d34a9cf7de9648c0cfdf",
+      "bytes": 56774
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_074.ogg",
+      "sha256": "a51e1b615ed849620d4ad47b7765cd207f4e17270df9d3fd92312fe84e7b0daf",
+      "bytes": 50502
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_076.ogg",
+      "sha256": "acb977b5f2b105176464e2deff4df81fb49d387df2cc7b0c0e7dd3f9892d9436",
+      "bytes": 55214
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_078.ogg",
+      "sha256": "383c8da5e4c76cf144e2ca93df7eb5bff8faae66f49211c6f124ce6f9abdb4eb",
+      "bytes": 45823
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_080.ogg",
+      "sha256": "6c6c156a0ac4180b9d0ceca9cccb3c1af975ae2411f7edc617882383eb847047",
+      "bytes": 54650
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_082.ogg",
+      "sha256": "af625009b44705b8886f61d85fe4bc3812f267d559683a6b8b30f178b5667a10",
+      "bytes": 51902
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_core_level_4_084.ogg",
+      "sha256": "35a9ef435ff55e6c90f611361f08d51b478e55a6ab70d96d6aee70440b29ffbb",
+      "bytes": 44043
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_harmonics_060.ogg",
+      "sha256": "31fc32bed87d1967dd0552b20c270758efc5013612ab3e3d8e63e18bbe81b2f8",
+      "bytes": 109327
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_harmonics_067.ogg",
+      "sha256": "76c86aee6c96a2e5d311ede0da684968018cc58d85e91c60ee29505f14f74bb3",
+      "bytes": 161317
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_harmonics_074.ogg",
+      "sha256": "13c76b8134bcf8a834fb6850cf4bd853ae9b6584d2e73b43f7ea3f8fdc2af185",
+      "bytes": 131859
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_harmonics_081.ogg",
+      "sha256": "c1e4d9daeffc8450ac2538c0f512155ae9da77ce7de264fca7c0c32e81453e11",
+      "bytes": 127394
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_048.ogg",
+      "sha256": "d5d84a3d2c3733bb52088f592369fbcd1b4e639d5170d82dddc0d522e42c0370",
+      "bytes": 60883
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_050.ogg",
+      "sha256": "14c092fba4681aa05a1e4b4b715f25dcd4ac03fe383c6e748f327c9ed3323236",
+      "bytes": 42797
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_052.ogg",
+      "sha256": "87fd4e73f4724d9f1620aa024fa547bdf689916c021f557295fa063a73e65a6d",
+      "bytes": 43393
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_054.ogg",
+      "sha256": "9f3880d2c6e289dc0698f0e9c2d326258e9fa9b1c6d9d6e3f4ca4e9bda115118",
+      "bytes": 42807
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_056.ogg",
+      "sha256": "576ae2d2b25f732a93437432db8fa6678b0410ea6ccafee811c165b0dcabac92",
+      "bytes": 52326
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_058.ogg",
+      "sha256": "04372de34f537ca48fcb37525c13f223b1fc78415563a6409064cdf07a170d6d",
+      "bytes": 59824
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_060.ogg",
+      "sha256": "aeefda6c540633194dc36238d5ef5ddade71356896a79ad0e4589083d929accb",
+      "bytes": 44288
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_062.ogg",
+      "sha256": "9590908169d9743b7bda45b6e6d3f19209719c4d2a7d48a9c835908e2ffba859",
+      "bytes": 45794
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_064.ogg",
+      "sha256": "8ec9c362698186029c4138263bf2ab359ca0ae60287177cdefdc275bd501410a",
+      "bytes": 45065
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_066.ogg",
+      "sha256": "0bb005ede7f2dab26dff9608bc24d599d4b042fe83c194f532ee7c1e3ff2d999",
+      "bytes": 43153
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_068.ogg",
+      "sha256": "22bf056f49adf90df268f0fe932105b2a6abe604c40c1c3f74f9e58f92865eef",
+      "bytes": 41676
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_070.ogg",
+      "sha256": "3882900153960d164c1f43264f74b89b637c22b674e9972af2743f34ecb1a2cb",
+      "bytes": 43031
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_072.ogg",
+      "sha256": "5dd01c58db0e25f5bf330b00a315c7f7f3354bfd11a172b8e2895fd93e2d76e2",
+      "bytes": 40883
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_074.ogg",
+      "sha256": "ec98a404dd4800d30edd912c0cc06c7342ab24789d5e18c23b174076e8c8a47d",
+      "bytes": 37255
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_076.ogg",
+      "sha256": "43d1e34f944c90b65097775c38b7c748aff367b4538e4fdae60a6d1df64e9c5b",
+      "bytes": 40888
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_078.ogg",
+      "sha256": "6509c1702e945b1c28b694b5baa5d017581191d4659ff313f485760700970545",
+      "bytes": 37737
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_080.ogg",
+      "sha256": "6d8fc4999cd713524226ed9790283ef70b0cc572fc6c5bd369b87919238e5145",
+      "bytes": 42315
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_082.ogg",
+      "sha256": "17b7f343fc4369f3daf7f2c91231b3ef8283556a97482fb3a96ccf3ddc12e9aa",
+      "bytes": 36915
+    },
+    {
+      "path": "SoftStringSpurs/soft_string_spurs_swells_084.ogg",
+      "sha256": "34389d8604d143769c19fc75172a071e37ac34817ebf393ea9c0e01e49285255",
+      "bytes": 34775
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_drone_note1.ogg",
+      "sha256": "9732c28b63e9fa7c6ed174c6597c2b5ee458b6cebdc0811b04ba40770f20dcd1",
+      "bytes": 118770
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_drone_note2.ogg",
+      "sha256": "3508e63a9e845b652a4afcd601e42246b18f75de7db6e0588f6d7382c24584e9",
+      "bytes": 141775
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_drone_note3.ogg",
+      "sha256": "924199505087fc7150346b97ec0d22e4d5722d92de952394b3af811c9a537d6d",
+      "bytes": 117360
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_drone_note5.ogg",
+      "sha256": "03c5e23bb5186d2fd77352fc9aa2b1cbf9bd3b78b8bb654ce73dc7a1509af93b",
+      "bytes": 107678
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_drone_note6.ogg",
+      "sha256": "0a6181ff5af5af725f17353e866aa3606cbc828ae4908b81b070305000a01b13",
+      "bytes": 121205
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_drone_note7.ogg",
+      "sha256": "f68acfb5cc4eaae5b20857f92492e16aa6f465ff2ea3a36c4634af6e74ac5bd9",
+      "bytes": 125554
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_drone_wicked_note1.ogg",
+      "sha256": "8894796de31e9bca2adc4286ff15822c97865bdeabd367f2edf47b1c9e84ccc6",
+      "bytes": 126267
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_drone_wicked_note2.ogg",
+      "sha256": "8f2e66e0a17790f4fda8874d72bf79552a17cf8bda683ec35e8f53482cb0c14f",
+      "bytes": 171331
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_drone_wicked_note3.ogg",
+      "sha256": "689a96a3d62f446b1cf09611d5330c29f45980c0c5cc3d67205a97d90938d08c",
+      "bytes": 110263
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_drone_wicked_note5.ogg",
+      "sha256": "903b18a840bfb8a77b03ab3ba6a32274feaf7bb8895a9392469069de0e6451aa",
+      "bytes": 150199
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_drone_wicked_note6.ogg",
+      "sha256": "2d5e811f8b41649ed9b8fcdcf7dc73c7cb6a3956ead13e0e0574b0d68d6b991e",
+      "bytes": 146930
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_drone_wicked_note7.ogg",
+      "sha256": "e65e805592ca180fd5b4d0f49f8556512f8459cbb3dd68ee24214f0a9f04003a",
+      "bytes": 140346
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_note1.ogg",
+      "sha256": "aa47e819e64f605c08ab38c74fcfd542a72e58f10c0234c086dd32c99acdb417",
+      "bytes": 23400
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_note2.ogg",
+      "sha256": "3f425e0d1c3cb00debdd4def4148ae18f55f2dc335e9a54f32390f85fab7c560",
+      "bytes": 37933
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_note3.ogg",
+      "sha256": "2392c81aa62d74a0fbdd7f843b753b1b58ccbf20fd5178a5035928c1fa2cd2b7",
+      "bytes": 32974
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_note4.ogg",
+      "sha256": "f66beeae00352de9537f22713b46ff5a2b0972152d287e024fc575134e00135e",
+      "bytes": 31884
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_note5.ogg",
+      "sha256": "5f5f7ed329bc1e698d45e23040e3a2ca4be0e6d0464040e741072b1383e99876",
+      "bytes": 36421
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_note6.ogg",
+      "sha256": "0f3157436b35a827b91505021ea23c58af713835521d189c407419bd0042a41c",
+      "bytes": 40381
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_note7.ogg",
+      "sha256": "5195541b12f4bc4619c2f69d19e70728170e18bbe6c1664bfbe6c856d6b0e9f3",
+      "bytes": 51311
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_note8.ogg",
+      "sha256": "06ef6bcd07109e4965b9feaf69456c479c6c23aeca631df1b8c565232179ed1c",
+      "bytes": 27929
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_note9.ogg",
+      "sha256": "fdda1854a03b2daad0785a8a2f6690b2947cc80f04c38a2af3e0daec0afebf11",
+      "bytes": 44663
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_wicked_note1.ogg",
+      "sha256": "7189b3042b2f029d17a7c2b3a10332229dd5de1744f509ad1cf17d0d8b10f3c7",
+      "bytes": 69293
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_wicked_note2.ogg",
+      "sha256": "56a0c61d858fbe5f53d95a3ef166dc33222e7e8cf010c37e2c48a66ef124bd8f",
+      "bytes": 87774
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_wicked_note3.ogg",
+      "sha256": "f7c87b0b3388d4ea96b8a45a84ed8a0d4539189cfee42461c904b2fc1ef15402",
+      "bytes": 85759
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_wicked_note4.ogg",
+      "sha256": "9bd016e1edff281ffbc94eb72c9f5801ac09d981360cae602c28ff3fcfa762fc",
+      "bytes": 80622
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_wicked_note5.ogg",
+      "sha256": "e1bd7cc800624649f5c70bb4d78ab4e4e3bb95930053a88b3019ad0b6b69b6d6",
+      "bytes": 85464
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_wicked_note6.ogg",
+      "sha256": "999f584b6667ec142bcb676cfd83bd9def4b8d7bdae4db20a4d1d17978202810",
+      "bytes": 112431
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_wicked_note7.ogg",
+      "sha256": "b25e25e10a9ddca0892e8c3940645c0d9f7725c105400973908d5355a8a6fdd0",
+      "bytes": 115864
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_wicked_note8.ogg",
+      "sha256": "540cfb635fdda6dbfcfec96f74b3e8f09da6f7f291c81080c7f25f9fa9984702",
+      "bytes": 77226
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_oneshot_wicked_note9.ogg",
+      "sha256": "c13347432ab341a590b2a05e0f3d61da3e2f55d32db4ffeccd278d1b5d0482ed",
+      "bytes": 105399
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_note01.ogg",
+      "sha256": "c5910741293cb4a1a2009eb70a67eb67ecfc05e56177557bf2c3b49089b65642",
+      "bytes": 124290
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_note02.ogg",
+      "sha256": "945f775b80167edc4300e1b2f23fa800a51af265cd60fbf715c29a8dc3a108e0",
+      "bytes": 65008
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_note03.ogg",
+      "sha256": "c1e4339834d073493d5d10e785ff1f900f469601aa278d3dd4fb6a513e2fc922",
+      "bytes": 92974
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_note04.ogg",
+      "sha256": "7ba86b840147d72d1873eafd5e12655f277d5be4e65cf6db97eb3143edc7a55e",
+      "bytes": 124770
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_note05.ogg",
+      "sha256": "fb6ed2c98268bfcb27135590f8e64c49e8a7ece05b6eccde30783a11bbcd24d1",
+      "bytes": 93831
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_note06.ogg",
+      "sha256": "f4fc1917071a85c919e6f16b7a4b8b10f0401ef3f0559cbcf9c56b3df1cd9c34",
+      "bytes": 94271
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_note07.ogg",
+      "sha256": "38cea4c6f33733a4edaaaf1812026a18c6982643918c2cd5e8f02e9b2a39853c",
+      "bytes": 134178
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_note08.ogg",
+      "sha256": "20932ad8fa186a8abcd5652035ca6fe9e24bbff50ecf812ada0ecf62d1566331",
+      "bytes": 75243
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_wicked_note01.ogg",
+      "sha256": "131494af569910586a9fe59c1bf3b3f45da8b796c0e57ae9e0077ca73b9199b8",
+      "bytes": 107339
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_wicked_note02.ogg",
+      "sha256": "4bf38698a648f61e892c98bc138f21464cad8ebb6cb5795c6d35a053ed3ea708",
+      "bytes": 66606
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_wicked_note03.ogg",
+      "sha256": "95c3a485cdb60dd2f5578637e8d3b7418dea65b60127cefcfd0081f803e04a0b",
+      "bytes": 105100
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_wicked_note04.ogg",
+      "sha256": "053508353805e6b0b926a7f48b0b2325fd7aa32549642aed21824a8fc2ba8129",
+      "bytes": 122594
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_wicked_note05.ogg",
+      "sha256": "5b3eba3a42f750407c41b3ff528e12de47132de283970862bbb723cca7721ef7",
+      "bytes": 89118
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_wicked_note06.ogg",
+      "sha256": "2424bf7838487c068660ad4dc4de5cbb7f717b6e2a128d373e5c0f66ba7fdfd2",
+      "bytes": 91291
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_wicked_note07.ogg",
+      "sha256": "a7cf122401b0d7d18b7fbeb93bdce8643866a32adb19cd553ced86107ab1b099",
+      "bytes": 130264
+    },
+    {
+      "path": "TheSpellsinger/the_spellsinger_sustain_wicked_note08.ogg",
+      "sha256": "41811cc051cc7ae373f6df6639c11196635c9a5972aadbbfe9836d4e70195a82",
+      "bytes": 73478
+    },
+    {
+      "path": "WildPercussion/wild_percussion_handclap_64_1_1.ogg",
+      "sha256": "8abe984fd2f748debc5acce332b34e9f206033c8ec7434c807ecc9d89e7510f9",
+      "bytes": 4185
+    },
+    {
+      "path": "WildPercussion/wild_percussion_handclap_64_2_1.ogg",
+      "sha256": "b8accf01359533701a10aa42a122213fb465600f1d6ecf91f57e3f6484d3de9d",
+      "bytes": 4123
+    },
+    {
+      "path": "WildPercussion/wild_percussion_handclap_64_3_1.ogg",
+      "sha256": "a5a62291d361e26d456e9064b5b1ac3ae284df2a199dce974fd2c5423a732a89",
+      "bytes": 3961
+    },
+    {
+      "path": "WildPercussion/wild_percussion_kick_55_1_1.ogg",
+      "sha256": "864de11b4cfd7723409ccd134084d8382172ac5824723252c2a8eee8379804b1",
+      "bytes": 4245
+    },
+    {
+      "path": "WildPercussion/wild_percussion_kick_57_1_1.ogg",
+      "sha256": "cdf775c0337febaa2b42a91b3e0504a55939519f6dbf7d5ec937d4274531a526",
+      "bytes": 4277
+    },
+    {
+      "path": "WildPercussion/wild_percussion_kick_59_1_1.ogg",
+      "sha256": "a64ca34be6eb30803bae4609ba994c138273749a789eea6fe20615a80b702f11",
+      "bytes": 4241
+    },
+    {
+      "path": "WildPercussion/wild_percussion_kick_60_1_1.ogg",
+      "sha256": "1b8d18177f5d49806b132f13ed76463f9fdc11b767f617054d5a161929a892b2",
+      "bytes": 4368
+    },
+    {
+      "path": "WildPercussion/wild_percussion_kick_62_1_1.ogg",
+      "sha256": "3d841c9a58130951dfcba3e550bbd6432b0854753ca5922c9fb7f7789edf2518",
+      "bytes": 4386
+    },
+    {
+      "path": "WildPercussion/wild_percussion_moss_69_1_3.ogg",
+      "sha256": "ad538b4c8b989295a4d0fcd537a2d8867a47f0cebe795c0a1b84e31f7d7cf13b",
+      "bytes": 4424
+    },
+    {
+      "path": "WildPercussion/wild_percussion_moss_71_1_2.ogg",
+      "sha256": "1ac7ad0dfc4041ececbbe911fab043dfddf5a7a3e3f6e1e6e503d0325060b01d",
+      "bytes": 4235
+    },
+    {
+      "path": "WildPercussion/wild_percussion_moss_72_1_1.ogg",
+      "sha256": "3924a2c0659c960321dba58d1582e27352d1fe35a288668fad872093fe6584dd",
+      "bytes": 4180
+    },
+    {
+      "path": "WildPercussion/wild_percussion_slide_67_1_1.ogg",
+      "sha256": "bd3aff4d6e47cee1433bbf755caf553711bf499eff591edcc640168412fb57cb",
+      "bytes": 4167
+    },
+    {
+      "path": "WildPercussion/wild_percussion_slide_67_1_2.ogg",
+      "sha256": "03b11a8bd8ae455db31fbd3f480f6ccd3c5c459d727e5dc0c5e8a8ae64c9573a",
+      "bytes": 4199
+    },
+    {
+      "path": "WildPercussion/wild_percussion_slide_67_1_3.ogg",
+      "sha256": "1a563c7e447211fc234a653d4e7a482f0dcd5e4b6c1ea20dde45e95f7505b357",
+      "bytes": 4485
+    },
+    {
+      "path": "WildPercussion/wild_percussion_stone_65_1_1.ogg",
+      "sha256": "6a7b6680c96c73fde1bccd40dfaf0a3357db7753c9668f2a2d86767ab0635445",
+      "bytes": 4113
+    },
+    {
+      "path": "WildPercussion/wild_percussion_stone_65_1_2.ogg",
+      "sha256": "760837afc79e39b95228578f43a9da6b9541edeb170a06669e4474db254b6f24",
+      "bytes": 4224
+    },
+    {
+      "path": "WildPercussion/wild_percussion_stone_65_1_3.ogg",
+      "sha256": "3f9728695bf5804505b4d059fbbf1a47457682bf69edbc4d60cb135883579950",
+      "bytes": 4138
+    },
+    {
+      "path": "WildPercussion/wild_percussion_stone_65_2_1.ogg",
+      "sha256": "5561d876522b6d08b6582d8f046a9938f43871a92ff7adbbdfb9d458b5655cbe",
+      "bytes": 3803
+    },
+    {
+      "path": "WildPercussion/wild_percussion_stone_65_2_2.ogg",
+      "sha256": "50d8aa255d88b582ae2c7f691414bd47490d416c5d36c36d24d7a3f4545f641d",
+      "bytes": 3901
+    },
+    {
+      "path": "WildPercussion/wild_percussion_stone_65_2_3.ogg",
+      "sha256": "c941f6dc7659a01e036c77b08f90a1641614e1444b9cdbfd6af5dc955818fa1b",
+      "bytes": 3873
+    },
+    {
+      "path": "WildPercussion/wild_percussion_stone_65_3_1.ogg",
+      "sha256": "f625211e8d32d8efd1defc08c455da92673e24396b4bd88febe9077299e7db22",
+      "bytes": 3809
+    },
+    {
+      "path": "WildPercussion/wild_percussion_stone_65_3_2.ogg",
+      "sha256": "a8f66e750beefbba4b0c7d3c63aaafaae44ba4e5218015de071b072ff8df8cc6",
+      "bytes": 3888
+    },
+    {
+      "path": "WildPercussion/wild_percussion_stone_65_3_3.ogg",
+      "sha256": "ab3176e755d6a10bf60625ba44acb0edee7b1e4779cd5c3635dd67839b4ee57f",
+      "bytes": 3777
+    }
+  ]
+}

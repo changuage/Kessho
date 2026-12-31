@@ -13,7 +13,7 @@ type ProductRuntimeCapacitorAudioSessionOptions = {
   isJourneyPlaying: boolean;
   state: SliderState;
   dualRanges: ProductRuntimeNativeDualRanges;
-  startProductPlayback: () => void | Promise<void>;
+  startProductPlayback: () => void | Promise<unknown>;
   stopProductPlayback: () => void;
 };
 

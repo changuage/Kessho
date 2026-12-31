@@ -95,6 +95,7 @@ export async function resolveJourneyPresetAction<T>(
 }
 
 interface JourneyModeViewProps {
+  resolvePreset?: (preset: SavedPreset) => Promise<SavedPreset | null>;
   presets: SavedPreset[];
   journey: UseJourneyResult;
   journeyPresets: PresetSummary[];
@@ -130,6 +131,7 @@ interface JourneyModeViewProps {
 
 export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
   presets,
+  resolvePreset,
   journey,
   journeyPresets,
   activeJourneyPresetName,
@@ -149,6 +151,19 @@ export const JourneyModeView: React.FC<JourneyModeViewProps> = ({
   isPlaying: _isPlaying,
   backgroundJourney,
 }) => {
+  // The catalogue can contain summaries. Resolve only the presets visible on the diamond.
+  const requestedPrints = React.useRef(new WeakSet<SavedPreset>());
+  React.useEffect(() => {
+    if (!resolvePreset || !journey.config) return;
+    const nodes = journey.config.nodes.filter(node => node.presetId && node.position !== 'center');
+    for (const preset of presets) {
+      if (!preset.deferred || requestedPrints.current.has(preset)) continue;
+      if (!nodes.some(node => node.presetId === preset.id || node.presetId === preset.name || node.presetName === preset.name)) continue;
+      requestedPrints.current.add(preset);
+      void resolvePreset(preset);
+    }
+  }, [journey.config, presets, resolvePreset]);
+
   const [windowSize, setWindowSize] = useState({ width: window.innerWidth, height: window.innerHeight });
   const preview = usePreview();
   const [panelOpen, setPanelOpen] = useState(false);

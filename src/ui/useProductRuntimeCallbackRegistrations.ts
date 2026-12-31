@@ -1,3 +1,4 @@
+import { pulseBranch } from './snowflakeV2/pulse';
 import type { ProductSequencerStepPositionCallback } from '../audio/product/ProductEngineTypes';
 import {
   useLiveTriggerUiCallbacks,
@@ -51,6 +52,10 @@ export function useProductRuntimeCallbackRegistrations({
   ...options
 }: ProductRuntimeCallbackRegistrationsOptions): void {
   useEffect(() => {
+    if (options.uiMode === 'snowflake') {
+      setProductDrumTriggerCallback((_voice, velocity) => pulseBranch('drums', velocity ?? 0.4));
+      return () => { setProductDrumTriggerCallback(null); };
+    }
     if (options.uiMode !== 'advanced' || options.activeTab !== 'visualizer') return;
     setProductDrumTriggerCallback((voice, velocity) => {
       if (document.visibilityState !== 'visible') return;

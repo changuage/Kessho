@@ -1,0 +1,38 @@
+[data-kessho-theme='dark'] [data-cut-icon] {
+  color-scheme: dark;
+}
+[data-kessho-theme='light'] [data-cut-icon] {
+  color-scheme: light;
+}
+#root .cp-print:has([data-cut-icon]) {
+  opacity: 1;
+  filter: none;
+}
+[data-on='false'] .cp-print {
+  --cut-override: #898984;
+}
+.tab-cut {
+  margin-right: 4px;
+}
+@media (max-width: 760px) {
+  .app-tab-bar button:has(.tab-cut) {
+    flex-direction: column;
+  }
+}
+.ks-tip {
+  --cut-override: currentColor;
+}
+.ks-tip,
+.ks-sprig {
+  transform-origin: 0 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Open the decorative paper arms outward without shrinking the actual
+   * 44px touch targets during the first interactive animation frame. */
+  .ks-fan { animation: ks-fade 0.18s ease-out; }
+  .ks-fan-branches { animation: ks-open 0.18s ease-out; transform-origin: 0 0; }
+}
+@keyframes ks-fade { from { opacity: .35; } to { opacity: 1; } }
+@keyframes ks-open { from { transform: scale(0.3); } to { transform: scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {[data-journey-light]{display:none}}

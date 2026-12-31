@@ -37,7 +37,7 @@ export type ProductRuntimePageBridgeOptions = PageBridgeOptions & {
     getProductPadLfoValue: (pad: 'pad1' | 'pad2') => number;
     liveLeadMorphedParamsAvailable: boolean;
     liveWaveformTelemetryAvailable: boolean;
-    onRequestPlaybackStart: (statePatch?: Partial<SliderState>) => void;
+    onRequestPlaybackStart: (statePatch?: Partial<SliderState>) => Promise<boolean>;
     setProductDrumEvolveTriggerCallback: (callback: ((laneIndex: number) => void) | null) => void;
     setProductDrumStepPositionCallback: (callback: ((steps: number[], hitCounts: number[]) => void) | null) => void;
     setProductDrumTriggerCallback: (callback: ((voice: string, velocity: number) => void) | null) => void;

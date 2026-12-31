@@ -1,3 +1,4 @@
+import { productEngine } from '../../audio/product/ProductEngineProxy';
 import type { EvolvedOverrideDelivery, SequencerHomeCaptureRequest } from '../sequencer/evolvedLaneInbox';
 import { useSequencerPlaybackPositions } from '../sequencer/useSequencerPlaybackPositions';
 import { usePerformanceSession } from '../performanceSession';
@@ -31,7 +32,7 @@ import SequencerChainRail, {
   createSequencerChainUiRuntimeState,
   useSequencerChainUiPosition,
 } from '../sequencer/SequencerChainRail';
-import { liveOverdubTargetStep, useLiveOverdubRecorder } from '../sequencer/useLiveOverdubRecorder';
+import { nativeLiveOverdubReceipt, useLiveOverdubRecorder } from '../sequencer/useLiveOverdubRecorder';
 import { stepOverridesForEngineSubLaneState } from '../sequencer/engineStepOverrides';
 import { clampNudge } from '../sequencer/nudgeTiming';
 import {
@@ -69,6 +70,7 @@ import {
 } from '../sequencer/sequencerTransportPolicy';
 import { useSliderHelp } from '../SliderHelpOverlay';
 import { isEditableShortcutTarget } from '../keyboard/keyboardTargets';
+import { allowsArmedDrumAuditionShortcut } from './drumAuditionShortcut';
 import { useKeyboardScope } from '../keyboard/useKeyboardScope';
 import { useVisualFeatureToggle } from '../hooks/useVisualFeatureToggle';
 import { serializeStepOverrides } from '../sequencer/stepOverrideSerialization';
@@ -220,7 +222,7 @@ export interface DrumPageProps {
   onParamChange: (key: keyof SliderState, value: number) => void;
   onSelectChange: (key: keyof SliderState, value: SliderState[keyof SliderState]) => void;
   onStateChange: React.Dispatch<React.SetStateAction<SliderState>>;
-  onRequestPlaybackStart?: (statePatch?: Partial<SliderState>) => void;
+  onRequestPlaybackStart?: (statePatch?: Partial<SliderState>) => Promise<boolean>;
   drumLaneEnableTouchedRef?: React.MutableRefObject<boolean>;
   togglePanel: (id: string) => void;
   sliderProps: (paramKey: keyof SliderState) => SliderRuntimeRendererProps<keyof SliderState>;
@@ -1079,10 +1081,11 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     state,
   ]);
 
-  const startDrumPlaybackForOverdub = useCallback(() => {
+  const startDrumPlaybackForOverdub = useCallback(async () => {
     const startPatch: Partial<SliderState> = { drumEuclidMasterEnabled: true };
     const activeLaneEnabledKey = DRUM_LANE_ENABLED_KEYS[seq.activeTab] ?? DRUM_LANE_ENABLED_KEYS[0];
     if (!state.drumEnabled) {
+      if (state.drumLevel === 0) { onParamChange('drumLevel', 0.35); startPatch.drumLevel = 0.35; }
       onSelectChange('drumEnabled', true);
       startPatch.drumEnabled = true;
     }
@@ -1093,8 +1096,11 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     if (!state.drumEuclidMasterEnabled) {
       onSelectChange('drumEuclidMasterEnabled', true);
     }
-    onRequestPlaybackStart?.(startPatch);
+    return isRunning || (await onRequestPlaybackStart?.(startPatch)) === true;
   }, [
+    isRunning,
+    onParamChange,
+    state.drumLevel,
     onRequestPlaybackStart,
     onSelectChange,
     seq.activeTab,
@@ -1104,15 +1110,20 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
   ]);
 
   const drumLiveOverdub = useLiveOverdubRecorder({
-    bpm: Number(state.sequencerMasterBPM ?? state.drumEuclidBaseBPM ?? 120),
-    onCountInComplete: startDrumPlaybackForOverdub,
+    owner: `${presetVersion}:${seq.activeTab}:${routes[seq.activeTab]?.join('+')}:${activeKit.mode}:${activeKit.selected}`,
+    transportActive: isRunning && state.drumEnabled && state.drumEuclidMasterEnabled
+      && Boolean(state[DRUM_LANE_ENABLED_KEYS[seq.activeTab]!]) && hasSelection && !fluxActive && !grooveActive,
+    requestStart: startDrumPlaybackForOverdub,
+    getReceipt: () => nativeLiveOverdubReceipt(productEngine.getTelemetry(), true, seq.activeTab),
+    confirmTransportRunning: () => productEngine.getProductState().isRunning,
   });
 
   const recordDrumLiveOverdubVoice = useCallback((voice: DrumVoiceType) => {
     const laneIdx = seq.activeTab;
     const triggerStepCount = seq.sequencerModels[laneIdx]?.trigger.steps ?? 16;
     if (triggerStepCount <= 0) return;
-    const targetStep = liveOverdubTargetStep(seq.playheads[laneIdx], activeTriggerKeyboardStep, triggerStepCount);
+    const targetStep = drumLiveOverdub.recordingStep();
+    if (targetStep === null || targetStep >= triggerStepCount) return;
 
     const model = seq.activeSeq;
     editKit(laneIdx, kit => recordKitVoice(kit, model, targetStep, DRUM_VOICE_ORDER.indexOf(voice)));
@@ -1120,7 +1131,12 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
       ...prev,
       trigger: prev.trigger.map((value, index) => index === laneIdx ? targetStep : value),
     }));
-  }, [activeTriggerKeyboardStep, editKit, seq]);
+  }, [drumLiveOverdub.recordingStep, editKit, seq]);
+
+  const performDrumVoice = useCallback((voice: DrumVoiceType) => {
+    triggerVoiceRef.current(voice);
+    if (hasSelection && !fluxActive && !grooveActive) recordDrumLiveOverdubVoice(voice);
+  }, [hasSelection, fluxActive, grooveActive, recordDrumLiveOverdubVoice]);
 
   const toggleDrumLiveOverdub = useCallback(() => {
     if (drumLiveOverdub.isArmed) {
@@ -1140,11 +1156,13 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     ? `Count ${drumLiveOverdub.countInRemaining}`
     : drumLiveOverdub.status === 'recording'
       ? 'Recording'
-      : 'Ready';
+      : drumLiveOverdub.status === 'starting' ? 'Starting…' : 'Ready';
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (e.defaultPrevented) return;
-    if (isEditableShortcutTarget(e.target)) return;
+    if (isEditableShortcutTarget(e.target) && !allowsArmedDrumAuditionShortcut(
+      e, drumLiveOverdub.isArmed, Boolean(KEY_TO_VOICE[e.key?.toLowerCase()]),
+    )) return;
     if (e.repeat) return;
     if ((!hasSelection || fluxActive || grooveActive) && e.code !== 'Space' && !KEY_TO_VOICE[e.key?.toLowerCase()]) return;
 
@@ -1267,10 +1285,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     const voice = KEY_TO_VOICE[e.key?.toLowerCase()];
     if (!voice) return;
     e.preventDefault();
-    triggerVoiceRef.current(voice);
-    if (drumLiveOverdub.isRecording && !fluxActive && !grooveActive && hasSelection) {
-      recordDrumLiveOverdubVoice(voice);
-    }
+    performDrumVoice(voice);
   }, [
     hasSelection, fluxActive, grooveActive,
     activeKeyboardLane,
@@ -1280,9 +1295,9 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     beginDrumTriggerStampSourcePick,
     cycleDrumKeyboardLane,
     cycleDrumKeyboardSequencer,
-    drumLiveOverdub.isRecording,
+    drumLiveOverdub.isArmed,
     moveDrumKeyboardStep,
-    recordDrumLiveOverdubVoice,
+    performDrumVoice,
     seq.activeTab,
     pasteActiveDrumTriggerStamp,
     triggerStampPickSource,
@@ -1397,7 +1412,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
               onParamChange={onParamChange as (key: keyof SliderState, value: SliderState[keyof SliderState]) => void}
               sliderProps={sliderProps}
               getPresetNames={getDrumPresetNames}
-              triggerVoice={auditionVoice}
+              triggerVoice={performDrumVoice}
               onAuditionPresetPreview={auditionDrumPresetPreview}
               onStateChange={onStateChange}
               SliderComponent={SliderComponent}
@@ -1449,6 +1464,7 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                 Metro
               </button>
               {drumLiveOverdub.isArmed && <span className="live-overdub-status">{drumLiveOverdubStatus}</span>}
+              {drumLiveOverdub.error && <span className="live-overdub-status" role="alert">{drumLiveOverdub.error}</span>}
             </div>
 
             {firstFree >= 0 && <label className="route-picker add-route">＋ Add sequence

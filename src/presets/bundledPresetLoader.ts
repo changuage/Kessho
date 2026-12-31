@@ -38,6 +38,8 @@ const BUNDLED_PRESET_FALLBACK_FILES = [
 ];
 
 export interface BundledSavedPreset {
+  studioVersionId?: string; // Exact immutable private V3 scene revision
+  studioEditToken?:string;
   id?: string;
   name: string;
   timestamp: string;

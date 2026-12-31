@@ -15,7 +15,7 @@ import type {
   PresetRenameIdentity,
   PresetSummary,
 } from './types';
-import type { IPresetStore } from './PresetStore';
+import { loadPresetHistoryPage, PresetDataIntegrityError, type IPresetStore,type PresetArchiveRestoreOptions } from './PresetStore';
 import { PRESET_DELETE_ENABLED, SHARED_PRESET_TEST_MODE } from './sharedMode';
 
 function comparePresetSummaryPriority(left: PresetSummary, right: PresetSummary): number {
@@ -61,6 +61,7 @@ export class HybridPresetStore implements IPresetStore {
   constructor(
     private local: IPresetStore,
     private cloud: IPresetStore | null,
+    private preserveDeviceLibrary=false,
   ) {}
 
   /** Replace the cloud store (e.g. when auth state changes) */
@@ -69,6 +70,7 @@ export class HybridPresetStore implements IPresetStore {
   }
 
   private isCloudManagedEntry(entry: PresetEntry): boolean {
+    if(this.preserveDeviceLibrary)return !!this.cloud&&entry.author!=='factory'&&entry.library!=='stock';
     if (SHARED_PRESET_TEST_MODE) return !!this.cloud;
     return !!this.cloud && entry.author !== 'factory' && entry.library !== 'stock';
   }
@@ -85,49 +87,63 @@ export class HybridPresetStore implements IPresetStore {
     name: string,
     scope?: string,
   ): Promise<void> {
+    if(this.preserveDeviceLibrary)return; // Device copies are never inferred disposable.
     const localEntry = await this.local.load(type, name, scope);
     if (!localEntry || localEntry.author === 'factory' || localEntry.library === 'stock') return;
     await this.local.delete(type, name, scope);
   }
 
-  async save(entry: PresetEntry): Promise<void> {
+  async save(entry: PresetEntry,options?:import('./PresetStore').PresetStoreSaveOptions): Promise<void | PresetEntry> {
+    if(this.preserveDeviceLibrary&&entry.id&&!entry.remoteId){const device=await this.local.loadById(entry.id);if(device&&!device.remoteId)return this.local.save(entry);}
     if (this.isCloudManagedEntry(entry)) {
-      await this.cloud!.save(entry);
+      const confirmed=await this.cloud!.save(entry,options);
       await this.deleteLocalMutableMirror(
         entry.type,
         entry.name,
         entry.scope ?? entry.engine ?? entry.source,
       );
-      return;
+      return confirmed;
     }
 
-    await this.local.save(entry);
+    return this.local.save(entry);
   }
 
   async load(type: PresetLevel, name: string, scope?: string, version?: number): Promise<PresetEntry | null> {
     if (this.cloud) {
       try {
         const cloudEntry = await this.cloud.load(type, name, scope, version);
-        if (cloudEntry) return cloudEntry;
+        if (cloudEntry) {
+          if(this.preserveDeviceLibrary){const device=await this.local.load(type,name,scope,version);if(device&&device.author!=='factory'&&device.library!=='stock'&&(device.id??device.name)!==(cloudEntry.remoteId??cloudEntry.id??cloudEntry.name))throw new PresetDataIntegrityError(['Both device and cloud contain this name; select a stable ID or explicitly switch libraries']);}
+          return cloudEntry;
+        }
         if (SHARED_PRESET_TEST_MODE) return null;
       } catch (e) {
+        if (this.preserveDeviceLibrary || e instanceof PresetDataIntegrityError) throw e;
         console.warn('Cloud load failed:', e);
         if (SHARED_PRESET_TEST_MODE) return null;
       }
     }
 
     const local = await this.local.load(type, name, scope, version);
-    if (local && (local.library === 'stock' || local.author === 'factory')) return local;
+    if (local && (this.preserveDeviceLibrary || local.library === 'stock' || local.author === 'factory')) return local;
     return this.cloud ? null : local;
   }
 
+  async resolveStudioJourneySession(entryId:string,versionId:string){if(!this.cloud?.resolveStudioJourneySession)throw new PresetDataIntegrityError(['Private exact Journey backend unavailable']);return this.cloud.resolveStudioJourneySession(entryId,versionId);}
+  async getStudioSceneJourneyUsage(sceneEntryId:string){if(!this.cloud?.getStudioSceneJourneyUsage)throw new PresetDataIntegrityError(['Private Journey usage backend unavailable']);return this.cloud.getStudioSceneJourneyUsage(sceneEntryId);}
+  async pinStudioJourneysAndTrashScene(sceneEntryId:string,expectedEditToken:string,journeys:{entryId:string;expectedHeadVersionId:string;expectedEditToken:string}[]){if(!this.cloud?.pinStudioJourneysAndTrashScene)throw new PresetDataIntegrityError(['Private atomic Journey pin/trash backend unavailable']);return this.cloud.pinStudioJourneysAndTrashScene(sceneEntryId,expectedEditToken,journeys);}
+  async loadHistoryPage(id:string,before:number|null=null,limit=5):Promise<PresetEntry|null>{const device=await this.local.loadById(id);if(device&&!device.remoteId&&(this.preserveDeviceLibrary||!this.cloud||device.library==='stock'||device.author==='factory'))return loadPresetHistoryPage(this.local,id,before,limit);if(this.cloud)return loadPresetHistoryPage(this.cloud,id,before,limit);return loadPresetHistoryPage(this.local,id,before,limit);}
+  async restoreStudioVersion(id:string,revision:number):Promise<PresetEntry>{if(!this.cloud?.restoreStudioVersion)throw new PresetDataIntegrityError(['Private exact historical restore unavailable']);return this.cloud.restoreStudioVersion(id,revision);}
+  async loadStudioSceneVersion(entryId:string,versionId:string|null):Promise<PresetEntry|null>{if(!this.cloud?.loadStudioSceneVersion)throw new PresetDataIntegrityError(['Private exact scene version backend unavailable']);return this.cloud.loadStudioSceneVersion(entryId,versionId);}
   async loadById(id: string, version?: number): Promise<PresetEntry | null> {
+    if(this.preserveDeviceLibrary){const device=await this.local.loadById(id,version);if(device&&!device.remoteId)return device;}
     if (this.cloud) {
       try {
         const cloudEntry = await this.cloud.loadById(id, version);
         if (cloudEntry) return cloudEntry;
         if (SHARED_PRESET_TEST_MODE) return null;
       } catch (e) {
+        if (this.preserveDeviceLibrary || e instanceof PresetDataIntegrityError) throw e;
         console.warn('Cloud id load failed:', e);
         if (SHARED_PRESET_TEST_MODE) return null;
       }
@@ -147,8 +163,9 @@ export class HybridPresetStore implements IPresetStore {
       cloudList = await this.cloud.list(type, scope);
     } catch (e) {
       console.warn('Cloud list failed:', e);
+      if(this.preserveDeviceLibrary)throw e;
       if (SHARED_PRESET_TEST_MODE) return [];
-      return dedupePresetSummariesByName(localList.filter(p => p.library === 'stock'));
+      return this.preserveDeviceLibrary?localList:dedupePresetSummariesByName(localList.filter(p => p.library === 'stock'));
     }
 
     if (SHARED_PRESET_TEST_MODE) {
@@ -158,10 +175,11 @@ export class HybridPresetStore implements IPresetStore {
 
     const merged: PresetSummary[] = [
       ...cloudList.map(cp => this.cloudBackedSummary(cp)),
-      ...localList.filter(p => p.library === 'stock'),
+      ...localList.filter(p => this.preserveDeviceLibrary || p.library === 'stock'),
     ];
 
-    return dedupePresetSummariesByName(merged).sort((a, b) => {
+    const visible=this.preserveDeviceLibrary?[...new Map(merged.map(p=>[p.remoteId??p.id??`${p.library}:${p.type}:${p.scope}:${p.name}`,p])).values()]:dedupePresetSummariesByName(merged);
+    return visible.sort((a, b) => {
       if (a.library !== b.library) {
         if (a.library === 'cloud') return -1;
         if (b.library === 'cloud') return 1;
@@ -173,6 +191,7 @@ export class HybridPresetStore implements IPresetStore {
   }
 
   async delete(type: PresetLevel, name: string, scope?: string): Promise<void> {
+    if(this.preserveDeviceLibrary){const selected=await this.load(type,name,scope);if(!selected)return;const id=selected.remoteId??selected.id;const local=id?await this.local.loadById(id):null;if(local&&!local.remoteId){await this.local.delete(type,name,scope);return;}if(!this.cloud)throw new Error('Private cloud library unavailable');await this.cloud.delete(type,name,scope);return;}
     if (!PRESET_DELETE_ENABLED) {
       console.warn('Shared preset delete is disabled in testing mode:', type, scope ?? '', name);
       return;
@@ -204,6 +223,7 @@ export class HybridPresetStore implements IPresetStore {
   ): Promise<PresetEntry | null> {
     const trimmedName = nextName.trim();
     if (!trimmedName) return null;
+    if(this.preserveDeviceLibrary){const selected=await this.load(type,name,scope);if(!selected)return null;const id=selected.remoteId??selected.id;const local=id?await this.local.loadById(id):null;if(local&&!local.remoteId)return this.local.rename(type,name,trimmedName,scope,identity);if(!this.cloud)throw new Error('Private cloud library unavailable');return this.cloud.rename(type,name,trimmedName,scope,identity);}
 
     if (this.cloud) {
       const cloudEntry = await this.cloud.load(type, name, scope);
@@ -225,6 +245,7 @@ export class HybridPresetStore implements IPresetStore {
     scope?: string,
     options?: PresetMetadataUpdateOptions,
   ): Promise<boolean> {
+    if(this.preserveDeviceLibrary&&options?.targetId){const device=await this.local.loadById(options.targetId);if(device&&!device.remoteId)return this.local.updateMetadata(type,device.name,metadata,scope,options);if(!this.cloud)throw new Error('Private cloud library unavailable');return this.cloud.updateMetadata(type,name,metadata,scope,options);}
     if (this.cloud) {
       const updated = await this.cloud.updateMetadata(type, name, metadata, scope, options);
       if (updated) {
@@ -238,6 +259,7 @@ export class HybridPresetStore implements IPresetStore {
   }
 
   async exists(type: PresetLevel, name: string, scope?: string): Promise<boolean> {
+    if(this.preserveDeviceLibrary)return !!await this.load(type,name,scope);
     if (this.cloud) {
       try {
         if (await this.cloud.exists(type, name, scope)) return true;
@@ -289,13 +311,16 @@ export class HybridPresetStore implements IPresetStore {
     return this.local.getStorageUsed();
   }
 
+  async trashStudioEntry(id:string,expectedEditToken:string){if(!this.cloud?.trashStudioEntry)throw new PresetDataIntegrityError(['Private exact Trash backend unavailable']);return this.cloud.trashStudioEntry(id,expectedEditToken);}
+  async listStudioTrash(){if(!this.cloud?.listStudioTrash)throw new PresetDataIntegrityError(['Private Studio Trash unavailable']);return this.cloud.listStudioTrash();}
+  async restoreStudioTrash(id:string,expectedEditToken:string,options:{name?:string;pinTrashedTargets?:boolean}){if(!this.cloud?.restoreStudioTrash)throw new PresetDataIntegrityError(['Private Studio Trash unavailable']);return this.cloud.restoreStudioTrash(id,expectedEditToken,options);}
   async exportAll(): Promise<Blob> {
     if (this.cloud) return this.cloud.exportAll();
     return this.local.exportAll();
   }
 
-  async importAll(json: string): Promise<number> {
-    if (this.cloud) return this.cloud.importAll(json);
+  async importAll(json: string,options?:PresetArchiveRestoreOptions): Promise<number> {
+    if (this.cloud) return this.cloud.importAll(json,options);
     return this.local.importAll(json);
   }
 }

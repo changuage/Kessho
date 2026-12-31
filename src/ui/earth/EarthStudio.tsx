@@ -1,3 +1,4 @@
+import { CutIcon } from '../cutPaper/CutIcon';
 import { PresetPicker } from '../../presets/PresetPicker';
 import type { SliderState } from '../state';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -243,7 +244,7 @@ export function EarthStudio({
       ids = groups[g];
     return (
       <div className="familyHead">
-        <div className="familyTitle">
+        <div className="familyTitle"><CutIcon id={f.name.toLowerCase()} size={20}/>
           <Power name={f.name + ' family'} on={s[f.master]} toggle={() => toggleMaster(g)} />
           {g === 0 ? (
             <button type="button" className={'waterName ' + (shared ? 'sel' : '')} onClick={() => pick(-1)}>

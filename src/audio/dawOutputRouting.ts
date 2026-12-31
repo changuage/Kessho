@@ -3,7 +3,7 @@ import { STEM_RECORD_TRACK_LABELS } from './recordingTracks';
 
 export const DAW_OUTPUT_MAX_CHANNELS = 32;
 export const DAW_OUTPUT_DEFAULT_CHANNEL_COUNT = 32;
-export const DAW_OUTPUT_CHANNEL_COUNT_OPTIONS = [8, 16, 32] as const;
+export const DAW_OUTPUT_CHANNEL_COUNT_OPTIONS = [2, 4, 6, 8, 16, 32] as const;
 export const DAW_OUTPUT_STORAGE_KEY = 'kessho:daw-output-routing:v1';
 export const DAW_OUTPUT_DEVICE_STORAGE_KEY = 'kessho:daw-output-device:v1';
 
@@ -209,4 +209,15 @@ export function saveDawOutputDeviceSelection(selection: DawOutputDeviceSelection
 
 export function isBlackHoleAudioDeviceLabel(label: string): boolean {
   return /\bblackhole\b/i.test(label);
+}
+
+/** Runtime capability, not a persisted authoring choice. Unknown is stereo. */
+export function effectiveDawOutputChannelCount(requested: number, destinationMax: number, nodeMax = DAW_OUTPUT_MAX_CHANNELS): number {
+  const capacity = Number.isFinite(destinationMax) ? Math.min(destinationMax, nodeMax) : 2;
+  return normalizeDawOutputChannelCount(Math.min(requested, Math.max(2, capacity)));
+}
+
+export function constrainDawOutputRouting(config: DawOutputRoutingConfig, destinationMax: number, nodeMax = DAW_OUTPUT_MAX_CHANNELS): DawOutputRoutingConfig {
+  const channelCount = effectiveDawOutputChannelCount(config.channelCount, destinationMax, nodeMax);
+  return sanitizeDawOutputRoutingConfig({ ...config, enabled: config.enabled && channelCount > 2, channelCount });
 }

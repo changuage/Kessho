@@ -1,12 +1,12 @@
 /**
- * Snowflake V2 — Main Hook (SVG Generator + Dynamic Arm Assignment)
+ * Snowflake V2 — Main Hook (Dynamic Arm Assignment and Controls)
  *
  * Arms are dynamically assigned from the top active engines.
  * Inactive engines don't get arms. Mirrors fill empty hex slots for symmetry.
- * Star interaction: pointer over/touch handle → opens FX send star.
+ * Star interaction: tap an engine to fan out its sends. Radial drags edit levels.
  */
 
-import { useMemo, useCallback, useState, useRef } from 'react';
+import { useEffect, useMemo, useCallback, useState, useRef } from 'react';
 import { quantize, type SliderMode, type SliderState } from '../state';
 import {
   computeArmAssignments,
@@ -16,23 +16,17 @@ import {
   type ArmAssignment,
 } from './engineGroups';
 import { computeArmMacros, type ArmMacros } from './macros';
-import { buildArmParams } from './armParams';
-import { generateSnowflake } from '../../snowflake/SnowflakeGenerator';
-import type { SnowflakeParams, GeneratedSnowflake } from '../../snowflake/types';
-
 export interface ArmSnowflake {
   engine: EngineGroupDef;
   normalizedLevel: number;
   macros: ArmMacros;
-  params: SnowflakeParams;
-  generated: GeneratedSnowflake;
   /** Which hex slot (0-5) this arm occupies */
   slot: number;
   /** Whether this is a faint mirror of another arm */
   isMirror: boolean;
 }
 
-export type StarDirection = 'reverb' | 'delayA' | 'delayB' | 'granular' | 'degrade';
+export type StarDirection = 'reverb' | 'delayA' | 'delayB' | 'granular' | 'degrade' | 'freeze';
 
 export interface StarState {
   isOpen: boolean;
@@ -47,11 +41,9 @@ export interface SnowflakeV2State {
   /** Star visibility + active point per slot (always 6 entries) */
   stars: StarState[];
   /** Level drag callbacks */
-  onLevelNodePointerEnter: (slot: number) => void;
-  onLevelNodePointerLeave: (slot: number) => void;
   onLevelDragStart: (slot: number, e: React.PointerEvent) => void;
   onLevelDrag: (clientX: number, clientY: number, centerX: number, centerY: number, maxArmLength: number, scaleFactor: number) => void;
-  onLevelDragEnd: () => void;
+  onLevelDragEnd: (cancel?:boolean) => void;
   onLevelKeyChange: (slot: number, normalizedLevel: number) => void;
   /** Star keyboard controls use the same send paths and hold the existing star open. */
   onStarFocus: (slot: number) => void;
@@ -162,7 +154,8 @@ function computeRangeMacro(sourceRange: DualRange, targetMidpoint: number, minVa
 function getAssignmentsFingerprint(assignments: (ArmAssignment | null)[]): string {
   return assignments.map((a) => {
     if (!a) return 'x';
-    const lv = ((a.normalizedLevel * 100) | 0);
+    // Keep fractional changes so modulation can grow or retract a tier between percentage ticks.
+    const lv = a.normalizedLevel;
     return `${a.engine.id}:${lv}:${a.isMirror ? 'm' : 'r'}`;
   }).join('|');
 }
@@ -211,11 +204,6 @@ export function useSnowflakeV2(
   const [stars, setStars] = useState<StarState[]>(() =>
     Array.from({ length: 6 }, () => ({ isOpen: false, activePoint: null }))
   );
-  const armRenderCacheRef = useRef(new Map<string, {
-    macros: ArmMacros;
-    params: SnowflakeParams;
-    generated: GeneratedSnowflake;
-  }>());
   const rememberedRangesRef = useRef<Record<string, DualRange>>({});
   const dragStateRef = useRef<{
     slot: number;
@@ -263,20 +251,10 @@ export function useSnowflakeV2(
       if (!assignment) continue;
 
       const { engine, isMirror } = assignment;
-      const renderCacheKey = `${engine.id}:${getEngineFingerprint(engine, state)}`;
-      let renderState = armRenderCacheRef.current.get(renderCacheKey);
-      if (!renderState) {
-        const macros = computeArmMacros(engine, state);
-        const seed = 10000 + engine.id.charCodeAt(0) * 137 + engine.id.charCodeAt(1) * 31;
-        const params = buildArmParams(macros, engine, seed);
-        const generated = generateSnowflake(params);
-        renderState = { macros, params, generated };
-        if (armRenderCacheRef.current.size > 256) armRenderCacheRef.current.clear();
-        armRenderCacheRef.current.set(renderCacheKey, renderState);
-      }
+      const macros=computeArmMacros(engine,state);
       const normalizedLevel = getNormalizedLevel(engine, state);
 
-      result.push({ engine, normalizedLevel, ...renderState, slot, isMirror });
+      result.push({ engine, normalizedLevel, macros, slot, isMirror });
     }
     return result;
   }, [combinedFp]);
@@ -284,6 +262,14 @@ export function useSnowflakeV2(
   // --- Level drag + Star open/auto-close timer ---
   const keyboardStarRef = useRef<number | null>(null);
   const closeTimersRef = useRef<Array<ReturnType<typeof setTimeout> | null>>(Array.from({ length: 6 }, () => null));
+  useEffect(()=>{
+    const timers=closeTimersRef.current;
+    return ()=>{ for(const timer of timers) if(timer)clearTimeout(timer) };
+  },[]);
+  useEffect(()=>{
+    keyboardStarRef.current=null;
+    setStars(prev=>prev.some(star=>star.isOpen)?prev.map(()=>({isOpen:false,activePoint:null})):prev);
+  },[activeEngineSignature]);
   const starDragRef = useRef<{
     slot: number;
     direction: StarDirection;
@@ -300,7 +286,7 @@ export function useSnowflakeV2(
 
   const getEngineForSlot = useCallback((slot: number): EngineGroupDef | null => {
     const arm = armsRef.current.find((a) => a.slot === slot);
-    return arm?.engine ?? null;
+    return arm && !arm.isMirror ? arm.engine : null;
   }, []);
 
   const getRangeMacro = useCallback((key: keyof SliderState, minValue: number, maxValue: number): RangeMacro | null => {
@@ -351,11 +337,6 @@ export function useSnowflakeV2(
     })));
   }, [clearCloseTimer]);
 
-  const onLevelNodePointerEnter = useCallback((slot: number) => {
-    if (keyboardStarRef.current !== null && keyboardStarRef.current !== slot) return;
-    openStarForSlot(slot);
-  }, [openStarForSlot]);
-
   const onStarFocus = useCallback((slot: number) => {
     keyboardStarRef.current = slot;
     openStarForSlot(slot);
@@ -366,10 +347,6 @@ export function useSnowflakeV2(
     clearCloseTimer(slot);
     setStars(prev => prev.map((star, idx) => idx === slot ? { isOpen: false, activePoint: null } : star));
   }, [clearCloseTimer]);
-
-  const onLevelNodePointerLeave = useCallback((slot: number) => {
-    scheduleAutoClose(slot);
-  }, [scheduleAutoClose]);
 
   const onLevelDragStart = useCallback((slot: number, e: React.PointerEvent) => {
     const rect = (e.currentTarget as SVGElement).ownerSVGElement?.getBoundingClientRect();
@@ -388,8 +365,7 @@ export function useSnowflakeV2(
     };
 
     if (keyboardStarRef.current !== slot) keyboardStarRef.current = null;
-    openStarForSlot(slot);
-  }, [assignments, openStarForSlot, getEngineForSlot, getLevelRangeMacro, state]);
+  }, [assignments, getEngineForSlot, getLevelRangeMacro, state]);
 
   // Pointer and accessible keyboard controls commit through exactly the same range-aware path.
   const commitRangeValue = useCallback((key: keyof SliderState, value: number, range: RangeMacro | null) => {
@@ -450,13 +426,14 @@ export function useSnowflakeV2(
     commitLevel(engine, normalizedLevel, ds.levelRangeMacro);
   }, [commitLevel, getEngineForSlot]);
 
-  const onLevelDragEnd = useCallback(() => {
-    if (dragStateRef.current) {
+  const onLevelDragEnd = useCallback((cancel=false) => {
+    if (dragStateRef.current && !cancel && !dragStateRef.current.confirmed) {
+      openStarForSlot(dragStateRef.current.slot);
       scheduleAutoClose(dragStateRef.current.slot);
     }
     dragStateRef.current = null;
     setDraggingArm(null);
-  }, [scheduleAutoClose]);
+  }, [scheduleAutoClose,openStarForSlot]);
 
   const onStarPointPointerDown = useCallback((slot: number, direction: StarDirection, clientX: number, clientY: number) => {
     const engine = getEngineForSlot(slot);
@@ -480,19 +457,11 @@ export function useSnowflakeV2(
     if (key) commitRangeValue(key, clamp(value, 0, 1), getRangeMacro(key, 0, 1));
   }, [getEngineForSlot, getRangeMacro, commitRangeValue]);
 
-  const onStarDrag = useCallback((clientX: number, clientY: number, scaleFactor: number) => {
+  const onStarDrag = useCallback((_clientX: number, clientY: number, scaleFactor: number) => {
     const drag = starDragRef.current;
     if (!drag) return;
 
-    // Project pointer delta onto the star direction axis
-    const dir = drag.direction === 'reverb' ? { x: 0, y: -1 }
-      : drag.direction === 'delayB' ? { x: 0.9511, y: -0.309 }
-      : drag.direction === 'granular' ? { x: 0.5878, y: 0.809 }
-      : drag.direction === 'degrade' ? { x: -0.5878, y: 0.809 }
-      : { x: -0.9511, y: -0.309 }; // delayA
-    const deltaX = clientX - drag.startX;
-    const deltaY = clientY - drag.startY;
-    const projection = deltaX * dir.x + deltaY * dir.y;
+    const projection = drag.startY-clientY;
     const sensitivity = Math.max(36, 64 * scaleFactor);
     const nextValue = Math.max(0, Math.min(1, drag.startValue + projection / sensitivity));
     commitRangeValue(drag.key, nextValue, drag.range);
@@ -513,8 +482,6 @@ export function useSnowflakeV2(
     arms,
     draggingArm,
     stars,
-    onLevelNodePointerEnter,
-    onLevelNodePointerLeave,
     onLevelDragStart,
     onLevelDrag,
     onLevelDragEnd,

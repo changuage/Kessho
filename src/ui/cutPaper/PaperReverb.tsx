@@ -1,3 +1,4 @@
+import { CutIcon } from '../cutPaper/CutIcon';
 import { memo, useState } from 'react';
 import {
   Handle,
@@ -117,13 +118,14 @@ export function TailDiagram({
   return (
     <div className="cp-fx-diagram">
       <div className="cp-fx-row">
-        <h2>Reflections &amp; tail</h2>
-        <small>Relative envelope</small>
+        <h2><CutIcon id="reverb" size={21}/> Reflections &amp; tail</h2>
+        <small>Authored relative envelope, not measured response</small>
       </div>
       <svg
         className="cp-fx-art"
         viewBox={`0 0 ${w} ${cy + 40}`}
-        aria-label="Reverb envelope and stereo width"
+        aria-label="Authored reverb envelope and stereo width"
+        data-authored-shimmer={shimmer}
       >
         <Tail
           start={start}
@@ -207,7 +209,7 @@ export function TailDiagram({
       <div className="cp-fx-legend">
         <span style={{ color: clay }}>Early reflections</span>
         <span style={{ color: violet }}>Late field</span>
-        {!character && <span style={{ color: 'var(--k-gold)' }}>Shimmer</span>}
+        <span style={{ color: 'var(--k-gold)' }}>Shimmer target</span>
       </div>
     </div>
   );

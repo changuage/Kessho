@@ -15,6 +15,7 @@ export interface EngineSendKeys {
   delayA?: keyof SliderState | null;
   delayB?: keyof SliderState | null;
   granular?: keyof SliderState | null;
+  freeze?: keyof SliderState | null;
   degrade?: keyof SliderState | null;
   reverb?: keyof SliderState | null;
 }
@@ -73,6 +74,7 @@ function engineGroupFromRoutingSource(row: RoutingSourceDef): EngineGroupDef {
       delayA: row.sends.delayA ?? null,
       delayB: row.sends.delayB ?? null,
       granular: row.sends.granular ?? null,
+      freeze: row.sends.freeze ?? null,
       degrade: row.sends.degrade ?? null,
       reverb: row.sends.reverb ?? null,
     },
@@ -279,7 +281,7 @@ export function computeArmAssignments(
  */
 export function getSendValue(
   engine: EngineGroupDef,
-  direction: 'delayA' | 'delayB' | 'granular' | 'degrade' | 'reverb',
+  direction: 'delayA' | 'delayB' | 'granular' | 'degrade' | 'reverb' | 'freeze',
   state: SliderState,
 ): number {
   const key = engine.sends[direction];

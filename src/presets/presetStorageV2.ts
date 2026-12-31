@@ -158,6 +158,8 @@ type CachedPresetPayloadStorageEntry = CachedPresetPayloadMemoryEntry & {
 
 interface PresetPayloadCacheWriteOptions {
   verifiedCanonicalJson?: string;
+  /** Runtime session scope; payloads are never persisted across auth/project contexts. */
+  scope?: string;
 }
 
 const presetPayloadMemoryCache = new Map<string, CachedPresetPayloadMemoryEntry>();
@@ -173,14 +175,38 @@ function isPresetPayloadCacheHash(hash: string): boolean {
   return PRESET_PAYLOAD_HASH_PATTERN.test(hash);
 }
 
-export function collectPresetPayloadHashesV2(hashes: readonly unknown[], maxHashes = 100): string[] {
+export const PRESET_PAYLOAD_RPC_MAX_HASHES = 100;
+
+/** Collect the complete valid set. Bound individual RPCs, never the manifest. */
+export function collectPresetPayloadHashesV2(hashes: readonly unknown[]): string[] {
   const unique = new Set<string>();
   for (const hash of hashes) {
     if (typeof hash !== 'string' || !PRESET_PAYLOAD_HASH_PATTERN.test(hash)) continue;
     unique.add(hash);
-    if (unique.size >= maxHashes) break;
   }
   return [...unique];
+}
+
+export function* chunkPresetPayloadHashesV2(hashes: readonly string[]): Generator<string[]> {
+  for (let offset = 0; offset < hashes.length; offset += PRESET_PAYLOAD_RPC_MAX_HASHES) {
+    yield hashes.slice(offset, offset + PRESET_PAYLOAD_RPC_MAX_HASHES);
+  }
+}
+
+/** Both deployed V2 RPC shapes exist: an envelope or the original bare body. */
+export async function decodeVerifiedPresetPayloadRowV2(
+  row: unknown,
+  requested?: ReadonlySet<string>,
+): Promise<{ hash: string; payload: Record<string, unknown>; canonicalJson: string } | null> {
+  if (!isPlainObject(row)) return null;
+  const enveloped = typeof row.hash === 'string' && 'payload' in row;
+  const body = enveloped ? row.payload : row;
+  if (!isPlainObject(body)) return null;
+  const payload = canonicalizeRecord(body);
+  const canonicalJson = JSON.stringify(payload);
+  const hash = await hashCanonicalContentText(canonicalJson);
+  if ((enveloped && hash !== row.hash) || (requested && !requested.has(hash))) return null;
+  return { hash, payload, canonicalJson };
 }
 
 function canUsePresetPayloadPersistentCache(): boolean {
@@ -195,6 +221,7 @@ function prunePresetPayloadMemoryCache(now = Date.now()): void {
   for (const [hash, entry] of presetPayloadMemoryCache) {
     if (entry.lastAccess + PRESET_PAYLOAD_CACHE_MAX_AGE_MS <= now) {
       presetPayloadMemoryCache.delete(hash);
+      presetPayloadSessionVerifiedHashes.delete(hash);
     }
   }
 
@@ -209,6 +236,7 @@ function prunePresetPayloadMemoryCache(now = Date.now()): void {
   for (const [hash, entry] of oldestEntries) {
     if (totalBytes <= PRESET_PAYLOAD_CACHE_MAX_BYTES && presetPayloadMemoryCache.size <= PRESET_PAYLOAD_CACHE_MAX_ENTRIES) break;
     presetPayloadMemoryCache.delete(hash);
+    presetPayloadSessionVerifiedHashes.delete(hash);
     totalBytes -= entry.bytes;
   }
 }
@@ -257,30 +285,31 @@ function prunePresetPayloadPersistentCache(now = Date.now(), force = false): voi
   }
 }
 
-export function readPresetPayloadCacheV2(hash: string): unknown | undefined {
+export function readPresetPayloadCacheV2(hash: string, scope?: string): unknown | undefined {
   if (!isPresetPayloadCacheHash(hash)) return undefined;
   const now = Date.now();
-  const memory = presetPayloadMemoryCache.get(hash);
+  const key = scope ? `${scope}|${hash}` : hash;
+  const memory = presetPayloadMemoryCache.get(key);
   if (
     memory
-    && presetPayloadSessionVerifiedHashes.has(hash)
+    && presetPayloadSessionVerifiedHashes.has(key)
     && memory.lastAccess + PRESET_PAYLOAD_CACHE_MAX_AGE_MS > now
   ) {
     memory.lastAccess = now;
-    return memory.payload;
+    return structuredClone(memory.payload);
   }
-  if (memory) presetPayloadMemoryCache.delete(hash);
+  if (memory) { presetPayloadMemoryCache.delete(key); presetPayloadSessionVerifiedHashes.delete(key); }
 
   return undefined;
 }
 
-export async function readVerifiedPresetPayloadCacheV2(hash: string): Promise<unknown | undefined> {
-  const memory = readPresetPayloadCacheV2(hash);
+export async function readVerifiedPresetPayloadCacheV2(hash: string, scope?: string): Promise<unknown | undefined> {
+  const memory = readPresetPayloadCacheV2(hash, scope);
   if (memory !== undefined) {
     presetPayloadCacheDiagnostics.hits += 1;
     return memory;
   }
-  if (!isPresetPayloadCacheHash(hash) || !canUsePresetPayloadPersistentCache()) {
+  if (scope || !isPresetPayloadCacheHash(hash) || !canUsePresetPayloadPersistentCache()) {
     presetPayloadCacheDiagnostics.misses += 1;
     return undefined;
   }
@@ -368,13 +397,14 @@ export async function writePresetPayloadCacheV2(
 
   const now = Date.now();
   const bytes = contentUtf8ByteLength(payloadJson);
-  const memoryEntry = { payload, bytes, lastAccess: now };
-  presetPayloadSessionVerifiedHashes.add(hash);
+  const key = options?.scope ? `${options.scope}|${hash}` : hash;
+  const memoryEntry = { payload: structuredClone(payload), bytes, lastAccess: now };
+  presetPayloadSessionVerifiedHashes.add(key);
   presetPayloadCacheDiagnostics.writes += 1;
-  presetPayloadMemoryCache.set(hash, memoryEntry);
+  presetPayloadMemoryCache.set(key, memoryEntry);
   prunePresetPayloadMemoryCache(now);
 
-  if (!canUsePresetPayloadPersistentCache()) return;
+  if (options?.scope || !canUsePresetPayloadPersistentCache()) return;
   try {
     if (bytes > PRESET_PAYLOAD_CACHE_MAX_BYTES) return;
     const storageEntry: CachedPresetPayloadStorageEntry = {
@@ -392,21 +422,40 @@ export async function writePresetPayloadCacheV2(
   }
 }
 
-export function evictPresetPayloadCacheV2(hash?: string): void {
-  const hashes = hash ? [hash] : [...presetPayloadMemoryCache.keys()];
-  for (const candidate of hashes) {
-    if (presetPayloadMemoryCache.has(candidate) || presetPayloadSessionVerifiedHashes.has(candidate)) {
-      presetPayloadCacheDiagnostics.evictions += 1;
-    }
-    presetPayloadMemoryCache.delete(candidate);
-    presetPayloadSessionVerifiedHashes.delete(candidate);
-    if (canUsePresetPayloadPersistentCache()) {
-      try {
-        localStorage.removeItem(getPresetPayloadCacheStorageKey(candidate));
-      } catch {
-        // Cache eviction remains best-effort when storage is unavailable.
+export function evictPresetPayloadScopeV2(scope: string): void {
+  for (const key of presetPayloadSessionVerifiedHashes) {
+    if (!key.startsWith(`${scope}|`)) continue;
+    presetPayloadMemoryCache.delete(key);
+    presetPayloadSessionVerifiedHashes.delete(key);
+    presetPayloadCacheDiagnostics.evictions += 1;
+  }
+}
+
+/** Old, unscoped browser payload cache is derived data, never an authoritative preset. */
+export function retireUnscopedPresetPayloadCacheV2(): void {
+  for (const key of presetPayloadSessionVerifiedHashes) {
+    if (!key.includes('|')) { presetPayloadMemoryCache.delete(key); presetPayloadSessionVerifiedHashes.delete(key); }
+  }
+  if (canUsePresetPayloadPersistentCache()) {
+    try {
+      for (let i=localStorage.length-1;i>=0;i--) {
+        const key=localStorage.key(i);
+        if (key?.startsWith(PRESET_PAYLOAD_CACHE_KEY_PREFIX)) localStorage.removeItem(key);
       }
-    }
+    } catch { /* cache-only cleanup best effort */ }
+  }
+}
+
+export function evictPresetPayloadCacheV2(hash?: string): void {
+  for (const key of presetPayloadSessionVerifiedHashes) {
+    if (hash && key!==hash && !key.endsWith(`|${hash}`)) continue;
+    presetPayloadMemoryCache.delete(key);
+    presetPayloadSessionVerifiedHashes.delete(key);
+    presetPayloadCacheDiagnostics.evictions += 1;
+  }
+  if (!hash) retireUnscopedPresetPayloadCacheV2();
+  else if (canUsePresetPayloadPersistentCache()) {
+    try { localStorage.removeItem(getPresetPayloadCacheStorageKey(hash)); } catch { /* cache-only */ }
   }
 }
 
@@ -767,6 +816,25 @@ export function getPresetChildSpecs(type: PresetLevel, scope?: string): PresetCh
   }
 
   return [];
+}
+
+/** V2 automatically authored child edges. The omitted slots have another
+ * authority (shared component content or retained parent fields). Keep the
+ * writer and completeness checker on the same definition. Explicit named
+ * references and legacy reads still use the full getPresetChildSpecs list.
+ */
+export function getV2AuthoredChildSpecs(type: PresetLevel, scope?: string): PresetChildSpec[] {
+  const normalizedScope = canonicalizePresetScope(scope);
+  const isSoundOnlySource = type === 'source' && (normalizedScope === 'synth' || normalizedScope === 'drums');
+  return getPresetChildSpecs(type, normalizedScope).filter(spec => {
+    if (isSoundOnlySource && spec.slot === 'euclideanPattern') return false;
+    if (type === 'kit' && normalizedScope === 'granularKit' && /^granularVoice[1-4]$/.test(spec.slot)) return false;
+    if (type === 'source' && normalizedScope === 'dynamicsBus' && (spec.slot === 'eq1' || spec.slot === 'eq2')) return false;
+    if (type === 'source' && normalizedScope === 'masterFx' && spec.slot === 'saturation') return false;
+    if (type === 'kit' && normalizedScope === 'pad1Kit' && spec.slot === 'pad1') return false;
+    if (type === 'kit' && normalizedScope === 'pad2Kit' && spec.slot === 'pad2') return false;
+    return true;
+  });
 }
 
 function getPresetParamLevel(type: PresetLevel): 1 | 2 | 3 | 4 | null {

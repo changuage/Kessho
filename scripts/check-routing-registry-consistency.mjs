@@ -125,12 +125,12 @@ assert(
     engineGroups.includes('SNOWFLAKE_RETURN_ROW_POLICY'),
   'Snowflake V2 engine groups must be projected from the registry and include Degrade send support.',
 );
-assert(
-  snowflakeUi.includes('engine.sends.degrade') &&
-    snowflakeUi.includes("key: 'degrade'") &&
-    snowflakeUi.includes('FX_COLORS.degrade'),
-  'Snowflake UI must include Degrade send runtime dependencies and star control.',
-);
+const fan = read('src/ui/snowflakeV2/fan.ts');
+for (const key of ['delayA', 'delayB', 'granular', 'reverb', 'freeze', 'degrade']) {
+  assert(snowflakeUi.includes('engine.sends.' + key) && fan.includes("key: '" + key + "'"),
+    'Missing snowflake runtime or fan destination for ' + key);
+}
+assert(snowflakeUi.includes('fanLayout(') && snowflakeUi.includes('<CutIcon'), 'Missing paper send fan');
 assert(
   helpCatalog.includes('Columns are Level, Delay A, Delay B, Granular, Degrade, Freeze, Reverb, Saturator, and Dynamics') &&
     helpCatalog.includes('routingMatrixTextureColumn'),

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
-import { getPublicSupabaseConfig } from '../cloud/config';
+import { privateStudioCloudRequested } from '../cloud/config';
+import type { AuthenticatedPresetStore } from '../presets/studioCloudBootstrap';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { IPresetStore } from '../presets/PresetStore';
 import type { PresetEntry } from '../presets/types';
 
@@ -25,12 +27,6 @@ type CachedCloudAutoStartPreset<TSavedPreset> = {
   entryName: string | null;
 };
 
-type CachedCloudAutoStartEntry = {
-  entry: PresetEntry | null;
-};
-
-const sharedCloudAutoStartEntryCache = new Map<string, CachedCloudAutoStartEntry>();
-const sharedCloudAutoStartEntryInFlight = new Map<string, Promise<CachedCloudAutoStartEntry>>();
 
 export function useCloudPresetStoreBootstrap<TSavedPreset>({
   cloudEnabled,
@@ -40,10 +36,13 @@ export function useCloudPresetStoreBootstrap<TSavedPreset>({
   entryToSavedPreset,
   onCloudAutoStartPreset,
 }: UseCloudPresetStoreBootstrapOptions<TSavedPreset>): CloudPresetStoreBootstrap<TSavedPreset> {
-  const cloudPresetStoreRef = useRef<IPresetStore | null>(null);
+  const cloudPresetStoreRef = useRef<AuthenticatedPresetStore | null>(null);
+  const authOwnerRef=useRef<string|null>(null);
+  const authGenerationRef=useRef(0);
+  const authSubscriptionRef=useRef<{unsubscribe():void}|null>(null);
+  const clientRef=useRef<SupabaseClient|null>(null);
+  const replaceHybridRef=useRef<(()=>void)|null>(null);
   const cloudAutoStartStoreInitPromiseRef = useRef<Promise<IPresetStore | null> | null>(null);
-  const cloudAutoStartCacheKeyRef = useRef<string | null>(null);
-  const cloudAutoStartPresetRef = useRef<CachedCloudAutoStartPreset<TSavedPreset> | null>(null);
   const cloudAutoStartPresetInFlightRef = useRef<Promise<CachedCloudAutoStartPreset<TSavedPreset>> | null>(null);
   const cloudAutoStartLoadLogRef = useRef<string | null>(null);
   const cloudPresetStoreReadyRef = useRef(!cloudPresetAllowed);
@@ -69,151 +68,58 @@ export function useCloudPresetStoreBootstrap<TSavedPreset>({
     if (!cloudPresetAllowed) return null;
     if (cloudPresetStoreRef.current) return cloudPresetStoreRef.current;
     if (!cloudAutoStartStoreInitPromiseRef.current) {
-      cloudAutoStartStoreInitPromiseRef.current = (async () => {
-        try {
-          const { ensureCloudAnonymousSession, getSupabase } = await import('../cloud/supabase');
-          const { SupabasePresetStore } = await import('../presets');
-          const supabaseClient = getSupabase();
-          if (!supabaseClient) return null;
-
-          const cloud = new SupabasePresetStore(supabaseClient);
-
-          try {
-            const sessionUser = await ensureCloudAnonymousSession(supabaseClient);
-            if (sessionUser) cloud.setUserId(sessionUser.id, sessionUser.isAnonymous);
-          } catch (error) {
-            console.warn('Cloud auto-start auth init failed:', error);
-          }
-
-          cloudPresetStoreRef.current = cloud;
-          return cloud;
-        } catch (error) {
-          console.warn('Cloud auto-start preset store initialization failed:', error);
-          return null;
-        }
-      })();
+      cloudAutoStartStoreInitPromiseRef.current=(async()=>{
+        const {ensureCloudAnonymousSession,getSupabase}=await import('../cloud/supabase');
+        const {createAuthenticatedPresetStore}=await import('../presets/studioCloudBootstrap');
+        const client=getSupabase();if(!client)return null;clientRef.current=client;
+        const store=await createAuthenticatedPresetStore(client);
+        const setOwner=(id:string|null,anonymous=false)=>{
+          store.setUserId(id,anonymous);
+          if(authOwnerRef.current!==id){authOwnerRef.current=id;authGenerationRef.current++;cloudAutoStartPresetInFlightRef.current=null;cloudAutoStartLoadLogRef.current=null;replaceHybridRef.current?.();}
+        };
+        const session=await ensureCloudAnonymousSession(client);setOwner(session?.id??null,session?.isAnonymous??false);
+        authSubscriptionRef.current?.unsubscribe();authSubscriptionRef.current=client.auth.onAuthStateChange((_event,next)=>{setOwner(next?.user.id??null,next?.user.is_anonymous??false);}).data.subscription;
+        cloudPresetStoreRef.current=store;return store;
+      })().catch(error=>{cloudAutoStartStoreInitPromiseRef.current=null;throw error;});
     }
-
     return cloudAutoStartStoreInitPromiseRef.current;
-  }, [cloudPresetAllowed]);
+  },[cloudPresetAllowed]);
 
   const readCloudAutoStartPreset = useCallback(async (): Promise<CachedCloudAutoStartPreset<TSavedPreset>> => {
-    if (!cloudEnabled || !cloudPresetAllowed) return { preset: null, entryName: null };
+    if(!cloudEnabled||!cloudPresetAllowed)return {preset:null,entryName:null};
+    const store=await ensureCloudAutoStartPresetStore();if(!store)return {preset:null,entryName:null};
+    const client=clientRef.current;if(!client)throw new Error('Cloud session unavailable');
+    const initial=await client.auth.getSession();const owner=initial.data.session?.user.id??null;
+    const generation=authGenerationRef.current;
+    if(owner!==authOwnerRef.current)throw new Error('Authenticated preset session changed');
+    if(cloudAutoStartPresetInFlightRef.current)return cloudAutoStartPresetInFlightRef.current;
+    const request=(async()=>{
+      const entry=await store.load('state',defaultAutoStartPresetName,'global');
+      const current=await client.auth.getSession();
+      if(authGenerationRef.current!==generation||(current.data.session?.user.id??null)!==owner)throw new Error('Authenticated preset session changed');
+      return {preset:entry?entryToSavedPreset(entry,'highest'):null,entryName:entry?.name??null};
+    })().finally(()=>{if(cloudAutoStartPresetInFlightRef.current===request)cloudAutoStartPresetInFlightRef.current=null;});
+    cloudAutoStartPresetInFlightRef.current=request;return request;
+  },[cloudEnabled,cloudPresetAllowed,defaultAutoStartPresetName,ensureCloudAutoStartPresetStore,entryToSavedPreset]);
 
-    const cacheKey = getCloudAutoStartCacheKey(defaultAutoStartPresetName);
-    if (cloudAutoStartCacheKeyRef.current !== cacheKey) {
-      cloudAutoStartCacheKeyRef.current = cacheKey;
-      cloudAutoStartPresetRef.current = null;
-      cloudAutoStartPresetInFlightRef.current = null;
-      cloudAutoStartLoadLogRef.current = null;
-    }
-
-    if (cloudAutoStartPresetRef.current) return cloudAutoStartPresetRef.current;
-    if (cloudAutoStartPresetInFlightRef.current) return cloudAutoStartPresetInFlightRef.current;
-
-    cloudAutoStartPresetInFlightRef.current = (async () => {
-      let cachedEntry = sharedCloudAutoStartEntryCache.get(cacheKey);
-      if (!cachedEntry) {
-        let sharedInFlight = sharedCloudAutoStartEntryInFlight.get(cacheKey);
-        if (!sharedInFlight) {
-          sharedInFlight = (async () => {
-            const store = await ensureCloudAutoStartPresetStore();
-            if (!store) return { entry: null };
-
-            return { entry: await store.load('state', defaultAutoStartPresetName, 'global') };
-          })()
-            .then((result) => {
-              sharedCloudAutoStartEntryCache.set(cacheKey, result);
-              return result;
-            })
-            .finally(() => {
-              sharedCloudAutoStartEntryInFlight.delete(cacheKey);
-            });
-          sharedCloudAutoStartEntryInFlight.set(cacheKey, sharedInFlight);
-        }
-        cachedEntry = await sharedInFlight;
-      }
-
-      const preset = cachedEntry.entry
-        ? entryToSavedPreset(cachedEntry.entry, 'highest')
-        : null;
-      const result = {
-        preset,
-        entryName: cachedEntry.entry?.name ?? null,
-      };
-      cloudAutoStartPresetRef.current = result;
-      return result;
-    })().finally(() => {
-      cloudAutoStartPresetInFlightRef.current = null;
-    });
-
-    return cloudAutoStartPresetInFlightRef.current;
-  }, [
-    cloudEnabled,
-    cloudPresetAllowed,
-    defaultAutoStartPresetName,
-    ensureCloudAutoStartPresetStore,
-    entryToSavedPreset,
-  ]);
-
-  useEffect(() => {
-    if (!shouldInitializeCloudPresetStore) {
-      markCloudPresetStoreReady();
-      return;
-    }
-
-    let cancelled = false;
-
-    // Use anonymous auth so RLS policies work (user_id is always set).
-    // Supabase project must have "Allow anonymous sign-ins" enabled.
-    void (async () => {
-      try {
-        const { ensureCloudAnonymousSession, getSupabase } = await import('../cloud/supabase');
-        const {
-          LocalStoragePresetStore,
-          SupabasePresetStore,
-          HybridPresetStore,
-          setPresetStore,
-        } = await import('../presets');
-        if (cancelled) return;
-
-        const supabaseClient = getSupabase();
-        if (!supabaseClient) {
-          markCloudPresetStoreReady();
-          return;
-        }
-
-        const local = new LocalStoragePresetStore();
-        const cloud = new SupabasePresetStore(supabaseClient);
-        cloudPresetStoreRef.current = cloud;
-
-        try {
-          const sessionUser = await ensureCloudAnonymousSession(supabaseClient);
-          if (sessionUser) cloud.setUserId(sessionUser.id, sessionUser.isAnonymous);
-        } catch (error) {
-          console.warn('Auth init failed:', error);
-        }
-
-        if (cancelled) return;
-
-        const hybrid = new HybridPresetStore(local, cloud);
-        setPresetStore(hybrid);
-        markCloudPresetStoreReady();
-        console.log('Cloud preset store initialized');
-      } catch (error) {
-        if (cancelled) return;
-        markCloudPresetStoreReady();
-        console.warn('Cloud preset store initialization failed:', error);
-      }
+  useEffect(()=>{
+    if(!shouldInitializeCloudPresetStore){markCloudPresetStoreReady();return;}
+    let cancelled=false;
+    void(async()=>{
+      try{
+        const {LocalStoragePresetStore,HybridPresetStore,setPresetStore}=await import('../presets');
+        const cloud=await ensureCloudAutoStartPresetStore();if(cancelled)return;
+        if(!cloud){markCloudPresetStoreReady();return;}
+        const local=new LocalStoragePresetStore();
+        // New owner generation replaces the observable store so stale catalog
+        // summaries can't survive a sign-out into another owner's session.
+        replaceHybridRef.current=()=>{if(!cancelled)setPresetStore(new HybridPresetStore(local,cloud,privateStudioCloudRequested()));};
+        replaceHybridRef.current();markCloudPresetStoreReady();
+      }catch(error){if(!cancelled){markCloudPresetStoreReady();console.warn('Cloud preset store initialization failed:',error);}}
     })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    markCloudPresetStoreReady,
-    shouldInitializeCloudPresetStore,
-  ]);
+    return()=>{cancelled=true;replaceHybridRef.current=null;};
+  },[markCloudPresetStoreReady,shouldInitializeCloudPresetStore,ensureCloudAutoStartPresetStore]);
+  useEffect(()=>()=>{authSubscriptionRef.current?.unsubscribe();authSubscriptionRef.current=null;authGenerationRef.current++;cloudAutoStartPresetInFlightRef.current=null;},[]);
 
   const loadCloudAutoStartPresetStrict = useCallback(async (): Promise<TSavedPreset> => {
     const { preset, entryName } = await readCloudAutoStartPreset();
@@ -259,6 +165,3 @@ function presetNameForLog(preset: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-function getCloudAutoStartCacheKey(defaultAutoStartPresetName: string): string {
-  return `${getPublicSupabaseConfig().url ?? 'unconfigured'}:state:global:${defaultAutoStartPresetName}`;
-}
