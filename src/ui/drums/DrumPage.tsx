@@ -50,6 +50,7 @@ import { DrumKitRows, recordKitVoice, type EditKit } from './DrumKitRows';
 import { kitAt, kitTriggers, setKitStep, updateKit, storeFluxPrint, recallDrumVariation, type DrumKit, type DrumVariationLane } from './drumKits';
 import { defaults, projectFlux, normalizeFlux } from './flux';
 import { FluxPanel } from './FluxPanel';
+import { FluxStrip } from './FluxFlower';
 import type { SequencerVariationId } from '../sequencer/SequencerVariationRail';
 import { TakeDestinationSelect } from '../sequencer/TakeDestinationSelect';
 import { nextTakeDestination } from '../sequencer/takeDestination';
@@ -772,10 +773,11 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
     }
   }
   const voice = focus?.index===seq.activeTab ? focus.voice : routes[seq.activeTab]?.[0] ?? 'kick';
-  const selectPart = (index:number)=>{setFocus(undefined);seq.setActiveTab(index);};
+  const selectPart = useCallback((index:number)=>{setFocus(undefined);seq.setActiveTab(index);},[seq.setActiveTab]);
   const [fluxTake,setFluxTake] = useState<{lane:number; kit:DrumKit; before:DrumVariationLane; printed:DrumVariationLane; target:SequencerVariationId}>();
   const [fluxUndo,setFluxUndo] = useState<{lane:number; kit:DrumKit; after:DrumKit; before:DrumVariationLane; printed:DrumVariationLane; accepted?:string}>();
   const [fluxNotice,setFluxNotice] = useState('');
+  const [pitchHeight,setPitchHeight] = useState(false);
   useEffect(() => {setFluxTake(undefined);setFluxUndo(undefined);setFluxNotice('')}, [presetVersion]);
   const captureLane = (i:number, take?: ReturnType<typeof projectFlux>): DrumVariationLane => {
     const trigger=seq.sequencerModels[i]!.trigger;
@@ -1480,7 +1482,9 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
               if (!routes[i]?.length) return null;
               const kit=kitAt(state.drumKits,i);
               const pattern=kit.mode==='groove' ? [] : kit.mode==='flux' ? live.overrides.triggerClips?.[i]?.basePattern ?? [] : kitTriggers(kit,model.trigger.pattern);
+              const cells=live.phrases[i];
               const voices=routes[i]!;
+              const source='drum'+DRUM_TARGET_SUFFIX_BY_VOICE[voices[0]!];
               const name=voices.map(v=>VOICE_CONFIG[v].label).join(' + ') || 'Unassigned';
               return <div key={i} className={`paper-row${seq.evolveFlashing[i]?' seq-evolve-flash':''}`} data-selected={seq.activeTab===i} data-muted={model.muted}
                 style={{'--row-ink':['#b24829','#957026','#347260','#466b89','#895678','#916044'][i]} as React.CSSProperties}>
@@ -1500,7 +1504,13 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                   <button type="button" aria-pressed={kit.mode === 'flux'} disabled={grooveTake.busy || !!fluxTake} onClick={() => choosePlayer(i, 'flux')}>Flux</button>
                   <button type="button" aria-pressed={kit.mode === 'groove'} disabled={grooveTake.busy || !!fluxTake} onClick={() => choosePlayer(i, 'groove')}>Groove</button>
                 </div>
-                <div className="flower-strip">{kit.mode==='groove' && <span>Groove generator</span>}{pattern.map((on,j)=>{
+                {kit.mode==='flux' && cells ? <FluxStrip
+                  cells={cells} index={i} selected={seq.activeTab===i} playhead={seq.playheads[i] ?? -1}
+                  pitchHeight={seq.activeTab===i && pitchHeight} probability={Number(seq.getParam(i,'Probability'))}
+                  voiceMorph={state[(source+'Morph') as keyof SliderState] as number}
+                  voiceDistance={state[(source+'Distance') as keyof SliderState] as number}
+                  timbre={!!kit.flux?.tone} select={selectPart}
+                /> : <div className="flower-strip">{kit.mode==='groove' && <span>Groove generator</span>}{pattern.map((on,j)=>{
                   const pin=kit.variations[kit.selected]?.[j];
                   const hit=kit.mode || pin==null ? on : !!pin;
                   return <button type="button" className="flower" key={j} aria-label={'Seq '+(i+1)+' step '+(j+1)}
@@ -1510,8 +1520,8 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                       if (kit.mode) return;
                       if(pin!=null || kit.prints?.[kit.selected]) editKit(i,k=>setKitStep(k,j,hit?0:1<<DRUM_VOICE_ORDER.indexOf(voices[0]??'kick')));
                       else seq.toggleTriggerStep(i,j);
-                    }}>{hit && <svg viewBox="0 0 20 34" aria-hidden="true"><path d="M10 34Q8 21 11 8 M10 28L4 18L9 22 M10 24L16 14L10 19" stroke="currentColor" fill="currentColor"/><ellipse cx="11" cy="7" rx="4" ry="6" transform="rotate(27 11 7)"/></svg>}</button>
-                })}</div>
+                    }}>{hit && <span className="step-square" aria-hidden="true"/>}</button>
+                })}</div>}
                 <button aria-pressed={model.muted} aria-label={'Mute '+(i+1)} onClick={()=>toggleDrumLaneMute(i)}>M</button>
                 <button aria-pressed={model.solo} aria-label={'Solo '+(i+1)} onClick={()=>seq.toggleSolo(i)}>S</button>
               </div>;
@@ -1590,9 +1600,17 @@ const DrumPage: React.FC<DrumPageProps> = (props) => {
                   : fluxActive ? <FluxPanel assigned={assigned} key={seq.activeTab} kits={state.drumKits} index={seq.activeTab} select={selectPart}
                   update={patch=>editKit(seq.activeTab,kit=>({...kit,flux:{...(kit.flux??defaults),...patch,...(patch.frozen?{frozenCycle:cycles[seq.activeTab]??0}:{})}}))}
                   print={printFlux}>
+                    <button type="button" className="flux-height" aria-pressed={pitchHeight}
+                      title="Switch flower height between velocity and pitch" onClick={()=>setPitchHeight(v=>!v)}>
+                      <strong>Flower height</strong> {pitchHeight ? 'Pitch' : 'Velocity'} ⇅
+                    </button>
+                    <NumberStepper label="Chance" min={0} max={100}
+                      value={Math.round(Number(seq.getParam(seq.activeTab,'Probability'))*100)}
+                      onChange={v=>seq.setParam(seq.activeTab,'Probability',v/100)} />
                     {(['hits','steps'] as const).map(key=><NumberStepper key={key} label={key==='hits'?'Hits':'Steps'}
                       min={key==='hits'?0:2} max={key==='hits'?activeKit.flux!.steps:32} value={activeKit.flux![key]}
                       onChange={v=>editKit(seq.activeTab,kit=>({...kit,flux:normalizeFlux({...kit.flux,[key]:v})}))}/>)}
+                    <p className="flux-key">Bud color shows morph · Multiple buds show ratchets · Hollow rings show skipped hits</p>
                 </FluxPanel> : <>
                 <details className="paper-evolution"><summary>Evolution</summary>
                   <button className="seq-evolve-btn" aria-pressed={!!seq.evolveConfigs[seq.activeTab]?.enabled} onClick={() => seq.setEvolveConfigs(prev => prev.map((cfg, i) => i===seq.activeTab?{...cfg,enabled:!cfg.enabled}:cfg))}>Evolve</button>

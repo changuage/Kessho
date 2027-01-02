@@ -63,6 +63,8 @@ export function phrase(state: SliderState, index: number, cycle = 0) {
     const accent = i % 4 === 0 ? 1 : 0.84;
     const cell = {
       active,
+      // Keep removed Euclidean hits visible in the paper score.
+      skipped: hit && !active,
       expression: accent * (1 - random() * 0.78 * Math.max(x, y)),
       pitch: clampDrumPitchOffset((random() * 2 - 1) * 36 * tone * chaos),
       morph: 0.5 + (random() - 0.5) * tone,
@@ -75,6 +77,8 @@ export function phrase(state: SliderState, index: number, cycle = 0) {
   });
   return cells;
 }
+
+export type FluxCell = ReturnType<typeof phrase>[number];
 
 type Lanes = Record<SubLaneKind, SubLaneState>[];
 export const controls = [
@@ -101,6 +105,7 @@ export function projectFlux(
   let out = overrides,
     sub = lanes,
     settings = pitch;
+  const phrases: Array<FluxCell[] | undefined> = [];
   state.drumKits?.forEach((kit, i) => {
     if (kit.mode !== 'flux' || !kit.flux || (only !== undefined && only !== i)) return;
     const routed = assigned !== undefined ? assigned & (1 << i)
@@ -109,6 +114,7 @@ export function projectFlux(
       );
     if (!routed) return;
     const cells = phrase(state, i, cycles[i]);
+    phrases[i] = cells;
     const steps = cells.length;
     const replace = <T>(row: T[], value: T) => row.map((prev, j) => (i === j ? value : prev));
     const clip = createBitmapTriggerClip({
@@ -149,5 +155,5 @@ export function projectFlux(
       root: drumPitchBaseMidiFromState(state, i),
     });
   });
-  return { overrides: out, lanes: sub, pitch: settings };
+  return { overrides: out, lanes: sub, pitch: settings, phrases };
 }
